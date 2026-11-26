@@ -1,0 +1,60 @@
+# --- Sky's The Limit 2026 hackathon data: licensed, must not be committed (GRID data repo README) ---
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.parquet
+*.sqlite
+*.sqlite3
+*.db
+*.duckdb
+*.duckdb.wal
+*.arrow
+*.feather
+*.pkl
+*.npz
+*.npy
+
+# All local data: extracts, aggregate metrics, logs, generated public payloads (see data/README.md)
+data/*
+!data/README.md
+
+# Generated public demo payloads are build output, never source (docs/DATA_LICENSING.md)
+frontend/public/data/
+public-build/
+
+# --- Python ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Node ---
+node_modules/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# --- Credentials and local config ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- JetBrains: keep shared project settings as hackathon evidence, drop per-user state ---
+.idea/workspace.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+.idea/dataSources*
+.idea/httpRequests/
+.idea/**/tasks.xml
+.idea/**/dictionaries
+
+# --- OS ---
+.DS_Store
