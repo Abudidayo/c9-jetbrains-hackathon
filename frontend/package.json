@@ -18,7 +18,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "gen:types": "node scripts/gen-types.ts",
-    "check:types": "node scripts/gen-types.ts --check"
+    "check:types": "node scripts/gen-types.ts --check",
+    "gen:maps": "node scripts/fetch-map-metadata.ts"
   },
   "dependencies": {
     "ajv": "^8.20.0",

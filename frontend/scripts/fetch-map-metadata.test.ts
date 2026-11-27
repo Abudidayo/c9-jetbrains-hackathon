@@ -1,0 +1,106 @@
+// @vitest-environment node
+import { readFileSync, statSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { buildSnapshot, isUsableMap, render, SNAPSHOT_PATH, withoutDate } from "./fetch-map-metadata.ts";
+
+const callout = (regionName: string, superRegionName: string, x: number, y: number) => ({
+  regionName,
+  superRegionName,
+  location: { x, y },
+});
+
+const rawMap = (overrides: Record<string, unknown> = {}) => ({
+  uuid: "m1",
+  displayName: "Testmap",
+  displayIcon: "https://media.valorant-api.com/maps/m1/displayicon.png",
+  xMultiplier: 7e-5,
+  yMultiplier: -7e-5,
+  xScalarToAdd: 0.8,
+  yScalarToAdd: 0.5,
+  callouts: [callout("Main", "A", 5322.123456, -4710.98), callout("Lobby", "A", 4489.0, -3014.04)],
+  ...overrides,
+});
+
+const rawAgent = {
+  uuid: "a1",
+  displayName: "KAY/O",
+  displayIcon: "https://media.valorant-api.com/agents/a1/displayicon.png",
+  displayIconSmall: null,
+  role: { displayName: "Initiator" },
+  abilities: [
+    { slot: "Ultimate", displayName: "NULL/cmd", displayIcon: "https://x/u.png" },
+    { slot: "Passive", displayName: "Passive", displayIcon: null },
+    { slot: "Grenade", displayName: "FRAG/ment", displayIcon: "https://x/g.png" },
+    { slot: "Unknown", displayName: "Ignored", displayIcon: null },
+  ],
+};
+
+describe("isUsableMap", () => {
+  it("keeps a map with an image, callouts and a transform", () => {
+    expect(isUsableMap(rawMap())).toBe(true);
+  });
+
+  it("drops ranges, modes and team-deathmatch maps", () => {
+    expect(isUsableMap(rawMap({ displayIcon: null }))).toBe(false);
+    expect(isUsableMap(rawMap({ callouts: null }))).toBe(false);
+    expect(isUsableMap(rawMap({ callouts: [] }))).toBe(false);
+    expect(isUsableMap(rawMap({ xMultiplier: 0, yMultiplier: 0, xScalarToAdd: 0, yScalarToAdd: 0 }))).toBe(
+      false,
+    );
+  });
+});
+
+describe("buildSnapshot", () => {
+  const snapshot = buildSnapshot(
+    [rawMap({ uuid: "m2", displayName: "Zeta" }), rawMap(), rawMap({ uuid: "m3", displayIcon: null })],
+    [rawAgent],
+    "2026-11-27",
+  );
+
+  it("sorts, filters and rounds", () => {
+    expect(snapshot.maps.map((m) => m.name)).toEqual(["Testmap", "Zeta"]);
+    expect(snapshot.maps[0]?.callouts).toEqual([
+      { region: "Lobby", superRegion: "A", x: 4489, y: -3014 },
+      { region: "Main", superRegion: "A", x: 5322.1, y: -4711 },
+    ]);
+  });
+
+  it("keeps ability slots in the game's order, drops unknown slots and tolerates missing icons", () => {
+    const agent = snapshot.agents[0];
+    expect(agent?.abilities.map((a) => a.slot)).toEqual(["Grenade", "Ultimate", "Passive"]);
+    expect(agent?.abilities[2]?.iconUrl).toBeNull();
+    expect(agent?.iconSmallUrl).toBe(agent?.iconUrl);
+    expect(agent?.role).toBe("Initiator");
+  });
+
+  it("is deterministic and ignores the retrieval date when comparing", () => {
+    const again = buildSnapshot(
+      [rawMap(), rawMap({ uuid: "m2", displayName: "Zeta" })],
+      [rawAgent],
+      "2030-01-01",
+    );
+    expect(withoutDate(again)).toBe(withoutDate(snapshot));
+  });
+});
+
+describe("committed snapshot", () => {
+  it("is exactly what the generator would write for it (Prettier-formatted, stable key order)", async () => {
+    const text = readFileSync(SNAPSHOT_PATH, "utf8");
+    expect(await render(JSON.parse(text) as Parameters<typeof render>[0])).toBe(text);
+  });
+
+  it("stays well under the repo's 512 KB file limit", () => {
+    expect(statSync(SNAPSHOT_PATH).size).toBeLessThan(200 * 1024);
+  });
+
+  it("holds metadata only: no image bytes, no data URIs, every image is a link to valorant-api.com", () => {
+    const text = readFileSync(SNAPSHOT_PATH, "utf8");
+    expect(text).not.toMatch(/data:/i);
+    expect(text).not.toMatch(/base64/i);
+    const urls = text.match(/"https?:[^"]*"/g) ?? [];
+    expect(urls.length).toBeGreaterThan(100);
+    for (const url of urls) {
+      expect(url).toMatch(/^"https:\/\/(media\.)?valorant-api\.com\//);
+    }
+  });
+});

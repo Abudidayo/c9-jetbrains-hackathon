@@ -27,6 +27,7 @@ npm run preview      # serve dist/
 | `npm run test:e2e`    | Playwright smoke test against the production build (`npx playwright install chromium` once) |
 | `npm run gen:types`   | Regenerate `src/contract/*.ts` from `../contract/*.schema.json`                             |
 | `npm run check:types` | Fail if the generated files are stale (CI runs it; `npm test` covers it too)                |
+| `npm run gen:maps`    | Refresh the map and agent metadata snapshot from valorant-api.com (see "Maps")              |
 
 ## Data and the contract
 
@@ -42,6 +43,45 @@ npm run preview      # serve dist/
 - The synthetic BoardDoc sample carries a `synthetic: true` marker that the BoardDoc schema does not define, so
   strip it before validating (the backend contract test does the same).
 
+## Maps (`src/maps/`)
+
+Everything about maps and agents, and the only place that converts game coordinates to map pixels. Pure functions
+(plus one hook), imported from `@/maps`:
+
+```ts
+import { getMapById, gameToPixel, getOrientation, useMapImage } from "@/maps";
+
+const map = getMapById(match.map.id); // undefined for an unknown id, never throws
+const { px, py } = gameToPixel(map, { x, y }, { width: 1024, height: 1024 });
+```
+
+- **Metadata** comes from `src/maps/data/map-metadata.json`, a committed snapshot of valorant-api.com
+  (`/v1/maps` and `/v1/agents?isPlayableCharacter=true`), imported at build time. The app makes no metadata request at
+  runtime. It holds ids, names, coordinate multipliers, callouts, agent roles, ability names and image URLs, plus the
+  source URL and retrieval date; no image is downloaded or committed. Refresh it with `npm run gen:maps` (it leaves the
+  file alone when only the date would change) and commit the result. Maps without an image, callouts or a coordinate
+  transform (ranges, modes, team deathmatch) are left out; 13 maps are in.
+- **Conversion**: `nx = gameY * xMultiplier + xScalarToAdd`, `ny = gameX * yMultiplier + yScalarToAdd`, as fractions of
+  the image. The game's axes are swapped relative to the image. `gameToNormalized` / `normalizedToGame` and
+  `gameToPixel` / `pixelToGame` are exact inverses. Out-of-map points are not clamped. Minimap images are 1024 x 1024
+  squares.
+- **Orientation**: `getOrientation(map, "attacker" | "defender")` returns `{ rotation, derivedFromSpawns }`, the
+  clockwise rotation (0, 90, 180 or 270) that puts that side's spawn at the bottom. It is derived from the "Attacker
+  Side Spawn" and "Defender Side Spawn" callouts (rule in `orientation.ts`), because the images are not drawn alike.
+  Without both callouts it returns 0 and `derivedFromSpawns: false`. `rotateNormalized` applies a rotation to a point.
+  Game coordinates never rotate; only the view does.
+- **Callouts**: `calloutDisplayName` ("A Main") and `nearestCallout(map, gamePoint)` for labels.
+- **Image**: `useMapImage(map)` returns `{ image, status: "loading" | "loaded" | "failed" }` using an `Image` with
+  `crossOrigin = "anonymous"`, so the canvas stays exportable (`media.valorant-api.com` sends
+  `access-control-allow-origin: *`). Nothing is requested until a component calls the hook.
+- **Schematic fallback**: `getSchematic(map)` gives labelled callout points, their game-coordinate bounding box and the
+  map frame, so the stage can draw a plain labelled grid with no Riot art. Use it when the status is `"failed"`.
+- **`VITE_MAP_IMAGES=off`** (build time, e.g. in `.env.production` or the CI environment; `false` and `0` also work)
+  switches the Riot map art off everywhere: `mapImagesEnabled()` is false, `getMapImageUrl` returns `undefined`,
+  `useMapImage` reports `"failed"` without a request, and the stage draws the schematic. Use it if Riot assets may not
+  be shown on the public site. Agent icon URLs are metadata too; check `mapImagesEnabled()` before showing them if the
+  same restriction applies.
+
 ## Layout
 
 ```text
@@ -49,6 +89,7 @@ src/
   main.tsx, App.tsx          entry; App loads the sample match
   styles/                    tokens.css (design tokens), global.css
   contract/                  generated types, validate.ts (Ajv)
+  maps/                      map and agent metadata, game-to-map conversion, callouts, image hook (C9-8)
   store/                     one file per slice: matchSlice, boardSlice, playbackSlice, toolSlice; index.ts combines them
   match/                     loading a MatchTimeline into the store (sample match for now)
   shell/                     page layout, one folder per region
@@ -67,6 +108,7 @@ src/
   test/setup.ts              Vitest setup
 e2e/                         Playwright smoke test
 scripts/gen-types.ts         type generator (run with Node's built-in TypeScript support)
+scripts/fetch-map-metadata.ts  map and agent metadata snapshot generator
 ```
 
 ## Where each ticket puts its code
