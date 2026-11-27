@@ -1,3 +1,5 @@
+import { teamDisplayName } from "@/import/names";
+import { sourceLabel } from "@/import/sourceLabel";
 import { useAppStore } from "@/store";
 import styles from "./MatchSummary.module.css";
 
@@ -33,19 +35,25 @@ export function MatchSummary() {
 
   const [teamA, teamB] = match.teams;
   const rounds = match.rounds.length;
+  const source = sourceLabel(match);
   return (
     <div className={styles.summary}>
       <span className={styles.map} data-testid="match-map">
         {match.match.map.name}
       </span>
       <span className={styles.teams} data-testid="match-teams">
-        {teamA.name}
+        {teamDisplayName(teamA, 0)}
         <span className={styles.vs}>vs</span>
-        {teamB.name}
+        {teamDisplayName(teamB, 1)}
       </span>
       <span className={styles.muted} data-testid="match-rounds">
         {rounds} {rounds === 1 ? "round" : "rounds"}
       </span>
+      {source ? (
+        <span className={styles.source} data-testid="match-source" title="Where this match came from.">
+          {source}
+        </span>
+      ) : null}
       {match.synthetic ? (
         <span
           className={styles.badge}

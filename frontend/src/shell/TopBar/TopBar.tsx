@@ -1,4 +1,5 @@
 import { BoardMenu } from "@/board/persistence/BoardMenu";
+import { ImportEntry } from "@/import/ImportEntry";
 import { MapPicker } from "./MapPicker";
 import { MatchSummary } from "./MatchSummary";
 import { SideSwitch } from "./SideSwitch";
@@ -23,6 +24,7 @@ export function TopBar() {
       </div>
       <div className={styles.divider} aria-hidden="true" />
       <MatchSummary />
+      <ImportEntry />
       <BoardMenu />
       <div className={styles.controls}>
         <MapPicker />

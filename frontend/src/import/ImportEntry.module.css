@@ -1,0 +1,45 @@
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms;
+}
+
+.button:hover {
+  border-color: var(--color-text-faint);
+}
+
+.button svg {
+  color: var(--color-text-muted);
+}
+
+/*
+ * Below 1440px the bar has no room for the word (at 1280px the match summary, the board menu and the map controls
+ * already fill it), so the button is just its icon; the word stays for screen readers and in the tooltip.
+ */
+@media (max-width: 1439px) {
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .button {
+    justify-content: center;
+    width: 32px;
+    padding: 0;
+  }
+}
