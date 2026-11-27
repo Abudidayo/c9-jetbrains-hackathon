@@ -121,7 +121,7 @@ and rarely touch shared files.
 | C9-8 map assets and coordinate conversion | `src/maps/`                                | new; game coordinates to map pixels live only here             |
 | C9-11 map stage (Konva)                   | `src/board/stage/`                         | done: layers via `*.layer.tsx`, tools via `*.tool.tsx`         |
 | C9-15 tokens                              | `src/board/tokens/`                        | tool via `tokens.tool.tsx`; reads and writes `boardSlice`      |
-| C9-16 drawing + undo                      | `src/board/drawing/`, `src/board/history/` | tool via `drawing.tool.tsx`; undo state in its own slice file  |
+| C9-16 drawing + undo                      | `src/board/drawing/`, `src/board/history/` | done: tools, layers, selection, style bar; see its `README.md` |
 | C9-17 save/load/export                    | `src/board/persistence/`                   | `validateBoardDoc` on load; `boardSlice.replaceBoard`          |
 | C9-18 playback                            | `src/playback/`                            | `TimelineStrip/` and `playbackSlice`                           |
 | C9-13 feedback logic                      | `src/feedback/`                            | pure functions, no React; no imports from `shell/` or `store/` |
