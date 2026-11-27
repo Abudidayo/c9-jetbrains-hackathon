@@ -23,7 +23,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 BLOCKED_SUFFIXES = {".zst", ".jsonl", ".parquet", ".sqlite", ".sqlite3", ".db", ".duckdb", ".wal", ".arrow",
-                    ".feather", ".pkl", ".npz", ".npy"}
+                    ".feather", ".pkl", ".npz", ".npy", ".vrf"}
 BLOCKED_PREFIXES = ("stl-hackathon-2026-grid-starter/", "frontend/public/data/", "public-build/")
 ALLOWED_IN_DATA = {"data/README.md"}
 MAX_BYTES = 512 * 1024

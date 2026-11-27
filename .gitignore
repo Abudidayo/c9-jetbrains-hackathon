@@ -40,6 +40,9 @@ coverage/
 playwright-report/
 test-results/
 
+# --- VALORANT replay files: a person's own recordings never enter the repo (docs/research/vrf-import-spike-2026-11.md) ---
+*.vrf
+
 # --- Credentials and local config ---
 .env
 .env.*
