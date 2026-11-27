@@ -104,6 +104,7 @@ src/
   board/tokens/              agent and ability tokens: layer, palette, placing, rotating walls (C9-15)
   board/persistence/         autosave, boards menu, file and PNG export, import, migrations (C9-17); see its README
   notes/                     NotesPanel placeholder (C9-20)
+  feedback/                  per-match observations, pure functions (C9-13); see its README
   feedback/panel/            FeedbackPanel placeholder (C9-21)
   playback/                  round playback (C9-18): engine, clock, map layer, timeline strip; see its README
   ui/                        small shared components (EmptyState)
