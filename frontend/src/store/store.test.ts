@@ -38,8 +38,7 @@ describe("matchSlice", () => {
 
 describe("boardSlice", () => {
   it("replaces the document", () => {
-    const { synthetic: _synthetic, ...doc } = boardSample;
-    useAppStore.getState().replaceBoard(doc as unknown as BoardDoc);
+    useAppStore.getState().replaceBoard(boardSample as unknown as BoardDoc);
     expect(useAppStore.getState().board?.id).toBe("board-sample-001");
     useAppStore.getState().replaceBoard(null);
     expect(useAppStore.getState().board).toBeNull();

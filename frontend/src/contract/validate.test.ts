@@ -6,10 +6,8 @@ import { validateBoardDoc, validateMatchTimeline } from "./validate";
 // The fixtures are plain JSON; clone so a test can break its copy.
 const clone = <T>(value: T): T => structuredClone(value);
 
-/** The fixture marker `synthetic` is required by fixtures/synthetic/README.md but is not part of BoardDoc. */
 function boardDoc(): Record<string, unknown> {
-  const { synthetic: _synthetic, ...doc } = clone(boardSample) as Record<string, unknown>;
-  return doc;
+  return clone(boardSample);
 }
 
 describe("validateMatchTimeline", () => {
@@ -67,7 +65,7 @@ describe("validateMatchTimeline", () => {
 });
 
 describe("validateBoardDoc", () => {
-  it("accepts the synthetic sample without its fixture marker", () => {
+  it("accepts the synthetic sample", () => {
     expect(validateBoardDoc(boardDoc())).toMatchObject({ ok: true });
   });
 

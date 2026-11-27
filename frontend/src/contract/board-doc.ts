@@ -21,6 +21,10 @@ export type Pin = {
  */
 export interface BoardDoc {
   schema_version: "0.1.0";
+  /**
+   * Optional. true only in hand-made fixtures; boards saved by the app leave it out.
+   */
+  synthetic?: boolean;
   id: string;
   name: string;
   map: {

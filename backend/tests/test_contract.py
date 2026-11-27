@@ -40,9 +40,7 @@ def match() -> dict:
 
 @pytest.fixture(scope="module")
 def board() -> dict:
-    doc = load(FIXTURES / "board-doc.sample.json")
-    doc.pop("synthetic")  # the fixture marker required by fixtures/synthetic/README.md; not part of BoardDoc
-    return doc
+    return load(FIXTURES / "board-doc.sample.json")
 
 
 def resolve(doc: dict, pointer: str):
