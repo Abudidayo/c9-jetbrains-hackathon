@@ -17,6 +17,8 @@ export function WorldLayer({ definition }: { definition: BoardLayerDefinition })
   useLayoutEffect(() => {
     const layer = ref.current;
     if (!layer) return;
+    // Name the canvas element after its layer, so tools and browser tests find a layer without counting canvases.
+    layer.getNativeCanvasElement().dataset.boardLayer = definition.id;
     const apply = (view: ViewState) => {
       layer.setAttrs(worldAttrs(view));
       layer.batchDraw();
@@ -25,7 +27,7 @@ export function WorldLayer({ definition }: { definition: BoardLayerDefinition })
     return useAppStore.subscribe((state, previous) => {
       if (state.view !== previous.view) apply(state.view);
     });
-  }, []);
+  }, [definition.id]);
 
   const { Component } = definition;
   return (

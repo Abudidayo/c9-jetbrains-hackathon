@@ -2,9 +2,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { MAP_IMAGE_HOST, fakeMapImages, watchExternalHosts } from "./fakeMapImage";
 
-// Tokens live on the third canvas of the stage (map, callouts, tokens), a transparent layer: a pixel with alpha > 0 is
-// part of a token or an ability area.
-const TOKENS_CANVAS = 2;
+// Tokens live on their own transparent canvas of the stage: a pixel with alpha > 0 is part of a token or an ability area.
 const stage = (page: Page) => page.getByTestId("board-stage");
 const count = (page: Page) => page.getByTestId("token-count");
 /** Where to save screenshots for a visual review, or undefined (the normal case: no files written). */
@@ -35,10 +33,10 @@ async function pointFromCentre(page: Page, dx: number, dy: number) {
 /** How many pixels of the tokens canvas, within `radius` CSS px of a point of the stage, are not transparent. */
 async function painted(page: Page, x: number, y: number, radius = 22): Promise<number> {
   return page.evaluate(
-    ([cx, cy, r, index]) => {
-      const canvas = document.querySelectorAll<HTMLCanvasElement>("[data-testid=board-stage] canvas")[
-        index!
-      ]!;
+    ([cx, cy, r]) => {
+      const canvas = document.querySelector<HTMLCanvasElement>(
+        "[data-testid=board-stage] canvas[data-board-layer=tokens]",
+      )!;
       const ratio = canvas.width / canvas.getBoundingClientRect().width;
       const size = Math.round(r! * 2 * ratio);
       const data = canvas
@@ -48,7 +46,7 @@ async function painted(page: Page, x: number, y: number, radius = 22): Promise<n
       for (let i = 3; i < data.length; i += 4) if (data[i]! > 0) n++;
       return n;
     },
-    [x, y, radius, TOKENS_CANVAS],
+    [x, y, radius],
   );
 }
 

@@ -43,7 +43,13 @@ export function useBoardBootstrap(): void {
     const { id, name } = match.match.map;
     const map = (id ? getMapById(id) : undefined) ?? getMapByName(name);
     const { board: current, setBoardMap } = useAppStore.getState();
-    if (!map || !current || current.items.length > 0 || current.map.id === map.id) return;
+    if (!map || !current || current.map.id === map.id) return;
+    // Only a board nobody has touched follows the match: one with items, a name or any edit keeps its own map.
+    const untouched =
+      current.items.length === 0 &&
+      current.name === "Untitled board" &&
+      current.created_at === current.updated_at;
+    if (!untouched) return;
     setBoardMap(map);
   }, [match]);
 }

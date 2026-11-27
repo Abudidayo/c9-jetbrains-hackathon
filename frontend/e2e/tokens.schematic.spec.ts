@@ -19,7 +19,9 @@ test("tokens place as lettered discs and make no external request at all", async
     .poll(() =>
       page.evaluate(
         ([x, y]) => {
-          const canvas = document.querySelectorAll<HTMLCanvasElement>("[data-testid=board-stage] canvas")[2]!;
+          const canvas = document.querySelector<HTMLCanvasElement>(
+            "[data-testid=board-stage] canvas[data-board-layer=tokens]",
+          )!;
           const ratio = canvas.width / canvas.getBoundingClientRect().width;
           const data = canvas
             .getContext("2d")!

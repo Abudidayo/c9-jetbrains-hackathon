@@ -23,12 +23,14 @@ async function open(page: Page) {
 }
 
 /**
- * Pixels of the playback layer's canvas (the third: map, callouts, playback) close to a colour: how many, and where
+ * Pixels of the playback layer's canvas close to a colour: how many, and where
  * their centre is, in CSS pixels of the stage.
  */
 async function dotsOf(page: Page, rgb: readonly number[]) {
   return page.evaluate((target) => {
-    const canvas = document.querySelectorAll<HTMLCanvasElement>("[data-testid=board-stage] canvas")[2]!;
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      "[data-testid=board-stage] canvas[data-board-layer=playback]",
+    )!;
     const ratio = canvas.width / canvas.getBoundingClientRect().width;
     const { data, width, height } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
     let count = 0;

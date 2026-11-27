@@ -26,7 +26,9 @@ test("plays a round with no Riot art and no external request", async ({ page, ba
     .toBeGreaterThan(10);
 
   const painted = await page.evaluate(() => {
-    const canvas = document.querySelectorAll<HTMLCanvasElement>("[data-testid=board-stage] canvas")[2]!;
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      "[data-testid=board-stage] canvas[data-board-layer=playback]",
+    )!;
     const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
     let opaque = 0;
     for (let i = 3; i < data.length; i += 4) if (data[i]! > 0) opaque++;

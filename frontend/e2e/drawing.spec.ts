@@ -258,6 +258,10 @@ test.describe("drawing tools", () => {
     await expect(summary(page)).toHaveAttribute("data-notes", "1");
     await expect(summary(page)).toHaveAttribute("data-undo-steps", "2");
 
+    // The relabelled note is hit-testable once the canvas has redrawn, a frame after the commit.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
     await page.mouse.dblclick(x - 120 + 20, y - 60 + 12);
     await expect(editor).toBeFocused();
     await expect(editor).toHaveValue("Edited");
