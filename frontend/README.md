@@ -61,6 +61,7 @@ src/
     hooks/useElementSize.ts  ResizeObserver size hook
   board/stage/               BoardStage placeholder (C9-11)
   notes/                     NotesPanel placeholder (C9-20)
+  feedback/                  per-match observations, pure functions (C9-13); see its README
   feedback/panel/            FeedbackPanel placeholder (C9-21)
   playback/TimelineStrip/    bottom strip placeholder (C9-18)
   ui/                        small shared components (EmptyState)
