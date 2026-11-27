@@ -41,6 +41,12 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
+    // Registry modules (`*.tool.tsx`, `*.layer.tsx`) default-export a definition object and keep its components in
+    // the same file; they are never hot-reload boundaries.
+    files: ["src/**/*.tool.tsx", "src/**/*.layer.tsx"],
+    rules: { "react-refresh/only-export-components": "off" },
+  },
+  {
     files: ["vite.config.ts", "playwright.config.ts", "scripts/**/*.ts", "e2e/**/*.ts", "eslint.config.js"],
     languageOptions: { globals: globals.node },
   },

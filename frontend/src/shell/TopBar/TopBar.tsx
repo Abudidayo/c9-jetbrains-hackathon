@@ -1,4 +1,6 @@
+import { MapPicker } from "./MapPicker";
 import { MatchSummary } from "./MatchSummary";
+import { SideSwitch } from "./SideSwitch";
 import styles from "./TopBar.module.css";
 
 export function TopBar() {
@@ -20,6 +22,10 @@ export function TopBar() {
       </div>
       <div className={styles.divider} aria-hidden="true" />
       <MatchSummary />
+      <div className={styles.controls}>
+        <MapPicker />
+        <SideSwitch />
+      </div>
     </header>
   );
 }

@@ -1,17 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { MAP_IMAGE_HOST, fakeMapImages, watchExternalHosts } from "./fakeMapImage";
 
 test("loads the synthetic sample match into the shell", async ({ page, baseURL }) => {
   const consoleErrors: string[] = [];
-  const foreignRequests: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   page.on("pageerror", (error) => consoleErrors.push(error.message));
-  page.on("request", (request) => {
-    if (!request.url().startsWith(baseURL ?? "") && !request.url().startsWith("data:")) {
-      foreignRequests.push(request.url());
-    }
-  });
+  const externalHosts = watchExternalHosts(page, baseURL);
+  const { requested } = await fakeMapImages(page);
 
   await page.goto("/");
 
@@ -23,6 +20,7 @@ test("loads the synthetic sample match into the shell", async ({ page, baseURL }
 
   await expect(page.getByRole("navigation", { name: "Tools" })).toBeVisible();
   await expect(page.getByRole("main", { name: "Board" })).toBeVisible();
+  await expect(page.getByTestId("board-stage")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("region", { name: "Timeline" })).toBeVisible();
   await expect(page.getByRole("contentinfo")).toHaveText(
@@ -32,6 +30,9 @@ test("loads the synthetic sample match into the shell", async ({ page, baseURL }
   await page.getByRole("tab", { name: "Feedback" }).click();
   await expect(page.getByRole("tabpanel", { name: "Feedback" })).toBeVisible();
 
+  // The map art arrives, and its host is the only external one the app talks to.
+  await expect(page.getByTestId("map-loading")).toHaveCount(0);
+  expect(requested.length).toBeGreaterThan(0);
+  expect(new Set(externalHosts)).toEqual(new Set([MAP_IMAGE_HOST]));
   expect(consoleErrors).toEqual([]);
-  expect(foreignRequests).toEqual([]);
 });

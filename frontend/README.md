@@ -18,16 +18,16 @@ npm run build        # typecheck, then production build into dist/
 npm run preview      # serve dist/
 ```
 
-| Script                | What it does                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `npm run lint`        | ESLint (flat config, typescript-eslint, react-hooks)                                        |
-| `npm run format`      | Prettier, write (`format:check` only checks)                                                |
-| `npm run typecheck`   | `tsc --noEmit` for the app and for the node-side configs and scripts                        |
-| `npm test`            | Vitest + Testing Library unit tests (`test:watch` to watch)                                 |
-| `npm run test:e2e`    | Playwright smoke test against the production build (`npx playwright install chromium` once) |
-| `npm run gen:types`   | Regenerate `src/contract/*.ts` from `../contract/*.schema.json`                             |
-| `npm run check:types` | Fail if the generated files are stale (CI runs it; `npm test` covers it too)                |
-| `npm run gen:maps`    | Refresh the map and agent metadata snapshot from valorant-api.com (see "Maps")              |
+| Script                | What it does                                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`        | ESLint (flat config, typescript-eslint, react-hooks)                                                                               |
+| `npm run format`      | Prettier, write (`format:check` only checks)                                                                                       |
+| `npm run typecheck`   | `tsc --noEmit` for the app and for the node-side configs and scripts                                                               |
+| `npm test`            | Vitest + Testing Library unit tests (`test:watch` to watch)                                                                        |
+| `npm run test:e2e`    | Playwright against production builds, one with map art and one with `VITE_MAP_IMAGES=off` (`npx playwright install chromium` once) |
+| `npm run gen:types`   | Regenerate `src/contract/*.ts` from `../contract/*.schema.json`                                                                    |
+| `npm run check:types` | Fail if the generated files are stale (CI runs it; `npm test` covers it too)                                                       |
+| `npm run gen:maps`    | Refresh the map and agent metadata snapshot from valorant-api.com (see "Maps")                                                     |
 
 ## Data and the contract
 
@@ -100,7 +100,7 @@ src/
     RightPanel/              tabs Notes and Feedback
     Footer/                  Riot legal notice
     hooks/useElementSize.ts  ResizeObserver size hook
-  board/stage/               BoardStage placeholder (C9-11)
+  board/stage/               the map stage: pan, zoom, layers, pointer tools, export (C9-11); see its README
   notes/                     NotesPanel placeholder (C9-20)
   feedback/panel/            FeedbackPanel placeholder (C9-21)
   playback/TimelineStrip/    bottom strip placeholder (C9-18)
@@ -119,7 +119,7 @@ and rarely touch shared files.
 | Ticket                                    | Code goes in                               | Replaces / plugs into                                          |
 | ----------------------------------------- | ------------------------------------------ | -------------------------------------------------------------- |
 | C9-8 map assets and coordinate conversion | `src/maps/`                                | new; game coordinates to map pixels live only here             |
-| C9-11 map stage (Konva)                   | `src/board/stage/`                         | `BoardStage.tsx`; keep the `width`, `height` props             |
+| C9-11 map stage (Konva)                   | `src/board/stage/`                         | done: layers via `*.layer.tsx`, tools via `*.tool.tsx`         |
 | C9-15 tokens                              | `src/board/tokens/`                        | tool via `tokens.tool.tsx`; reads and writes `boardSlice`      |
 | C9-16 drawing + undo                      | `src/board/drawing/`, `src/board/history/` | tool via `drawing.tool.tsx`; undo state in its own slice file  |
 | C9-17 save/load/export                    | `src/board/persistence/`                   | `validateBoardDoc` on load; `boardSlice.replaceBoard`          |
@@ -132,10 +132,18 @@ and rarely touch shared files.
 ### Seams
 
 - **Tools** self-register: add `src/<your folder>/<name>.tool.tsx` with a default export
-  `{ id, label, icon, order? }` (`ToolDefinition` in `src/shell/ToolRail/toolRegistry.ts`). The rail shows it and
-  `toolSlice.activeToolId` tracks the selection. Nobody edits the rail.
+  `{ id, label, icon, order?, shortcut? }` (`ToolDefinition` in `src/shell/ToolRail/toolRegistry.ts`). The rail shows it
+  and `toolSlice.activeToolId` tracks the selection (default: the Select / pan tool). A tool that works on the map adds
+  `onPointerDown/Move/Up/Cancel`, `cursor` and `allowsPan`; the stage forwards pointer events with game coordinates to
+  the active tool only. Nobody edits the rail.
+- **Layers** self-register the same way: `src/<your folder>/<name>.layer.tsx` default-exports
+  `{ id, order, Component }` and is drawn on the map in its own Konva layer, carrying pan, zoom and rotation. Use the
+  `useBoardGeometry()` / `useBoardView()` hooks to place things, `LAYER_ORDER` for your slot, and
+  `exportViewAsDataUrl()` to export. Full reference and examples: `src/board/stage/README.md`.
 - **State**: add fields and actions to your slice file. A new slice is a new file plus one line in `store/index.ts`.
   Read with selectors (`useAppStore((s) => s.round)`), never the whole store.
+- **View**: pan, zoom and rotation live in `viewSlice` (`state.view`) and are applied to the Konva layers directly;
+  `showCallouts` and `showDebug` sit beside it. The store always holds a current BoardDoc (`boardSlice`).
 - **Board size**: `BoardArea` measures the centre region and renders `<BoardStage width height />` once the size is
   known. The stage never reads layout from anywhere else.
 - **Game coordinates** stay in the store and the documents; only `src/maps/` converts them to pixels.

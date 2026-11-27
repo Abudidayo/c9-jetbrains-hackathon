@@ -17,9 +17,16 @@ beforeEach(() => {
 });
 
 describe("ToolRail", () => {
-  it("has an empty state while no tool is registered", () => {
-    expect(registeredTools).toEqual([]);
+  it("registers the default Select / pan tool and starts with it active", () => {
+    expect(registeredTools.map((t) => t.id)).toContain("select");
+    expect(useAppStore.getState().activeToolId).toBe("select");
     render(<ToolRail />);
+    expect(screen.getByRole("button", { name: "Select / pan" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Select / pan" })).toHaveAttribute("title", "Select / pan (V)");
+  });
+
+  it("has an empty state while no tool is given", () => {
+    render(<ToolRail tools={[]} />);
     expect(screen.getByRole("navigation", { name: "Tools" })).toHaveTextContent("No tools yet");
   });
 
@@ -32,7 +39,7 @@ describe("ToolRail", () => {
     expect(useAppStore.getState().activeToolId).toBe("arrow");
     expect(arrow).toHaveAttribute("aria-pressed", "true");
     await user.click(arrow);
-    expect(useAppStore.getState().activeToolId).toBeNull();
+    expect(useAppStore.getState().activeToolId).toBe("select");
   });
 
   it("orders tools by `order`, then id", () => {

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { useAppStore } from "@/store";
@@ -25,7 +25,7 @@ beforeEach(() => {
 describe("App", () => {
   it("loads the synthetic sample and shows proof in the shell", async () => {
     render(<App />);
-    expect(await screen.findByText("Ascent")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("match-map")).toHaveTextContent("Ascent"));
     expect(screen.getByTestId("match-teams")).toHaveTextContent("Team Alpha");
     expect(screen.getByTestId("match-teams")).toHaveTextContent("Team Beta");
     expect(screen.getByTestId("match-rounds")).toHaveTextContent("3 rounds");
@@ -36,7 +36,8 @@ describe("App", () => {
 
   it("gives the board stage the measured size of the board area", async () => {
     render(<App />);
-    expect(await screen.findByTestId("board-size")).toHaveTextContent("900 x 500 px");
+    expect(await screen.findByTestId("board-stage")).toBeInTheDocument();
+    expect(useAppStore.getState().view.viewport).toEqual({ width: 900, height: 500 });
   });
 
   it("lays out every region", () => {
