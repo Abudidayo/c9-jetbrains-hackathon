@@ -40,13 +40,12 @@ describe("BoardStage", () => {
     expect(konvaLayers.map((l) => String(l.getAttr(BOARD_LAYER_ATTR)))).toEqual(["map", "tokens", "notes"]);
   });
 
-  it("draws the real registry (map, callouts) by default", () => {
+  it("draws the real registry by default: the map and the callouts come first, other tickets' layers follow", () => {
     render(<BoardStage width={900} height={500} />);
-    expect(
-      getStageForExport()!
-        .getLayers()
-        .map((l) => String(l.getAttr(BOARD_LAYER_ATTR))),
-    ).toEqual(["map", "callouts"]);
+    const ids = getStageForExport()!
+      .getLayers()
+      .map((l) => String(l.getAttr(BOARD_LAYER_ATTR)));
+    expect(ids.slice(0, 2)).toEqual(["map", "callouts"]);
   });
 
   it("carries the view on every layer and follows store updates without re-rendering React", () => {

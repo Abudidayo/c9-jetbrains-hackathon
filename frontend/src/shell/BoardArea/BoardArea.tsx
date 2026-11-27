@@ -1,4 +1,5 @@
 import { BoardStage } from "@/board/stage/BoardStage";
+import { TokenPalette } from "@/board/tokens/TokenPalette";
 import { useElementSize } from "@/shell/hooks/useElementSize";
 import styles from "./BoardArea.module.css";
 
@@ -13,6 +14,7 @@ export function BoardArea() {
       <div className={styles.stage}>
         {width > 0 && height > 0 ? <BoardStage width={width} height={height} /> : null}
       </div>
+      <TokenPalette />
     </main>
   );
 }

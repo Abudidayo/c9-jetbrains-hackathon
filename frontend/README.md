@@ -101,6 +101,7 @@ src/
     Footer/                  Riot legal notice
     hooks/useElementSize.ts  ResizeObserver size hook
   board/stage/               the map stage: pan, zoom, layers, pointer tools, export (C9-11); see its README
+  board/tokens/              agent and ability tokens: layer, palette, placing, rotating walls (C9-15)
   notes/                     NotesPanel placeholder (C9-20)
   feedback/panel/            FeedbackPanel placeholder (C9-21)
   playback/TimelineStrip/    bottom strip placeholder (C9-18)
@@ -120,7 +121,7 @@ and rarely touch shared files.
 | ----------------------------------------- | ------------------------------------------ | -------------------------------------------------------------- |
 | C9-8 map assets and coordinate conversion | `src/maps/`                                | new; game coordinates to map pixels live only here             |
 | C9-11 map stage (Konva)                   | `src/board/stage/`                         | done: layers via `*.layer.tsx`, tools via `*.tool.tsx`         |
-| C9-15 tokens                              | `src/board/tokens/`                        | tool via `tokens.tool.tsx`; reads and writes `boardSlice`      |
+| C9-15 tokens                              | `src/board/tokens/`                        | done: layer, tool (T) and palette; edits via `boardEditSlice`  |
 | C9-16 drawing + undo                      | `src/board/drawing/`, `src/board/history/` | tool via `drawing.tool.tsx`; undo state in its own slice file  |
 | C9-17 save/load/export                    | `src/board/persistence/`                   | `validateBoardDoc` on load; `boardSlice.replaceBoard`          |
 | C9-18 playback                            | `src/playback/`                            | `TimelineStrip/` and `playbackSlice`                           |

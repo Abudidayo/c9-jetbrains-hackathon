@@ -1,0 +1,311 @@
+/* Docks at the left of the board, over the map. It stays clear of the schematic notice (top left) and of the callouts
+   toggle (bottom left), and scrolls inside itself. */
+.palette {
+  position: absolute;
+  z-index: 3;
+  top: 52px;
+  bottom: 60px;
+  left: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  width: 268px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: rgb(17 21 28 / 94%);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 45%);
+  color: var(--color-text);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.count {
+  flex: 1;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sideSwitch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}
+
+.sideOption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sideOption[aria-checked="true"] {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-3);
+  color: var(--color-text);
+}
+
+.search {
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.search::placeholder {
+  color: var(--color-text-faint);
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.sectionTitle {
+  margin: var(--space-3) 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.scroll > :first-child .sectionTitle,
+.scroll > section:first-child > .sectionTitle {
+  margin-top: var(--space-1);
+}
+
+.muted {
+  color: var(--color-text-faint);
+  font-weight: 500;
+}
+
+.abilities {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.abilityList,
+.agentGrid {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.abilityList {
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+
+.agentGrid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+.ability,
+.agent {
+  display: flex;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: grab;
+  text-align: left;
+}
+
+.ability {
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px;
+}
+
+.agent {
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 2px 4px;
+}
+
+.ability:hover,
+.agent:hover {
+  background: var(--color-surface-3);
+}
+
+.agent[data-chosen="true"] {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-2);
+}
+
+.ability[aria-pressed="true"],
+.agent[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
+  background: var(--color-accent-soft);
+}
+
+.ability:focus-visible,
+.agent:focus-visible,
+.search:focus-visible,
+.sideOption:focus-visible,
+.close:focus-visible,
+.footerButton:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.agentName {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.abilityText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.abilityName {
+  overflow: hidden;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.abilitySlot {
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.face,
+.faceImage {
+  flex: none;
+  border-radius: 50%;
+}
+
+.face {
+  display: grid;
+  place-items: center;
+  color: #f4f6fa;
+  font-weight: 700;
+}
+
+.faceImage {
+  background: var(--color-surface-3);
+  object-fit: cover;
+}
+
+.hint,
+.empty {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+}
+
+.armedText {
+  flex: 1 1 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.armedText strong {
+  color: var(--color-text);
+}
+
+.armedText kbd {
+  padding: 0 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.footerButton {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
