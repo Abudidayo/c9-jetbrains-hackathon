@@ -45,6 +45,14 @@ cleared. Treat the ruling's exact scope as controlling; do not generalise it.
 
 - [ ] Re-read the current licence and Official Rules.
 - [ ] Ask the organisers whether per-round excerpts may appear in the public demo; file the answer here with a link.
+- [ ] Ask the organisers whether a submission may read VALORANT replay files (`.vrf`) with a community parser (D-021).
+      Owner: Abudi, by 12-06. Draft:
+
+      > Our VALORANT entry lets a player load their own replay file (.vrf, from the in-game replay system) to watch
+      > the match on a 2D map and annotate it. Riot has not published the format, so we would read it with an
+      > open-source community parser (vrfkit, Apache-2.0). The file is parsed on the player's own machine and is not
+      > uploaded or redistributed. Is that acceptable for a submission, given Riot's terms on reverse engineering? If
+      > not, we will limit match playback to the GRID data provided for the hackathon.
       Owner: Abudi. Send in Sprint 1 (by 12-06); until answered, the public build is aggregate-only.
 - [ ] Confirm the aggregate export conditions and any minimum cell size beyond ">= 2 casts".
 - [ ] Confirm map image permissions (Riot assets) and record the source of each asset.

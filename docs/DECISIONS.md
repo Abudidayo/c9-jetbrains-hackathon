@@ -148,8 +148,8 @@ rounds, as what an opponent would see)? Only targeted validation, no new researc
 ## D-017 Public hosting - Proposed
 
 Static hosting only. CI has no GRID data, so the public payload cannot be built there: it is built on a developer's
-machine, validated (D-015) and uploaded with the host's CLI. The payload is never committed. Host candidates: GitHub
-Pages or Vercel; choose by 12-13. The deployed demo must stay reachable, free and without login until judging ends
+machine, validated (D-015) and uploaded with the host's CLI. The payload is never committed. Host: Vercel
+(chosen by Abudi, 2026-11-27). The deployed demo must stay reachable, free and without login until judging ends
 (`SUBMISSION.md`), and is taken down or stripped of GRID-derived aggregates when the Hackathon Period ends unless the
 organisers say otherwise (`DATA_LICENSING.md`).
 
@@ -184,3 +184,41 @@ The research repo is the methodological reference (PRD 15) and currently exists 
 history. Proposal: `git init` it locally with a commit of code, tests, experiments and written reports, keeping
 `data/` and every GRID-derived file ignored (the aggregate metrics committed there in research practice stay local,
 as in D-003), and keep one off-machine backup of the same file set. No remote that would redistribute derivatives.
+
+## D-021 Foundation layer: map board, match playback and replay import - Proposed
+
+Proposed by Abudi on 2026-11-27; needs Jessica's agreement. Tracked as the "Foundation" project in Linear.
+
+The base of the web app is a map board, on which the motif explorer, the counter-prep cards and the report are built
+later. It delivers:
+
+- a 2D map editor in the browser: pan, zoom, agent and utility tokens, drawings, notes, save and export;
+- playback of one match on that map, with a round picker and a time scrubber;
+- import of a match into playback, first from a player's own `.vrf` replay file;
+- per-match feedback as plain "k of n rounds" sentences.
+
+Rules that come with it:
+
+- **One frontend.** This board is the single frontend (`frontend/`). The motif explorer's map view (PRD 6.2) is this
+  board, not a second one.
+- **One match format.** Every source becomes a MatchTimeline (`API_CONTRACT.md`, `contract/`). A GRID series converted
+  to it is GRID-derived and stays in local mode (DATA_LICENSING). The hosted site ships the synthetic sample only.
+- **Played matches, not live help.** "Importing a game" means a finished match. Real-time assistance during a match
+  stays out of scope (PRD 7).
+- **Per-match feedback is descriptive.** One match cannot support an evidence class, so the engine classes and coach
+  labels (D-008) never appear on it, and no observation is worded as team-specific, validated or causal. The Phase 4
+  engine and its methodology are unchanged.
+- **Cast positions only.** The format has a caster position and no landing position (PRD 12).
+- **Replay files stay with their owner.** A `.vrf` is never committed and, if parsing runs in the browser, never
+  leaves the machine. `*.vrf` is git-ignored.
+- **Reused code** is MIT or Apache-2.0 only, listed in `THIRD_PARTY_NOTICES.md`. AGPL, GPL and unlicensed projects are
+  read for ideas, never copied.
+- **Stack:** Vite, React, TypeScript, react-konva. This settles the frontend part of D-006 if accepted.
+
+Open risk: the `.vrf` format is not documented by Riot; community parsers reverse-engineered it, and Riot's Terms of
+Service forbid reverse engineering. The question to the organisers is in `DATA_LICENSING.md`. Until it is answered,
+replay import is built but is not the headline of the submission, and the board, the synthetic sample and the GRID
+path do not depend on it.
+
+Effect on the PRD: adds a product area under 6.2 and a P0 item "map board and match playback". It removes nothing.
+The PRD is updated when this entry is accepted.

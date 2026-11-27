@@ -51,10 +51,17 @@ own scope shrinks by the same amount; do not start parallel feature work on an u
 | 6 | **Map assets and coordinate transform** (D-014) | 12-01 | map-first view |
 | 7 | **Scope changes to P0** (D-011, D-013) | 12-01 | Sprint 2 size |
 | 8 | **Cloud9 use case** (D-016) | 12-06 | demo narrative, Sprint 3 |
-| 9 | **Public hosting** (D-017) | 12-13 | public build |
+| 9 | ~~Public hosting (D-017)~~ decided 2026-11-27: Vercel | done | public build |
 | 10 | **When the repo goes public** (D-004) | 01-05 | submission |
 
 Proposed entries D-010 to D-020 in `DECISIONS.md` hold a concrete suggestion for each; none is agreed.
+
+## Foundation layer (D-021, proposed 2026-11-27)
+
+The map board, match playback, replay import and per-match feedback are tracked ticket by ticket in the Linear project
+"Foundation" (C9-6 to C9-21), in five waves; this file does not repeat them. Hosting is Vercel (D-017). The Sprint 1
+slice below is built on this board once its map stage exists (C9-11). Capacity for it is not yet in the table at the
+end of this plan.
 
 ## Dependencies for the Sprint 1 vertical slice (PB-1: 100 Thieves GC, Icebox)
 

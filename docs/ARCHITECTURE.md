@@ -28,7 +28,8 @@ Local frontend               Static public frontend (same code, public data sche
 | Evidence layer + ranking | `backend/src/motif_scout/` (to create) | TBD | not started |
 | Local API | `backend/src/motif_scout/api/` (to create) | Jessica (PRD 14) | contract draft |
 | Public build + payload validator | `scripts/build_public_demo.py`, `scripts/validate_public_payload.py` | TBD | not started |
-| Frontend | `frontend/` | TBD | not scaffolded |
+| Frontend: map board, playback, import, feedback (D-021) | `frontend/` | TBD | in progress (Linear project "Foundation") |
+| Shared formats: MatchTimeline, BoardDoc | `contract/`, `fixtures/synthetic/` | TBD | proposed, `API_CONTRACT.md` |
 | Domain validation, map requirements, counter-prep workflow | docs, review sessions | Abudi | ongoing |
 
 "TBD" rows wait for the ownership decision in `DEVELOPMENT_PLAN.md`.
