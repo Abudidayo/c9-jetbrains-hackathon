@@ -38,8 +38,7 @@ test("the stage renders the map image on a canvas that can be exported", async (
   const { box } = await centreOf(page);
   const canvases = await stage(page).locator("canvas").count();
   expect(canvases).toBeGreaterThanOrEqual(2); // one per layer: map, callouts
-  const [r, g, b, a] = await pixelAt(page, box.width / 2, box.height / 2);
-  expect([r, g, b, a]).toEqual([...FAKE_MAP_RGB, 255]);
+  await expect.poll(() => pixelAt(page, box.width / 2, box.height / 2)).toEqual([...FAKE_MAP_RGB, 255]);
   // crossOrigin="anonymous" keeps the canvas clean, so exporting works.
   const exported = await page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>("[data-testid=board-stage] canvas")!;
@@ -99,10 +98,10 @@ test("dragging pans with the select tool, and the map cannot be lost", async ({ 
   await page.mouse.move(x - 600, y - 400, { steps: 6 });
   await page.mouse.up();
   // Dragging far to the top left leaves part of the map in view.
-  const stillThere = await pixelAt(page, 24, 24);
-  expect(stillThere).not.toEqual(before);
+  // The canvas redraws on the next animation frame, so poll instead of reading once.
+  await expect.poll(() => pixelAt(page, 24, 24)).not.toEqual(before);
   await page.getByRole("button", { name: "Reset view" }).click();
-  expect(await pixelAt(page, 20, 20)).toEqual(before);
+  await expect.poll(() => pixelAt(page, 20, 20)).toEqual(before);
 });
 
 test("the map picker switches map and turns the view to that map's attacker side", async ({ page }) => {
