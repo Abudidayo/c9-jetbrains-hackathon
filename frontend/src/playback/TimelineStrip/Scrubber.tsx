@@ -6,6 +6,7 @@ import { describeEvent, eventKindLabel } from "../engine/events";
 import type { RoundIndex } from "../engine/roundIndex";
 import type { RoundEvent } from "../engine/types";
 import { formatClock } from "./formatClock";
+import { scrubberMarkerSlots } from "./scrubberSlots";
 import styles from "./TimelineStrip.module.css";
 
 interface Hover {
@@ -149,6 +150,11 @@ export function Scrubber({ match, round }: { match: MatchTimeline; round: RoundI
           onHover={setHover}
           onJump={(event) => seek(roundIndex, event.tMs)}
         />
+      </div>
+      <div className={styles.markers}>
+        {scrubberMarkerSlots.map(({ id, Component }) => (
+          <Component key={id} match={match} round={round} />
+        ))}
       </div>
       <div className={styles.rail} ref={track}>
         <div className={styles.fill} />

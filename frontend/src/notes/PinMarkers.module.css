@@ -1,0 +1,53 @@
+/* A small pin under the scrubber rail: a round head with a point, in the accent colour with a dark rim. */
+.marker {
+  position: absolute;
+  top: 1px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-warning);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.marker::before {
+  content: "";
+  position: absolute;
+  inset: 1px 1px 0;
+  border-radius: 50% 50% 50% 0;
+  background: currentcolor;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
+  transform: rotate(-45deg) scale(0.82);
+}
+
+.marker:hover,
+.marker:focus-visible {
+  z-index: 2;
+  color: #ffe58a;
+  outline: none;
+}
+
+.marker:focus-visible::before {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 0 0 3px var(--color-focus);
+}
+
+.count {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  border-radius: 6px;
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 11px;
+  text-align: center;
+}

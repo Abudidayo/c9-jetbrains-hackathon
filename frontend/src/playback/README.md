@@ -24,6 +24,10 @@ Other actions: `step(deltaMs)`, `play()`, `pause()`, `togglePlay()`, `setSpeed(0
 `setAutoAdvance`, `setPlaybackToggle("showCasts" | "showKills" | "showSpike" | "showPlayerLabels" | "showTrails", on)`,
 `setTeamVisible(teamId, visible)`, `resetPlayback()`. Loading another match resets playback to round 1, t = 0, paused.
 
+Markers under the scrubber (pinned notes use it) register as `src/<folder>/<name>.scrubber.tsx`, a default export of
+`{ id, Component }` (`TimelineStrip/scrubberSlots.ts`); the component gets `{ match, round }` and places itself with
+`left: <percent of the round>`.
+
 ## Engine (`engine/`, no React)
 
 - `getMatchIndex(match)` / `getRoundIndex(match, i)`: per-round indexes, built once and memoised per match object:

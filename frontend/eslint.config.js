@@ -41,9 +41,9 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
-    // Registry modules (`*.tool.tsx`, `*.layer.tsx`) default-export a definition object and keep its components in
+    // Registry modules (`*.tool.tsx`, `*.layer.tsx`, `*.scrubber.tsx`) default-export a definition object and keep its components in
     // the same file; they are never hot-reload boundaries.
-    files: ["src/**/*.tool.tsx", "src/**/*.layer.tsx"],
+    files: ["src/**/*.tool.tsx", "src/**/*.layer.tsx", "src/**/*.scrubber.tsx"],
     rules: { "react-refresh/only-export-components": "off" },
   },
   {

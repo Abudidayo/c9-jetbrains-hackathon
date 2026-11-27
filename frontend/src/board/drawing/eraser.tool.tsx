@@ -1,5 +1,6 @@
 import type { Point } from "@/board/stage/viewMath";
 import type { ToolDefinition } from "@/shell/ToolRail/toolRegistry";
+import { getVisibleBoardItems } from "@/notes/visibility";
 import { useAppStore } from "@/store";
 import { listenForEscape } from "./escapeKey";
 import { EraserIcon } from "./icons";
@@ -23,7 +24,7 @@ function eraseBetween(from: Point, to: Point): void {
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const point = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
-    const hit = topItemAtScreenPoint(store().board?.items ?? [], point, space);
+    const hit = topItemAtScreenPoint(getVisibleBoardItems(store()), point, space);
     if (hit) store().removeBoardItems([hit.id]);
   }
 }

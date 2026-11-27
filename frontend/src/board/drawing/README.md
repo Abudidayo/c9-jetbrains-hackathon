@@ -60,7 +60,7 @@ The sizes are read from the store at draw time (`view.scale`), so zooming redraw
   Escape clears. Handled arrow keys do not pan the map.
 - **Notes**: the note tool (and a double click) opens `NoteEditor`, a textarea laid exactly over the label. Enter is a
   new line; Escape, Ctrl/Cmd + Enter or a press anywhere else commits. A new note is added only when committed with
-  text; an existing note emptied is deleted. Each is one undo step. `pin` is left `null` (pinning is C9-20).
+  text; an existing note emptied is deleted. Each is one undo step. A new note's `pin` is `null`; the "Pin new items" mode of `src/notes/` pins it afterwards.
 
 ## For the other tickets
 
@@ -69,8 +69,9 @@ The sizes are read from the store at draw time (`view.scale`), so zooming redraw
   is a disc of `TOKEN_RADIUS_PX` (14) around its point; change that constant if the art is much bigger. Draw your own
   selection ring from `selectedItemIds`.
 - **Export (C9-17)**: leave `drawing-selection` out with `exportViewAsDataUrl({ hideLayers: ["drawing-selection"] })`.
-- **Pinned notes (C9-20)**: `NoteLabel` takes the note; filter by pin in `notes.layer.tsx`. `board-doc` notes have no
-  size: the label size comes from `measureNote(text)` (`noteMetrics.ts`), the same function the editor, the hit area
-  and the outline use.
+- **Pinned notes (C9-20)**: the item layers draw `useVisibleBoardItems()` (`src/notes/visibility.ts`) and the marquee,
+  the eraser and select all hit-test `getVisibleBoardItems(state)`, so an item pinned to another moment is neither
+  drawn nor touchable. `board-doc` notes have no size: the label size comes from `measureNote(text)`
+  (`noteMetrics.ts`), the same function the editor, the hit area and the outline use.
 - Layer ids: `drawings`, `notes`, `drawing-selection`. The hidden `data-testid="board-summary"` element carries item
   counts, the selection size and the history depth as data attributes for end-to-end tests.

@@ -86,3 +86,24 @@ describe("the current board", () => {
     expect(useAppStore.getState().board).toBeNull();
   });
 });
+
+describe("setBoardMatchRef", () => {
+  it("names the match the pins refer to, adds no undo step, and leaves the board valid", () => {
+    const before = useAppStore.getState().board!;
+    useAppStore.getState().setBoardMatchRef({ match_id: "m-1", source_kind: "vrf" });
+    expect(useAppStore.getState().board?.match_ref).toEqual({ match_id: "m-1", source_kind: "vrf" });
+    expect(useAppStore.getState().board!.updated_at >= before.updated_at).toBe(true);
+    expect(useAppStore.getState().boardPast).toHaveLength(0);
+    expectValid();
+  });
+
+  it("does nothing for the same ref (no new board object), and can clear it", () => {
+    const set = useAppStore.getState().setBoardMatchRef;
+    set({ match_id: "m-1", source_kind: "grid" });
+    const named = useAppStore.getState().board;
+    set({ match_id: "m-1", source_kind: "grid" });
+    expect(useAppStore.getState().board).toBe(named);
+    set(null);
+    expect(useAppStore.getState().board?.match_ref).toBeNull();
+  });
+});

@@ -13,6 +13,11 @@ export interface BoardSlice {
   /** Point the board at another map. Items are in the old map's game coordinates: keep or clear them (default keep). */
   setBoardMap: (map: Pick<MapInfo, "id" | "name">, options?: { clearItems?: boolean }) => void;
   setBoardOrientation: (orientation: BoardOrientation) => void;
+  /**
+   * Name the match the board's pins refer to (null clears it). Board metadata, not an item edit: it adds no undo step.
+   * The ref is an id and a source kind only; a board never copies match data.
+   */
+  setBoardMatchRef: (ref: BoardDoc["match_ref"]) => void;
   clearBoardItems: () => void;
 }
 
@@ -77,6 +82,12 @@ export const createBoardSlice: StateCreator<AppState, [], [], BoardSlice> = (set
         ? state
         : { board: touched({ ...state.board, orientation }) },
     ),
+  setBoardMatchRef: (ref) =>
+    set((state) => {
+      const current = state.board?.match_ref ?? null;
+      const same = current?.match_id === ref?.match_id && current?.source_kind === ref?.source_kind;
+      return !state.board || same ? state : { board: touched({ ...state.board, match_ref: ref }) };
+    }),
   clearBoardItems: () =>
     set((state) =>
       !state.board || state.board.items.length === 0
