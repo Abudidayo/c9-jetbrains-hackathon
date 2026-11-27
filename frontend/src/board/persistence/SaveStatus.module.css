@@ -1,0 +1,63 @@
+.status {
+  display: grid;
+  min-width: 0;
+  /* Lines up with the name's text above (its padding and border). */
+  padding-left: 9px;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.label {
+  display: inline-flex;
+  min-width: 0;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 6px;
+  visibility: hidden;
+}
+
+.label[data-active="true"] {
+  visibility: visible;
+}
+
+.text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-text-faint);
+}
+
+.saved .dot {
+  background: var(--color-accent);
+}
+
+.saving .dot {
+  animation: pulse 900ms ease-in-out infinite alternate;
+}
+
+.notSaved {
+  color: var(--color-warning);
+}
+
+.notSaved .dot {
+  background: var(--color-warning);
+}
+
+@keyframes pulse {
+  from {
+    opacity: 0.3;
+  }
+
+  to {
+    opacity: 1;
+  }
+}

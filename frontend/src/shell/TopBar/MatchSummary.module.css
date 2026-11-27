@@ -2,7 +2,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
+  /* In a tight bar this gives way before the board menu does (it shrinks a little less than the menu's name field)
+     and clips instead of running under the controls beside it. */
+  flex-shrink: 0.4;
   min-width: 0;
+  overflow: hidden;
   font-size: var(--text-sm);
   white-space: nowrap;
 }
