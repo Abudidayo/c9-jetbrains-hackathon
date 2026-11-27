@@ -46,17 +46,8 @@ describe("boardSlice", () => {
 });
 
 describe("playbackSlice", () => {
-  it("starts at round 1, t = 0, paused, 1x", () => {
-    expect(useAppStore.getState()).toMatchObject({ round: 1, tMs: 0, playing: false, speed: 1 });
-  });
-
-  it("sets each field independently", () => {
-    const state = useAppStore.getState();
-    state.setRound(3);
-    state.setTMs(1500);
-    state.setPlaying(true);
-    state.setSpeed(2);
-    expect(useAppStore.getState()).toMatchObject({ round: 3, tMs: 1500, playing: true, speed: 2 });
+  it("starts at round index 0, t = 0, paused, 1x (more in src/playback/playbackSlice.test.ts)", () => {
+    expect(useAppStore.getState()).toMatchObject({ roundIndex: 0, tMs: 0, playing: false, speed: 1 });
   });
 });
 
