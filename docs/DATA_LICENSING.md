@@ -11,8 +11,8 @@ project during the Hackathon Period. This repository contains **code only**. Rea
    extracts, DuckDB files, caches, per-round or per-cast tables, and generated public payloads.
 2. The data repo lives **outside** this repo (`STL_DATA_DIR`, default `../stl-hackathon-2026-grid-starter`). Everything
    the engine writes goes to the git-ignored `data/` folder (`backend/src/stl_research/config.py`).
-3. **Aggregate metrics stay local too** until the public payload allowlist (below) exists. In the research repo they
-   were committed; here they are not, so nothing crosses the line by accident.
+3. **Aggregate metrics stay local too** until the public payload allowlist (D-015, proposed; not built yet)
+   exists. In the research repo they were committed; here they are not, so nothing crosses the line by accident.
 4. **No third-party AI processing of restricted data** beyond what licence s.4(c) allows: coding agents may process it
    on the developer's machine for this project, with training and retention opt-outs enabled. No embeddings, vector
    stores, cloud databases or hosted LLM features over GRID data.
@@ -45,9 +45,17 @@ cleared. Treat the ruling's exact scope as controlling; do not generalise it.
 
 - [ ] Re-read the current licence and Official Rules.
 - [ ] Ask the organisers whether per-round excerpts may appear in the public demo; file the answer here with a link.
+      Owner: Abudi. Send in Sprint 1 (by 12-06); until answered, the public build is aggregate-only.
 - [ ] Confirm the aggregate export conditions and any minimum cell size beyond ">= 2 casts".
 - [ ] Confirm map image permissions (Riot assets) and record the source of each asset.
 - [ ] Confirm post-hackathon handling of the hosted demo.
+
+## End of the Hackathon Period
+
+Licence s.6 ends the right to use the data. Unless the organisers say otherwise, on that date: take down or strip
+the hosted demo's GRID-derived aggregates (D-017), delete the local GRID clone, `data/` and any copies shared inside
+the team (D-019), and remove GRID-derived files from the research repo and its backup (D-020). The code, synthetic
+fixtures and documentation stay. Record the date it was done here.
 
 ## Guard rails in this repo
 

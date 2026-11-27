@@ -9,6 +9,8 @@ agents follow the same files; if something here conflicts with your own defaults
 2. `docs/DATA_LICENSING.md` - what may never enter the repo or leave the machine.
 3. `docs/DECISIONS.md` - accepted and proposed decisions. Don't build on a Proposed one without agreement.
 4. `docs/DEVELOPMENT_PLAN.md` - current sprint, owners, open questions.
+5. `docs/SUBMISSION.md` - what the competition requires. `docs/JETBRAINS_WORKFLOW.md` - log real JetBrains tool use as
+   it happens. `docs/EVALUATION.md` - human testing; record only what was observed.
 
 ## Hard rules
 

@@ -14,7 +14,7 @@ built yet. Plan: `docs/DEVELOPMENT_PLAN.md`.
 
 | Path | Contents |
 |---|---|
-| `docs/` | PRD, architecture, API contract (draft), data licensing, decisions, plan, testing |
+| `docs/` | PRD, architecture, API contract (draft), data licensing, decisions, plan, testing, submission checklist, JetBrains workflow log, human evaluation |
 | `backend/` | Python 3.14 / uv. The Phase 4 motif engine (`src/stl_research/`) and its tests |
 | `frontend/` | Not scaffolded yet (D-006) |
 | `scripts/` | `check_no_restricted_data.py` (commit guard), `check_golden.py` (reproduce Phase 4 results) |
