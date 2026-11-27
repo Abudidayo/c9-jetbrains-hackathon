@@ -1,0 +1,48 @@
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr) var(--panel-width);
+  grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--timeline-height) var(--footer-height);
+  grid-template-areas:
+    "top top top"
+    "rail board panel"
+    "rail timeline panel"
+    "footer footer footer";
+  height: 100dvh;
+  min-width: 1100px;
+  min-height: 560px;
+  background: var(--color-bg);
+}
+
+.top {
+  grid-area: top;
+}
+
+.rail {
+  grid-area: rail;
+}
+
+.board {
+  grid-area: board;
+}
+
+.timeline {
+  grid-area: timeline;
+}
+
+.panel {
+  grid-area: panel;
+}
+
+.footer {
+  grid-area: footer;
+}
+
+.top,
+.rail,
+.board,
+.timeline,
+.panel,
+.footer {
+  min-width: 0;
+  min-height: 0;
+}

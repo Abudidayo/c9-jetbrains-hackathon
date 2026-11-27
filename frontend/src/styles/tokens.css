@@ -1,0 +1,56 @@
+/* Design tokens. Dark theme for a map tool: neutral blue-grey surfaces, one cool accent, amber for warnings. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, darkest first */
+  --color-bg: #0b0e13;
+  --color-surface-1: #11151c;
+  --color-surface-2: #171c25;
+  --color-surface-3: #1e2430;
+  --color-board: #0e1218;
+
+  /* Lines */
+  --color-border: #262d3a;
+  --color-border-strong: #384152;
+
+  /* Text */
+  --color-text: #e8ebf1;
+  --color-text-muted: #9aa4b5;
+  --color-text-faint: #6f798b;
+
+  /* Accent and status */
+  --color-accent: #4ea7fc;
+  --color-accent-soft: rgb(78 167 252 / 14%);
+  --color-warning: #f2c94c;
+  --color-warning-soft: rgb(242 201 76 / 12%);
+  --color-danger: #ff7b72;
+  --color-danger-soft: rgb(255 123 114 / 12%);
+  --color-focus: #8cc4ff;
+
+  /* Type */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+
+  /* Spacing, 4px grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-pill: 999px;
+
+  /* Shell dimensions */
+  --topbar-height: 52px;
+  --rail-width: 56px;
+  --panel-width: clamp(320px, 24vw, 440px);
+  --timeline-height: 132px;
+  --footer-height: 32px;
+}
