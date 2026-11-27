@@ -24,6 +24,7 @@ module-name = "stl_research"
 
 [dependency-groups]
 dev = [
+    "jsonschema>=4.25",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]

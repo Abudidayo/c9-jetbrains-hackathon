@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://motif-scout.local/contract/board-doc.schema.json",
+  "title": "BoardDoc",
+  "description": "One saved board: tokens, drawings and notes a person placed on a map. All positions are game coordinates, so items stay in place when the view pans, zooms or flips. A board holds annotations only; it may point at a match but never copies match data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "name", "map", "orientation", "created_at", "updated_at", "match_ref", "items"],
+  "properties": {
+    "schema_version": { "const": "0.1.0" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "name": { "type": "string", "maxLength": 200 },
+    "map": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": { "id": { "type": ["string", "null"] }, "name": { "type": "string", "minLength": 1 } }
+    },
+    "orientation": { "enum": ["attack", "defense"], "description": "Which side the view is drawn from." },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "match_ref": {
+      "description": "The match the pins refer to, by id only.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["match_id", "source_kind"],
+          "properties": {
+            "match_id": { "type": "string", "minLength": 1 },
+            "source_kind": { "enum": ["synthetic", "vrf", "grid", "manual"] }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "items": {
+      "type": "array",
+      "description": "Draw order: later items are on top within their layer.",
+      "items": { "oneOf": [{ "$ref": "#/$defs/Token" }, { "$ref": "#/$defs/Drawing" }, { "$ref": "#/$defs/Note" }] }
+    }
+  },
+  "$defs": {
+    "Pin": {
+      "description": "Ties an item to a moment of the referenced match. null means the item is always shown.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["round", "t_ms", "window_ms"],
+          "properties": {
+            "round": { "type": "integer", "minimum": 1 },
+            "t_ms": { "type": "integer" },
+            "window_ms": { "type": "integer", "minimum": 0, "description": "The item shows while playback is within this many ms of t_ms." }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "Token": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "token_type", "agent", "ability", "side", "x", "y", "rotation_deg", "pin"],
+      "properties": {
+        "kind": { "const": "token" },
+        "id": { "type": "string", "minLength": 1 },
+        "token_type": { "enum": ["agent", "ability"] },
+        "agent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "name"],
+          "properties": { "id": { "type": ["string", "null"] }, "name": { "type": "string", "minLength": 1 } }
+        },
+        "ability": {
+          "description": "null for agent tokens.",
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["slot", "name"],
+              "properties": {
+                "slot": { "enum": ["Grenade", "Ability1", "Ability2", "Ultimate"] },
+                "name": { "type": "string", "minLength": 1 }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "side": { "enum": ["attack", "defense"] },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "rotation_deg": { "type": "number" },
+        "pin": { "$ref": "#/$defs/Pin" }
+      }
+    },
+    "Drawing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "shape", "points", "color", "width", "pin"],
+      "properties": {
+        "kind": { "const": "drawing" },
+        "id": { "type": "string", "minLength": 1 },
+        "shape": { "enum": ["arrow", "line", "freehand", "rect", "circle"] },
+        "points": {
+          "type": "array",
+          "minItems": 4,
+          "items": { "type": "number" },
+          "description": "Flat x, y pairs in game coordinates. arrow, line, rect and circle use exactly two points: start and end, opposite corners, or centre and a point on the edge."
+        },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "width": { "type": "number", "exclusiveMinimum": 0, "description": "Stroke width in screen pixels at zoom 1." },
+        "pin": { "$ref": "#/$defs/Pin" }
+      }
+    },
+    "Note": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "text", "x", "y", "color", "pin"],
+      "properties": {
+        "kind": { "const": "note" },
+        "id": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "pin": { "$ref": "#/$defs/Pin" }
+      }
+    }
+  }
+}

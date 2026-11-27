@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://motif-scout.local/contract/match-timeline.schema.json",
+  "title": "MatchTimeline",
+  "description": "One played match in a source-independent shape. Every importer (replay file, GRID series, synthetic fixture) writes this; the board, playback and feedback read only this. Positions are game coordinates; the frontend converts them to map pixels. Times are milliseconds from the round's barrier drop.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "synthetic", "source", "match", "teams", "players", "rounds", "unavailable"],
+  "properties": {
+    "schema_version": { "const": "0.1.0" },
+    "synthetic": { "type": "boolean", "description": "true only for hand-made fixtures. Importers always write false." },
+    "source": { "$ref": "#/$defs/Source" },
+    "match": { "$ref": "#/$defs/MatchInfo" },
+    "teams": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/Team" } },
+    "players": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "$ref": "#/$defs/Player" } },
+    "rounds": { "type": "array", "items": { "$ref": "#/$defs/Round" } },
+    "unavailable": {
+      "type": "array",
+      "description": "Every field that is null because the source could not provide it, with the reason. Missing data is null plus an entry here, never 0.",
+      "items": { "$ref": "#/$defs/Unavailable" }
+    }
+  },
+  "$defs": {
+    "Id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "Side": { "enum": ["attack", "defense"] },
+    "Point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+    },
+    "Unavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "reason"],
+      "properties": {
+        "path": { "type": "string", "description": "JSON pointer, or a pattern such as /rounds/*/events/*/position." },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "Source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "parser", "parser_version", "game_version", "imported_at"],
+      "properties": {
+        "kind": { "enum": ["synthetic", "vrf", "grid", "manual"] },
+        "parser": { "type": ["string", "null"] },
+        "parser_version": { "type": ["string", "null"] },
+        "game_version": { "type": ["string", "null"] },
+        "imported_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "MapRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": ["string", "null"], "description": "valorant-api.com map uuid when known." },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "MatchInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "map", "started_at", "mode"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "map": { "$ref": "#/$defs/MapRef" },
+        "started_at": { "type": ["string", "null"], "format": "date-time" },
+        "mode": { "type": ["string", "null"] }
+      }
+    },
+    "Team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": { "id": { "$ref": "#/$defs/Id" }, "name": { "type": "string" } }
+    },
+    "AgentRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": ["string", "null"], "description": "valorant-api.com agent uuid when known." },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "team_id", "name", "agent"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "team_id": { "$ref": "#/$defs/Id" },
+        "name": { "type": "string" },
+        "agent": { "anyOf": [{ "$ref": "#/$defs/AgentRef" }, { "type": "null" }] }
+      }
+    },
+    "Round": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "attacking_team_id", "winner_team_id", "end_reason", "duration_ms", "score_after", "sample_rate_hz", "tracks", "events"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "attacking_team_id": { "$ref": "#/$defs/Id" },
+        "winner_team_id": { "anyOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "end_reason": { "enum": ["elimination", "spike_detonated", "spike_defused", "time_expired", "surrender", null] },
+        "duration_ms": { "type": ["integer", "null"], "minimum": 0, "description": "From barrier drop to round end." },
+        "score_after": {
+          "description": "Rounds won per team id after this round.",
+          "anyOf": [{ "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } }, { "type": "null" }]
+        },
+        "sample_rate_hz": { "type": ["number", "null"], "exclusiveMinimum": 0, "description": "Nominal rate of the tracks. Samples may still be irregular; t_ms is authoritative." },
+        "tracks": { "type": "array", "items": { "$ref": "#/$defs/Track" } },
+        "events": { "type": "array", "description": "Sorted by t_ms.", "items": { "$ref": "#/$defs/Event" } }
+      }
+    },
+    "Track": {
+      "type": "object",
+      "description": "One player's positions in one round, as parallel arrays of equal length. A gap between two samples longer than twice the nominal interval means the position is unknown there, not that the player stood still.",
+      "additionalProperties": false,
+      "required": ["player_id", "t_ms", "x", "y"],
+      "properties": {
+        "player_id": { "$ref": "#/$defs/Id" },
+        "t_ms": { "type": "array", "items": { "type": "integer" } },
+        "x": { "type": "array", "items": { "type": "number" } },
+        "y": { "type": "array", "items": { "type": "number" } }
+      }
+    },
+    "AbilityRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "name"],
+      "properties": {
+        "slot": { "enum": ["Grenade", "Ability1", "Ability2", "Ultimate", null], "description": "valorant-api.com slot names." },
+        "name": { "type": ["string", "null"] }
+      }
+    },
+    "Event": {
+      "oneOf": [
+        { "$ref": "#/$defs/AbilityCastEvent" },
+        { "$ref": "#/$defs/KillEvent" },
+        { "$ref": "#/$defs/PlantEvent" },
+        { "$ref": "#/$defs/DefuseEvent" }
+      ]
+    },
+    "AbilityCastEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "t_ms", "player_id", "ability", "position", "position_kind"],
+      "properties": {
+        "type": { "const": "ability_cast" },
+        "t_ms": { "type": "integer" },
+        "player_id": { "$ref": "#/$defs/Id" },
+        "ability": { "$ref": "#/$defs/AbilityRef" },
+        "position": { "anyOf": [{ "$ref": "#/$defs/Point" }, { "type": "null" }] },
+        "position_kind": { "const": "caster", "description": "Where the caster stood. Never where the ability landed." }
+      }
+    },
+    "KillEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "t_ms", "player_id", "victim_id", "position", "victim_position"],
+      "properties": {
+        "type": { "const": "kill" },
+        "t_ms": { "type": "integer" },
+        "player_id": { "anyOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }], "description": "The killer. null for deaths with no killer." },
+        "victim_id": { "$ref": "#/$defs/Id" },
+        "position": { "anyOf": [{ "$ref": "#/$defs/Point" }, { "type": "null" }] },
+        "victim_position": { "anyOf": [{ "$ref": "#/$defs/Point" }, { "type": "null" }] }
+      }
+    },
+    "PlantEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "t_ms", "player_id", "site", "position"],
+      "properties": {
+        "type": { "const": "plant" },
+        "t_ms": { "type": "integer" },
+        "player_id": { "anyOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "site": { "enum": ["A", "B", "C", null] },
+        "position": { "anyOf": [{ "$ref": "#/$defs/Point" }, { "type": "null" }] }
+      }
+    },
+    "DefuseEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "t_ms", "player_id", "position"],
+      "properties": {
+        "type": { "const": "defuse" },
+        "t_ms": { "type": "integer" },
+        "player_id": { "anyOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "position": { "anyOf": [{ "$ref": "#/$defs/Point" }, { "type": "null" }] }
+      }
+    }
+  }
+}

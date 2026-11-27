@@ -5,4 +5,12 @@ GRID data**: no real series IDs, player IDs, coordinates, timings or pattern def
 obviously fictional (for example "Team Alpha", "player_a1"). Every fixture file states `"synthetic": true` at the top
 level so the public payload validator can tell it apart from a real build.
 
-Fixtures follow the schemas in `docs/API_CONTRACT.md`. They are added once the contract is agreed.
+Fixtures follow the schemas in `docs/API_CONTRACT.md` and `contract/`.
+
+| File | What it is |
+|---|---|
+| `match-timeline.sample.json` | A three-round invented match on Ascent. Written by `scripts/make_synthetic_match.py`; edit the script, not the file. |
+| `board-doc.sample.json` | A hand-written board with one of each item kind. |
+
+The only real-world inputs are public game metadata from valorant-api.com: map and agent ids, callout coordinates and
+ability names (retrieved 2026-11-27).

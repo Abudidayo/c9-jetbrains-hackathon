@@ -1,0 +1,37 @@
+{
+  "schema_version": "0.1.0",
+  "synthetic": true,
+  "id": "board-sample-001",
+  "name": "Sample: A execute notes",
+  "map": { "id": "7eaecc1b-4337-bbf6-6ab9-04b8f06b3319", "name": "Ascent" },
+  "orientation": "attack",
+  "created_at": "2026-11-27T00:00:00Z",
+  "updated_at": "2026-11-27T00:00:00Z",
+  "match_ref": { "match_id": "synthetic-ascent-001", "source_kind": "synthetic" },
+  "items": [
+    {
+      "kind": "token", "id": "tok-1", "token_type": "agent",
+      "agent": { "id": "add6443a-41bd-e414-f6ad-e58d267f4e95", "name": "Jett" }, "ability": null,
+      "side": "attack", "x": 5322, "y": -4710, "rotation_deg": 0, "pin": null
+    },
+    {
+      "kind": "token", "id": "tok-2", "token_type": "ability",
+      "agent": { "id": "8e253930-4c05-31dd-1b6c-968525494517", "name": "Omen" },
+      "ability": { "slot": "Ability2", "name": "Dark Cover" },
+      "side": "attack", "x": 6130, "y": -8210, "rotation_deg": 0, "pin": null
+    },
+    {
+      "kind": "drawing", "id": "drw-1", "shape": "arrow", "points": [5322, -4710, 6154, -6626],
+      "color": "#F2C94C", "width": 3, "pin": null
+    },
+    {
+      "kind": "drawing", "id": "drw-2", "shape": "freehand",
+      "points": [3981, -5939, 4100, -6300, 4023, -6900, 3774, -7551],
+      "color": "#4EA7FC", "width": 3, "pin": { "round": 1, "t_ms": 29000, "window_ms": 5000 }
+    },
+    {
+      "kind": "note", "id": "note-1", "text": "Dash goes in right after the flash. Who holds the cross?",
+      "x": 6154, "y": -6626, "color": "#FFFFFF", "pin": { "round": 1, "t_ms": 29000, "window_ms": 5000 }
+    }
+  ]
+}

@@ -49,3 +49,50 @@ Team, Map, DatasetCoverage, MotifSummary, MotifDetail, UtilitySequence, CastRegi
 PeerComparison, TemporalValidation, TimingSummary, PaceSummary, OutcomeSummary, DataQuality, Staleness, CoachNote,
 CounterPrepCard, ScoutingReport (PRD 11). Two schemas: `local` (all fields) and `public` (allowlist only; no rounds,
 player positions or per-cast points unless the organisers approve, see DATA_LICENSING).
+
+## Foundation formats: MatchTimeline and BoardDoc (v0.1.0)
+
+**Status: proposed (D-021).** These two formats sit under the map board, playback, replay import and per-match
+feedback. They are separate from the motif types above and do not change them.
+
+The JSON Schemas in `contract/` are the single source. The frontend generates its TypeScript types from them; nobody
+writes the types by hand. `backend/tests/test_contract.py` validates the fixtures against the schemas.
+
+| Format | Schema | Sample | What it holds |
+|---|---|---|---|
+| MatchTimeline | `contract/match-timeline.schema.json` | `fixtures/synthetic/match-timeline.sample.json` | one played match: teams, players, rounds, positions over time, events |
+| BoardDoc | `contract/board-doc.schema.json` | `fixtures/synthetic/board-doc.sample.json` | one saved board: tokens, drawings, notes |
+
+### Rules for MatchTimeline
+
+- **One shape for every source.** A replay file, a GRID series and the synthetic fixture all become the same document.
+  `source.kind` says where it came from; no source-specific field exists anywhere else.
+- **Game coordinates.** `x` and `y` are the game's own units. Only the frontend map module converts them to pixels.
+- **Time.** `t_ms` is milliseconds from the round's barrier drop. Events before the barrier drops are not included.
+- **Tracks.** One per player per round, as parallel arrays `t_ms`, `x`, `y` of equal length. A track ends when the
+  player dies. A gap longer than twice the nominal sample interval means "position unknown", never "stood still".
+- **Events.** `ability_cast`, `kill`, `plant`, `defuse`, sorted by `t_ms`. The round's end is on the round itself
+  (`winner_team_id`, `end_reason`, `duration_ms`).
+- **Cast positions.** An `ability_cast` carries `position_kind: "caster"`: where the caster stood. No field for a
+  landing position exists, so one cannot be shown by accident (PRD 12).
+- **Missing data.** A field the source cannot give is `null`, and its path is listed in `unavailable` with a reason.
+  Never `0`, never a guess.
+- **Synthetic flag.** `synthetic: true` only in hand-made fixtures. Importers always write `false`.
+
+### Rules for BoardDoc
+
+- Positions are game coordinates, so items stay in place when the view pans, zooms or flips.
+- A board holds annotations only. `match_ref` names a match by id; the board never copies positions or events from it.
+  An item's `pin` (round, `t_ms`, `window_ms`) ties it to a moment of that match; `pin: null` means always shown.
+- Drawing `points` are flat `x, y` pairs. `arrow`, `line`, `rect` and `circle` use exactly two points.
+
+### Data handling
+
+A MatchTimeline made from GRID data is GRID-derived: local mode only, never committed, never in a public build
+(DATA_LICENSING). A MatchTimeline made from a person's own replay file stays on that person's machine. The only
+MatchTimeline in the repo is the synthetic sample, written by `scripts/make_synthetic_match.py`.
+
+### Changing these formats
+
+Change the schema, the fixtures and this section in one pull request, and bump `schema_version`. Additive, optional
+fields are a minor bump; anything a reader could trip over is a major bump.
