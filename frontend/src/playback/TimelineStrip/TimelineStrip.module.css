@@ -1,85 +1,482 @@
+/* The strip is a fixed 132 px box (the shell's --timeline-height): picker 36 + transport 40 + scrubber 56. Nothing in
+   it changes size when a state changes: hidden things use visibility, popovers float above. */
 .strip {
-  display: flex;
-  flex-direction: column;
+  position: relative;
+  display: grid;
+  grid-template-rows: 36px 40px minmax(0, 1fr);
   height: 100%;
   border-top: 1px solid var(--color-border);
   background: var(--color-surface-1);
 }
 
-.controls {
+/* --- round picker ------------------------------------------------------------------------------------------- */
+.picker {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  height: 44px;
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--color-border);
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 0 var(--space-3);
+}
+
+.chips {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 3px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+}
+
+.chips::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: auto auto;
+  grid-template-rows: 1fr;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px 3px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  font-size: var(--text-xs);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-3);
+}
+
+.chipCurrent {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.chipNumber {
+  min-width: 1.2ch;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: right;
+}
+
+.chipAttacker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.9;
+}
+
+/* The winner, as a bar in the colour of the side they played: a plain fact, no judgement. */
+.chipWinner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--color-border-strong);
+}
+
+.iconButton {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.iconButton:hover:not(:disabled) {
+  border-color: var(--color-border);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.iconButton:disabled {
+  color: var(--color-text-faint);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* --- transport ---------------------------------------------------------------------------------------------- */
+.transport {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-3);
   font-size: var(--text-sm);
 }
 
 .play {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-pill);
   background: var(--color-surface-2);
+  cursor: pointer;
 }
 
-.play:disabled {
+.play:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.clock {
+  flex: none;
+  min-width: 14ch;
+  margin: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clockSep {
   color: var(--color-text-faint);
-  cursor: not-allowed;
 }
 
-.readout {
-  font-weight: 600;
+.speeds {
+  display: flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
 }
 
-.clock,
 .speed {
+  min-width: 36px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
   color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  cursor: pointer;
 }
 
-.speed {
-  margin-left: auto;
+.speed:hover {
+  color: var(--color-text);
 }
 
-.track {
-  position: relative;
-  display: flex;
+.speedActive {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.spacer {
   flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  min-height: 0;
-  padding: var(--space-3) var(--space-4);
 }
 
-/* The empty baseline the playback cursor will run along. */
-.line {
-  position: absolute;
-  top: 50%;
-  right: var(--space-4);
-  left: var(--space-4);
-  border-top: 1px dashed var(--color-border-strong);
-}
-
-.trackText,
-.tag {
-  position: relative;
-  background: var(--color-surface-1);
-  padding: 0 var(--space-2);
-}
-
-.trackText {
+.roundText {
+  flex: none;
+  margin-left: var(--space-2);
   color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.score {
+  flex: none;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.textButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.textButton:hover,
+.textButtonActive {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-3);
+}
+
+.nextRound {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+/* --- view options popover -------------------------------------------------------------------------------- */
+.options {
+  position: relative;
+  flex: none;
+}
+
+.popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 280px;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+}
+
+.popoverTitle {
+  margin-top: var(--space-2);
+  color: var(--color-text-faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 26px;
   font-size: var(--text-sm);
 }
 
-.tag {
+.optionHint {
   color: var(--color-text-faint);
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
+}
+
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* --- scrubber ----------------------------------------------------------------------------------------------- */
+.scrubberRow {
+  position: relative;
+  min-height: 0;
+  padding: 0 var(--space-4);
+}
+
+.scrubber {
+  --progress: 0;
+
+  position: relative;
+  height: 100%;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.lane {
+  position: absolute;
+  top: 6px;
+  right: 0;
+  left: 0;
+  height: 22px;
+}
+
+.rail {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  left: 0;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-surface-3);
+}
+
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--progress) * 100%);
+  border-radius: 3px;
+  background: var(--color-accent);
+}
+
+.thumb {
+  position: absolute;
+  top: -5px;
+  left: calc(var(--progress) * 100%);
+  width: 4px;
+  height: 16px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 55%);
+  pointer-events: none;
+}
+
+.scrubber:focus-visible .thumb {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 55%),
+    0 0 0 3px var(--color-focus);
+}
+
+.hoverLine {
+  position: absolute;
+  top: -5px;
+  width: 1px;
+  height: 16px;
+  background: rgb(255 255 255 / 40%);
+  pointer-events: none;
+}
+
+.tick {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  padding: 0;
+  border: 0;
+  background: var(--tick-color);
+  cursor: pointer;
+}
+
+.tick:hover,
+.tick:focus-visible {
+  z-index: 3;
+  transform: scale(1.35);
+}
+
+/* Colour and shape per type, so neither has to carry it alone. */
+.tick_ability_cast {
+  --tick-color: #b794ff;
+
+  z-index: 1;
+  border-radius: 50%;
+}
+
+.tick_kill {
+  --tick-color: #ff5d6c;
+
+  z-index: 2;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.tick_plant {
+  --tick-color: #f2c94c;
+
+  z-index: 2;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.tick_defuse {
+  --tick-color: #5fd38d;
+
+  z-index: 2;
+  border-radius: 2px;
+}
+
+/* A cast with no position: it is on the timeline, but cannot be drawn on the map, so it looks hollow. */
+.tickUnavailable {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--tick-color);
+}
+
+.bubble {
+  position: absolute;
+  bottom: calc(100% - 14px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 340px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-3);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 40%);
+  font-size: var(--text-xs);
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.bubble[data-align="start"] {
+  transform: translateX(-12px);
+}
+
+.bubble[data-align="end"] {
+  transform: translateX(calc(-100% + 12px));
+}
+
+.bubbleTime {
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.bubbleText {
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note {
+  position: absolute;
+  right: var(--space-4);
+  bottom: 4px;
+  left: var(--space-4);
+  color: var(--color-text-faint);
+  font-size: var(--text-xs);
+  pointer-events: none;
+}
+
+/* --- empty ------------------------------------------------------------------------------------------------- */
+.empty {
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: var(--space-3);
+  text-align: center;
+}
+
+.emptyTitle {
+  font-weight: 600;
+}
+
+.emptyText {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
 }

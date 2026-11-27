@@ -1,41 +1,54 @@
+import { useMemo } from "react";
 import { useAppStore } from "@/store";
-import { formatClock } from "./formatClock";
+import { getRoundIndex } from "../engine/roundIndex";
+import { usePlaybackKeyboard } from "../keyboard/usePlaybackKeyboard";
+import { RoundPicker } from "./RoundPicker";
+import { Scrubber } from "./Scrubber";
+import { Transport } from "./Transport";
 import styles from "./TimelineStrip.module.css";
 
 /**
- * PLACEHOLDER. C9-18 (playback) replaces the controls and the track area; the strip keeps its fixed height so the
- * board area never resizes while a match plays.
+ * The bottom strip: round picker, transport and scrubber. It has a fixed height (the shell's `--timeline-height`):
+ * every state - no match, an empty match, a round without tracks, playing, ended - fills the same box.
  */
 export function TimelineStrip() {
-  const round = useAppStore((s) => s.round);
-  const tMs = useAppStore((s) => s.tMs);
-  const speed = useAppStore((s) => s.speed);
-  const roundCount = useAppStore((s) => s.match?.rounds.length ?? 0);
+  usePlaybackKeyboard();
+  const match = useAppStore((s) => s.match);
+  const status = useAppStore((s) => s.matchStatus);
+  const errors = useAppStore((s) => s.matchErrors);
+  const roundIndex = useAppStore((s) => s.roundIndex);
+  const round = useMemo(() => (match ? getRoundIndex(match, roundIndex) : null), [match, roundIndex]);
 
+  if (!match || !round) {
+    const text = !match
+      ? status === "loading"
+        ? "Loading the match..."
+        : status === "error"
+          ? (errors[0] ?? "The match could not be loaded.")
+          : "No match loaded. Import one to scrub through its rounds."
+      : "This match has no rounds to play.";
+    return (
+      <section className={styles.strip} aria-label="Timeline">
+        <div className={styles.empty} data-testid="timeline-empty">
+          <p className={styles.emptyTitle}>{match ? "No rounds" : "No match loaded"}</p>
+          <p className={styles.emptyText}>{text}</p>
+        </div>
+      </section>
+    );
+  }
+
+  const noTracks = round.tracks.size === 0;
   return (
     <section className={styles.strip} aria-label="Timeline">
-      <div className={styles.controls}>
-        <button
-          type="button"
-          className={styles.play}
-          disabled
-          aria-label="Play"
-          title="Playback arrives with C9-18"
-        >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            <path d="M4.5 3v10l8-5z" fill="currentColor" />
-          </svg>
-        </button>
-        <span className={styles.readout} data-testid="playback-round">
-          {roundCount > 0 ? `Round ${round} of ${roundCount}` : "No match"}
-        </span>
-        <span className={styles.clock}>{formatClock(tMs)}</span>
-        <span className={styles.speed}>{speed}x</span>
-      </div>
-      <div className={styles.track}>
-        <div className={styles.line} aria-hidden="true" />
-        <p className={styles.trackText}>Round events and the playback cursor appear here.</p>
-        <span className={styles.tag}>C9-18 playback</span>
+      <RoundPicker match={match} />
+      <Transport match={match} round={round} />
+      <div className={styles.scrubberRow}>
+        <Scrubber match={match} round={round} />
+        {noTracks ? (
+          <p className={styles.note} data-testid="no-tracks-note">
+            No player positions in this round; the events are still on the timeline.
+          </p>
+        ) : null}
       </div>
     </section>
   );

@@ -104,7 +104,7 @@ src/
   board/tokens/              agent and ability tokens: layer, palette, placing, rotating walls (C9-15)
   notes/                     NotesPanel placeholder (C9-20)
   feedback/panel/            FeedbackPanel placeholder (C9-21)
-  playback/TimelineStrip/    bottom strip placeholder (C9-18)
+  playback/                  round playback (C9-18): engine, clock, map layer, timeline strip; see its README
   ui/                        small shared components (EmptyState)
   test/setup.ts              Vitest setup
 e2e/                         Playwright smoke test
@@ -124,7 +124,7 @@ and rarely touch shared files.
 | C9-15 tokens                              | `src/board/tokens/`                        | done: layer, tool (T) and palette; edits via `boardEditSlice`  |
 | C9-16 drawing + undo                      | `src/board/drawing/`, `src/board/history/` | done: tools, layers, selection, style bar; see its `README.md` |
 | C9-17 save/load/export                    | `src/board/persistence/`                   | `validateBoardDoc` on load; `boardSlice.replaceBoard`          |
-| C9-18 playback                            | `src/playback/`                            | `TimelineStrip/` and `playbackSlice`                           |
+| C9-18 playback                            | `src/playback/`                            | done: `TimelineStrip/`, `playbackSlice`, `playback.layer.tsx`  |
 | C9-13 feedback logic                      | `src/feedback/`                            | pure functions, no React; no imports from `shell/` or `store/` |
 | C9-19 import screen                       | `src/import/`                              | `validateMatchTimeline`, then `matchSlice` actions             |
 | C9-20 pinned notes                        | `src/notes/`                               | `NotesPanel.tsx`                                               |
