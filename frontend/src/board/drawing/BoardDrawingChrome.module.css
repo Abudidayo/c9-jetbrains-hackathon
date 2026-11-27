@@ -1,0 +1,6 @@
+/* Covers the board so children can be placed in board coordinates; clicks pass through to the map. */
+.chrome {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}

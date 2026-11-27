@@ -42,10 +42,12 @@ describe("BoardStage", () => {
 
   it("draws the real registry (map, callouts) by default", () => {
     render(<BoardStage width={900} height={500} />);
+    // Tickets add their own layers (tokens, drawings, ...): the map and the callouts stay at the bottom, in order.
     expect(
       getStageForExport()!
         .getLayers()
-        .map((l) => String(l.getAttr(BOARD_LAYER_ATTR))),
+        .map((l) => String(l.getAttr(BOARD_LAYER_ATTR)))
+        .slice(0, 2),
     ).toEqual(["map", "callouts"]);
   });
 

@@ -1,0 +1,19 @@
+.editor {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  border: 0;
+  outline: 2px solid;
+  outline-offset: -1px;
+  font-weight: 600;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 40%);
+  pointer-events: auto;
+}
+
+.editor::placeholder {
+  color: inherit;
+  opacity: 0.55;
+}
