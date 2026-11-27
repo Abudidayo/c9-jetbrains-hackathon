@@ -1,3 +1,4 @@
+import { useBoardHistoryShortcuts } from "@/board/history/useBoardHistoryShortcuts";
 import { BoardArea } from "@/shell/BoardArea/BoardArea";
 import { Footer } from "@/shell/Footer/Footer";
 import { RightPanel } from "@/shell/RightPanel/RightPanel";
@@ -11,6 +12,7 @@ import styles from "./AppShell.module.css";
  * tickets replace a region's contents without touching the layout.
  */
 export function AppShell() {
+  useBoardHistoryShortcuts();
   return (
     <div className={styles.shell}>
       <div className={styles.top}>

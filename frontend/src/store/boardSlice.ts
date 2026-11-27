@@ -1,6 +1,7 @@
 import type { StateCreator } from "zustand";
 import type { BoardDoc } from "@/contract/board-doc";
 import { getMapByName, listMaps, type MapInfo } from "@/maps";
+import { emptyBoardHistory, pushBoardHistory } from "./boardEditSlice";
 import type { AppState } from "./index";
 
 export type BoardOrientation = BoardDoc["orientation"];
@@ -48,12 +49,21 @@ const touched = (board: BoardDoc): BoardDoc => ({ ...board, updated_at: new Date
 
 export const createBoardSlice: StateCreator<AppState, [], [], BoardSlice> = (set) => ({
   board: createEmptyBoard(defaultMap()),
-  replaceBoard: (board) => set({ board }),
+  // A different board: its undo history and selection do not carry over.
+  replaceBoard: (board) => set({ board, ...emptyBoardHistory() }),
   setBoardMap: (map, options) =>
     set((state) => {
       if (!state.board) return state;
       const clearItems = options?.clearItems ?? false;
+      const cleared = clearItems && state.board.items.length > 0;
       return {
+        ...(cleared
+          ? {
+              ...pushBoardHistory(state.boardPast, state.board.items),
+              boardGestureBase: null,
+              selectedItemIds: [],
+            }
+          : {}),
         board: touched({
           ...state.board,
           map: { id: map.id === "" ? null : map.id, name: map.name },
@@ -71,6 +81,11 @@ export const createBoardSlice: StateCreator<AppState, [], [], BoardSlice> = (set
     set((state) =>
       !state.board || state.board.items.length === 0
         ? state
-        : { board: touched({ ...state.board, items: [] }) },
+        : {
+            board: touched({ ...state.board, items: [] }),
+            ...pushBoardHistory(state.boardPast, state.board.items),
+            boardGestureBase: null,
+            selectedItemIds: [],
+          },
     ),
 });
