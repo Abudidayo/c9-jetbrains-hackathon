@@ -94,13 +94,14 @@ src/
   match/                     loading a MatchTimeline into the store (sample match for now)
   shell/                     page layout, one folder per region
     AppShell/                the grid; only places the regions
-    TopBar/                  app name, map name, team names, round count, synthetic badge
+    TopBar/                  app name, map name, team names, round count, synthetic badge, board menu (C9-17)
     ToolRail/                left rail; tools register via *.tool.tsx (see below)
     BoardArea/               centre area; measures itself (useElementSize) and passes the size to BoardStage
     RightPanel/              tabs Notes and Feedback
     Footer/                  Riot legal notice
     hooks/useElementSize.ts  ResizeObserver size hook
   board/stage/               the map stage: pan, zoom, layers, pointer tools, export (C9-11); see its README
+  board/persistence/         autosave, boards menu, file and PNG export, import, migrations (C9-17); see its README
   notes/                     NotesPanel placeholder (C9-20)
   feedback/panel/            FeedbackPanel placeholder (C9-21)
   playback/TimelineStrip/    bottom strip placeholder (C9-18)

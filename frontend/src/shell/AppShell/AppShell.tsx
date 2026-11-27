@@ -1,3 +1,4 @@
+import { useBoardPersistence } from "@/board/persistence/useBoardPersistence";
 import { useBoardHistoryShortcuts } from "@/board/history/useBoardHistoryShortcuts";
 import { BoardArea } from "@/shell/BoardArea/BoardArea";
 import { Footer } from "@/shell/Footer/Footer";
@@ -13,6 +14,7 @@ import styles from "./AppShell.module.css";
  */
 export function AppShell() {
   useBoardHistoryShortcuts();
+  useBoardPersistence();
   return (
     <div className={styles.shell}>
       <div className={styles.top}>
