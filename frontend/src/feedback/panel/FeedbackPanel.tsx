@@ -1,10 +1,24 @@
+import { useAppStore } from "@/store";
 import { EmptyState } from "@/ui/EmptyState/EmptyState";
+import { FeedbackView } from "./FeedbackView";
+import { useFeedbackReport } from "./useFeedbackReport";
 
-/** PLACEHOLDER. C9-21 (feedback panel) replaces the body of this component and keeps the export name. */
+/**
+ * The Feedback tab (C9-21): plain, checkable observations about the loaded match and a way to jump to the rounds and
+ * moments behind each one. Descriptive counts of this match only; see `src/feedback/README.md`.
+ */
 export function FeedbackPanel() {
-  return (
-    <EmptyState title="No feedback yet" tag="C9-21 feedback panel">
-      Feedback on the board compared with the match will appear here.
-    </EmptyState>
-  );
+  const { match, report } = useFeedbackReport();
+  const status = useAppStore((s) => s.matchStatus);
+
+  if (!match || !report) {
+    return (
+      <EmptyState title="No match loaded">
+        {status === "loading"
+          ? "The match is loading."
+          : "Load a match to see plain counts of what happened in its rounds."}
+      </EmptyState>
+    );
+  }
+  return <FeedbackView match={match} report={report} />;
 }
