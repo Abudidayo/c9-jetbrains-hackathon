@@ -29,6 +29,7 @@
 }
 
 .divider {
+  flex: none;
   align-self: center;
   width: 1px;
   height: 20px;
@@ -40,4 +41,12 @@
   align-items: center;
   gap: var(--space-4);
   margin-left: auto;
+}
+
+/* The bar is full at 1280px: tighten the gaps a little so the import button, the match summary and the board menu all
+   fit without clipping anything. */
+@media (max-width: 1439px) {
+  .bar {
+    gap: var(--space-3);
+  }
 }

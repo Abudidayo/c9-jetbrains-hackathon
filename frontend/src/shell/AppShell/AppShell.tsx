@@ -1,5 +1,6 @@
 import { useBoardPersistence } from "@/board/persistence/useBoardPersistence";
 import { useBoardHistoryShortcuts } from "@/board/history/useBoardHistoryShortcuts";
+import { useRestoreMatchOnStart } from "@/import/useRestoreMatchOnStart";
 import { BoardArea } from "@/shell/BoardArea/BoardArea";
 import { Footer } from "@/shell/Footer/Footer";
 import { RightPanel } from "@/shell/RightPanel/RightPanel";
@@ -15,6 +16,7 @@ import styles from "./AppShell.module.css";
 export function AppShell() {
   useBoardHistoryShortcuts();
   useBoardPersistence();
+  useRestoreMatchOnStart(); // reopens the last match; effects run children first, so App's sample loader finds it started
   return (
     <div className={styles.shell}>
       <div className={styles.top}>

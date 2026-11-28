@@ -37,7 +37,8 @@ npm run preview      # serve dist/
 - `src/contract/validate.ts` validates a document against the schema (Ajv, draft 2020-12, formats on) and returns
   readable errors: `validateMatchTimeline(doc)` and `validateBoardDoc(doc)` give `{ ok: true, value }` or
   `{ ok: false, errors: string[] }`. Import code must go through it.
-- The app loads `../fixtures/synthetic/match-timeline.sample.json` on start. It is reached through the `@fixtures`
+- The app reopens the last imported match on start (`src/import/`, kept in this browser's IndexedDB only) and otherwise
+  loads `../fixtures/synthetic/match-timeline.sample.json`. It is reached through the `@fixtures`
   Vite alias (schemas: `@schemas`, source: `@`), never copied under `public/`: `frontend/public/data/` is blocked by
   the repo's data guard. Only synthetic data belongs in this folder; see `docs/DATA_LICENSING.md`.
 - The synthetic BoardDoc sample carries a `synthetic: true` marker that the BoardDoc schema does not define, so
@@ -94,7 +95,7 @@ src/
   match/                     loading a MatchTimeline into the store (sample match for now)
   shell/                     page layout, one folder per region
     AppShell/                the grid; only places the regions
-    TopBar/                  app name, map name, team names, round count, synthetic badge, board menu (C9-17)
+    TopBar/                  app name, map name, team names, round count, source label / synthetic badge, import button (C9-19), board menu (C9-17)
     ToolRail/                left rail; tools register via *.tool.tsx (see below)
     BoardArea/               centre area; measures itself (useElementSize) and passes the size to BoardStage
     RightPanel/              tabs Notes and Feedback
@@ -103,6 +104,7 @@ src/
   board/stage/               the map stage: pan, zoom, layers, pointer tools, export (C9-11); see its README
   board/tokens/              agent and ability tokens: layer, palette, placing, rotating walls (C9-15)
   board/persistence/         autosave, boards menu, file and PNG export, import, migrations (C9-17); see its README
+  import/                    import screen: importers, library of imported matches, drop overlay (C9-19); see its README
   notes/                     pinned notes: pin model, Notes tab, pin bar, copy a moment (C9-20); see its README
   feedback/                  per-match observations, pure functions (C9-13); see its README
   feedback/panel/            Feedback tab: observation cards, jump to moments, map highlight (C9-21); see its README
@@ -128,7 +130,7 @@ and rarely touch shared files.
 | C9-17 save/load/export                    | `src/board/persistence/`                   | `validateBoardDoc` on load; `boardSlice.replaceBoard`          |
 | C9-18 playback                            | `src/playback/`                            | done: `TimelineStrip/`, `playbackSlice`, `playback.layer.tsx`  |
 | C9-13 feedback logic                      | `src/feedback/`                            | pure functions, no React; no imports from `shell/` or `store/` |
-| C9-19 import screen                       | `src/import/`                              | `validateMatchTimeline`, then `matchSlice` actions             |
+| C9-19 import screen                       | `src/import/`                              | done: importers via `*.importer.ts`; `.vrf` converter plugs in |
 | C9-20 pinned notes                        | `src/notes/`                               | done: `NotesPanel.tsx`, `*.scrubber.tsx` markers, pin bar      |
 | C9-21 feedback panel                      | `src/feedback/panel/`                      | done: Feedback tab and highlight layer; see its `README.md`    |
 
