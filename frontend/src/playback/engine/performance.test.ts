@@ -37,9 +37,11 @@ describe("engine performance on a big match (24 rounds, 10 players, 16 Hz, 100 s
       for (let r = 0; r < rounds; r++) getRoundIndex(m, r);
       return performance.now() - start;
     };
+    // Best of several runs: one run is easily doubled by a GC pause or a busy machine, the fastest run is not.
+    const best = (rounds: number) => Math.min(...Array.from({ length: 5 }, () => build(rounds)));
     build(2); // warm up
-    const small = Math.max(build(4), 0.5);
-    const large = build(24); // 6x the data
+    const small = Math.max(best(4), 0.5);
+    const large = best(24); // 6x the data
     expect(large).toBeLessThan(small * 6 * 5 + 50);
     expect(large).toBeLessThan(2000);
   });
