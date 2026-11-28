@@ -105,7 +105,7 @@ src/
   board/persistence/         autosave, boards menu, file and PNG export, import, migrations (C9-17); see its README
   notes/                     NotesPanel placeholder (C9-20)
   feedback/                  per-match observations, pure functions (C9-13); see its README
-  feedback/panel/            FeedbackPanel placeholder (C9-21)
+  feedback/panel/            Feedback tab: observation cards, jump to moments, map highlight (C9-21); see its README
   playback/                  round playback (C9-18): engine, clock, map layer, timeline strip; see its README
   ui/                        small shared components (EmptyState)
   test/setup.ts              Vitest setup
@@ -130,7 +130,7 @@ and rarely touch shared files.
 | C9-13 feedback logic                      | `src/feedback/`                            | pure functions, no React; no imports from `shell/` or `store/` |
 | C9-19 import screen                       | `src/import/`                              | `validateMatchTimeline`, then `matchSlice` actions             |
 | C9-20 pinned notes                        | `src/notes/`                               | `NotesPanel.tsx`                                               |
-| C9-21 feedback panel                      | `src/feedback/panel/`                      | `FeedbackPanel.tsx`; calls the C9-13 functions                 |
+| C9-21 feedback panel                      | `src/feedback/panel/`                      | done: Feedback tab and highlight layer; see its `README.md`    |
 
 ### Seams
 
