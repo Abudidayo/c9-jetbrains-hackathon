@@ -9,6 +9,8 @@ export const NOTE_FONT_FAMILY =
 export const NOTE_FONT = `600 ${NOTE_FONT_SIZE}px ${NOTE_FONT_FAMILY}`;
 /** The editor and the label are at least this wide, so an empty note is still a visible target. */
 export const NOTE_MIN_WIDTH = 72;
+/** Text wraps past this width (padding not included). */
+export const NOTE_MAX_TEXT_WIDTH = 240;
 
 export interface NoteMetrics {
   lines: string[];
@@ -31,9 +33,36 @@ function measureLine(line: string): number {
   return line.length * NOTE_FONT_SIZE * 0.58;
 }
 
-/** The size a note's text takes as a label. One source for the label, its hit area, its outline and the editor. */
+/** One typed line as the lines it takes within `maxWidth`: broken at spaces, or inside a word too long for a line. */
+function wrapLine(line: string, maxWidth: number): string[] {
+  if (measureLine(line) <= maxWidth) return [line];
+  const wrapped: string[] = [];
+  let current = "";
+  for (const word of line.split(" ")) {
+    const candidate = current === "" ? word : `${current} ${word}`;
+    if (measureLine(candidate) <= maxWidth) {
+      current = candidate;
+      continue;
+    }
+    if (current !== "") wrapped.push(current);
+    current = word;
+    while (measureLine(current) > maxWidth && current.length > 1) {
+      let cut = current.length - 1;
+      while (cut > 1 && measureLine(current.slice(0, cut)) > maxWidth) cut--;
+      wrapped.push(current.slice(0, cut));
+      current = current.slice(cut);
+    }
+  }
+  wrapped.push(current);
+  return wrapped;
+}
+
+/**
+ * The size a note's text takes as a label. One source for the label, its hit area, its outline and the editor. Lines
+ * longer than {@link NOTE_MAX_TEXT_WIDTH} wrap, so a long note grows down instead of running off the map.
+ */
 export function measureNote(text: string): NoteMetrics {
-  const lines = text.split("\n");
+  const lines = text.split("\n").flatMap((line) => wrapLine(line, NOTE_MAX_TEXT_WIDTH));
   const textWidth = Math.max(...lines.map(measureLine));
   return {
     lines,

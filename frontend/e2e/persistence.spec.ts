@@ -369,9 +369,9 @@ test.describe("save, load and export", () => {
     expect(height).toBeGreaterThan(Math.round(box.height * 2) + 40);
     expect(height).toBeLessThan(Math.round(box.height * 2) + 300);
 
-    // Look inside the picture: the map colour in the middle of the board part, drawn text in the footer band.
+    // Look inside the picture: the map colour over a good part of the board, drawn text in the footer band.
     const inspected = await page.evaluate(
-      async ({ base64, boardHeight }) => {
+      async ({ base64, boardHeight, mapRgb }) => {
         const image = new Image();
         image.src = `data:image/png;base64,${base64}`;
         await image.decode();
@@ -380,7 +380,12 @@ test.describe("save, load and export", () => {
         canvas.height = image.height;
         const context = canvas.getContext("2d")!;
         context.drawImage(image, 0, 0);
-        const centre = Array.from(context.getImageData(image.width / 2, boardHeight / 2, 1, 1).data);
+        // Count map-coloured pixels rather than read one: a label or a drawing may sit on any single point.
+        const board = context.getImageData(0, 0, image.width, boardHeight).data;
+        let mapPixels = 0;
+        for (let i = 0; i < board.length; i += 4) {
+          if (board[i] === mapRgb[0] && board[i + 1] === mapRgb[1] && board[i + 2] === mapRgb[2]) mapPixels++;
+        }
         const band = context.getImageData(
           0,
           boardHeight + 4,
@@ -392,11 +397,15 @@ test.describe("save, load and export", () => {
         for (let i = 0; i < band.length; i += 4) {
           if (band[i] !== first[0] || band[i + 1] !== first[1] || band[i + 2] !== first[2]) different++;
         }
-        return { centre, different };
+        return { mapShare: mapPixels / (image.width * boardHeight), different };
       },
-      { base64: bytes.toString("base64"), boardHeight: Math.round(box.height * 2) },
+      {
+        base64: bytes.toString("base64"),
+        boardHeight: Math.round(box.height * 2),
+        mapRgb: [...FAKE_MAP_RGB],
+      },
     );
-    expect(inspected.centre.slice(0, 3)).toEqual([...FAKE_MAP_RGB]);
+    expect(inspected.mapShare).toBeGreaterThan(0.15);
     expect(inspected.different).toBeGreaterThan(500);
 
     if (SHOT_DIR) {

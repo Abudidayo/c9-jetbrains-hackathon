@@ -1,14 +1,29 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { FeedbackPanel } from "@/feedback/panel/FeedbackPanel";
 import { NotesPanel } from "@/notes/NotesPanel";
+import { useNotesCount } from "@/notes/useNotesCount";
 import styles from "./RightPanel.module.css";
 
 const TABS = [
-  { id: "notes", label: "Notes", Panel: NotesPanel },
-  { id: "feedback", label: "Feedback", Panel: FeedbackPanel },
+  { id: "notes", label: "Notes", Panel: NotesPanel, useCount: useNotesCount },
+  { id: "feedback", label: "Feedback", Panel: FeedbackPanel, useCount: null },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
+
+/**
+ * How many things a tab holds, beside its label. Decorative: the panel itself states the count in words, and the tab
+ * keeps its plain name for assistive technology.
+ */
+function TabCount({ useCount }: { useCount: () => number }) {
+  const count = useCount();
+  if (count === 0) return null;
+  return (
+    <span className={styles.count} aria-hidden="true" data-testid="tab-count">
+      {count}
+    </span>
+  );
+}
 
 /** Tabbed side panel (WAI-ARIA tabs pattern: arrow keys, Home and End move between tabs). */
 export function RightPanel() {
@@ -55,6 +70,7 @@ export function RightPanel() {
             onClick={() => setActive(tab.id)}
           >
             {tab.label}
+            {tab.useCount ? <TabCount useCount={tab.useCount} /> : null}
           </button>
         ))}
       </div>

@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { addItems, drawing, note } from "@/board/drawing/testUtils";
+import { resetNotesWorld } from "@/notes/testSupport";
 import { RightPanel } from "./RightPanel";
 
 describe("RightPanel", () => {
@@ -33,5 +35,15 @@ describe("RightPanel", () => {
     render(<RightPanel />);
     expect(screen.getByRole("tab", { name: "Notes" })).toHaveAttribute("tabindex", "0");
     expect(screen.getByRole("tab", { name: "Feedback" })).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("shows how many rows the Notes tab holds without changing the tab's name", () => {
+    resetNotesWorld();
+    render(<RightPanel />);
+    expect(screen.queryByTestId("tab-count")).not.toBeInTheDocument();
+    act(() => addItems(note("n1", 0, 0), drawing("d1", "line", [0, 0, 100, 100])));
+    // The unpinned drawing is not a note, so it is not counted.
+    expect(screen.getByTestId("tab-count")).toHaveTextContent("1");
+    expect(screen.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
   });
 });

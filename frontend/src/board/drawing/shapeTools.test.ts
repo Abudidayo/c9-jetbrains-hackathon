@@ -207,7 +207,8 @@ describe("Shift constraints", () => {
     rectTool.onPointerMove?.(pointerAt({ x: 380, y: 290 }, { shiftKey: true }));
     rectTool.onPointerUp?.(pointerAt({ x: 380, y: 290 }, { shiftKey: true, buttons: 0 }));
     const { dx, dy } = angleOf(drawings()[0]!);
-    expect(Math.abs(dx)).toBeCloseTo(Math.abs(dy), 5);
+    // Game coordinates are stored to 0.1 of a unit, so the two sides can differ by one rounding step.
+    expect(Math.abs(Math.abs(dx) - Math.abs(dy))).toBeLessThan(0.11);
     // Screen: the two corners are as far apart horizontally as vertically.
     const a = screenOf({ x: drawings()[0]!.points[0], y: drawings()[0]!.points[1] });
     const b = screenOf({ x: drawings()[0]!.points[2], y: drawings()[0]!.points[3] });

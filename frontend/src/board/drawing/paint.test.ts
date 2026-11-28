@@ -188,4 +188,18 @@ describe("paintNote", () => {
     expect(two.height).toBeGreaterThan(short.height);
     expect(short.width).toBeGreaterThanOrEqual(72);
   });
+
+  it("wraps a long line at spaces, and a word too long for a line inside the word", () => {
+    const text =
+      "Team Alpha cast Omen Dark Cover, then KAY/O FLASH/drive, then Jett Tailwind in the first 40 s";
+    const wrapped = measureNote(text);
+    expect(wrapped.lines.length).toBeGreaterThan(1);
+    expect(wrapped.lines.join(" ")).toBe(text);
+    expect(wrapped.width).toBeLessThanOrEqual(240 + 18);
+    expect(wrapped.height).toBe(wrapped.lines.length * 17 + 10);
+    const word = measureNote("x".repeat(120));
+    expect(word.lines.length).toBeGreaterThan(1);
+    expect(word.lines.join("")).toBe("x".repeat(120));
+    expect(word.width).toBeLessThanOrEqual(240 + 18);
+  });
 });

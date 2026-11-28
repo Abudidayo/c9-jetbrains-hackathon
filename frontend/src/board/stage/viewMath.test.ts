@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Rotation } from "@/maps";
 import {
+  FIT_CHROME_INSET,
   MAP_SIZE,
   clampView,
   fitScale,
@@ -40,8 +41,16 @@ describe("fit", () => {
   it("fits the whole map inside the viewport and centres it", () => {
     const fit = fitView(viewport, 0);
     expect(fit.offset).toEqual({ x: 450, y: 300 });
-    expect(mapExtent(fit)).toBeLessThan(600);
-    expect(mapExtent(fit)).toBeGreaterThan(600 * 0.85);
+    // The floating controls keep FIT_CHROME_INSET free above and below the map.
+    const free = 600 - FIT_CHROME_INSET * 2;
+    expect(mapExtent(fit)).toBeLessThan(free);
+    expect(mapExtent(fit)).toBeGreaterThan(free * 0.85);
+  });
+
+  it("uses the whole height of a viewport too short to spare room for the controls", () => {
+    const short = fitView({ width: 900, height: 300 }, 0);
+    expect(mapExtent(short)).toBeGreaterThan(300 * 0.85);
+    expect(mapExtent(short)).toBeLessThan(300);
   });
 
   it("is the same scale for every rotation (the map is square)", () => {

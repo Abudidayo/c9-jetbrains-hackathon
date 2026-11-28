@@ -81,9 +81,19 @@ export function mapExtent(view: ViewTransform): number {
   return MAP_SIZE * view.scale;
 }
 
-/** The scale at which the whole map fits the viewport with a little air around it. */
+/**
+ * Height kept free above and below a fitted map for the controls that float over the board (style bar at the top,
+ * moment bar, callouts toggle and zoom controls at the bottom). The same on both sides, so the map stays centred.
+ */
+export const FIT_CHROME_INSET = 56;
+/** Below this height the insets would cost more map than they save: the map uses the whole viewport. */
+const FIT_CHROME_MIN_HEIGHT = 420;
+
+/** The scale at which the whole map fits the viewport with a little air around it, clear of the floating controls. */
 export function fitScale(viewport: Size): number {
-  const shortSide = Math.min(viewport.width, viewport.height);
+  const height =
+    viewport.height >= FIT_CHROME_MIN_HEIGHT ? viewport.height - FIT_CHROME_INSET * 2 : viewport.height;
+  const shortSide = Math.min(viewport.width, height);
   if (shortSide <= 0) return 1;
   const padding = Math.min(32, Math.max(12, shortSide * 0.04));
   return Math.max(0.01, (shortSide - padding * 2) / MAP_SIZE);

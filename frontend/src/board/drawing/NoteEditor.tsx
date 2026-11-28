@@ -6,6 +6,7 @@ import {
   NOTE_FONT_FAMILY,
   NOTE_FONT_SIZE,
   NOTE_LINE_HEIGHT,
+  NOTE_MAX_TEXT_WIDTH,
   NOTE_PAD_X,
   NOTE_PAD_Y,
   NOTE_RADIUS,
@@ -50,7 +51,10 @@ export function NoteEditor() {
   const projection = editor ? getBoardProjection() : null;
   if (!editor || !projection) return null;
   const at = projection.toScreen(editor);
-  const { width, height } = measureNote(editor.text);
+  const { lines, width: labelWidth, height } = measureNote(editor.text);
+  // Once a line wraps, the editor takes the full wrap width so the browser breaks lines where the label will.
+  const wrapped = lines.length > editor.text.split("\n").length;
+  const width = wrapped ? NOTE_MAX_TEXT_WIDTH + NOTE_PAD_X * 2 : labelWidth;
 
   return (
     <textarea
@@ -60,7 +64,6 @@ export function NoteEditor() {
       aria-label="Note text"
       placeholder="Note"
       spellCheck={false}
-      wrap="off"
       rows={1}
       value={editor.text}
       data-testid="note-editor"
