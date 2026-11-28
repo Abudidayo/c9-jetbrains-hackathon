@@ -313,6 +313,17 @@
   height: 22px;
 }
 
+/* Markers other features register (see scrubberSlots.ts): a strip under the rail, as wide as the track. It lets
+   pointer events through except on the markers themselves. */
+.markers {
+  position: absolute;
+  top: 41px;
+  right: 0;
+  left: 0;
+  height: 12px;
+  pointer-events: none;
+}
+
 .rail {
   position: absolute;
   top: 34px;

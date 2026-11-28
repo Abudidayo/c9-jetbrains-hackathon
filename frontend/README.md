@@ -103,7 +103,7 @@ src/
   board/stage/               the map stage: pan, zoom, layers, pointer tools, export (C9-11); see its README
   board/tokens/              agent and ability tokens: layer, palette, placing, rotating walls (C9-15)
   board/persistence/         autosave, boards menu, file and PNG export, import, migrations (C9-17); see its README
-  notes/                     NotesPanel placeholder (C9-20)
+  notes/                     pinned notes: pin model, Notes tab, pin bar, copy a moment (C9-20); see its README
   feedback/                  per-match observations, pure functions (C9-13); see its README
   feedback/panel/            Feedback tab: observation cards, jump to moments, map highlight (C9-21); see its README
   playback/                  round playback (C9-18): engine, clock, map layer, timeline strip; see its README
@@ -129,7 +129,7 @@ and rarely touch shared files.
 | C9-18 playback                            | `src/playback/`                            | done: `TimelineStrip/`, `playbackSlice`, `playback.layer.tsx`  |
 | C9-13 feedback logic                      | `src/feedback/`                            | pure functions, no React; no imports from `shell/` or `store/` |
 | C9-19 import screen                       | `src/import/`                              | `validateMatchTimeline`, then `matchSlice` actions             |
-| C9-20 pinned notes                        | `src/notes/`                               | `NotesPanel.tsx`                                               |
+| C9-20 pinned notes                        | `src/notes/`                               | done: `NotesPanel.tsx`, `*.scrubber.tsx` markers, pin bar      |
 | C9-21 feedback panel                      | `src/feedback/panel/`                      | done: Feedback tab and highlight layer; see its `README.md`    |
 
 ### Seams
@@ -139,6 +139,8 @@ and rarely touch shared files.
   and `toolSlice.activeToolId` tracks the selection (default: the Select / pan tool). A tool that works on the map adds
   `onPointerDown/Move/Up/Cancel`, `cursor` and `allowsPan`; the stage forwards pointer events with game coordinates to
   the active tool only. Nobody edits the rail.
+- **Scrubber markers** self-register too: `src/<your folder>/<name>.scrubber.tsx` default-exports `{ id, Component }`
+  and is rendered under the timeline's rail (`src/playback/TimelineStrip/scrubberSlots.ts`).
 - **Layers** self-register the same way: `src/<your folder>/<name>.layer.tsx` default-exports
   `{ id, order, Component }` and is drawn on the map in its own Konva layer, carrying pan, zoom and rotation. Use the
   `useBoardGeometry()` / `useBoardView()` hooks to place things, `LAYER_ORDER` for your slot, and

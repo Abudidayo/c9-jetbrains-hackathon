@@ -1,6 +1,7 @@
 import { BoardDrawingChrome } from "@/board/drawing/BoardDrawingChrome";
 import { BoardStage } from "@/board/stage/BoardStage";
 import { TokenPalette } from "@/board/tokens/TokenPalette";
+import { NotesBoardChrome } from "@/notes/NotesBoardChrome";
 import { useElementSize } from "@/shell/hooks/useElementSize";
 import styles from "./BoardArea.module.css";
 
@@ -17,6 +18,7 @@ export function BoardArea() {
       </div>
       <BoardDrawingChrome />
       <TokenPalette />
+      <NotesBoardChrome />
     </main>
   );
 }

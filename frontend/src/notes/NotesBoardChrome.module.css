@@ -1,0 +1,199 @@
+/* Covers the board; clicks pass through to the map except on the controls. */
+.chrome {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Bottom centre, between the callouts toggle (left) and the zoom controls (right). With the token palette open it
+   starts to the right of the palette (268 px wide, 12 px in). */
+.stack {
+  position: absolute;
+  right: 196px;
+  bottom: var(--space-3);
+  left: 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.stackBesidePalette {
+  left: 292px;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: 4px var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: rgb(17 21 28 / 88%);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  pointer-events: auto;
+}
+
+.rule {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: var(--color-border-strong);
+}
+
+.toggle,
+.textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms,
+    border-color 120ms,
+    color 120ms;
+}
+
+.toggle:hover:not(:disabled),
+.textButton:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-3);
+}
+
+.toggle:focus-visible,
+.textButton:focus-visible,
+.segment:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.toggle:disabled {
+  color: var(--color-text-faint);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.toggleOn {
+  --pin-hole: var(--color-surface-1);
+
+  border-color: color-mix(in srgb, var(--color-warning) 60%, transparent);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.toggleOn:hover:not(:disabled) {
+  border-color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 20%, transparent);
+}
+
+.moment {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.faint {
+  color: var(--color-text-faint);
+  font-family: var(--font-sans);
+}
+
+.segments {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+}
+
+.segment {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.segment:hover {
+  color: var(--color-text);
+}
+
+.segment[aria-checked="true"] {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+/* The pin on a selected pinned item. Centred above the item. */
+.badge {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: -20px 0 0 -10px;
+  border: 1px solid rgb(0 0 0 / 55%);
+  border-radius: 50%;
+  background: var(--color-warning);
+  color: #11151c;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
+  pointer-events: none;
+  --pin-hole: var(--color-warning);
+}
+
+/* The result of the last copy, over the bars, until it is dismissed or 8 seconds pass. */
+.report {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  margin: 0;
+  padding: 6px var(--space-2) 6px var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-3);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.dismiss {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dismiss:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}

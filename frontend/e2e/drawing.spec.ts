@@ -161,8 +161,8 @@ test.describe("drawing tools", () => {
 
     await page.mouse.click(x, y - 80);
     await expect(summary(page)).toHaveAttribute("data-selected", "1");
-    // Clicking empty map clears it.
-    await page.mouse.click(x, y + 200);
+    // Clicking empty map clears it (above the pin bar, which floats at the bottom while something is selected).
+    await page.mouse.click(x, y + 120);
     await expect(summary(page)).toHaveAttribute("data-selected", "0");
 
     await drag(page, { x, y: y - 80 }, { x, y: y + 20 });

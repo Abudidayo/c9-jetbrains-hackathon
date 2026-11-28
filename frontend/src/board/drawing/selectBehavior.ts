@@ -1,6 +1,7 @@
 import type { GamePoint } from "@/maps";
 import type { BoardPointerEvent } from "@/board/stage/boardPointer";
 import type { Point } from "@/board/stage/viewMath";
+import { getVisibleBoardItems } from "@/notes/visibility";
 import { useAppStore } from "@/store";
 import type { BoardItem } from "@/store/boardEditSlice";
 import { useDrawingStore } from "./drawingStore";
@@ -103,7 +104,7 @@ export function createSelectBehavior() {
     if (!projection) return;
     const rect = rectBetween(d.startScreen, e.screen);
     const space = { project: projection.toScreen, scale: projection.scale };
-    const hits = (store().board?.items ?? []).filter((item) => itemIntersectsScreenRect(item, rect, space));
+    const hits = getVisibleBoardItems(store()).filter((item) => itemIntersectsScreenRect(item, rect, space));
     store().setSelectedItems([...d.base, ...hits.map((item) => item.id)]);
     useDrawingStore.getState().setMarquee({ a: projection.toGame(d.startScreen), b: e.game });
   }

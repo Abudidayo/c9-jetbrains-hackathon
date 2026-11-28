@@ -1,4 +1,5 @@
 import type { BoardItem } from "@/store/boardEditSlice";
+import { getVisibleBoardItems } from "@/notes/visibility";
 import { useAppStore } from "@/store";
 import { newItemId } from "./ids";
 import { translateItem } from "./itemGeometry";
@@ -71,7 +72,7 @@ function roundItem(item: BoardItem): BoardItem {
 }
 
 export function selectAll(): void {
-  store().setSelectedItems(store().board?.items.map((item) => item.id) ?? []);
+  store().setSelectedItems(getVisibleBoardItems(store()).map((item) => item.id));
 }
 
 export function clearSelection(): void {

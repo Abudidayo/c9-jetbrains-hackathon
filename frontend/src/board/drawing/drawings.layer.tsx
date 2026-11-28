@@ -1,16 +1,13 @@
 import { useMemo } from "react";
 import type { Drawing } from "@/contract/board-doc";
 import { LAYER_ORDER, type BoardLayerDefinition } from "@/board/stage/layerTypes";
-import { useAppStore } from "@/store";
+import { useVisibleBoardItems } from "@/notes/visibility";
 import { DrawingShape } from "./DrawingShape";
 
 /** Arrows, lines, freehand strokes, rectangles and circles, in item order (later items on top). */
 function DrawingsLayer() {
-  const items = useAppStore((state) => state.board?.items);
-  const drawings = useMemo(
-    () => (items ?? []).filter((item): item is Drawing => item.kind === "drawing"),
-    [items],
-  );
+  const items = useVisibleBoardItems(); // pinned items outside their moment are neither drawn nor hittable
+  const drawings = useMemo(() => items.filter((item): item is Drawing => item.kind === "drawing"), [items]);
   return drawings.map((item) => <DrawingShape key={item.id} item={item} />);
 }
 

@@ -6,6 +6,7 @@ import { boardItem } from "@/board/stage/boardPointer";
 import { stagePixelsPerGameUnit, useBoardGeometry } from "@/board/stage/boardView";
 import { LAYER_ORDER, type BoardLayerDefinition } from "@/board/stage/layerTypes";
 import { ScreenAnchor } from "@/board/stage/ScreenAnchor";
+import { useVisibleBoardItems } from "@/notes/visibility";
 import { useAppStore } from "@/store";
 import { RotateHandle } from "./RotateHandle";
 import { installRotateGesture } from "./rotateGesture";
@@ -19,11 +20,11 @@ import { hasDirection } from "./tokenGeometry";
  */
 function TokensLayer() {
   const geometry = useBoardGeometry();
-  const items = useAppStore((state) => state.board?.items);
+  const items = useVisibleBoardItems(); // pinned items outside their moment are neither drawn nor hittable
   const selectedIds = useAppStore((state) => state.selectedItemIds);
   const rootRef = useRef<Konva.Group>(null);
 
-  const tokens = useMemo(() => (items ?? []).filter((item): item is Token => item.kind === "token"), [items]);
+  const tokens = useMemo(() => items.filter((item): item is Token => item.kind === "token"), [items]);
   const perGame = stagePixelsPerGameUnit(geometry.map);
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const rotatable =
