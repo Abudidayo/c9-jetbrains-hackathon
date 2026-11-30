@@ -222,3 +222,54 @@ path do not depend on it.
 
 Effect on the PRD: adds a product area under 6.2 and a P0 item "map board and match playback". It removes nothing.
 The PRD is updated when this entry is accepted.
+
+## D-022 MVP shape: one map workspace with three scouting lenses - Proposed
+
+Proposed by Abudi on 2026-11-30 after reading the official Category 1 brief. Needs Jessica's agreement, because it
+reorders the PRD's P0 list and starts the local API (D-007).
+
+**What the brief asks for.** A scouting tool that turns match data into visual, instantly readable insights: heatmaps,
+simple filters and hard numbers, with the sample size behind every claim. Its two example insights are a utility
+placement statement ("most often (60%) uses their Sentinel utility at Point (X, Y)") and an Operator positioning
+statement with a time window. Placeable utility has priority, then recon, smokes, stall and flashes.
+
+**Decision.** The MVP is one map workspace with one shared filter bar and three lenses:
+
+| Lens | Answers | Source |
+|---|---|---|
+| Utility | where a team casts each ability from, how often, when in the round | cast position, facing and time on every cast |
+| Operator | who holds the Operator or Odin, how often, where they set up and when | loadout at the end of buy phase, kill weapon, sampled positions, pick-up and drop events |
+| Patterns | which ordered sequences are distinctive to this team and persist | the Phase 4 engine, unchanged (D-002) |
+
+Shared by all three: filters (team, map, side, player, agent, ability or weapon, round type, time window), the count
+and sample size beside every claim, a path from every claim to the rounds behind it, and notes and export on the
+board (D-021). The Patterns lens stays the differentiator; the Utility lens is what meets the judging requirement, so
+it is built first.
+
+**Build order.** Utility lens, Operator lens, Patterns lens wired in, self-scouting (the same analysis with Cloud9
+selected) and the Cloud9 insight for the demo, then jumping to the VOD moment and coach-written responses. Each step
+is demonstrable alone; time pressure cuts from the end.
+
+**Rules that keep it honest.**
+
+- The lenses describe what a team did. Only the Patterns lens carries an evidence class (D-008). A utility or Operator
+  count is never called distinctive or validated.
+- The server selects rows and the client counts, so a filtered view cannot show an unfiltered number
+  (`API_CONTRACT.md`, "Scouting lenses"). No percentage is shown under five eligible rounds.
+- The denominator for an ability is the rounds of games in which that ability's agent was played.
+- Positions are where the caster stood; the facing may be drawn. A landing point is never drawn as observed. If
+  estimated placements are added later (the brief allows inference and does not require exact reconstruction), they
+  are drawn differently and labelled "estimated", under a new entry.
+- No generated counter-strategies and no outcome claims. The coach writes the response; the tool may list rounds as
+  evidence.
+- Round type (pistol, eco, half buy, full buy) and ability categories are display definitions for filtering, not
+  methodology. They are stated in the API response and may be tuned without a golden run.
+- Local mode only for real data (D-003, PRD 10). The public build runs on the synthetic sample until the organisers
+  answer what aggregates may be shown.
+
+Effect on the PRD: section 7's P0 list is replaced by the build order above; opponent overview, motif explorer and
+counter-prep become views inside the lenses. Round pace, the staleness timeline and counter-prep cards move to P1. The
+PRD is updated when this entry is accepted.
+
+Open: the definition of an aggressive versus a passive Operator angle per map (needs Abudi); how many Cloud9 games
+the data holds; whether the event clock times line up with broadcast VODs well enough to jump to a moment.
