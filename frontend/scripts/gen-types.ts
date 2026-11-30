@@ -15,6 +15,8 @@ const schemaDir = fileURLToPath(new URL("../../contract/", import.meta.url));
 export const TARGETS = [
   { schema: "match-timeline.schema.json", output: "src/contract/match-timeline.ts" },
   { schema: "board-doc.schema.json", output: "src/contract/board-doc.ts" },
+  { schema: "utility-dataset.schema.json", output: "src/contract/utility-dataset.ts" },
+  { schema: "scout-teams.schema.json", output: "src/contract/scout-teams.ts" },
 ] as const;
 
 export interface GeneratedFile {

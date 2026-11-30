@@ -17,6 +17,9 @@ export default defineConfig({
   },
   server: {
     fs: { allow: [here("."), here("../fixtures/synthetic"), here("../contract")] },
+    // Local mode: the scouting lenses read licensed data from the local API (backend/, `uv run motif-api`), which
+    // listens on 127.0.0.1 only. A production build has no proxy and no API.
+    proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } },
   },
   test: {
     environment: "jsdom",

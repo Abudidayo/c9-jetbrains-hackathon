@@ -1,0 +1,313 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://motif-scout.local/contract/utility-dataset.schema.json",
+  "title": "UtilityDataset",
+  "description": "Every ability cast by one team on one map, with the rounds and games they belong to. Served by the local API (GET /api/v1/scout/utility). Counts and filters are computed by the client from these rows. Positions are where the caster stood, in game coordinates; nothing here is a landing position.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "team",
+    "map",
+    "position_kind",
+    "unavailable",
+    "round_type_rule",
+    "games",
+    "rounds",
+    "players",
+    "abilities",
+    "casts"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.1.0"
+    },
+    "synthetic": {
+      "type": "boolean",
+      "description": "True when every row is invented. Absent or false for data read from local extracts."
+    },
+    "team": {
+      "$ref": "#/$defs/TeamRef"
+    },
+    "map": {
+      "type": "string",
+      "description": "Lower-case map name, for example \"ascent\"."
+    },
+    "position_kind": {
+      "type": "string",
+      "const": "caster",
+      "description": "Cast positions are the caster's position."
+    },
+    "unavailable": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What the source does not carry, for example \"landing_position\"."
+    },
+    "round_type_rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pistol_rounds", "half_buy_from", "full_buy_from", "basis"],
+      "properties": {
+        "pistol_rounds": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "half_buy_from": {
+          "type": "integer"
+        },
+        "full_buy_from": {
+          "type": "integer"
+        },
+        "basis": {
+          "type": "string"
+        }
+      },
+      "description": "How rounds[].round_type was assigned. A display definition, in credits."
+    },
+    "games": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Game"
+      }
+    },
+    "rounds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Round"
+      }
+    },
+    "players": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Player"
+      }
+    },
+    "abilities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Ability"
+      },
+      "description": "The abilities that appear in casts, placeables first."
+    },
+    "casts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Cast"
+      }
+    }
+  },
+  "$defs": {
+    "TeamRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "Game": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "series_id",
+        "started_at",
+        "patch",
+        "opponent",
+        "score",
+        "opponent_score",
+        "won"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "series_id": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": ["string", "null"],
+          "description": "ISO 8601 time the game started."
+        },
+        "patch": {
+          "type": ["string", "null"]
+        },
+        "opponent": {
+          "$ref": "#/$defs/TeamRef"
+        },
+        "score": {
+          "type": ["integer", "null"]
+        },
+        "opponent_score": {
+          "type": ["integer", "null"]
+        },
+        "won": {
+          "type": ["boolean", "null"]
+        }
+      }
+    },
+    "Round": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "game_id",
+        "round",
+        "side",
+        "won",
+        "team_loadout",
+        "round_type"
+      ],
+      "properties": {
+        "game_id": {
+          "type": "string"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "side": {
+          "type": "string",
+          "enum": ["attack", "defense"]
+        },
+        "won": {
+          "type": ["boolean", "null"]
+        },
+        "team_loadout": {
+          "type": ["integer", "null"],
+          "description": "Sum of the team's loadout values at the end of buy phase, in credits."
+        },
+        "round_type": {
+          "type": "string",
+          "enum": ["pistol", "eco", "half_buy", "full_buy", "unknown"]
+        }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "agents"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Agents this player cast with in these games."
+        }
+      }
+    },
+    "Ability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "category", "agents"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "placeable",
+            "recon",
+            "smoke",
+            "stall",
+            "flash",
+            "movement",
+            "support",
+            "ultimate",
+            "other"
+          ]
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Cast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "game_id",
+        "round",
+        "player_id",
+        "agent",
+        "ability",
+        "phase",
+        "t_ms",
+        "x",
+        "y",
+        "view_x",
+        "view_y",
+        "position_source"
+      ],
+      "properties": {
+        "game_id": {
+          "type": "string"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "player_id": {
+          "type": "string"
+        },
+        "agent": {
+          "type": ["string", "null"],
+          "description": "The caster's agent in that game, lower case."
+        },
+        "ability": {
+          "type": "string",
+          "description": "Ability id; see abilities[]."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["buy", "live"]
+        },
+        "t_ms": {
+          "type": ["integer", "null"],
+          "description": "Milliseconds since the barriers dropped. Null for a cast during buy phase."
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "view_x": {
+          "type": ["number", "null"],
+          "description": "Facing as a unit vector on the map plane, in game axes. Null when unknown."
+        },
+        "view_y": {
+          "type": ["number", "null"]
+        },
+        "position_source": {
+          "type": "string",
+          "enum": ["supplement", "feed"],
+          "description": "\"supplement\": interpolated from movement frames around the cast. \"feed\": the position on the cast event, which can trail the real one."
+        }
+      }
+    }
+  }
+}

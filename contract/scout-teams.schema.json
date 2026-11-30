@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://motif-scout.local/contract/scout-teams.schema.json",
+  "title": "ScoutTeams",
+  "description": "Teams in the local data with the maps they have games on. Served by the local API (GET /api/v1/scout/teams).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["teams"],
+  "properties": {
+    "synthetic": {
+      "type": "boolean",
+      "description": "True when every row is invented. Absent or false for data read from local extracts."
+    },
+    "teams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "games", "maps"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": ["string", "null"]
+          },
+          "games": {
+            "type": "integer"
+          },
+          "maps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["map", "games"],
+              "properties": {
+                "map": {
+                  "type": "string"
+                },
+                "games": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

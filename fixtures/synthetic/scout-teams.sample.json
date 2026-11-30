@@ -1,0 +1,16 @@
+{
+ "synthetic": true,
+ "teams": [
+  {
+   "id": "team_alpha",
+   "name": "Team Alpha",
+   "games": 4,
+   "maps": [
+    {
+     "map": "ascent",
+     "games": 4
+    }
+   ]
+  }
+ ]
+}

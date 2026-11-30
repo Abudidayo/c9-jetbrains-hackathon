@@ -96,3 +96,39 @@ MatchTimeline in the repo is the synthetic sample, written by `scripts/make_synt
 
 Change the schema, the fixtures and this section in one pull request, and bump `schema_version`. Additive, optional
 fields are a minor bump; anything a reader could trip over is a major bump.
+
+## Scouting lenses: local API v0.1.0
+
+Built for the hackathon brief's utility lens (heatmaps, filters and hard counts over the licensed data). **Local mode
+only**: the server binds to `127.0.0.1`, and nothing it returns may be committed, deployed or copied into a public build
+(`DATA_LICENSING.md`). Run it with `uv run motif-api` from `backend/`; the Vite dev server proxies `/api` to it.
+
+```text
+GET /api/v1/health                          # {status: "ok" | "no_data", mode: "local"}
+GET /api/v1/scout/teams                     # ScoutTeams: teams with the maps they have games on
+GET /api/v1/scout/utility?team_id=&map=     # UtilityDataset: every cast by one team on one map
+```
+
+Schemas: `contract/scout-teams.schema.json`, `contract/utility-dataset.schema.json` (TypeScript types are generated
+from them). Synthetic samples: `fixtures/synthetic/scout-teams.sample.json`, `utility-dataset.sample.json`, written by
+`scripts/make_synthetic_utility.py`.
+
+Rules:
+
+- **The server selects, the client counts.** A `UtilityDataset` holds rows (games, rounds, casts). Every figure a lens
+  shows ("23 of 38 rounds") is counted in the browser from those rows after filtering, with the denominator taken from
+  `rounds[]` under the same filters. The API returns no rates, so a filtered view can never show an unfiltered number.
+- **Positions are the caster's.** `position_kind` is always `"caster"` and `unavailable` lists `landing_position`. A lens
+  may draw the facing (`view_x`, `view_y`); it never draws or names a landing point as observed.
+- **Position source.** `"supplement"` is interpolated from movement frames around the cast and carries a facing.
+  `"feed"` is the position on the cast event, which can trail the real one, and has no facing.
+- **Rounds.** Only valid series and the final attempt of a replayed round. `t_ms` counts from the barrier drop and is
+  null for casts in buy phase.
+- **Round type** is a display definition for filtering, stated in `round_type_rule`: rounds 1 and 13 are pistol rounds;
+  otherwise the team's total loadout value at the end of buy phase decides (eco below 10,000, half buy below 20,000,
+  full buy from 20,000). It is not part of the validated methodology and may be tuned.
+- **Ability categories** (`placeable`, `recon`, `smoke`, `stall`, `flash`, `movement`, `support`, `ultimate`, `other`)
+  are display labels kept in `backend/src/motif_api/abilities.py`. The caster's agent always comes from the data.
+- These lenses describe what a team did. They carry no evidence class and make no claim about distinctiveness; that
+  remains the motif engine's job.
+
