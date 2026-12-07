@@ -5,10 +5,14 @@ agents follow the same files; if something here conflicts with your own defaults
 
 ## Read first
 
-1. `docs/PRD.md` - product scope and principles (source of truth).
+1. `PRODUCT.md` - what Team Scouter is, who it is for, and its principles.
 2. `docs/DATA_LICENSING.md` - what may never enter the repo or leave the machine.
 3. `docs/DECISIONS.md` - accepted and proposed decisions. Don't build on a Proposed one without agreement.
-4. `docs/DEVELOPMENT_PLAN.md` - current sprint, owners, open questions.
+4. `docs/ARCHITECTURE.md` - the parts of the app and how they fit.
+5. The Linear issue you are working on (project "Team Scouter - web app"). It says what to build, which prototype
+   board to match, and when it is done.
+
+The clickable prototype is the source of truth for look and behaviour. The link is on every Linear issue.
 
 ## Hard rules
 
@@ -16,16 +20,20 @@ agents follow the same files; if something here conflicts with your own defaults
   and generated public payloads. Never `git add -A` / `git add .`; stage files by name and read
   `git diff --cached --name-only` first. Enable the guard once per clone: `git config core.hooksPath .githooks`.
 - Don't upload GRID data or derivatives to third-party services (no hosted LLMs over the data, no embeddings, no cloud
-  databases).
-- **Don't change the methodology** in `backend/src/stl_research/` (pattern definitions, peer cohorts, tests,
-  corrections, classes) without a DECISIONS entry, a regression test and a passing `scripts/check_golden.py`
-  (`docs/TESTING.md`). Never tune it to produce more Robust results.
+  databases). No GRID-derived numbers in Linear, pull requests or published pages.
+- Samples and demo data are invented and labelled as invented.
 - Don't fabricate research results, human feedback or IDE usage logs.
-- Keep engine classes and coach-facing labels separate (D-008); never show Exploratory or untestable motifs as
-  validated; never draw cast positions as landing positions; never present round outcomes as caused by a motif.
-- Don't modify a component another developer owns (`docs/ARCHITECTURE.md`) without coordinating in a pull request.
+- Never draw cast positions as landing positions. Never present a round outcome as caused by a habit.
+- Every number the app shows comes with what it was counted over. Missing data is shown as missing, never as zero.
+- Little homie never produces a number itself: plain code finds the facts and plain code checks the answer
+  (`docs/research/assistant-harness.md`).
+- Don't change the research engine in `backend/src/stl_research/` without a DECISIONS entry, a regression test and a
+  passing `scripts/check_golden.py` (`docs/TESTING.md`).
+- Whoever takes a big Linear issue owns it and its sub-issues. Don't change work under someone else's big issue
+  without coordinating in a pull request.
 - Don't create competing implementations, a second frontend, or a different API schema. Shared types come from
   `docs/API_CONTRACT.md`.
+- No jargon in the product UI. Use the words a coach uses.
 
 ## Conventions
 
