@@ -18,15 +18,3 @@ jobs:
           python-version: "3.14"
       # No GRID data on CI, so this runs the path and size rules; the series-ID scan runs locally.
       - run: python scripts/check_no_restricted_data.py --all
-
-  backend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run pytest -q

@@ -9,7 +9,7 @@ Checks every staged file (default, used by the pre-commit hook) or every tracked
    real VALORANT or LoL series ID. ``2748743`` is allowed because it is the example in the data repo's public README.
 
 Exit code 0 = clean, 1 = a problem was found (the files are listed), 2 = git failed.
-Standard library only, so it runs before ``uv sync``.
+Standard library only, so it runs before anything is installed.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ BLOCKED_SUFFIXES = {".zst", ".jsonl", ".parquet", ".sqlite", ".sqlite3", ".db", 
 BLOCKED_PREFIXES = ("stl-hackathon-2026-grid-starter/", "frontend/public/data/", "public-build/")
 ALLOWED_IN_DATA = {"data/README.md"}
 MAX_BYTES = 512 * 1024
-ALLOWED_LARGE: set[str] = {"backend/uv.lock"}
+ALLOWED_LARGE: set[str] = set()
 PUBLIC_EXAMPLE_IDS = {"2748743"}
 TEXT_SUFFIXES = {".py", ".md", ".json", ".csv", ".tsv", ".txt", ".ts", ".tsx", ".js", ".jsx", ".html", ".css", ".yml",
                  ".yaml", ".toml", ".svg"}

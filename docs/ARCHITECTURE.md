@@ -37,10 +37,8 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
 
 ## What exists today
 
-- `backend/src/stl_research/` - code from the research phase that reads the GRID data (`ingestion`, `profiling`) and
-  the earlier pattern engine (`valorant`). The reading code is the starting point for the game import and the data
-  service. Whether the pattern engine stays is an open question (DECISIONS D-025).
 - `scripts/check_no_restricted_data.py`, the pre-commit hook and the CI job that keep data out of the repo.
+- No app code. The earlier research code was removed on 2026-12-07 (DECISIONS D-025); everything is built new.
 
 ## Principles
 
