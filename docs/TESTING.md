@@ -27,5 +27,4 @@ about a minute. Last run 2026-11-26, `PYTHONHASHSEED=123`: identical. Run it aft
 - Tests use synthetic data only; never commit a test fixture built from GRID data (`fixtures/synthetic/README.md`).
 - An analytical change needs a DECISIONS entry, a regression test and a golden run. If the golden output changes on
   purpose, record the old and new numbers in the DECISIONS entry.
-- Acceptance criteria to cover as the product grows: PRD section 16 (analytical, data reliability, application,
-  licensing and human evaluation).
+- Each Linear issue lists its own "Done when" checks. Cover them with tests in the same pull request.

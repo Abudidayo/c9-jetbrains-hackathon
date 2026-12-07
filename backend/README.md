@@ -1,8 +1,8 @@
-# Motif Scout backend
+# Team Scouter backend
 
-Python 3.14 + uv. Today this folder holds the validated Phase 4 VALORANT motif engine (`src/stl_research/`), copied from
-the research repository with its synthetic-data tests. The local FastAPI app will be added here once the API contract
-(`../docs/API_CONTRACT.md`) is agreed.
+Python 3.14 + uv. Today this folder holds code from the research phase (`src/stl_research/`): the part that reads the
+GRID data, and the earlier pattern engine, with its synthetic-data tests. The local data service is added here as part
+of the Foundation issue (`../docs/ARCHITECTURE.md`).
 
 ```sh
 uv sync
