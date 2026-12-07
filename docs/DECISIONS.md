@@ -3,12 +3,12 @@
 One entry per decision. Status is **Accepted** (agreed by both developers or forced by a hard constraint) or
 **Proposed** (needs the other developer's agreement before code depends on it). Add new entries at the bottom.
 
-Decisions D-001, D-002 and D-006 to D-022 belonged to the earlier "Motif Scout" plan and were removed on 2026-12-07.
-They can be read under the tag `archive/motif-scout-docs` and in the closed pull requests. The numbers are not reused.
+Decisions D-001, D-002 and D-006 to D-022 belonged to an earlier plan and were removed on 2026-12-07. The numbers are
+not reused.
 
 ## D-003 Everything built from the data goes to git-ignored `data/` - Accepted
 
-Nothing the backend writes from the licensed data may land in a tracked folder (DATA_LICENSING rule 3). The data repo
+Nothing the app writes from the licensed data may land in a tracked folder (DATA_LICENSING rule 3). The data repo
 defaults to a sibling of this repo; extracts, logs and metrics default to `data/` at the repo root.
 
 ## D-004 Repository - Accepted
@@ -34,12 +34,11 @@ Proposed until Jessica has agreed.
 React + TypeScript + Vite + Tailwind for the web app; Python (uv, ruff, pytest) with a small local server bound to
 `127.0.0.1` for the backend. To be confirmed or changed on the Foundation issue before any app code is written.
 
-## D-025 The research engine in `backend/src/stl_research/` - Proposed
+## D-025 Earlier research code removed - Accepted
 
-The reading code (`ingestion`, `profiling`) is kept as the starting point for the game import and the data service.
-The pattern engine (`valorant/playbook*.py`, `site_v2.py`, `experiments.py`), its golden check and its tests are not
-used by Team Scouter. Proposed: remove them once Jessica agrees, since she brought the engine in. Until then they stay
-and the rule in `AGENTS.md` about changing them applies.
+The `backend/` folder from the research phase (data reading code, the pattern engine, its tests) and
+`scripts/check_golden.py` were removed on 2026-12-07 at Abudi's request. Team Scouter is built new from the Foundation
+issue. The old code remains in the git history if a piece of it is ever needed.
 
 ## D-026 How work is tracked - Accepted
 

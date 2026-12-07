@@ -1,6 +1,6 @@
 # API contract
 
-**Status: empty on purpose.** The earlier draft described the Motif Scout pattern API and was removed with it.
+**Status: empty on purpose.** The contract is written when the Foundation issue sets up the data service.
 
 The contract for Team Scouter is written as part of the Foundation issue in Linear, starting with "Read match data on
 this machine". Each later issue that adds a call (game import, saved work, the numbers, little homie's tools) adds it

@@ -27,8 +27,6 @@ The clickable prototype is the source of truth for look and behaviour. The link 
 - Every number the app shows comes with what it was counted over. Missing data is shown as missing, never as zero.
 - Little homie never produces a number itself: plain code finds the facts and plain code checks the answer
   (`docs/research/assistant-harness.md`).
-- Don't change the research engine in `backend/src/stl_research/` without a DECISIONS entry, a regression test and a
-  passing `scripts/check_golden.py` (`docs/TESTING.md`).
 - Whoever takes a big Linear issue owns it and its sub-issues. Don't change work under someone else's big issue
   without coordinating in a pull request.
 - Don't create competing implementations, a second frontend, or a different API schema. Shared types come from
@@ -37,6 +35,6 @@ The clickable prototype is the source of truth for look and behaviour. The link 
 
 ## Conventions
 
-- Python 3.14, uv, ruff (line length 120), pytest. Run from `backend/`.
+- The stack is not chosen yet (DECISIONS D-024). Tooling conventions are added here once it is.
 - Small pull requests into `main`; CI must be green. Record decisions in `docs/DECISIONS.md`.
 - Code, docs and commit messages in English. Use the plain hyphen, not the em dash, in new docs.

@@ -20,8 +20,7 @@ every answer.
 |---|---|
 | `PRODUCT.md` | Who it is for, what it does, the principles |
 | `docs/` | Architecture, API contract, data licensing, decisions, testing, the little homie design |
-| `backend/` | Python 3.14 / uv. Code that reads the match data, kept from the earlier research phase |
-| `scripts/` | `check_no_restricted_data.py` (commit guard), `check_golden.py` (research engine check) |
+| `scripts/` | `check_no_restricted_data.py` (commit guard) |
 | `fixtures/synthetic/` | Hand-made data for development and tests |
 | `data/` | Local only, git-ignored: everything built from the licensed data |
 
@@ -29,7 +28,6 @@ every answer.
 
 ```sh
 git config core.hooksPath .githooks          # restricted-data guard on every commit
-cd backend && uv sync && uv run pytest -q
 ```
 
 Working with real match data needs the licensed GRID starter repository cloned **next to** this repo
@@ -39,12 +37,6 @@ Working with real match data needs the licensed GRID starter repository cloned *
 
 This repository contains no GRID data and nothing derived from it. The data is proprietary to Cloud9 / GRID / Riot
 Games and licensed only for the hackathon; it is loaded from a local clone at run time.
-
-## Earlier work
-
-The project started as "Motif Scout", a pattern finder. Its documents and app code are not in this branch any more.
-They are kept under the tags `archive/motif-scout-docs`, `archive/plan-v1`, `archive/foundation-v1` and
-`archive/data-server-v1`.
 
 ## Licence
 
