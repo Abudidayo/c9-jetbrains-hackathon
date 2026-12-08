@@ -1,12 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 import { GameReview } from "./GameReview";
-import * as coach from "./useCoachTeam";
 
 // Invented, partial practice game with one recorded round on each side of half-time.
 const detail = {
@@ -35,11 +34,14 @@ const detail = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });
 
-function openReview(response: Response) {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+function openReview(response: Response, myTeam = Response.json({ detail: "No saved work here yet." }, { status: 404 })) {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url === "/api/games/invented") return response;
+    if (url === "/api/work/my-team") return myTeam;
+    throw new Error(`Unexpected URL: ${url}`);
+  }));
   render(
     <MemoryRouter initialEntries={["/library/games/invented"]}>
       <Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes>
@@ -48,12 +50,22 @@ function openReview(response: Response) {
   return userEvent.setup();
 }
 
+it("shows the teams in game order around their labelled score, with the map and date", async () => {
+  openReview(Response.json(detail));
+  const heading = await screen.findByRole("heading", { level: 1 });
+  expect(heading).toHaveAccessibleName("North Rounds won 13 - 4 South");
+  expect(within(heading).getByText("Rounds won")).toBeVisible();
+  const header = within(screen.getByRole("banner"));
+  expect(header.getByText("Ascent")).toBeVisible();
+  expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
+});
+
 it("keeps the chosen round and time across every view, including keyboard navigation", async () => {
   const user = openReview(Response.json(detail));
   const first = await screen.findByRole("radio", { name: "Round 12, North" });
   const next = screen.getByRole("radio", { name: "Round 13, North" });
   expect(first).toBeChecked();
-  expect(first.parentElement).toHaveAttribute("data-team", "coach");
+  await waitFor(() => expect(first.parentElement).toHaveAttribute("data-team", "coach"));
   expect(next.parentElement).toHaveAttribute("data-team", "coach");
   expect(next.parentElement).toHaveAttribute("data-after-half", "true");
   const clock = screen.getByRole("slider", { name: "Time in round" });
@@ -77,8 +89,7 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   }
 });
 
-it("uses the chosen team's blue and leaves missing winners and times unknown", async () => {
-  vi.spyOn(coach, "useCoachTeam").mockReturnValue("b");
+it("uses the saved team's blue and leaves missing winners and times unknown", async () => {
   openReview(Response.json({
     ...detail,
     game: { ...detail.game, teams: detail.game.teams.map((team) => ({ ...team, rounds_won: null })) },
@@ -86,16 +97,24 @@ it("uses the chosen team's blue and leaves missing winners and times unknown", a
       { ...detail.rounds[0], winner_team_id: null, started_at: null },
       detail.rounds[1],
     ],
-  }));
+  }), Response.json({ team_id: "b" }));
   const unknown = await screen.findByRole("radio", { name: "Round 12, winner unknown" });
   expect(unknown.parentElement).not.toHaveAttribute("data-team");
-  expect(screen.getByRole("radio", { name: "Round 13, North" }).parentElement)
-    .toHaveAttribute("data-team", "opponent");
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Round 13, North" }).parentElement)
+    .toHaveAttribute("data-team", "opponent"));
   const legend = within(screen.getByRole("list", { name: "Team colours" }));
   expect(legend.getByText("South").closest("li")).toHaveAttribute("data-team", "coach");
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("? - ?");
   expect(screen.getByText("Round time unavailable")).toBeVisible();
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+});
+
+it("leaves colours neutral if the saved team cannot be read", async () => {
+  openReview(Response.json(detail), Response.json({ detail: "Storage unavailable." }, { status: 503 }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your team colours.");
+  const legend = within(screen.getByRole("list", { name: "Team colours" }));
+  expect(legend.getByText("North").closest("li")).not.toHaveAttribute("data-team");
+  expect(screen.getByRole("radio", { name: "Round 12, North" }).parentElement).not.toHaveAttribute("data-team");
 });
 
 it("shows the service error when the game is unavailable", async () => {

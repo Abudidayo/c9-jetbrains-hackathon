@@ -21,13 +21,15 @@ function MatchHeader({ game }: { game: Game }) {
   return (
     <header className="review-match">
       <h1 className="review-scoreline">
-        <TeamName team={first} />
+        <TeamName team={first} />{" "}
         <span className="review-score" title={game.score_scope}>
-          <span className="sr-only">Rounds in this game: </span>
-          <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
-          {" - "}
-          <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
-        </span>
+          <span className="review-score-label">Rounds won</span>{" "}
+          <span>
+            <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
+            {" - "}
+            <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
+          </span>
+        </span>{" "}
         <TeamName team={second} />
       </h1>
       <p className="review-metadata">
@@ -49,8 +51,7 @@ function ReviewFrame({ detail }: { detail: GameDetail }) {
   const [tab, setTab] = useState<ReviewTab>("Replay");
   const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
   const round = detail.rounds?.find((item) => item.number === position.roundNumber);
-  const coachTeamId = useCoachTeam();
-  const blueTeamId = coachTeamId ?? detail.game.teams[0]?.id;
+  const { blueTeamId, error: teamError } = useCoachTeam(detail.game.teams[0]?.id);
   const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
 
   return (
@@ -65,6 +66,7 @@ function ReviewFrame({ detail }: { detail: GameDetail }) {
           {round && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
         </aside>
       </div>
+      {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} blueTeamId={blueTeamId} round={round} seconds={position.seconds}
         selectRound={(roundNumber) => setPosition({ roundNumber, seconds: 0 })}
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />

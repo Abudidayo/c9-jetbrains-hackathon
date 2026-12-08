@@ -72,9 +72,10 @@ it("opens Add a game from Library and keeps Library selected", async () => {
 });
 
 it("opens a game card's review URL on Replay and keeps Library selected", async () => {
-  const fetchGame = vi.fn().mockResolvedValue(Response.json({
-    game: inventedGame, rounds: null, missing: { rounds: "Round records unavailable." },
-  }));
+  const fetchGame = vi.fn(async (url: string) => {
+    if (url === "/api/work/my-team") return Response.json({ team_id: "invented-team" });
+    return Response.json({ game: inventedGame, rounds: null, missing: { rounds: "Round records unavailable." } });
+  });
   vi.stubGlobal("fetch", fetchGame);
   openApp(`/library/games/${encodeURIComponent(inventedGame.id)}`);
 

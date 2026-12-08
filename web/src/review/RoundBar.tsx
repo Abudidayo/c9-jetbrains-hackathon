@@ -19,6 +19,11 @@ interface RoundBarProps {
 
 export function RoundBar({ detail, blueTeamId, round, seconds, selectRound, seek }: RoundBarProps) {
   const { game, rounds } = detail;
+  function teamColour(teamId?: string) {
+    if (!teamId || !blueTeamId) return undefined;
+    return teamId === blueTeamId ? "coach" : "opponent";
+  }
+
   const duration = round?.started_at && round.ended_at
     ? Math.floor((Date.parse(round.ended_at) - Date.parse(round.started_at)) / 1000)
     : null;
@@ -28,7 +33,7 @@ export function RoundBar({ detail, blueTeamId, round, seconds, selectRound, seek
       <div className="review-round-row">
         <ul className="review-legend" aria-label="Team colours">
           {game.teams.map((team) => (
-            <li key={team.id} data-team={team.id === blueTeamId ? "coach" : "opponent"}>
+            <li key={team.id} data-team={teamColour(team.id)}>
               <TeamName team={team} />
             </li>
           ))}
@@ -43,7 +48,7 @@ export function RoundBar({ detail, blueTeamId, round, seconds, selectRound, seek
               return (
                 <label key={item.number} className="review-round" title={label}
                   data-after-half={afterHalf || undefined}
-                  data-team={winner && (winner.id === blueTeamId ? "coach" : "opponent")}>
+                  data-team={teamColour(winner?.id)}>
                   <input type="radio" name="review-round" aria-label={label}
                     checked={round?.number === item.number} onChange={() => selectRound(item.number)} />
                   <span>{item.number}</span>
