@@ -18,9 +18,9 @@ from uuid import uuid4
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
-from .catalog import SAMPLE, Entry, catalog, indexed_games
+from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games
 from .feed import read_game
-from .models import ErrorResponse, Game
+from .models import ErrorResponse, Game, UnreadableGame
 
 
 def default_library() -> Path:
@@ -129,9 +129,15 @@ def candidates(pick: GamePick) -> list[Candidate]:
     for name in ("meta/games.csv", "val/series.csv"):
         local_file(root, root / name)
     games = indexed_games(root, game_id=pick.game_id, feed=path if path != root else None)
-    matches = [Candidate(root, row, info, entry) for row, info, entry in games]
+    matches = []
+    reason = "No indexed VALORANT game matches this selection."
+    for item in games:
+        if isinstance(item, UnreadableGame):
+            reason = item.reason
+        else:
+            matches.append(Candidate(root, *item))
     if not matches:
-        raise PickError("No indexed VALORANT game matches this selection.")
+        raise PickError(reason)
     return matches
 
 
@@ -183,17 +189,19 @@ class Library:
                 raise PickError("Choose a separate folder for added games.")
 
     @cached_property
-    def games(self) -> dict[str, Entry]:
-        games = self.originals.copy()
+    def games(self) -> Catalog:
+        games = Catalog(self.originals.entries.copy(), self.originals.unreadable.copy())
         if self.directory.exists():
             for folder in sorted(self.directory.iterdir()):
                 if folder.name.startswith("game-") and folder.is_dir() and not folder.is_symlink():
-                    for game_id, entry in catalog(folder, added=True).items():
+                    added = catalog(folder, added=True)
+                    games.unreadable.extend(added.unreadable)
+                    for game_id, entry in added.entries.items():
                         if folder.name == folder_name(game_id):
-                            games.setdefault(game_id, entry)
+                            games.entries.setdefault(game_id, entry)
         return games
 
-    def entries(self):
+    def catalog(self) -> Catalog:
         with self.lock:
             try:
                 self.check_location()
@@ -208,7 +216,7 @@ class Library:
         duplicate = False
         try:
             matches = candidates(pick)
-            entries = self.entries()
+            entries = self.catalog().entries
             if len(matches) > 1:
                 return GameCheck(
                     readable=False,
@@ -244,9 +252,9 @@ class Library:
             stage = Path(tmp) / "game"
             stage.mkdir()
             candidate.stage(stage)
-            validate_replay(catalog(stage)[game_id])
+            validate_replay(catalog(stage).entries[game_id])
             with self.lock:
-                if game_id in self.entries():
+                if game_id in self.catalog().entries:
                     return False
                 stage.rename(self.directory / folder_name(game_id))
                 del self.games
@@ -254,7 +262,7 @@ class Library:
 
     def remove(self, game_id: str):
         with self.lock:
-            entry = self.entries().get(game_id)
+            entry = self.catalog().entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
             if not entry.game.added:

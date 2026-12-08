@@ -341,6 +341,30 @@
         "title": "GameDetail",
         "type": "object"
       },
+      "GameList": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/Game"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "unreadable": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadableGame"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "games",
+          "unreadable"
+        ],
+        "title": "GameList",
+        "type": "object"
+      },
       "GamePick": {
         "properties": {
           "game_id": {
@@ -909,6 +933,41 @@
         "title": "Timeline",
         "type": "object"
       },
+      "UnreadableGame": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The game index did not provide a usable ID.",
+            "title": "Id"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "missing"
+        ],
+        "title": "UnreadableGame",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -990,11 +1049,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Game"
-                  },
-                  "title": "Response Listgames",
-                  "type": "array"
+                  "$ref": "#/components/schemas/GameList"
                 }
               }
             },

@@ -6,7 +6,7 @@ from the repo root when the models change. The schema export reads no match data
 
 | Request | Response | Scope |
 |---|---|---|
-| `GET /games` | Array of `Game` | One card per game ID across the original collection and added games |
+| `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
 | `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
@@ -17,6 +17,11 @@ For example, an unknown team balance gives `credits: null` and a `missing.credit
 value. Counts belong to the enclosing game, round, team or player as described below.
 
 ## Game cards and round results
+
+`GET /games` returns an object. Read the cards from `games`. Each entry in `unreadable` has a plain-language
+`reason` and the indexed game `id` when known. An unusable ID is `null` with an explanation in `missing.id`.
+A malformed row can appear alongside readable cards. If all eligible rows are unreadable, the request still
+returns 200 with an empty `games` array and the reasons. A failure to read the index file itself returns 503.
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
@@ -64,7 +69,7 @@ use another local folder. Use the same folder after a restart. Match routes and 
 | `GET` or `PUT /work/games/{game_id}/drawings` | `WorkDocument` for the map drawings and markers |
 | `GET` or `PUT /work/games/{game_id}/questions` | `WorkDocument` for questions asked to little homie |
 | `GET` or `PUT /work/games/{game_id}/evaluation` | `EvaluationDocument` for the write-up and its status |
-| `GET /work/evaluation-statuses` | Object keyed by every game ID in `GET /games`, with its current evaluation status |
+| `GET /work/evaluation-statuses` | Object keyed by each readable card ID in `GET /games`, with its current evaluation status |
 | `DELETE /work/games/{game_id}` | Remove this game's drawings, questions and evaluation after the coach confirms |
 
 Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and

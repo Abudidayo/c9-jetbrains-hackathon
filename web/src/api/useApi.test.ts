@@ -2,7 +2,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useCallback } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getGame, listGames } from "./client";
-import { inventedGame } from "./fixtures";
+import { inventedGame, inventedGameList } from "./fixtures";
 import type { components } from "./schema";
 import { useApi } from "./useApi";
 
@@ -19,14 +19,14 @@ afterEach(() => {
 });
 
 it("returns loading before the game list arrives, then the typed data", async () => {
-  fetchMock.mockResolvedValue(Response.json([inventedGame]));
+  fetchMock.mockResolvedValue(Response.json(inventedGameList));
 
   const { result, rerender } = renderHook(() => useApi(listGames));
   expect(result.current).toEqual({ loading: true, data: null, error: null });
 
   await waitFor(() => expect(result.current).toEqual({
     loading: false,
-    data: [inventedGame],
+    data: inventedGameList,
     error: null,
   }));
   rerender();

@@ -35,6 +35,16 @@ class Game(Observation):
     score_scope: Literal["all rounds in this game"] = "all rounds in this game"
 
 
+class UnreadableGame(Observation):
+    id: str | None = Field(description="The game index did not provide a usable ID.")
+    reason: str
+
+
+class GameList(BaseModel):
+    games: list[Game]
+    unreadable: list[UnreadableGame]
+
+
 class RoundTeam(Observation):
     team_id: str
     side: str | None

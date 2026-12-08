@@ -9,7 +9,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .catalog import DEFAULT_DATA, Entry
 from .feed import read_game
 from .library import Library, default_library, library_router
-from .models import ErrorResponse, Game, GameDetail, Timeline
+from .models import ErrorResponse, GameDetail, GameList, Timeline
 from .store import DEFAULT_STORE, CoachStore, work_router
 
 
@@ -30,7 +30,6 @@ def create_app(
         library_dir or Path(os.environ.get("SCOUTER_LIBRARY_DIR") or default_library()).expanduser(),
     )
     app.include_router(library_router(library))
-    entries = library.entries
 
     @lru_cache(maxsize=1)
     def read_entry(entry: Entry):
@@ -41,14 +40,15 @@ def create_app(
 
     def load(game_id: str):
         with library.lock:
-            entry = entries().get(game_id)
+            entry = library.catalog().entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
             return read_entry(entry)
 
     @app.get("/games", operation_id="listGames")
-    def list_games() -> list[Game]:
-        return [entry.game for entry in entries().values()]
+    def list_games() -> GameList:
+        listing = library.catalog()
+        return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
@@ -66,7 +66,7 @@ def create_app(
         return rounds[round_number].timeline(game_id)
 
     store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
-    app.include_router(work_router(store, lambda: entries().keys()))
+    app.include_router(work_router(store, lambda: library.catalog().entries.keys()))
     return app
 
 

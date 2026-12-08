@@ -353,6 +353,13 @@ export interface components {
              */
             rounds: components["schemas"]["Round"][] | null;
         };
+        /** GameList */
+        GameList: {
+            /** Games */
+            games: components["schemas"]["Game"][];
+            /** Unreadable */
+            unreadable: components["schemas"]["UnreadableGame"][];
+        };
         /** GamePick */
         GamePick: {
             /** Game Id */
@@ -545,6 +552,20 @@ export interface components {
             /** Round Number */
             round_number: number;
         };
+        /** UnreadableGame */
+        UnreadableGame: {
+            /**
+             * Id
+             * @description The game index did not provide a usable ID.
+             */
+            id: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Reason */
+            reason: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -593,7 +614,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Game"][];
+                    "application/json": components["schemas"]["GameList"];
                 };
             };
             /** @description Local data unavailable */

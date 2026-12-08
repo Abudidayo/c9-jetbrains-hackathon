@@ -12,3 +12,8 @@ export const inventedGame = {
   score_scope: "all rounds in this game",
   missing: { stage: "No stage was recorded for this scrim." },
 } satisfies components["schemas"]["Game"];
+
+export const inventedGameList = {
+  games: [inventedGame],
+  unreadable: [{ id: "invented-other-game", reason: "The recorded final score could not be read.", missing: {} }],
+} satisfies components["schemas"]["GameList"];

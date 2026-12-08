@@ -57,7 +57,7 @@ def test_add_reopen_remove_and_readd(client, pick, tmp_path):
 
     feed.rename(pick / "moved")
     restarted = TestClient(create_app(SAMPLE, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
-    assert {g["id"]: g["added"] for g in restarted.get("/games").json()} == {ORIGINAL: False, ADDED: True}
+    assert {g["id"]: g["added"] for g in restarted.get("/games").json()["games"]} == {ORIGINAL: False, ADDED: True}
     detail = restarted.get("/games/" + ADDED).json()
     assert detail["game"]["added"] and len(detail["rounds"]) == 2
     cast = restarted.get(f"/games/{ADDED}/rounds/1").json()["events"][0]
@@ -68,7 +68,7 @@ def test_add_reopen_remove_and_readd(client, pick, tmp_path):
     assert not list((tmp_path / "added-games").iterdir())
     assert client.get("/games/" + ADDED).status_code == 404
     assert client.get(f"/games/{ADDED}/rounds/1").status_code == 404
-    assert [g["id"] for g in client.get("/games").json()] == [ORIGINAL]
+    assert [g["id"] for g in client.get("/games").json()["games"]] == [ORIGINAL]
     assert (pick / "moved").is_file()
 
     (pick / "moved").rename(feed)
@@ -164,7 +164,7 @@ def test_multiple_maps_require_selection_and_only_one_is_indexed(client, pick):
     }
     assert all(not choice["already_in_library"] for choice in result["choices"])
     assert start(client, pick, game_id=ADDED)["status"] == "done"
-    assert {g["id"] for g in client.get("/games").json()} == {ORIGINAL, ADDED}
+    assert {g["id"] for g in client.get("/games").json()["games"]} == {ORIGINAL, ADDED}
 
 
 @pytest.mark.parametrize("selection", ["id", "folder", "feed"])
@@ -185,7 +185,7 @@ def test_malformed_unrelated_score_does_not_block_a_valid_pick(client, pick, sel
     rejected = check(client, pick, game_id=bad_id)
     assert not rejected["readable"] and rejected["message"]
     assert start(client, pick, game_id=bad_id)["status"] == "failed"
-    assert {game["id"] for game in client.get("/games").json()} == {ORIGINAL, ADDED}
+    assert {game["id"] for game in client.get("/games").json()["games"]} == {ORIGINAL, ADDED}
 
 
 def test_concurrent_adds_publish_once_and_show_copying(client, pick, monkeypatch, tmp_path):
@@ -238,7 +238,7 @@ def test_add_compressed_feed_without_supplement(client, pick, tmp_path):
 
     # If the original collection later includes the same game, the original card wins.
     restarted = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
-    assert [(game["id"], game["added"]) for game in restarted.get("/games").json()] == [(ADDED, False)]
+    assert [(game["id"], game["added"]) for game in restarted.get("/games").json()["games"]] == [(ADDED, False)]
     assert restarted.delete("/library/games/" + ADDED).status_code == 409
     assert compressed.exists()
 
@@ -301,3 +301,34 @@ def test_added_game_keeps_its_saved_evaluation_after_removal(pick, tmp_path):
     assert client.get(evaluation).json() == draft
     assert start(client, pick)["status"] == "done"
     assert client.get(statuses).json()[ADDED] == "Done"
+
+
+def test_list_reports_an_unreadable_original_alongside_the_readable_game(pick, tmp_path):
+    games = pick / "meta/games.csv"
+    header, valid = games.read_text().splitlines()
+    malformed = valid.replace(",ascent,", ",other,").replace("Cloud9,1,", "Cloud9,unknown,")
+    games.write_text(f"{header}\n{malformed}\n{valid}\n")
+
+    client = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    response = client.get("/games")
+    assert response.status_code == 200
+    listing = response.json()
+    assert [game["id"] for game in listing["games"]] == [ADDED]
+    (unreadable,) = listing["unreadable"]
+    assert unreadable["id"] == "another-drill.1.other"
+    assert "score" in unreadable["reason"]
+    assert client.get("/games/" + ADDED).status_code == 200
+
+
+def test_list_reports_games_without_a_usable_id(pick, tmp_path):
+    games = pick / "meta/games.csv"
+    games.write_text(games.read_text().replace(",ascent,1,", ",,1,"))
+    client = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+
+    response = client.get("/games")
+    assert response.status_code == 200
+    listing = response.json()
+    assert listing["games"] == []
+    (unreadable,) = listing["unreadable"]
+    assert unreadable["id"] is None
+    assert unreadable["missing"]["id"] and unreadable["reason"]
