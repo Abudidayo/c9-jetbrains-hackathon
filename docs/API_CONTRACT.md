@@ -1,12 +1,12 @@
 # Local match API
 
-The read-only service listens on `127.0.0.1:8000`. Its Pydantic models define the response types. The web app generates
+The local service listens on `127.0.0.1:8000`. Its Pydantic models define the response types. The web app generates
 TypeScript from [the exported OpenAPI schema](../service/openapi.json). Run `uv run --directory service python export_openapi.py`
 from the repo root when the models change. The schema export reads no match data.
 
 | Request | Response | Scope |
 |---|---|---|
-| `GET /games` | Array of `Game` | One card per VALORANT map in an indexed, valid feed session |
+| `GET /games` | Array of `Game` | One card per game ID across the original collection and added games |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
 | `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
@@ -18,7 +18,7 @@ value. Counts belong to the enclosing game, round, team or player as described b
 
 ## Game cards and round results
 
-- A `Game` has `id`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
+- A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
   this game. An unfinished game has an unknown final score.
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason` and `teams`. The winner
@@ -52,3 +52,33 @@ value. Counts belong to the enclosing game, round, team or player as described b
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503. After changing the contract, update this document, export the schema and regenerate existing
 web types in the same pull request.
+
+## Bring a game into the Library
+
+| Request | Response | What the coach can do |
+|---|---|---|
+| `POST /library/check` | `GameCheck` | Check a selection before adding it |
+| `POST /library/imports` | HTTP 202 with an `ImportJob` | Start adding one game |
+| `GET /library/imports/{job_id}` | `ImportJob` | Poll for progress or a failure message |
+| `DELETE /library/games/{game_id}` | HTTP 204 | Remove the added copy from the Library |
+
+Both POST calls accept a JSON object with a local `path` and an optional `game_id`. Pass the path to a folder
+containing `meta/games.csv` and `val/series.csv`, or to a game feed referenced by those indexes in the same folder
+tree. A standalone feed needs its indexes. Use an absolute path from the coach's machine.
+
+The check returns `readable`, `already_in_library`, the identified `game_id` if available, and a plain `message`.
+When the selection covers several games, each item in `choices` contains a game card and its
+`already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
+has a finished index entry, the listed feed and any listed ability file, and readable rounds and results consistent
+with the recorded final score when known. Missing player observations and optional stats follow the normal match
+contract.
+
+Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
+use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
+`message`. Job IDs last until the local service restarts. An unknown job returns 404.
+
+The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
+replay, then renames the folder into place. Each added copy persists across restarts. The card's `added` flag is
+true only for a removable copy. Original games take precedence when the same ID appears in both collections.
+Removing an original returns 409 with a plain `detail`. An unknown game returns 404. Successful removal affects
+only the Library copy. The web app handles confirmation and the separate saved-work call.

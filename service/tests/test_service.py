@@ -16,6 +16,11 @@ ROUND = GAME + "/rounds/"
 HOST = "http://127.0.0.1"
 
 
+@pytest.fixture(autouse=True)
+def isolated_library(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCOUTER_LIBRARY_DIR", str(tmp_path / "added-games"))
+
+
 @pytest.fixture
 def client(tmp_path):
     return TestClient(create_app(tmp_path / "no-local-data"), base_url=HOST)

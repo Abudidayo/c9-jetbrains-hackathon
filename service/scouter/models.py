@@ -26,6 +26,7 @@ class Team(Observation):
 class Game(Observation):
     id: str
     source: Literal["invented", "local"]
+    added: bool = False
     map: str | None
     started_at: datetime | None
     event: str | None

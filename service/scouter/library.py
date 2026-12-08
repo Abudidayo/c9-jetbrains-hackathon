@@ -1,0 +1,307 @@
+"""Import one indexed map into a private, atomically published folder."""
+
+import csv
+import hashlib
+import shutil
+from compression.zstd import ZstdError
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import RLock
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from pydantic import BaseModel, Field
+
+from .catalog import SAMPLE, Entry, catalog, indexed_games
+from .feed import read_game
+from .models import ErrorResponse, Game
+
+DEFAULT_LIBRARY = SAMPLE.parents[1] / "data/added-games"
+READ_ERRORS = (
+    OSError,
+    EOFError,
+    ValueError,
+    KeyError,
+    IndexError,
+    TypeError,
+    AttributeError,
+    RuntimeError,
+    OverflowError,
+    csv.Error,
+    ZstdError,
+)
+
+
+class GamePick(BaseModel):
+    path: str = Field(min_length=1)
+    game_id: str | None = None
+
+
+class LibraryChoice(BaseModel):
+    game: Game
+    already_in_library: bool
+
+
+class GameCheck(BaseModel):
+    readable: bool
+    already_in_library: bool
+    game_id: str | None = None
+    choices: list[LibraryChoice] = Field(default_factory=list)
+    message: str
+
+
+class ImportJob(BaseModel):
+    job_id: str
+    status: Literal["checking", "copying", "done", "failed"]
+    game_id: str | None = None
+    message: str
+
+
+class PickError(Exception):
+    """Safe to show the coach."""
+
+
+def local_file(root: Path, path: Path) -> Path:
+    resolved = path.resolve()
+    if not resolved.is_relative_to(root) or not resolved.is_file():
+        raise PickError("A file listed for this game is missing from its folder.")
+    return resolved
+
+
+@dataclass
+class Candidate:
+    root: Path
+    row: dict
+    series: dict
+    entry: Entry
+
+    def check_files(self):
+        if self.row["finished"].lower() != "true":
+            raise PickError("This game is marked as unfinished.")
+        self.entry.feed = local_file(self.root, self.entry.feed)
+        if self.entry.supplement:
+            self.entry.supplement = local_file(self.root, self.entry.supplement)
+
+    def stage(self, directory: Path):
+        (directory / "val").mkdir()
+        (directory / "meta").mkdir()
+        info = self.series.copy()
+        for key, name, source in (
+            ("file", "feed", self.entry.feed),
+            ("ability_supplement", "casts", self.entry.supplement),
+        ):
+            if source:
+                info[key] = f"val/{name}{source.suffix}"
+                shutil.copyfile(source, directory / info[key])
+        for name, row in (("meta/games.csv", self.row), ("val/series.csv", info)):
+            with (directory / name).open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=row.keys())
+                writer.writeheader()
+                writer.writerow(row)
+
+
+def candidates(pick: GamePick) -> list[Candidate]:
+    path = Path(pick.path).expanduser().resolve()
+    if not path.exists():
+        raise PickError("The selected file or folder could not be found.")
+    if path.is_dir():
+        root = path
+    else:
+        root = next((p for p in path.parents if (p / "meta/games.csv").is_file()), path.parent)
+    for name in ("meta/games.csv", "val/series.csv"):
+        local_file(root, root / name)
+    matches = []
+    for row, info, entry in indexed_games(root):
+        if pick.game_id is not None and pick.game_id != entry.game.id:
+            continue
+        if path != root and path != entry.feed.resolve():
+            continue
+        if not row["series_id"] or not row["game_id"] or "/" in entry.game.id or entry.session < 1:
+            raise PickError("The game is missing a usable ID.")
+        matches.append(Candidate(root, row, info, entry))
+    if not matches:
+        raise PickError("No indexed VALORANT game matches this selection.")
+    return matches
+
+
+def validate_replay(entry: Entry):
+    try:
+        _, rounds = read_game(entry)
+        if not rounds:
+            raise PickError("The file contains no rounds for this game.")
+        scores = [team.rounds_won for team in entry.game.teams]
+        if all(score is not None for score in scores) and (
+            len(rounds) != sum(scores) or min(rounds) != 1 or max(rounds) != len(rounds)
+        ):
+            raise PickError("The file is missing rounds from the recorded game score.")
+        for record in rounds.values():
+            if not (record.ended_at or record.winner):
+                raise PickError("The file is missing a round result.")
+            record.timeline(entry.game.id)
+    except READ_ERRORS:
+        raise PickError("The game's round records could not be read.") from None
+
+
+def folder_name(game_id: str) -> str:
+    return "game-" + hashlib.sha256(game_id.encode()).hexdigest()
+
+
+class Library:
+    def __init__(self, original: Path, directory: Path):
+        self.original = original.resolve()
+        self.directory = directory.resolve()
+        self.lock = RLock()
+
+    @cached_property
+    def originals(self):
+        root = self.original
+        if not root.exists() or (root.is_dir() and not any(root.iterdir())):
+            root = SAMPLE
+        return catalog(root)
+
+    def check_location(self):
+        for protected in (self.original, SAMPLE):
+            if self.directory.is_relative_to(protected) or protected.is_relative_to(self.directory):
+                raise PickError("Choose a separate folder for added games.")
+
+    @cached_property
+    def games(self) -> dict[str, Entry]:
+        self.check_location()
+        games = self.originals.copy()
+        if self.directory.exists():
+            for folder in sorted(self.directory.iterdir()):
+                if folder.name.startswith("game-") and folder.is_dir() and not folder.is_symlink():
+                    for game_id, entry in catalog(folder, added=True).items():
+                        if folder.name == folder_name(game_id):
+                            games.setdefault(game_id, entry)
+        return games
+
+    def entries(self):
+        with self.lock:
+            try:
+                return self.games
+            except (*READ_ERRORS, PickError):
+                raise HTTPException(503, "The Library folders could not be read.") from None
+
+    def check(self, pick: GamePick, *, read_replay: bool) -> tuple[GameCheck, Candidate | None]:
+        game_id = None
+        duplicate = False
+        try:
+            matches = candidates(pick)
+            entries = self.entries()
+            if len(matches) > 1:
+                return GameCheck(
+                    readable=False,
+                    already_in_library=False,
+                    choices=[
+                        LibraryChoice(game=m.entry.game, already_in_library=m.entry.game.id in entries) for m in matches
+                    ],
+                    message="Choose one game from this selection.",
+                ), None
+            candidate = matches[0]
+            game_id = candidate.entry.game.id
+            duplicate = game_id in entries
+            candidate.check_files()
+            if read_replay or duplicate:
+                validate_replay(candidate.entry)
+            return GameCheck(
+                readable=True,
+                already_in_library=duplicate,
+                game_id=game_id,
+                message="This game is already in the Library." if duplicate else "This game is ready to add.",
+            ), candidate
+        except PickError as exc:
+            reason = str(exc)
+        except READ_ERRORS:
+            reason = "The game files could not be read. Choose an indexed game folder or its game file."
+        return GameCheck(readable=False, already_in_library=duplicate, game_id=game_id, message=reason), None
+
+    def copy(self, candidate: Candidate):
+        game_id = candidate.entry.game.id
+        self.check_location()
+        self.directory.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=self.directory, prefix=".adding-") as tmp:
+            stage = Path(tmp) / "game"
+            stage.mkdir()
+            candidate.stage(stage)
+            validate_replay(catalog(stage)[game_id])
+            with self.lock:
+                if game_id in self.entries():
+                    return False
+                stage.rename(self.directory / folder_name(game_id))
+                del self.games
+                return True
+
+    def remove(self, game_id: str):
+        with self.lock:
+            entry = self.entries().get(game_id)
+            if entry is None:
+                raise HTTPException(404, "Game not found.")
+            if not entry.game.added:
+                raise HTTPException(
+                    409, "This game comes from the original collection. Only added games can be removed."
+                )
+            try:
+                with TemporaryDirectory(dir=self.directory, prefix=".removing-") as tmp:
+                    (self.directory / folder_name(game_id)).rename(Path(tmp) / "game")
+                    del self.games
+            except OSError:
+                raise HTTPException(503, "The added game's files could not be removed.") from None
+
+
+def library_router(library: Library) -> APIRouter:
+    router = APIRouter(prefix="/library", tags=["Library"])
+    jobs: dict[str, ImportJob] = {}
+
+    @router.post("/check", operation_id="checkLibraryGame")
+    def check_game(pick: GamePick) -> GameCheck:
+        return library.check(pick, read_replay=True)[0]
+
+    def add(job_id: str, pick: GamePick):
+        def update(status, message, game_id=None):
+            jobs[job_id] = ImportJob(job_id=job_id, status=status, game_id=game_id, message=message)
+
+        try:
+            check, candidate = library.check(pick, read_replay=False)
+            if candidate is None:
+                update("failed", check.message, check.game_id)
+                return
+            if check.already_in_library:
+                update("done", check.message, check.game_id)
+                return
+            update("copying", "Copying the game to the Library.", check.game_id)
+            copied = library.copy(candidate)
+            update("done", "Game added." if copied else "This game is already in the Library.", check.game_id)
+        except PickError as exc:
+            update("failed", str(exc))
+        except HTTPException as exc:
+            update("failed", exc.detail)
+        except READ_ERRORS:
+            update("failed", "The game could not be copied. Check the game files and available disk space.")
+
+    @router.post("/imports", operation_id="addLibraryGame", status_code=202)
+    def start(pick: GamePick, background: BackgroundTasks) -> ImportJob:
+        job = ImportJob(job_id=uuid4().hex, status="checking", message="Checking the game.")
+        jobs[job.job_id] = job
+        background.add_task(add, job.job_id, pick)
+        return job
+
+    @router.get("/imports/{job_id}", operation_id="getLibraryImport", responses={404: {"model": ErrorResponse}})
+    def progress(job_id: str) -> ImportJob:
+        if job_id not in jobs:
+            raise HTTPException(404, "This add request could not be found.")
+        return jobs[job_id]
+
+    @router.delete(
+        "/games/{game_id}",
+        operation_id="removeLibraryGame",
+        status_code=204,
+        responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+    )
+    def remove_game(game_id: str) -> None:
+        library.remove(game_id)
+
+    return router

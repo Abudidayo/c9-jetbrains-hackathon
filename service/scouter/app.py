@@ -6,12 +6,13 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .catalog import DEFAULT_DATA, SAMPLE, catalog
+from .catalog import DEFAULT_DATA, Entry
 from .feed import read_game
+from .library import DEFAULT_LIBRARY, Library, library_router
 from .models import ErrorResponse, Game, GameDetail, Timeline
 
 
-def create_app(data_dir: Path | None = None) -> FastAPI:
+def create_app(data_dir: Path | None = None, *, library_dir: Path | None = None) -> FastAPI:
     app = FastAPI(
         title="Team Scouter local match service",
         version="0.1.0",
@@ -21,25 +22,26 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
-    @lru_cache(maxsize=1)
-    def entries():
-        root = data_dir or Path(os.environ.get("STL_DATA_DIR", DEFAULT_DATA)).expanduser()
-        try:
-            if not root.exists() or (root.is_dir() and not any(root.iterdir())):
-                root = SAMPLE
-            return catalog(root.resolve())
-        except OSError, KeyError, ValueError:
-            raise HTTPException(503, "The match index could not be read.") from None
+    library = Library(
+        data_dir or Path(os.environ.get("STL_DATA_DIR", DEFAULT_DATA)).expanduser(),
+        library_dir or Path(os.environ.get("SCOUTER_LIBRARY_DIR", DEFAULT_LIBRARY)).expanduser(),
+    )
+    app.include_router(library_router(library))
+    entries = library.entries
 
     @lru_cache(maxsize=1)
-    def load(game_id: str):
-        entry = entries().get(game_id)
-        if entry is None:
-            raise HTTPException(404, "Game not found.")
+    def read_entry(entry: Entry):
         try:
             return read_game(entry)
         except OSError, EOFError, KeyError, ValueError, ZstdError:
             raise HTTPException(503, "The local match feed could not be read.") from None
+
+    def load(game_id: str):
+        with library.lock:
+            entry = entries().get(game_id)
+            if entry is None:
+                raise HTTPException(404, "Game not found.")
+            return read_entry(entry)
 
     @app.get("/games", operation_id="listGames")
     def list_games() -> list[Game]:

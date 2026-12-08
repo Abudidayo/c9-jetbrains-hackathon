@@ -8,7 +8,7 @@ SAMPLE = Path(__file__).resolve().parents[1] / "sample"
 DEFAULT_DATA = SAMPLE.parents[2] / "stl-hackathon-2026-grid-starter"
 
 
-@dataclass
+@dataclass(eq=False)
 class Entry:
     game: Game
     grid_id: str
@@ -22,9 +22,8 @@ def rows(path: Path):
         yield from csv.DictReader(stream)
 
 
-def catalog(root: Path) -> dict[str, Entry]:
+def indexed_games(root: Path, *, added: bool = False):
     series = {row["series_id"]: row for row in rows(root / "val/series.csv")}
-    entries = {}
     for row in rows(root / "meta/games.csv"):
         if row["title"] != "val" or row["session_valid"].lower() != "true":
             continue
@@ -43,6 +42,7 @@ def catalog(root: Path) -> dict[str, Entry]:
             )
         game = Game(
             id=game_id,
+            added=added,
             source="invented" if root == SAMPLE else "local",
             map=row["map"] or None,
             started_at=row["started_at"] or None,
@@ -50,11 +50,15 @@ def catalog(root: Path) -> dict[str, Entry]:
             event=info["event"] or None,
             teams=teams,
         )
-        entries[game_id] = Entry(
+        entry = Entry(
             game,
             row["game_id"],
             int(row["session"]),
             root / info["file"],
             root / info["ability_supplement"] if info["ability_supplement"] else None,
         )
-    return entries
+        yield row, info, entry
+
+
+def catalog(root: Path, *, added: bool = False) -> dict[str, Entry]:
+    return {entry.game.id: entry for _, _, entry in indexed_games(root, added=added)}

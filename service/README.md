@@ -1,6 +1,6 @@
 # Team Scouter local match service
 
-From the repository root, start the read-only FastAPI service with uv:
+From the repository root, start the local FastAPI service with uv:
 
 ```sh
 uv run --locked --directory service python server.py
@@ -20,6 +20,14 @@ Game cards come from the VALORANT series index and game metadata. Opening a game
 and joins caster positions by event ID. The process keeps the index and most recently requested game in memory.
 Restart it after replacing the local dataset. Access logging is disabled. Never proxy the service to a public host
 or share payloads from a licensed starter clone.
+
+## Add a game
+
+Pass a local indexed game folder or its feed file to `POST /library/check`, then start the copy with
+`POST /library/imports`. The [Library contract](../docs/API_CONTRACT.md#bring-a-game-into-the-library) describes
+progress, duplicates and removal. The original collection is read-only. Added copies go under the git-ignored
+`data/added-games/` by default. Set `SCOUTER_LIBRARY_DIR` to use another private local folder, separate from
+the original collection. Run one service process for the Library.
 
 ## Development
 
