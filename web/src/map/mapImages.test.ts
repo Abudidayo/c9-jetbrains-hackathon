@@ -1,29 +1,39 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { agentPortraitUrl, mapImageUrl } from "./mapImages";
-import snapshot from "./data/map-metadata.json";
+
+// Invented installed catalog and Vite output. Exercises the same name and path lookups as the app.
+vi.mock(import("./installedAssets"), () => ({
+  installedCatalog: {
+    maps: [],
+    mapPictures: [{ id: "harbor", name: "Harbor" }, { id: "dune", name: "Dune" }],
+    agents: [{ id: "light", name: "Bolt/Light" }, { id: "ash", name: "Ash" }],
+  },
+  installedImages: {
+    "./game-assets/minimap/harbor.png": "/assets/harbor-minimap.png",
+    "./game-assets/card/harbor.png": "/assets/harbor-card.png",
+    "./game-assets/portrait/light.png": "/assets/bolt-light.png",
+  },
+}));
 
 afterEach(() => vi.unstubAllEnvs());
 
-it("resolves installed art locally, and returns undefined when a file is absent", () => {
-  const files = import.meta.glob("./game-assets/*/*.png");
-  const map = snapshot.maps.find(map => map.name === "Ascent")!;
-  const agent = snapshot.agents.find(agent => agent.name === "KAY/O")!;
-  const cases = [
-    [`minimap/${map.id}`, mapImageUrl(" AsCeNt ")],
-    [`card/${map.id}`, mapImageUrl("ascent", "card")],
-    [`portrait/${agent.id}`, agentPortraitUrl("kay-o")],
-  ] as const;
-  for (const [path, url] of cases) {
-    if (`./game-assets/${path}.png` in files) {
-      expect(url).toBeTruthy();
-      expect(new URL(url!, location.origin).origin).toBe(location.origin);
-    } else {
-      expect(url).toBeUndefined();
-    }
-  }
-  expect(agentPortraitUrl(agent.id)).toBe(agentPortraitUrl("KAY/O"));
+it("finds installed local map and agent images by name or agent ID", () => {
+  expect(mapImageUrl(" HaRbOr ")).toBe("/assets/harbor-minimap.png");
+  expect(mapImageUrl("harbor", "card")).toBe("/assets/harbor-card.png");
+  expect(agentPortraitUrl("Bolt-Light")).toBe("/assets/bolt-light.png");
+  expect(agentPortraitUrl("light")).toBe("/assets/bolt-light.png");
+});
+
+it("returns undefined for absent files and unknown names", () => {
+  expect(mapImageUrl("Dune")).toBeUndefined();
+  expect(agentPortraitUrl("Ash")).toBeUndefined();
   expect(mapImageUrl("https://example.org/invented.png")).toBeUndefined();
   expect(agentPortraitUrl("https://example.org/invented.png")).toBeUndefined();
+});
+
+it("honours disabled map pictures even when the files are installed", () => {
   vi.stubEnv("VITE_MAP_IMAGES", "off");
-  expect(mapImageUrl("Ascent")).toBeUndefined();
+  expect(mapImageUrl("Harbor")).toBeUndefined();
+  expect(mapImageUrl("Harbor", "card")).toBeUndefined();
+  expect(agentPortraitUrl("Bolt/Light")).toBe("/assets/bolt-light.png");
 });

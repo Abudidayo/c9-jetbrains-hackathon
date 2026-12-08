@@ -12,9 +12,9 @@ function player(name: string, agent: string, team: string, x: number, y: number,
 const timeline: Timeline = {
   game_id: "invented-map-demo", round_number: 1, missing: {},
   players: [
-    player("Ember", "Omen", "sky", 4900, -4600),
-    player("Wren", "Jett", "sky", 4900, -4600),
-    player("Moth", "KAY/O", "sky", -500, -4200),
+    player("Ember", "Omen", "sky", 5000, -4000),
+    player("Wren", "Jett", "sky", 5000, -4000),
+    player("Moth", "KAY/O", "sky", 5391, -4000),
     player("Pine", "Sage", "sky", -2700, -6100),
     player("Sol", "Sova", "sky", 3500, -2000),
     player("Echo", "Cypher", "coral", 6600, -6750),

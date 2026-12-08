@@ -148,6 +148,36 @@ it("fans coincident players out into separate pointer targets connected to the r
   }
 });
 
+// Invented Ascent positions. Adjacent chain links are 650 cm = 46.592 SVG units.
+it.each([
+  { scenario: "two coincident players and a nearby third", xs: [5000, 5000, 5391] },
+  { scenario: "a chain joined by the last player in the input", xs: [5000, 6300, 5650] },
+  { scenario: "a neighbouring portrait reached by a fanned pair", xs: [5000, 5000, 5725] },
+])("separates $scenario around their centre, keeping each true position", ({ xs }) => {
+  const players = xs.map((x, i) => ({ ...player, player_id: String(i), position: { x, y: -4000 } }));
+  const { container } = render(<MapView {...props} timeline={{ ...props.timeline, players }} />);
+  const lines = [...container.querySelectorAll(".map-leaders line")];
+  expect(lines).toHaveLength(players.length);
+  const centres: { x: number; y: number }[] = [];
+  let totalX = 0;
+  let totalY = 0;
+  for (const [i, line] of lines.entries()) {
+    const anchorX = 795.400192 + (xs[i] - 5000) * 0.00007 * 1024;
+    const anchorY = 546.70848;
+    expect(Number(line.getAttribute("x1"))).toBeCloseTo(anchorX, 5);
+    expect(Number(line.getAttribute("y1"))).toBeCloseTo(anchorY, 5);
+    totalX += anchorX;
+    totalY += anchorY;
+    const x = Number(line.getAttribute("x2"));
+    const y = Number(line.getAttribute("y2"));
+    expect(screen.getAllByRole("button")[i].closest("g")).toHaveAttribute("transform", `translate(${x} ${y})`);
+    for (const other of centres) expect(Math.hypot(x - other.x, y - other.y)).toBeGreaterThanOrEqual(48);
+    centres.push({ x, y });
+  }
+  expect(centres.reduce((sum, p) => sum + p.x, 0)).toBeCloseTo(totalX, 5);
+  expect(centres.reduce((sum, p) => sum + p.y, 0)).toBeCloseTo(totalY, 5);
+});
+
 it("lets the most recent pointer or keyboard interaction choose the tooltip", async () => {
   const user = userEvent.setup();
   render(<MapView {...props} />);

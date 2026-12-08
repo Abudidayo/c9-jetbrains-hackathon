@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { areaLabels, playerMarkers } from "./layout";
+import { areaLabels, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
 import { getAgentByName, getMapByName } from "./catalog";
 import { indexRound } from "./frame";
@@ -48,7 +48,8 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
     carrier && "Carrying the spike"].filter(Boolean).join(", ");
   return (
     <g transform={`translate(${x} ${y})`}>
-      <foreignObject x="-24" y="-24" width="48" height="48" overflow="visible">
+      <foreignObject x={-PORTRAIT_SIZE / 2} y={-PORTRAIT_SIZE / 2}
+        width={PORTRAIT_SIZE} height={PORTRAIT_SIZE} overflow="visible">
         <button type="button" className="map-player" aria-label={label}
           data-team={coach ? "coach" : "opponent"} data-dead={player.alive === false}
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}
