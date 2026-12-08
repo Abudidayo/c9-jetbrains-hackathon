@@ -1,0 +1,441 @@
+from collections.abc import Iterable
+from compression import zstd
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import orjson
+
+from .catalog import Entry
+from .models import (
+    Cast,
+    GameDetail,
+    Kill,
+    Round,
+    RoundEvent,
+    RoundTeam,
+    Spike,
+    Timeline,
+)
+from .replay import Edit, PlayerUpdate, edits_for_player, position
+
+
+def records(path: Path):
+    if path.suffix == ".json":  # The small, hand-written sample is a readable JSON array.
+        yield from orjson.loads(path.read_bytes())
+    else:
+        with zstd.open(path, "rb") as stream:
+            for line in stream:
+                yield orjson.loads(line)
+
+
+def supplement_casts(entry: Entry) -> dict:
+    if not entry.supplement or not entry.supplement.is_file():
+        return {}
+    return {
+        cast["grid_event_id"]: (
+            position((cast.get("interpolated") or {}).get("position")),
+            cast.get("charges_consumed"),
+        )
+        for cast in records(entry.supplement)
+        if cast["game_id"] == entry.grid_id and cast.get("in_grid")
+    }
+
+
+KILL_EVENTS = {"player-killed-player", "player-teamkilled-player", "player-selfkilled-player"}
+
+
+def reported_event(event, at, supplement):
+    kind = event["type"]
+    actor = event.get("actor") or {}
+    target = event.get("target") or {}
+    if kind == "player-used-ability":
+        state = actor.get("state") or {}
+        precise, _ = supplement.get(event["id"], (None, None))
+        point = precise or position(state.get("position") or (state.get("game") or {}).get("position"))
+        return Cast(
+            at=at,
+            player_id=actor["id"],
+            ability_id=target["id"],
+            charges_left=(target.get("state") or {}).get("charges"),
+            cast_position=point,
+            position_source="supplement" if precise else "feed" if point else None,
+        )
+    if kind in KILL_EVENTS:
+        return Kill(at=at, killer_id=actor["id"], victim_id=target["id"])
+    if "Bomb" in kind:
+        return Spike(at=at, action=kind, player_id=actor.get("id") if actor.get("type") == "player" else None)
+    return None
+
+
+def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increment=None):
+    """Pair player reports by identity. A cast target can also report the caster's remaining charges."""
+    posts = {p["id"]: (t["id"], p) for t in teams for p in t.get("players") or []}
+    deltas = {p["id"]: (t["id"], p) for t in delta_teams for p in t.get("players") or []}
+    if cast:
+        delta_team, delta = deltas.get(cast.player_id, (caster_team, {}))
+        team, post = posts.get(cast.player_id, (delta_team, {}))
+        report = delta | post
+        # Explicit null and empty inventories take precedence. With no inventory report,
+        # the target's remaining count (possibly unknown) is the observation for this cast.
+        accepts_target_count = "abilities" not in report or bool(report["abilities"])
+        has_charge_delta = any(a["id"] == cast.ability_id and "charges" in a for a in delta.get("abilities") or [])
+        if team and accepts_target_count and not has_charge_delta:
+            if cast.charges_left is None and cast_increment is not None:
+                ability = {"id": cast.ability_id, "charges": cast_increment}
+                deltas[cast.player_id] = team, delta | {"abilities": [*delta.get("abilities", []), ability]}
+            else:
+                ability = {"id": cast.ability_id, "charges": cast.charges_left}
+                posts[cast.player_id] = team, post | {"abilities": [ability, *post.get("abilities", [])]}
+
+    for player_id, (team_id, post) in posts.items():
+        _, delta = deltas.pop(player_id, (team_id, {}))
+        yield team_id, player_id, post, delta
+    for player_id, (team_id, delta) in deltas.items():
+        yield team_id, player_id, {}, delta
+
+
+def charge_after(previous, increment):
+    return previous + increment if previous is not None and increment is not None else None
+
+
+def ability_changes(previous, feed_charges, post, delta, full):
+    charges = {} if full else previous.copy()
+    increments = {}
+    # Resolve feed deltas on the balance *before* any historical correction.
+    # A single reversal frame can include a refund and another spend of the same ability.
+    for ability in delta.get("abilities") or []:
+        key = ability["id"]
+        if "charges" not in ability:
+            charges.setdefault(key, None)
+        elif ability["charges"] is None:
+            increments[key] = None
+            charges[key] = None
+        else:
+            increments[key] = charge_after(increments.get(key, 0), ability["charges"])
+            charges[key] = charge_after(feed_charges.get(key), increments[key])
+    for ability in post.get("abilities") or []:
+        key = ability["id"]
+        if "charges" in ability:
+            increments.pop(key, None)
+            charges[key] = ability["charges"]
+        else:
+            charges.setdefault(key, None)
+
+    # Deltas across a reversal refer to a different starting balance. The two absolute
+    # readings will establish the corrected movement when both are known.
+    for key in list(increments):
+        if previous.get(key) != feed_charges.get(key):
+            del increments[key]
+    return charges, increments
+
+
+def player_state(old, post, delta, full, feed_state):
+    state = {} if full else old.copy()
+    patch = delta | post
+    for key in ("name", "alive"):
+        if key in patch:
+            state[key] = patch[key]
+    if "position" in patch:
+        # A partial observation may update only one coordinate.
+        point = patch["position"]
+        if point is not None:
+            point = (state.get("position") or {}) | (delta.get("position") or {}) | point
+        state["position"] = point
+    if "character" in patch:
+        character = patch["character"] or {}
+        state["agent"] = character.get("name") or character.get("id")
+
+    increments = {}
+    if "abilities" in patch and not patch["abilities"]:
+        state["abilities"] = {} if patch["abilities"] == [] else None
+    elif patch.get("abilities"):
+        previous = old.get("abilities") or {}
+        feed_charges = feed_state.get("abilities") or {}
+        state["abilities"], increments = ability_changes(previous, feed_charges, post, delta, full)
+    return state, increments
+
+
+def event_effects(event, player_id, delta):
+    """Identify which replay fields this action owns inside a broader player observation."""
+    kind = event["type"]
+    actor = event.get("actor") or {}
+    target = event.get("target") or {}
+    if kind in KILL_EVENTS or kind in {"game-respawned-player", "player-respawned-player"}:
+        return ({"alive"} if player_id == target.get("id") else set()), set()
+    if kind == "player-used-ability":
+        return set(), ({target["id"]} if player_id == actor.get("id") else set())
+    if "Bomb" in kind:
+        return set(), set()
+
+    # For other actions, only explicitly changed fields of a player involved in the action are attributable.
+    for entity in (actor, target):
+        if entity.get("type") == "player" and entity.get("id") == player_id:
+            changed = ((entity.get("stateDelta") or {}).get("game") or {}) | delta
+            fields = {"name", "position", "alive"} & changed.keys()
+            if "character" in changed:
+                fields.add("agent")
+            if "abilities" in changed and not changed["abilities"]:
+                fields.add("abilities")
+            return fields, {a["id"] for a in changed.get("abilities") or [] if "charges" in a}
+    return set(), set()
+
+
+def cast_charge_increment(event, supplement, previous, cast) -> tuple[int | None, bool]:
+    """Return the signed change and whether the source measured the cast itself."""
+    _, consumed = supplement.get(event["id"], (None, None))
+    if consumed is not None:
+        return -consumed, True
+    change = (event["target"].get("stateDelta") or {}).get("charges")
+    if change is not None:
+        return change, True
+    earlier = (previous.get("abilities") or {}).get(cast.ability_id)
+    if earlier is not None and cast.charges_left is not None:
+        return cast.charges_left - earlier, False
+    return None, False
+
+
+@dataclass
+class ReplayFrame:
+    at: str
+    players: list[PlayerUpdate]
+    action: RoundEvent | None
+    cast_increment: int | None
+    measured_cost: bool
+    reversed_action: bool = False
+
+
+@dataclass
+class RoundData:
+    number: int
+    started_at: str | None = None
+    ended_at: str | None = None
+    winner: str | None = None
+    reason: str | None = None
+    sides: dict = field(default_factory=dict)
+    economy: dict = field(default_factory=dict)
+    states: dict = field(default_factory=dict)
+    frames: list[ReplayFrame] = field(default_factory=list)
+    reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
+    history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
+
+    def resolve_cast_refund(self, frame, event, teams, delta_teams):
+        """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
+        cast = frame.action
+        if frame.measured_cost or not isinstance(cast, Cast):
+            return
+        inverse = (event.get("target", {}).get("stateDelta") or {}).get("charges")
+        if inverse is not None:
+            frame.cast_increment = -inverse
+            return
+        for _, player_id, post, delta in player_patches(teams, delta_teams):
+            if player_id != cast.player_id:
+                continue
+            old = self.states.get(player_id, {})
+            state, increments = player_state(old, post, delta, event.get("includesFullState", False), old)
+            before = (old.get("abilities") or {}).get(cast.ability_id)
+            after = (state.get("abilities") or {}).get(cast.ability_id)
+            refund = after - before if after is not None and before is not None else increments.get(cast.ability_id)
+            if refund is not None and refund > 0:
+                spend = frame.cast_increment
+                frame.cast_increment = -min(-spend, refund) if spend is not None and spend < 0 else -refund
+            return
+
+    def reverse_frame(self, frame):
+        frame.reversed_action = True
+        self.states = self.states.copy()
+        for player in frame.players:
+            if any(edit.owner != "observation" for edit in player.edits):
+                self.states.pop(player.player_id, None)
+                for recorded, update in self.history[player.player_id]:
+                    update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
+
+    def observe_event(self, event, at, teams, delta_teams, supplement):
+        kind = event["type"]
+        key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
+        reverse = "-!" in kind
+        feed_states = self.states
+        if reverse and self.reversals.get(key):
+            matched = self.reversals[key].pop()
+            if matched is not None:
+                self.resolve_cast_refund(matched, event, teams, delta_teams)
+                self.reverse_frame(matched)
+
+        full = event.get("includesFullState", False)
+        action = None if reverse else reported_event(event, at, supplement)
+        cast = action if isinstance(action, Cast) else None
+        caster_team, cost, measured = None, None, False
+        if cast:
+            previous = self.states.get(cast.player_id, {})
+            caster_team = (event["actor"].get("state") or {}).get("teamId") or previous.get("team_id")
+            cost, measured = cast_charge_increment(event, supplement, previous, cast)
+        edits_by_player = {}
+        victim = action.victim_id if isinstance(action, Kill) else None
+        if victim is not None:
+            # Every kill owns a death, including a second kill of an already reported dead player.
+            edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
+        for team_id, player_id, post, delta in player_patches(
+            teams, delta_teams, None if full else cast, caster_team, cost
+        ):
+            if full and not post:
+                continue
+            old = self.states.get(player_id, {})
+            if player_id == victim:
+                # Compare observations against the kill so a later dead reading adds no second death.
+                old = old | {"alive": False}
+            state, increments = player_state(old, post, {} if full else delta, full, feed_states.get(player_id, {}))
+            if player_id == victim:
+                state.setdefault("alive", False)
+            state["team_id"] = team_id
+            fields, charges = event_effects(event, player_id, delta)
+            cast_id = cast.ability_id if cast and cast.player_id == player_id else None
+            edits_by_player.setdefault(player_id, []).extend(
+                edits_for_player(old, state, increments, fields, charges, cast_id)
+            )
+        players = [PlayerUpdate(pid, tuple(edits)) for pid, edits in edits_by_player.items() if edits]
+        for update in players:
+            update.apply(self.states)
+        frame = None
+        if players or action:
+            frame = ReplayFrame(at, players, action, cost, measured)
+            self.frames.append(frame)
+            for update in players:
+                self.history.setdefault(update.player_id, []).append((frame, update))
+        if not reverse:
+            self.reversals.setdefault(key, []).append(frame)
+
+    def summary(self, game):
+        teams = []
+        for team in game.teams:
+            economy = self.economy.get(team.id, {})
+            teams.append(
+                RoundTeam(
+                    team_id=team.id,
+                    side=self.sides.get(team.id),
+                    credits=economy.get("money"),
+                    loadout_value=economy.get("loadoutValue"),
+                )
+            )
+        return Round(
+            number=self.number,
+            started_at=self.started_at,
+            ended_at=self.ended_at,
+            winner_team_id=self.winner,
+            end_reason=self.reason,
+            teams=teams,
+        )
+
+    def timeline(self, game_id):
+        states = {}
+        samples = []
+        actions = []
+        for frame in self.frames:
+            if frame.action and not frame.reversed_action:
+                actions.append(frame.action)
+            for change in frame.players:
+                state = change.apply(states, frame.reversed_action, frame.cast_increment)
+                if state is not None and "team_id" in state:
+                    samples.append(change.sample(frame.at, state))
+        return Timeline(
+            game_id=game_id,
+            round_number=self.number,
+            players=sorted(samples, key=lambda p: p.at) or None,
+            events=sorted(actions, key=lambda e: e.at) if self.started_at else None,
+        )
+
+
+def game_events(envelopes: Iterable, entry: Entry):
+    """Select the requested feed session and map, even when full snapshots include earlier maps."""
+    session = 0
+    current_game = None
+    for envelope in envelopes:
+        events = envelope["events"]
+        if not session or any(e["type"] == "grid-started-feed" for e in events):
+            session += 1
+            current_game = None
+        if session > entry.session:
+            break
+        if session != entry.session:
+            continue
+        for event in events:
+            kind = event["type"]
+            games = (event.get("seriesState") or {}).get("games") or []
+            changed = (event.get("seriesStateDelta") or {}).get("games") or []
+            if kind in {"series-started-game", "series-!started-game", "series-ended-game"}:
+                current_game = event["target"]["id"]
+            elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
+                current_game = event["actor"]["id"]
+            elif changed:
+                current_game = changed[-1]["id"]
+            elif len(games) == 1:
+                current_game = games[0]["id"]
+            if current_game == entry.grid_id:
+                state = next((g for g in games if g["id"] == entry.grid_id), {})
+                delta = next((g for g in changed if g["id"] == entry.grid_id), {})
+                yield envelope["occurredAt"], event, state, delta
+
+
+def round_number(target: dict) -> int | None:
+    number = (target.get("state") or {}).get("sequenceNumber")
+    if number is not None:
+        return number
+    suffix = target.get("id", "").rsplit("-", 1)[-1]
+    return int(suffix) if suffix.isdigit() else None
+
+
+def read_game(entry: Entry) -> tuple[GameDetail, dict[int, RoundData]]:
+    supplement = supplement_casts(entry)
+    rounds = {}
+    current = None
+    final_segments = []
+    for at, event, game, delta in game_events(records(entry.feed), entry):
+        kind = event["type"]
+        full = event.get("includesFullState", False)
+        if full and "segments" in game:
+            final_segments = game["segments"] or []
+        target = event.get("target") or {}
+        if kind == "game-!started-round":
+            number = round_number(target)
+            rounds.pop(number, None)
+            if current and current.number == number:
+                current = None
+            continue
+        if kind == "game-!ended-round":
+            current = rounds.get(round_number(target))
+            if current:
+                current.ended_at = None
+        if kind == "game-started-round":
+            number = round_number(target)
+            current = RoundData(number, started_at=at) if number is not None else None
+            if current:
+                rounds[number] = current
+        if current is None:
+            continue
+        teams = game.get("teams") or []
+        if kind == "round-!ended-freezetime":
+            current.economy.clear()
+        elif kind == "round-ended-freezetime" and full:
+            current.economy = {t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams}
+        for team in teams:
+            if team.get("side"):
+                current.sides[team["id"]] = team["side"]
+        current.observe_event(event, at, teams, delta.get("teams") or [], supplement)
+        if kind == "game-ended-round":
+            current.ended_at = at
+            current = None
+
+    for segment in final_segments:
+        if segment.get("type") != "round":
+            continue
+        number = segment["sequenceNumber"]
+        if number not in rounds:
+            rounds[number] = RoundData(number)
+        result = rounds[number]
+        for team in segment.get("teams") or []:
+            if team.get("side"):
+                result.sides[team["id"]] = team["side"]
+            if team.get("won"):
+                result.winner = team["id"]
+                result.reason = team.get("winType") or None
+
+    summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
+    return GameDetail(game=entry.game, rounds=summaries or None), rounds

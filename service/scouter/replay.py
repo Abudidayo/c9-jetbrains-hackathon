@@ -1,0 +1,113 @@
+"""Ordered player observations. Undo skips only edits attributed to the matched action."""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from .models import Ability, PlayerSample, Position
+
+MISSING = object()
+
+
+def position(value: dict | None) -> Position | None:
+    if value and value.get("x") is not None and value.get("y") is not None:
+        return Position(x=value["x"], y=value["y"])
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class Edit:
+    field: str
+    key: str | None
+    value: object
+    operation: Literal["set", "add", "remove"] = "set"
+    owner: Literal["observation", "action", "cast"] = "observation"
+
+    def apply(self, state, reversed_action, cast_increment):
+        value = self.value
+        if reversed_action:
+            if self.owner == "action":
+                return
+            if self.owner == "cast":
+                if self.operation == "remove":
+                    return
+                # Remove just the cast's signed change from this recorded total.
+                value = value - cast_increment if value is not None and cast_increment is not None else None
+        target = state
+        key = self.field
+        if self.key is not None:
+            target = dict(state.get(self.field) or {})
+            state[self.field] = target
+            key = self.key
+        if self.operation == "remove":
+            target.pop(key, None)
+        elif self.operation == "add":
+            before = target.get(key)
+            target[key] = None if before is None or value is None else before + value
+        else:
+            target[key] = value
+
+
+def edits_for_player(before, after, increments, effect_fields, effect_charges, cast_id):
+    for field, value in after.items():
+        previous = before.get(field, MISSING)
+        owner = "action" if field in effect_fields else "observation"
+        if not isinstance(value, dict) or not value:
+            if value != previous:
+                yield Edit(field, None, value, owner=owner)
+            continue
+
+        members = previous if isinstance(previous, dict) else {}
+        for key in (*sorted(members.keys() - value.keys()), *value):
+            source = owner
+            if field == "abilities" and key == cast_id:
+                source = "cast"
+            elif field == "abilities" and key in effect_charges:
+                source = "action"
+            if key not in value:
+                yield Edit(field, key, None, "remove", source)
+                continue
+
+            prior = members.get(key, MISSING)
+            reading = value[key]
+            if field == "abilities":
+                movement = increments.get(key, MISSING)
+                if prior is not MISSING and prior is not None and reading is not None:
+                    movement = reading - prior
+                if movement is not MISSING:
+                    # A zero net change may still include a cast and an independent gain.
+                    if movement != 0 or prior is MISSING or source == "cast":
+                        yield Edit(field, key, movement, "add", source)
+                    continue
+            if reading != prior or source == "cast":
+                yield Edit(field, key, reading, owner=source)
+
+    for field in before.keys() - after.keys():
+        owner = "action" if field in effect_fields else "observation"
+        yield Edit(field, None, None, "remove", owner)
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerUpdate:
+    player_id: str
+    edits: tuple[Edit, ...]
+
+    def apply(self, states, reversed_action=False, cast_increment=None):
+        previous = states.get(self.player_id, {})
+        state = previous.copy()
+        for edit in self.edits:
+            edit.apply(state, reversed_action, cast_increment)
+        states[self.player_id] = state
+        return state if state != previous else None
+
+    def sample(self, at, state):
+        abilities = state.get("abilities")
+        return PlayerSample(
+            at=at,
+            player_id=self.player_id,
+            team_id=state["team_id"],
+            name=state.get("name"),
+            agent=state.get("agent"),
+            position=position(state.get("position")),
+            alive=state.get("alive"),
+            abilities=[Ability(id=k, charges=v) for k, v in abilities.items()] if abilities is not None else None,
+        )
