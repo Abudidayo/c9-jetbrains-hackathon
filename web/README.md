@@ -29,6 +29,11 @@ invented practice game, start the service with `STL_DATA_DIR="$PWD/service/sampl
 Pass `sampleDataLoaded` to `App` when invented sample data is loaded. The note is hidden by default. The shared
 Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`.
 
+The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time
+stay in place when switching views. The Replay map slot is in `src/review/GameReview.tsx`.
+The review reads the coach's saved team from `GET /work/my-team` and gives it Cloud9 blue when it plays.
+Otherwise, the first listed team uses blue. The other team keeps the opponent colour throughout the game.
+
 ## API
 
 Use `listGames`, `getGame` and `getRound` from `src/api/client.ts`. In React, call `useApi(listGames)` or
