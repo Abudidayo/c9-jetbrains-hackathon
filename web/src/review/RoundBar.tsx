@@ -1,4 +1,5 @@
 import type { components } from "../api/schema";
+import { roundDuration } from "./roundClock";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 
@@ -6,7 +7,9 @@ type GameDetail = components["schemas"]["GameDetail"];
 type Round = components["schemas"]["Round"];
 
 function timeLabel(seconds: number) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const whole = Math.floor(seconds);
+  const fraction = String(seconds).split(".")[1];
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}${fraction ? "." + fraction : ""}`;
 }
 
 interface RoundBarProps {
@@ -21,9 +24,7 @@ interface RoundBarProps {
 export function RoundBar({ detail, colours, round, seconds, selectRound, seek }: RoundBarProps) {
   const { game, rounds } = detail;
 
-  const duration = round?.started_at && round.ended_at
-    ? Math.floor((Date.parse(round.ended_at) - Date.parse(round.started_at)) / 1000)
-    : null;
+  const duration = roundDuration(round?.started_at, round?.ended_at);
 
   return (
     <section className="review-round-bar" aria-label="Round selection">
@@ -58,12 +59,13 @@ export function RoundBar({ detail, colours, round, seconds, selectRound, seek }:
       {round && (
         <div className="review-clock">
           <b>Round {round.number}</b>
-          {duration !== null && Number.isFinite(duration) && duration >= 0 ? (
+          {duration !== null ? (
             <>
               <output htmlFor="review-time">{timeLabel(seconds)}</output>
+              {/* Keep one-second keyboard steps. The last tick seeks to the exact recorded end. */}
               <input id="review-time" type="range" aria-label="Time in round"
-                aria-valuetext={timeLabel(seconds)} min={0} max={duration} value={seconds}
-                onChange={(event) => seek(event.currentTarget.valueAsNumber)} />
+                aria-valuetext={timeLabel(seconds)} min={0} max={Math.ceil(duration)} value={Math.ceil(seconds)}
+                onChange={(event) => seek(Math.min(event.currentTarget.valueAsNumber, duration))} />
               <span>{timeLabel(duration)}</span>
             </>
           ) : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}

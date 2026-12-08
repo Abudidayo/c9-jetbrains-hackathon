@@ -10,5 +10,5 @@ export function useCoachTeam(teams: components["schemas"]["Team"][]) {
   const colours: TeamColours = new Map(teams.map((team) => [
     team.id, team.id === blueTeam?.id ? "coach" : "opponent",
   ]));
-  return { colours, loading, error: error instanceof ApiError && error.status === 404 ? null : error };
+  return { colours, blueTeamId: blueTeam?.id, loading, error: error instanceof ApiError && error.status === 404 ? null : error };
 }

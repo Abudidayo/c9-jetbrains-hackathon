@@ -36,14 +36,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openReview(response: Response, myTeam = Response.json({ detail: "No saved work here yet." }, { status: 404 })) {
+const gamePath = `/games/${encodeURIComponent(inventedGame.id)}`;
+
+function emptyTimeline(number: number) {
+  return Response.json({
+    game_id: inventedGame.id, round_number: number, players: [], events: [], missing: {},
+  } satisfies components["schemas"]["Timeline"]);
+}
+
+function openReview(
+  response: Response,
+  myTeam = Response.json({ detail: "No saved work here yet." }, { status: 404 }),
+  loadRound: (number: number) => Response | Promise<Response> = emptyTimeline,
+) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (url === "/api/games/invented") return response;
+    if (url === `/api${gamePath}`) return response;
     if (url === "/api/work/my-team") return myTeam;
+    if (url.startsWith(`/api${gamePath}/rounds/`)) return loadRound(Number(url.split("/").at(-1)));
     throw new Error(`Unexpected URL: ${url}`);
   }));
   render(
-    <MemoryRouter initialEntries={["/library/games/invented"]}>
+    <MemoryRouter initialEntries={[`/library${gamePath}`]}>
       <Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes>
     </MemoryRouter>,
   );
@@ -58,6 +71,125 @@ it("shows the teams in game order around their labelled score, with the map and 
   const header = within(screen.getByRole("banner"));
   expect(header.getByText("Ascent")).toBeVisible();
   expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
+});
+
+it("shows the selected round at the shared time, with the review's team colours", async () => {
+  const rounds = detail.rounds.map(round => ({
+    ...round,
+    started_at: `2030-01-01T${round.number}:00:00.123456+02:00`,
+    ended_at: `2030-01-01T${round.number}:01:30.123456+02:00`,
+  }));
+  const loadRound = vi.fn((number: number) => {
+    const start = `2030-01-01T${number - 2}:00:`;
+    const player = {
+      player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
+      at: `${start}00.123456Z`, alive: true, abilities: [], missing: {},
+    };
+    return Response.json({
+      game_id: inventedGame.id, round_number: number, events: [], missing: {},
+      players: number === 12 ? [
+        player,
+        { ...player, player_id: "fern", name: "Fern", team_id: "a" },
+        { ...player, at: `${start}05.123456Z`, alive: false },
+      ] : [{ ...player, player_id: "reed", name: "Reed" }],
+    } satisfies components["schemas"]["Timeline"]);
+  });
+  const user = openReview(Response.json({ ...detail, rounds }), Response.json({ team_id: "b" }), loadRound);
+  const map = within(await screen.findByRole("figure", { name: "Ascent round map" }));
+  expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-team", "coach");
+  expect(map.getByRole("button", { name: /Fern/ })).toHaveAttribute("data-team", "opponent");
+  expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "false");
+  fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 5 } });
+  expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "true");
+  expect(loadRound.mock.calls).toEqual([[12]]);
+
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(await screen.findByRole("button", { name: /Reed/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Lark/ })).not.toBeInTheDocument();
+  expect(loadRound.mock.calls).toEqual([[12], [13]]);
+});
+
+it("explains loading, a failed round request and a round without positions", async () => {
+  let finishRequest!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finishRequest = resolve; });
+  const user = openReview(Response.json(detail), undefined, (number) => number === 12 ? pending : emptyTimeline(number));
+  expect(await screen.findByText("Loading round 12...")).toBeVisible();
+  finishRequest(Response.json({ detail: "Round not found." }, { status: 404 }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load round 12. Round not found.");
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(await screen.findByText("No player positions for this round.")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("distinguishes a round with only null positions from one with a later recorded position", async () => {
+  const user = openReview(Response.json(detail), undefined, (number) => {
+    const player = {
+      player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", alive: true, abilities: [],
+      at: `2030-01-01T${number}:00:02Z`, position: null, missing: { position: "No coordinates recorded." },
+    };
+    return Response.json({
+      game_id: inventedGame.id, round_number: number, events: [], missing: {},
+      players: [player, {
+        ...player, at: `2030-01-01T${number}:00:08Z`,
+        ...(number === 13 && { position: { x: 100, y: 200 }, missing: {} }),
+      }],
+    } satisfies components["schemas"]["Timeline"]);
+  });
+  const replay = within(await screen.findByRole("region", { name: "Replay map" }));
+  const clock = screen.getByRole("slider", { name: "Time in round" });
+  expect(await replay.findByText("No player positions for this round.")).toBeVisible();
+  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+  fireEvent.change(clock, { target: { value: 8 } });
+  expect(replay.getByText("No player positions for this round.")).toBeVisible();
+  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(await replay.findByText("No player positions yet.")).toBeVisible();
+  expect(replay.queryByText("No player positions for this round.")).not.toBeInTheDocument();
+  fireEvent.change(clock, { target: { value: 8 } });
+  expect(replay.getByRole("button", { name: /Lark/ })).toBeVisible();
+  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["05.800000", "05.900000", "05.900001", "0:05.9"],
+  ["00.000001", "00.000001", "00.000002", "0:00.000001"],
+])("reaches the last position at %s and stops at the recorded end", async (last, end, after, label) => {
+  const at = (second: string) => `2030-01-01T12:00:${second}Z`;
+  const player = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
+    at: at(last), alive: true, abilities: [], missing: {},
+  };
+  openReview(Response.json({
+    ...detail, rounds: [{ ...detail.rounds[0], started_at: at("00"), ended_at: at(end) }],
+  }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, players: [player, { ...player, at: at(after), alive: false }],
+    events: [], missing: {},
+  } satisfies components["schemas"]["Timeline"]));
+
+  const map = within(await screen.findByRole("figure", { name: "Ascent round map" }));
+  expect(map.queryByRole("button", { name: /Lark/ })).not.toBeInTheDocument();
+  const clock = screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
+  fireEvent.change(clock, { target: { value: clock.max } });
+  expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "false");
+  expect(clock).toHaveAttribute("aria-valuetext", label);
+});
+
+it.each([{ players: null }, { players: [] }, { players: [{
+  player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", at: detail.rounds[0].started_at,
+  alive: true, position: null, abilities: [], missing: { position: "No position recorded." },
+}] }])("reports missing positions alongside the other missing replay data (%#)", async ({ players }) => {
+  openReview(Response.json({
+    ...detail, game: { ...detail.game, teams: [], map: null },
+    rounds: [{ ...detail.rounds[0], started_at: null }],
+  }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, players, events: [], missing: {},
+  }));
+  const replay = within(await screen.findByRole("region", { name: "Replay map" }));
+  expect(await replay.findByText("The start time for this round is unavailable.")).toBeVisible();
+  expect(replay.getByText("No player positions for this round.")).toBeVisible();
+  expect(replay.getByText("The teams for this round are unknown.")).toBeVisible();
+  expect(replay.getByText("Map name unavailable.")).toBeVisible();
 });
 
 it("keeps the chosen round and time across every view, including keyboard navigation", async () => {

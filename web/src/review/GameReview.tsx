@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
+import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
 import { TeamName } from "./TeamName";
@@ -43,11 +44,8 @@ function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
   );
 }
 
-function ReplayMapSlot() {
-  return <section className="review-map-slot" aria-label="Replay map">Replay map</section>;
-}
-
-function ReviewFrame({ detail, colours, teamError }: { detail: GameDetail; colours: TeamColours; teamError: Error | null }) {
+function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<typeof useCoachTeam> }) {
+  const { colours, blueTeamId, error: teamError } = team;
   const [tab, setTab] = useState<ReviewTab>("Replay");
   const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
   const round = detail.rounds?.find((item) => item.number === position.roundNumber);
@@ -59,7 +57,13 @@ function ReviewFrame({ detail, colours, teamError }: { detail: GameDetail; colou
       <ReviewTabs active={tab} select={setTab} />
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
         <aside className="review-tools" aria-label="Tools"><h2>Tools</h2></aside>
-        {tab === "Replay" ? <ReplayMapSlot /> : <div className="review-placeholder"><h2>{tab}</h2></div>}
+        {tab === "Replay" ? (
+          <section className="review-map" aria-label="Replay map">
+            {round
+              ? <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId} />
+              : <p>No round is available to replay.</p>}
+          </section>
+        ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         <aside className="review-side" aria-label="Round details">
           <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
           {round && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
@@ -83,7 +87,7 @@ export function GameReview() {
       <title>Game review | Team Scouter</title>
       {!error && (loading || team.loading) && <p role="status">Loading game...</p>}
       {error && <p role="alert">{error.message}</p>}
-      {data && !team.loading && <ReviewFrame key={gameId} detail={data} colours={team.colours} teamError={team.error} />}
+      {data && !team.loading && <ReviewFrame key={gameId} detail={data} team={team} />}
     </>
   );
 }
