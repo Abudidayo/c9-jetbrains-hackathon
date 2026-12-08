@@ -1,0 +1,940 @@
+{
+  "components": {
+    "schemas": {
+      "Ability": {
+        "properties": {
+          "charges": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charges"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "charges",
+          "missing"
+        ],
+        "title": "Ability",
+        "type": "object"
+      },
+      "Cast": {
+        "properties": {
+          "ability_id": {
+            "title": "Ability Id",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cast_position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "charges_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charges Left"
+          },
+          "kind": {
+            "const": "cast",
+            "default": "cast",
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "position_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "supplement",
+                  "feed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No caster position was recorded.",
+            "title": "Position Source"
+          }
+        },
+        "required": [
+          "at",
+          "player_id",
+          "ability_id",
+          "charges_left",
+          "cast_position",
+          "position_source",
+          "missing"
+        ],
+        "title": "Cast",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "Game": {
+        "properties": {
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "map": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "score_scope": {
+            "const": "all rounds in this game",
+            "default": "all rounds in this game",
+            "title": "Score Scope",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "invented",
+              "local"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/Team"
+            },
+            "title": "Teams",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "map",
+          "started_at",
+          "event",
+          "stage",
+          "teams",
+          "missing"
+        ],
+        "title": "Game",
+        "type": "object"
+      },
+      "GameDetail": {
+        "properties": {
+          "game": {
+            "$ref": "#/components/schemas/Game"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "rounds": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Round"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No round records were available for this game.",
+            "title": "Rounds"
+          }
+        },
+        "required": [
+          "game",
+          "rounds",
+          "missing"
+        ],
+        "title": "GameDetail",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Kill": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "killer_id": {
+            "title": "Killer Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "kill",
+            "default": "kill",
+            "title": "Kind",
+            "type": "string"
+          },
+          "victim_id": {
+            "title": "Victim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "killer_id",
+          "victim_id"
+        ],
+        "title": "Kill",
+        "type": "object"
+      },
+      "PlayerSample": {
+        "properties": {
+          "abilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Ability"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's ability inventory was not recorded.",
+            "title": "Abilities"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "alive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alive"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "player_id",
+          "team_id",
+          "name",
+          "agent",
+          "position",
+          "alive",
+          "abilities",
+          "missing"
+        ],
+        "title": "PlayerSample",
+        "type": "object"
+      },
+      "Position": {
+        "properties": {
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "Position",
+        "type": "object"
+      },
+      "Round": {
+        "properties": {
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/RoundTeam"
+            },
+            "title": "Teams",
+            "type": "array"
+          },
+          "winner_team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner Team Id"
+          }
+        },
+        "required": [
+          "number",
+          "started_at",
+          "ended_at",
+          "winner_team_id",
+          "end_reason",
+          "teams",
+          "missing"
+        ],
+        "title": "Round",
+        "type": "object"
+      },
+      "RoundEvent": {
+        "discriminator": {
+          "mapping": {
+            "cast": "#/components/schemas/Cast",
+            "kill": "#/components/schemas/Kill",
+            "spike": "#/components/schemas/Spike"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Cast"
+          },
+          {
+            "$ref": "#/components/schemas/Kill"
+          },
+          {
+            "$ref": "#/components/schemas/Spike"
+          }
+        ]
+      },
+      "RoundTeam": {
+        "properties": {
+          "credits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Team credits at the end of the buy phase were not recorded.",
+            "title": "Credits"
+          },
+          "loadout_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Team loadout value at the end of the buy phase was not recorded.",
+            "title": "Loadout Value"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "side",
+          "credits",
+          "loadout_value",
+          "missing"
+        ],
+        "title": "RoundTeam",
+        "type": "object"
+      },
+      "Spike": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "spike",
+            "default": "spike",
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "player_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No player was identified for this spike event.",
+            "title": "Player Id"
+          }
+        },
+        "required": [
+          "at",
+          "action",
+          "player_id",
+          "missing"
+        ],
+        "title": "Spike",
+        "type": "object"
+      },
+      "Team": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "rounds_won": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A completed game score was not recorded.",
+            "title": "Rounds Won"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "rounds_won",
+          "missing"
+        ],
+        "title": "Team",
+        "type": "object"
+      },
+      "Timeline": {
+        "properties": {
+          "events": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoundEvent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round event stream was unavailable.",
+            "title": "Events"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "players": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlayerSample"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No timed player observations were recorded for this round.",
+            "title": "Players"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "players",
+          "events",
+          "missing"
+        ],
+        "title": "Timeline",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Team Scouter local match service",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/games": {
+      "get": {
+        "operationId": "listGames",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Game"
+                  },
+                  "title": "Response Listgames",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local data unavailable"
+          }
+        },
+        "summary": "List Games"
+      }
+    },
+    "/games/{game_id}": {
+      "get": {
+        "operationId": "getGame",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local data unavailable"
+          }
+        },
+        "summary": "Get Game"
+      }
+    },
+    "/games/{game_id}/rounds/{round_number}": {
+      "get": {
+        "operationId": "getRoundTimeline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "round_number",
+            "required": true,
+            "schema": {
+              "title": "Round Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local data unavailable"
+          }
+        },
+        "summary": "Round Over Time"
+      }
+    }
+  }
+}

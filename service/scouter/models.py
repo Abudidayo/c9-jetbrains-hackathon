@@ -1,0 +1,114 @@
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, computed_field
+
+
+class Observation(BaseModel):
+    """Every null on this object has an explanation keyed by its field name."""
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        return {
+            name: field.description or "Not recorded."
+            for name, field in type(self).model_fields.items()
+            if getattr(self, name) is None
+        }
+
+
+class Team(Observation):
+    id: str
+    name: str | None
+    rounds_won: int | None = Field(description="A completed game score was not recorded.")
+
+
+class Game(Observation):
+    id: str
+    source: Literal["invented", "local"]
+    map: str | None
+    started_at: datetime | None
+    event: str | None
+    stage: str | None
+    teams: list[Team]
+    score_scope: Literal["all rounds in this game"] = "all rounds in this game"
+
+
+class RoundTeam(Observation):
+    team_id: str
+    side: str | None
+    credits: int | None = Field(description="Team credits at the end of the buy phase were not recorded.")
+    loadout_value: int | None = Field(description="Team loadout value at the end of the buy phase was not recorded.")
+
+
+class Round(Observation):
+    number: int
+    started_at: datetime | None
+    ended_at: datetime | None
+    winner_team_id: str | None
+    end_reason: str | None
+    teams: list[RoundTeam]
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+
+
+class GameDetail(Observation):
+    game: Game
+    rounds: list[Round] | None = Field(description="No round records were available for this game.")
+
+
+class Position(BaseModel):
+    x: float
+    y: float
+
+
+class Ability(Observation):
+    id: str
+    charges: int | None
+
+
+class PlayerSample(Observation):
+    at: datetime
+    player_id: str
+    team_id: str
+    name: str | None
+    agent: str | None
+    position: Position | None
+    alive: bool | None
+    abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
+
+
+class Cast(Observation):
+    kind: Literal["cast"] = "cast"
+    at: datetime
+    player_id: str
+    ability_id: str
+    charges_left: int | None
+    cast_position: Position | None
+    position_source: Literal["supplement", "feed"] | None = Field(description="No caster position was recorded.")
+
+
+class Kill(BaseModel):
+    kind: Literal["kill"] = "kill"
+    at: datetime
+    killer_id: str
+    victim_id: str
+
+
+class Spike(Observation):
+    kind: Literal["spike"] = "spike"
+    at: datetime
+    action: str
+    player_id: str | None = Field(description="No player was identified for this spike event.")
+
+
+type RoundEvent = Annotated[Cast | Kill | Spike, Field(discriminator="kind")]
+
+
+class Timeline(Observation):
+    game_id: str
+    round_number: int
+    players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
+    events: list[RoundEvent] | None = Field(description="The round event stream was unavailable.")

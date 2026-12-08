@@ -1,6 +1,6 @@
 # Architecture
 
-Status 2026-12-08: design agreed, nothing built. Stack: React + TypeScript web app, Python data service (DECISIONS D-024). This page names the
+Status 2026-12-08: the local match service is available. Stack: React + TypeScript web app, Python data service (DECISIONS D-024). This page names the
 parts and how they depend on each other; it gets filled in as the Foundation issue is built.
 
 ```text
@@ -38,7 +38,8 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
 ## What exists today
 
 - `scripts/check_no_restricted_data.py`, the pre-commit hook and the CI job that keep data out of the repo.
-- No app code. The earlier research code was removed on 2026-12-07 (DECISIONS D-025); everything is built new.
+- The local service reads the starter indexes and feeds directly, with an invented sample for demos and tests. See
+  [the API contract](API_CONTRACT.md).
 
 ## Principles
 

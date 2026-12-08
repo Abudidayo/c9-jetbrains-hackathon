@@ -6,3 +6,4 @@ who did it. Never invent or tidy up an entry after the fact.
 | Date | Who | Tool and agent | What we asked | What came back | What we changed or decided |
 |---|---|---|---|---|---|
 | 2026-12-08 | Codex | T3 Code | Build the C9-35 app shell | React routes, prototype header and theme, and web CI | Set up `web/` and covered mouse and keyboard navigation with tests |
+| 2026-12-08 | Abudi | Codex in T3 Code | Build the C9-36 read-only match API | Local game, round and replay endpoints with an invented sample and exported schema | Read indexes for game cards and stream the selected feed locally |
