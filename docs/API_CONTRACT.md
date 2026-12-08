@@ -40,11 +40,12 @@ value. Counts belong to the enclosing game, round, team or player as described b
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position
   or returns null. Only casts linked to round events are included. There is no landing field.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
-  A reversed kill removes the death. Reversing a cast replays subsequent charge changes from the corrected balance.
-  Two successive known counts establish the change even when the feed omits a numeric delta. A refund and a spend
-  recorded together use the feed balance immediately before the reversal. Player positions,
-  other players' observations and independently updated abilities remain at their recorded timestamps. For other
-  actions, the reader uses explicitly attributed changes on participating players to identify reversible effects.
+  A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
+  skipping the reversed action's own effect. Independent spends, gains and positions retain their original times.
+  A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
+  When only balances are available, two known readings establish the net change. The reader pairs the observed
+  spend with the refund on reversal and retains any excess movement as independent. That split is an inference
+  when the feed supplies only net amounts. If the cast amount cannot be determined, the corrected count is null.
   Rolled-back round attempts are excluded. An empty event list means the observed round stream contained no matching
   action. A missing stream is null.
 

@@ -362,3 +362,89 @@ def test_second_undo_replays_independent_spend_from_first_undo(starter):
     assert all(event["kind"] != "cast" for event in replay["events"])
     charges = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == "kite"]
     assert charges[-1] == ("2026-01-01T12:00:16Z", 1)
+
+
+@pytest.mark.parametrize("reading", ["absolute", "delta", "supplement"])
+@pytest.mark.parametrize("cast_count", [1, 2], ids=["one-undo", "repeated-undos"])
+@pytest.mark.parametrize("independent", [-1, 1], ids=["spend", "gain"])
+def test_cast_reversal_preserves_independent_charge_at_original_time(starter, reading, cast_count, independent):
+    root, envelopes = starter
+    start = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    template = envelopes[start]["events"][0]
+    actor, target = template["actor"], template["target"]
+    cost = 2 if reading == "supplement" else 1
+    initial = (cost + 1) * cast_count
+    for env in envelopes[:start]:
+        for game in env["events"][0].get("seriesState", {}).get("games", []):
+            for team in game.get("teams", []):
+                for player in team.get("players", []):
+                    if player["id"] == actor["id"]:
+                        player["abilities"][0]["charges"] = initial
+
+    frames = []
+    supplements = []
+    reported = initial
+    for index in range(cast_count):
+        cast_target = deepcopy(target)
+        cast_target["state"]["charges"] = reported - cost
+        reported += independent - cost
+        inventory = {"abilities": [{"id": target["id"], "charges": reported}]}
+        delta = None
+        if reading == "delta":
+            inventory = {}
+            cast_target["stateDelta"] = {"charges": -cost}
+            delta = {"abilities": [{"id": target["id"], "charges": independent - cost}]}
+        elif reading == "supplement":
+            # Only the supplement identifies the cast-specific part of this aggregate reading.
+            cast_target["state"]["charges"] = reported
+        at = f"2026-01-01T12:00:{14 + index:02}Z"
+        frame = observation(at, "player-used-ability", state=inventory, delta=delta, actor=actor, target=cast_target)
+        event_id = f"invented-cast-{index}"
+        frame["events"][0]["id"] = event_id
+        frames.append(frame)
+        supplements.append({"game_id": "ascent", "grid_event_id": event_id, "in_grid": True, "charges_consumed": cost})
+    if reading == "supplement":
+        (root / "val/casts.json").write_text(json.dumps(supplements))
+
+    for index in range(cast_count):
+        frames.append(
+            observation(
+                f"2026-01-01T12:00:{18 + index:02}Z",
+                "player-!used-ability",
+                actor=actor,
+                target=target,
+                delta={"abilities": [{"id": target["id"], "charges": cost}]},
+            )
+        )
+    envelopes[start : start + 1] = frames
+    write_feed(root, envelopes)
+    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    samples = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == actor["id"]]
+    assert samples[1:] == [(frames[i]["occurredAt"], initial + (i + 1) * independent) for i in range(cast_count)]
+
+
+def test_cast_and_undo_net_readings_keep_unmatched_spend_in_cast_frame(starter):
+    root, envelopes = starter
+    index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    at = envelopes[index]["occurredAt"]
+    cast = envelopes[index]["events"][0]
+    cast["target"]["state"]["charges"] = 0
+    cast["seriesState"]["games"][0]["teams"][0]["players"][0]["abilities"][0]["charges"] = 0
+    cast["seriesStateDelta"] = observation(at, "test", delta={"abilities": [{"id": "cloudburst", "charges": -2}]})[
+        "events"
+    ][0]["seriesStateDelta"]
+    envelopes.insert(
+        index + 1,
+        observation(
+            "2026-01-01T12:00:18Z",
+            "player-!used-ability",
+            actor=cast["actor"],
+            target=cast["target"],
+            delta={"abilities": [{"id": "cloudburst", "charges": 1}]},
+        ),
+    )
+    write_feed(root, envelopes)
+    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    samples = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == "kite"]
+    assert samples[1:] == [(at, 1)]
