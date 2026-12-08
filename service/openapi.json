@@ -166,6 +166,11 @@
       },
       "Game": {
         "properties": {
+          "added": {
+            "default": false,
+            "title": "Added",
+            "type": "boolean"
+          },
           "event": {
             "anyOf": [
               {
@@ -258,6 +263,47 @@
         "title": "Game",
         "type": "object"
       },
+      "GameCheck": {
+        "properties": {
+          "already_in_library": {
+            "title": "Already In Library",
+            "type": "boolean"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "readable": {
+            "title": "Readable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "readable",
+          "already_in_library",
+          "message"
+        ],
+        "title": "GameCheck",
+        "type": "object"
+      },
       "GameDetail": {
         "properties": {
           "game": {
@@ -295,6 +341,55 @@
         "title": "GameDetail",
         "type": "object"
       },
+      "GameList": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/Game"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "unreadable": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadableGame"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "games",
+          "unreadable"
+        ],
+        "title": "GameList",
+        "type": "object"
+      },
+      "GamePick": {
+        "properties": {
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id"
+          },
+          "path": {
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "GamePick",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -306,6 +401,46 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImportJob": {
+        "properties": {
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "checking",
+              "copying",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status",
+          "message"
+        ],
+        "title": "ImportJob",
         "type": "object"
       },
       "JsonValue": {},
@@ -337,6 +472,23 @@
           "victim_id"
         ],
         "title": "Kill",
+        "type": "object"
+      },
+      "LibraryChoice": {
+        "properties": {
+          "already_in_library": {
+            "title": "Already In Library",
+            "type": "boolean"
+          },
+          "game": {
+            "$ref": "#/components/schemas/Game"
+          }
+        },
+        "required": [
+          "game",
+          "already_in_library"
+        ],
+        "title": "LibraryChoice",
         "type": "object"
       },
       "MyTeam": {
@@ -781,6 +933,46 @@
         "title": "Timeline",
         "type": "object"
       },
+      "UnreadableGame": {
+        "properties": {
+          "added": {
+            "default": false,
+            "title": "Added",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The game index did not provide a usable ID.",
+            "title": "Id"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "missing"
+        ],
+        "title": "UnreadableGame",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -862,11 +1054,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Game"
-                  },
-                  "title": "Response Listgames",
-                  "type": "array"
+                  "$ref": "#/components/schemas/GameList"
                 }
               }
             },
@@ -1011,6 +1199,235 @@
           }
         },
         "summary": "Round Over Time"
+      }
+    },
+    "/library/check": {
+      "post": {
+        "operationId": "checkLibraryGame",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GamePick"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local data unavailable"
+          }
+        },
+        "summary": "Check Game",
+        "tags": [
+          "Library"
+        ]
+      }
+    },
+    "/library/games/{game_id}": {
+      "delete": {
+        "operationId": "removeLibraryGame",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local data unavailable"
+          }
+        },
+        "summary": "Remove Game",
+        "tags": [
+          "Library"
+        ]
+      }
+    },
+    "/library/imports": {
+      "post": {
+        "operationId": "addLibraryGame",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GamePick"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local data unavailable"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "Library"
+        ]
+      }
+    },
+    "/library/imports/{job_id}": {
+      "get": {
+        "operationId": "getLibraryImport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local data unavailable"
+          }
+        },
+        "summary": "Progress",
+        "tags": [
+          "Library"
+        ]
       }
     },
     "/work/evaluation-statuses": {
