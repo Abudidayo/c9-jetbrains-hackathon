@@ -18,3 +18,4 @@ jobs:
           python-version: "3.14"
       # No GRID data on CI, so this runs the path and size rules; the series-ID scan runs locally.
       - run: python scripts/check_no_restricted_data.py --all
+      - run: python -m unittest discover -s scripts -p 'test_*.py'

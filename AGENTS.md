@@ -35,8 +35,10 @@ The clickable prototype is the source of truth for look and behaviour. The link 
 
 ## Agent roles
 
-- Junie is the reviewer for every pull request (`.junie/guidelines.md`). Other agents build.
-- After each real agent task, add one line to `docs/build-log.md`. It is our evidence of JetBrains use.
+- Junie is the reviewer for every pull request (`.junie/guidelines.md`). Other agents build. Ask for a review by
+  commenting `/junie review` on the pull request when it is ready, not after every push (`docs/junie-review.md`).
+- After each real agent task, add one line to `docs/build-log.md`. It is our evidence of JetBrains use. Junie review
+  rows are written by `scripts/junie_review.py log` from the real review records; don't add them by hand.
 
 ## Conventions
 

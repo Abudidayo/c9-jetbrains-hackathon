@@ -9,6 +9,12 @@ python3 scripts/check_no_restricted_data.py --all
 CI (`.github/workflows/ci.yml`) runs it on every push to `main` and every pull request. With the GRID data repo
 present locally (`STL_DATA_DIR`), the same command also scans for real series IDs.
 
+CI also runs the tests for the Junie review script (`docs/junie-review.md`):
+
+```sh
+python3 -m unittest discover -s scripts -p 'test_*.py'
+```
+
 The service workflow runs Ruff and pytest against the invented practice game. Run the same checks locally with
 the [service development commands](../service/README.md#development).
 
