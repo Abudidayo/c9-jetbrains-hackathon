@@ -115,9 +115,10 @@ The check returns `readable`, `already_in_library`, the identified `game_id` if 
 The service skips unreadable index rows when finding choices. A malformed row for another game does not block
 checking or importing the selected game. When the selection covers several games, each item in `choices` contains
 a game card and its `already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
-has a finished index entry, the listed feed and any listed ability file, and readable rounds. Each team's round wins
-must match its recorded final score when known. Missing player observations and optional stats follow the normal
-match contract.
+has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
+with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
+that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
+checks apply even when both scores are blank.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the

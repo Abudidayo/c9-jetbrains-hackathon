@@ -20,7 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
 from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games
-from .feed import read_game
+from .feed import InvalidRounds, read_game
 from .models import ErrorResponse, Game, UnreadableGame
 
 
@@ -144,13 +144,13 @@ def candidates(pick: GamePick) -> list[Candidate]:
 
 def validate_replay(entry: Entry):
     try:
-        _, rounds = read_game(entry)
+        _, rounds = read_game(entry, check_rounds=True)
         if not rounds:
             raise PickError("The file contains no rounds for this game.")
+        if min(rounds) != 1 or max(rounds) != len(rounds):
+            raise PickError("Round numbers must start at one and have no gaps.")
         scores = [team.rounds_won for team in entry.game.teams]
-        if all(score is not None for score in scores) and (
-            len(rounds) != sum(scores) or min(rounds) != 1 or max(rounds) != len(rounds)
-        ):
+        if all(score is not None for score in scores) and len(rounds) != sum(scores):
             raise PickError("The file is missing rounds from the recorded game score.")
         wins = Counter(record.winner for record in rounds.values())
         for team in entry.game.teams:
@@ -160,6 +160,8 @@ def validate_replay(entry: Entry):
             if not (record.ended_at or record.winner):
                 raise PickError("The file is missing a round result.")
             record.timeline(entry.game.id)
+    except InvalidRounds as exc:
+        raise PickError(str(exc)) from None
     except READ_ERRORS:
         raise PickError("The game's round records could not be read.") from None
 

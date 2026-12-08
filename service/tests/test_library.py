@@ -3,6 +3,7 @@ import shutil
 import sys
 from compression import zstd
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -393,3 +394,83 @@ def test_refuse_removal_when_storage_redirects_after_startup(tmp_path, pick):
     directory.symlink_to(external, target_is_directory=True)
     assert client.delete("/library/games/" + ADDED).status_code == 503
     assert (external / folder_name(ADDED)).is_dir()
+
+
+@pytest.fixture
+def unscored_game(pick):
+    index = pick / "meta/games.csv"
+    index.write_text(index.read_text().replace("Cloud9,1,red,Team Liquid,1", "Cloud9,,red,Team Liquid,"))
+    return pick
+
+
+def test_blank_scores_preserve_complete_rounds_and_missing_scores(client, unscored_game):
+    assert check(client, unscored_game)["readable"]
+    assert start(client, unscored_game)["status"] == "done"
+    detail = client.get("/games/" + ADDED).json()
+    assert [r["number"] for r in detail["rounds"]] == [1, 2]
+    for team in detail["game"]["teams"]:
+        assert team["rounds_won"] is None and team["missing"]["rounds_won"]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "gap",
+        "repeated-start",
+        "repeated-end",
+        "repeated-result",
+        "missing-number",
+        "wrong-end",
+        "unknown-winner",
+        "two-winners",
+    ],
+)
+def test_blank_scores_cannot_hide_malformed_rounds(client, unscored_game, damage):
+    feed = unscored_game / "val/practice.json"
+    frames = json.loads(feed.read_bytes())
+    last = frames[-1]["events"][0]
+    results = last["seriesState"]["games"][0]["segments"]
+    starts = [i for i, frame in enumerate(frames) if frame["events"][0]["type"] == "game-started-round"]
+    if damage == "gap":
+        for event in (frames[starts[-1]]["events"][0], last):
+            event["target"]["state"]["sequenceNumber"] = 3
+        results[-1]["sequenceNumber"] = 3
+    elif damage == "repeated-start":
+        frames.insert(starts[-1], frames[starts[-1]])
+    elif damage == "repeated-end":
+        frames.append(frames[-1])
+    elif damage == "repeated-result":
+        results.append(results[-1])
+    elif damage == "missing-number":
+        frames[starts[-1]]["events"][0]["target"] = {"id": "unknown"}
+    elif damage == "wrong-end":
+        last["target"]["state"]["sequenceNumber"] = 3
+    elif damage == "unknown-winner":
+        next(t for t in results[-1]["teams"] if t["won"])["id"] = "invented-stranger"
+    elif damage == "two-winners":
+        for team in results[-1]["teams"]:
+            team["won"] = True
+    feed.write_text(json.dumps(frames))
+
+    result = check(client, unscored_game)
+    assert not result["readable"] and "round" in result["message"].lower()
+    assert start(client, unscored_game)["status"] == "failed"
+    assert client.get("/games/" + ADDED).status_code == 404
+
+
+def test_one_missing_score_still_checks_the_other_team(client, unscored_game):
+    index = unscored_game / "meta/games.csv"
+    index.write_text(index.read_text().replace("Cloud9,,", "Cloud9,0,"))
+    assert not check(client, unscored_game)["readable"]
+    assert start(client, unscored_game)["status"] == "failed"
+
+
+def test_rolled_back_round_attempt_can_repeat_its_number(client, unscored_game):
+    feed = unscored_game / "val/practice.json"
+    frames = json.loads(feed.read_bytes())
+    i = next(i for i, frame in enumerate(frames) if frame["events"][0]["type"] == "game-started-round")
+    undo = deepcopy(frames[i])
+    undo["events"][0]["type"] = "game-!started-round"
+    frames[i:i] = [frames[i], undo]
+    feed.write_text(json.dumps(frames))
+    assert start(client, unscored_game)["status"] == "done"
