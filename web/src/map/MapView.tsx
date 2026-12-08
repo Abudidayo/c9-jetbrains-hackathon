@@ -129,13 +129,6 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
           {labels.map(({ name, site, x, y }) =>
             <text key={`${name}-${x}-${y}`} x={x} y={y} className={site ? "map-site" : undefined}>{name}</text>)}
         </g>
-        <g className="map-leaders" aria-hidden="true">
-          {markers.map(({ player, anchor, x, y }) => (anchor.x !== x || anchor.y !== y) &&
-            <g key={player.player_id}>
-              <line x1={anchor.x} y1={anchor.y} x2={x} y2={y} />
-              <circle cx={anchor.x} cy={anchor.y} r="3" />
-            </g>)}
-        </g>
         {markers.map(({ player, x, y }) =>
           <Portrait key={player.player_id} player={player} x={x} y={y}
             coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
@@ -143,6 +136,14 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
             onError={url => setFailedPortraits(previous => new Set([...previous, url]))}
             onHover={id => interact("hover", id)} onFocus={id => interact("focus", id)} />)}
         {children?.(view)}
+        <g className="map-leaders" aria-hidden="true">
+          {markers.map(({ player, anchor, x, y }) => (anchor.x !== x || anchor.y !== y) &&
+            <g key={player.player_id}>
+              <line x1={anchor.x} y1={anchor.y} x2={x} y2={y}
+                strokeDasharray={`${Math.hypot(x - anchor.x, y - anchor.y) - PORTRAIT_SIZE / 2} ${PORTRAIT_SIZE}`} />
+              <circle cx={anchor.x} cy={anchor.y} r="3" />
+            </g>)}
+        </g>
       </svg>
       {showPlayers && selected && <div className="map-tip" role="tooltip">
         <strong>{playerName(selected)}</strong><span>{agentName(selected)}</span>

@@ -23,6 +23,7 @@ const timeline: Timeline = {
     player("Pearl", "Raze", "coral", 3900, -8100),
     player("Lark", "Fade", "coral", -1600, -9450),
     player("Wren", "Jett", "sky", 3150, -4150, 4, false),
+    player("Moth", "KAY/O", "sky", 5600, -4000, 4),
     player("Ember", "Omen", "sky", 6100, -6150, 8),
   ],
   events: [

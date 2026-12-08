@@ -6,6 +6,7 @@ import { MapView } from "./MapView";
 import type { MapLayer, MapViewProps } from "./MapView";
 import { agentPortraitUrl, mapImageUrl } from "./mapImages";
 import snapshot from "./data/map-metadata.json";
+import { playerMarkers } from "./layout";
 import { indexRound } from "./frame";
 
 vi.mock(import("./mapImages"), async importActual => {
@@ -150,6 +151,7 @@ it("fans coincident players out into separate pointer targets connected to the r
 
 // Invented Ascent positions. Adjacent chain links are 650 cm = 46.592 SVG units.
 it.each([
+  { scenario: "the reported pair 600 cm apart", xs: [5000, 5600] },
   { scenario: "two coincident players and a nearby third", xs: [5000, 5000, 5391] },
   { scenario: "a chain joined by the last player in the input", xs: [5000, 6300, 5650] },
   { scenario: "a neighbouring portrait reached by a fanned pair", xs: [5000, 5000, 5725] },
@@ -174,8 +176,49 @@ it.each([
     for (const other of centres) expect(Math.hypot(x - other.x, y - other.y)).toBeGreaterThanOrEqual(48);
     centres.push({ x, y });
   }
+  const dots = [...container.querySelectorAll(".map-leaders circle")];
+  expect(dots).toHaveLength(xs.length);
+  for (const [i, dot] of dots.entries()) {
+    const x = Number(dot.getAttribute("cx"));
+    const y = Number(dot.getAttribute("cy"));
+    expect(x).toBe(Number(lines[i].getAttribute("x1")));
+    expect(y).toBe(Number(lines[i].getAttribute("y1")));
+    for (const centre of centres) {
+      expect(Math.hypot(centre.x - x, centre.y - y)).toBeGreaterThan(24 + Number(dot.getAttribute("r")));
+    }
+  }
+  if (xs.length === 2) {
+    expect(centres[0].x).toBeLessThan(Number(dots[0].getAttribute("cx")));
+    expect(centres[1].x).toBeGreaterThan(Number(dots[1].getAttribute("cx")));
+  }
+  const leaders = container.querySelector(".map-leaders")!;
+  for (const portrait of screen.getAllByRole("button")) {
+    expect(portrait.compareDocumentPosition(leaders) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
   expect(centres.reduce((sum, p) => sum + p.x, 0)).toBeCloseTo(totalX, 5);
   expect(centres.reduce((sum, p) => sum + p.y, 0)).toBeCloseTo(totalY, 5);
+});
+
+it("keeps portraits inside the board and clear of all recorded points at map edges", () => {
+  // Invented projected points form a tight group at each corner.
+  for (const x of [0, 1024]) {
+    for (const y of [0, 1024]) {
+      const players = [0, 12, 24, 36, 48].map(inset => ({
+        position: { x: Math.abs(x - inset), y: Math.abs(y - inset) },
+      }));
+      const markers = playerMarkers(players, point => point);
+      for (const marker of markers) {
+        expect(marker.x).toBeGreaterThanOrEqual(24);
+        expect(marker.y).toBeGreaterThanOrEqual(24);
+        expect(marker.x).toBeLessThanOrEqual(1000);
+        expect(marker.y).toBeLessThanOrEqual(1000);
+        for (const peer of markers) {
+          expect(Math.hypot(marker.x - peer.anchor.x, marker.y - peer.anchor.y)).toBeGreaterThan(27);
+          if (peer !== marker) expect(Math.hypot(marker.x - peer.x, marker.y - peer.y)).toBeGreaterThanOrEqual(48);
+        }
+      }
+    }
+  }
 });
 
 it("lets the most recent pointer or keyboard interaction choose the tooltip", async () => {

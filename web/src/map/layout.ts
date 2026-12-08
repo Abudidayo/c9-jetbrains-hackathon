@@ -10,22 +10,49 @@ export const PORTRAIT_SIZE = 48;
 
 type Marker<T> = { player: T; anchor: GamePoint; x: number; y: number };
 
-function overlaps(a: GamePoint, b: GamePoint) {
-  return Math.hypot(a.x - b.x, a.y - b.y) < PORTRAIT_SIZE;
-}
+const FAN_SPACING = PORTRAIT_SIZE + 8;
+const ANCHOR_CLEARANCE = PORTRAIT_SIZE / 2 + 5;
+const distance = (a: GamePoint, b: GamePoint) => Math.hypot(a.x - b.x, a.y - b.y);
 
 function fanOut<T>(group: Marker<T>[]) {
-  const radius = (PORTRAIT_SIZE + 8) / (2 * Math.sin(Math.PI / group.length));
-  const inset = radius + PORTRAIT_SIZE / 2;
-  const centreX = group.reduce((sum, marker) => sum + marker.anchor.x, 0) / group.length;
-  const centreY = group.reduce((sum, marker) => sum + marker.anchor.y, 0) / group.length;
-  const cx = clamp(centreX, inset, MAP_SIZE - inset);
-  const cy = clamp(centreY, inset, MAP_SIZE - inset);
-  group.forEach((marker, i) => {
-    const angle = 2 * Math.PI * i / group.length;
-    marker.x = cx + radius * Math.cos(angle);
-    marker.y = cy + radius * Math.sin(angle);
+  const centre = {
+    x: group.reduce((sum, marker) => sum + marker.anchor.x, 0) / group.length,
+    y: group.reduce((sum, marker) => sum + marker.anchor.y, 0) / group.length,
+  };
+  const spread = Math.max(...group.map(marker => distance(centre, marker.anchor)));
+  // Leave room between neighbouring faces and keep the entire recorded cluster inside the ring.
+  const radius = Math.max(FAN_SPACING / (2 * Math.sin(Math.PI / group.length)), spread + ANCHOR_CLEARANCE);
+  const first = group[0].anchor;
+  const start = Math.atan2(first.y - centre.y, first.x - centre.x);
+  let slots = group.map((_, i) => {
+    const angle = start + 2 * Math.PI * i / group.length;
+    return { x: centre.x + radius * Math.cos(angle), y: centre.y + radius * Math.sin(angle) };
   });
+
+  const margin = PORTRAIT_SIZE / 2;
+  if (slots.some(p => p.x < margin || p.y < margin || p.x > MAP_SIZE - margin || p.y > MAP_SIZE - margin)) {
+    // At the map edge a full ring may not fit. Choose the nearest spaced slots inside the board
+    // that leave the recorded dots clear. The board fits far more slots than a round has players.
+    const available: GamePoint[] = [];
+    for (let x = margin; x <= MAP_SIZE - margin; x += FAN_SPACING) {
+      for (let y = margin; y <= MAP_SIZE - margin; y += FAN_SPACING) {
+        const point = { x, y };
+        if (group.every(marker => distance(point, marker.anchor) >= ANCHOR_CLEARANCE)) available.push(point);
+      }
+    }
+    available.sort((a, b) => distance(a, centre) - distance(b, centre));
+    slots = available.slice(0, group.length);
+  }
+
+  // Put each portrait on the side nearest its own recorded position.
+  for (const marker of group) {
+    const closest = slots.reduce((best, slot) =>
+      distance(slot, marker.anchor) < distance(best, marker.anchor) ? slot : best,
+    );
+    marker.x = closest.x;
+    marker.y = closest.y;
+    slots.splice(slots.indexOf(closest), 1);
+  }
 }
 
 export function playerMarkers<T extends { position: GamePoint | null }>(players: T[], project: Project) {
@@ -42,7 +69,8 @@ export function playerMarkers<T extends { position: GamePoint | null }>(players:
     // Recheck after each join, preserving each player's recorded anchor for the leader lines.
     for (;;) {
       const index = groups.findIndex(other => other.some(a =>
-        group.some(b => overlaps(a.anchor, b.anchor) || overlaps(a, b)),
+        group.some(b => distance(a.anchor, b.anchor) < PORTRAIT_SIZE || distance(a, b) < PORTRAIT_SIZE
+          || distance(a, b.anchor) < ANCHOR_CLEARANCE || distance(b, a.anchor) < ANCHOR_CLEARANCE),
       ));
       if (index === -1) break;
       const [neighbour] = groups.splice(index, 1);
