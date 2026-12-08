@@ -52,3 +52,32 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+## Round map
+
+Import `MapView` and the optional `MapLayer` type from `src/map`. Pass `game.map` from `getGame`, the
+timeline from `getRound`, the coach's team ID and an ISO timestamp on the same clock as the samples.
+The default view puts the attacker spawn at the bottom. Set `side="defender"` to turn it around.
+The map fits a sized container and holds each player at the most recent recorded position.
+
+Layers return SVG elements. Both slots receive the same `project` function as the player markers.
+Use `children` for Replay drawings or Utility cast positions and `underlay` for Heatmap cells below the labels.
+Set `showPlayers={false}` for a layer-only view.
+
+```tsx
+const castMark: MapLayer = ({ project }) => {
+  if (!cast.cast_position) return null;
+  const { x, y } = project(cast.cast_position);
+  return <circle cx={x} cy={y} r={9} fill="var(--color-accent)" />;
+};
+<MapView mapName={game.map} timeline={round} at={at} coachTeamId={teamId}>{castMark}</MapView>
+```
+
+Run the dev server and open `/src/map/demo.html` for the invented practice round. Scrub, hover or focus
+a player to inspect their recorded state. The production entry does not import the demo.
+
+Map transforms, named areas and agent portraits come from the archived public VALORANT API snapshot.
+Refresh it from `web/` with `node src/map/fetch-map-metadata.ts`. Map pictures and portraits are
+requested from the public URLs in that snapshot. Use `VITE_MAP_IMAGES=off` for a map with area labels only
+behind the markers. The timeline supplies no held weapon, initial spike carrier or spike coordinates.
+Recorded spike actions identify a carrier when possible. A yellow status shows a confirmed plant.
