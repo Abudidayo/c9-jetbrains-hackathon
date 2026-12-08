@@ -382,17 +382,49 @@ def round_number(target: dict) -> int | None:
     return int(suffix) if suffix.isdigit() else None
 
 
-def read_game(entry: Entry) -> tuple[GameDetail, dict[int, RoundData]]:
+class InvalidRounds(ValueError):
+    """A round record that prevents importing a complete game."""
+
+
+def require_round_number(number):
+    if type(number) is not int or number < 1:
+        raise InvalidRounds("A round is missing a valid round number.")
+
+
+def check_round_boundary(kind, target, rounds, current, ended):
+    if kind not in {"game-started-round", "game-ended-round", "game-!started-round", "game-!ended-round"}:
+        return
+    number = round_number(target)
+    require_round_number(number)
+    if kind in {"game-!started-round", "game-!ended-round"}:
+        ended.discard(number)
+    elif kind == "game-started-round":
+        if number in rounds or number in ended:
+            raise InvalidRounds("The file starts the same round more than once.")
+        if rounds and number < next(reversed(rounds)):
+            raise InvalidRounds("The file starts the rounds out of order.")
+    else:
+        if number in ended:
+            raise InvalidRounds("The file ends the same round more than once.")
+        if current is not None and current.number != number:
+            raise InvalidRounds("A round ends with a different number from the one that started.")
+        ended.add(number)
+
+
+def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
     supplement = supplement_casts(entry)
     rounds = {}
     current = None
     final_segments = []
+    ended = set()
     for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:
             final_segments = game["segments"] or []
         target = event.get("target") or {}
+        if check_rounds:
+            check_round_boundary(kind, target, rounds, current, ended)
         if kind == "game-!started-round":
             number = round_number(target)
             rounds.pop(number, None)
@@ -423,10 +455,17 @@ def read_game(entry: Entry) -> tuple[GameDetail, dict[int, RoundData]]:
             current.ended_at = at
             current = None
 
+    result_numbers = set()
+    team_ids = {team.id for team in entry.game.teams}
     for segment in final_segments:
         if segment.get("type") != "round":
             continue
         number = segment["sequenceNumber"]
+        if check_rounds:
+            require_round_number(number)
+            if number in result_numbers:
+                raise InvalidRounds("The file contains two results for the same round.")
+            result_numbers.add(number)
         if number not in rounds:
             rounds[number] = RoundData(number)
         result = rounds[number]
@@ -434,8 +473,12 @@ def read_game(entry: Entry) -> tuple[GameDetail, dict[int, RoundData]]:
             if team.get("side"):
                 result.sides[team["id"]] = team["side"]
             if team.get("won"):
+                if check_rounds and (result.winner is not None or team["id"] not in team_ids):
+                    raise InvalidRounds("A round result must name a single winning team from this game.")
                 result.winner = team["id"]
                 result.reason = team.get("winType") or None
 
+    if check_rounds and not ended.issubset(rounds):
+        raise InvalidRounds("A round ends without a matching start or result.")
     summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
     return GameDetail(game=entry.game, rounds=summaries or None), rounds

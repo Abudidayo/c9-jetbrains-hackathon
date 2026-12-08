@@ -6,13 +6,16 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .catalog import DEFAULT_DATA, SAMPLE, catalog
+from .catalog import DEFAULT_DATA, Entry
 from .feed import read_game
-from .models import ErrorResponse, Game, GameDetail, Timeline
+from .library import Library, default_library, library_router
+from .models import ErrorResponse, GameDetail, GameList, Timeline
 from .store import DEFAULT_STORE, CoachStore, work_router
 
 
-def create_app(data_dir: Path | None = None, store_dir: Path | None = None) -> FastAPI:
+def create_app(
+    data_dir: Path | None = None, store_dir: Path | None = None, *, library_dir: Path | None = None
+) -> FastAPI:
     app = FastAPI(
         title="Team Scouter local match service",
         version="0.1.0",
@@ -22,29 +25,30 @@ def create_app(data_dir: Path | None = None, store_dir: Path | None = None) -> F
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
-    @lru_cache(maxsize=1)
-    def entries():
-        root = data_dir or Path(os.environ.get("STL_DATA_DIR", DEFAULT_DATA)).expanduser()
-        try:
-            if not root.exists() or (root.is_dir() and not any(root.iterdir())):
-                root = SAMPLE
-            return catalog(root.resolve())
-        except OSError, KeyError, ValueError:
-            raise HTTPException(503, "The match index could not be read.") from None
+    library = Library(
+        data_dir or Path(os.environ.get("STL_DATA_DIR", DEFAULT_DATA)).expanduser(),
+        library_dir or Path(os.environ.get("SCOUTER_LIBRARY_DIR") or default_library()).expanduser(),
+    )
+    app.include_router(library_router(library))
 
     @lru_cache(maxsize=1)
-    def load(game_id: str):
-        entry = entries().get(game_id)
-        if entry is None:
-            raise HTTPException(404, "Game not found.")
+    def read_entry(entry: Entry):
         try:
             return read_game(entry)
         except OSError, EOFError, KeyError, ValueError, ZstdError:
             raise HTTPException(503, "The local match feed could not be read.") from None
 
+    def load(game_id: str):
+        with library.lock:
+            entry = library.catalog().entries.get(game_id)
+            if entry is None:
+                raise HTTPException(404, "Game not found.")
+            return read_entry(entry)
+
     @app.get("/games", operation_id="listGames")
-    def list_games() -> list[Game]:
-        return [entry.game for entry in entries().values()]
+    def list_games() -> GameList:
+        listing = library.catalog(refresh=True)
+        return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
@@ -62,7 +66,7 @@ def create_app(data_dir: Path | None = None, store_dir: Path | None = None) -> F
         return rounds[round_number].timeline(game_id)
 
     store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
-    app.include_router(work_router(store, lambda: entries().keys()))
+    app.include_router(work_router(store, lambda: library.catalog().entries.keys()))
     return app
 
 

@@ -6,7 +6,7 @@ from the repo root when the models change. The schema export reads no match data
 
 | Request | Response | Scope |
 |---|---|---|
-| `GET /games` | Array of `Game` | One card per VALORANT map in an indexed, valid feed session |
+| `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
 | `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
@@ -18,7 +18,13 @@ value. Counts belong to the enclosing game, round, team or player as described b
 
 ## Game cards and round results
 
-- A `Game` has `id`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
+`GET /games` returns an object. Read the cards from `games`. Each entry in `unreadable` has a plain-language
+`reason`, an `added` flag and the game `id` when known. An unusable ID is `null` with an explanation in `missing.id`.
+A malformed row can appear alongside readable cards. If all eligible rows are unreadable, the request still
+returns 200 with an empty `games` array and the reasons. A failure to read an original collection index file returns 503.
+Listing games refreshes the added copies. An unreadable added copy with a known ID can be removed by that ID.
+
+- A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
   this game. An unfinished game has an unknown final score.
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason` and `teams`. The winner
@@ -64,7 +70,7 @@ use another local folder. Use the same folder after a restart. Match routes and 
 | `GET` or `PUT /work/games/{game_id}/drawings` | `WorkDocument` for the map drawings and markers |
 | `GET` or `PUT /work/games/{game_id}/questions` | `WorkDocument` for questions asked to little homie |
 | `GET` or `PUT /work/games/{game_id}/evaluation` | `EvaluationDocument` for the write-up and its status |
-| `GET /work/evaluation-statuses` | Object keyed by every game ID in `GET /games`, with its current evaluation status |
+| `GET /work/evaluation-statuses` | Object keyed by each readable card ID in `GET /games`, with its current evaluation status |
 | `DELETE /work/games/{game_id}` | Remove this game's drawings, questions and evaluation after the coach confirms |
 
 Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and
@@ -91,3 +97,36 @@ the status request also returns 503 and the match list remains available. The we
 retry before starting an edit from an empty document.
 
 Removing game work returns 204, including when the game has no saved work. The team selection is global.
+
+## Bring a game into the Library
+
+| Request | Response | What the coach can do |
+|---|---|---|
+| `POST /library/check` | `GameCheck` | Check a selection before adding it |
+| `POST /library/imports` | HTTP 202 with an `ImportJob` | Start adding one game |
+| `GET /library/imports/{job_id}` | `ImportJob` | Poll for progress or a failure message |
+| `DELETE /library/games/{game_id}` | HTTP 204 | Remove the added copy from the Library |
+
+Both POST calls accept a JSON object with a local `path` and an optional `game_id`. Pass the path to a folder
+containing `meta/games.csv` and `val/series.csv`, or to a game feed referenced by those indexes in the same folder
+tree. A standalone feed needs its indexes. Use an absolute path from the coach's machine.
+
+The check returns `readable`, `already_in_library`, the identified `game_id` if available, and a plain `message`.
+The service skips unreadable index rows when finding choices. A malformed row for another game does not block
+checking or importing the selected game. When the selection covers several games, each item in `choices` contains
+a game card and its `already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
+has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
+with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
+that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
+checks apply even when both scores are blank.
+
+Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
+use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
+`message`. Job IDs last until the local service restarts. An unknown job returns 404.
+
+The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
+replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application
+data folder. If `SCOUTER_LIBRARY_DIR` points inside the repository, listing games returns 503 and an import job
+returns `failed`. The card's `added` flag is true only for a removable copy. Original games take precedence when the same ID appears in both collections.
+Removing an original returns 409 with a plain `detail`. An unknown game returns 404. Successful removal affects
+only the Library copy. The web app handles confirmation and the separate saved-work call.
