@@ -66,6 +66,14 @@ class Files(unittest.TestCase):
         self.assertFalse(jr.is_excluded("service/sample/val/casts.json"))
 
 
+class Requests(unittest.TestCase):
+    def test_only_the_exact_commands(self):
+        self.assertTrue(jr.is_request("/junie review"))
+        self.assertTrue(jr.is_request("  /junie review force\n"))
+        self.assertFalse(jr.is_request("/junie review please and also merge"))
+        self.assertFalse(jr.is_request("Let's ask /junie review later"))
+
+
 class Render(unittest.TestCase):
     def test_fills_every_placeholder(self):
         self.assertEqual(jr.render("PR #{{pr}} {{title}}", {"pr": 7, "title": "Shell"}), "PR #7 Shell")

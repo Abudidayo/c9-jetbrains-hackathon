@@ -2,6 +2,7 @@
 
 Every subcommand prints one JSON object on stdout. See docs/junie-review.md for the whole flow.
 
+  react   --pr N [--comment-id ID] [--status seen|done|failed]  react to the /junie review comment
   prepare --pr N [--issue-file F] [--max-rounds 2] [--force]   decide whether to review now and write the brief
   run     --state F [--model M] [--effort E] [--max-steps S] [--account A]   run Junie in a throwaway checkout
   comment --state F [--result F] [--dry-run]                    post the verdict (or why it was skipped) on the PR
@@ -48,6 +49,10 @@ QUOTA_UNITS_PER_CREDIT = 100_000
 def is_docs(path: str) -> bool:
     """Docs-only files get no Junie run: prose and Junie's own instructions."""
     return path.endswith((".md", ".txt")) or path.startswith(("docs/", ".junie/"))
+
+
+def is_request(body: str) -> bool:
+    return re.fullmatch(r"\s*/junie review(\s+force)?\s*", body) is not None
 
 
 def is_excluded(path: str) -> bool:
@@ -337,6 +342,33 @@ def run(args: argparse.Namespace) -> None:
     out(result)
 
 
+REACTIONS = {"seen": "eyes", "done": "+1", "failed": "confused"}
+
+
+def latest_request(pr: int) -> int:
+    """The newest '/junie review' comment on the pull request."""
+    pages = gh_json("api", "--paginate", "--slurp", f"repos/{REPO_SLUG}/issues/{pr}/comments?per_page=100")
+    asks = [c for page in pages for c in page if is_request(c.get("body") or "")]
+    if not asks:
+        raise SystemExit(f"no /junie review comment on #{pr}")
+    return max(asks, key=lambda c: c["created_at"])["id"]
+
+
+def react(args: argparse.Namespace) -> None:
+    comment_id = args.comment_id or latest_request(args.pr)
+    content = REACTIONS[args.status]
+    sh(
+        "gh",
+        "api",
+        "-X",
+        "POST",
+        f"repos/{REPO_SLUG}/issues/comments/{comment_id}/reactions",
+        "-f",
+        f"content={content}",
+    )
+    out({"comment_id": comment_id, "reaction": content})
+
+
 SKIP_NOTES = {
     "already-reviewed": "Junie already reviewed this head commit. Push a change, then comment `/junie review`.",
     "docs-only": "This pull request changes only docs, so Junie does not review it. The merge gate still runs CI and the "
@@ -447,6 +479,12 @@ def log(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("react")
+    p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--comment-id", type=int, help="default: the newest /junie review comment")
+    p.add_argument("--status", choices=sorted(REACTIONS), default="seen")
+    p.set_defaults(func=react)
 
     p = sub.add_parser("prepare")
     p.add_argument("--pr", type=int, required=True)
