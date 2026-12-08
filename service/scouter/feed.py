@@ -72,22 +72,71 @@ def reported_event(event, at, supplement):
     return None
 
 
-def player_patches(teams, delta_teams):
-    """Pair post-event state and delta by identity, including players present on only one side."""
-    deltas = {(t["id"], p["id"]): p for t in delta_teams for p in t.get("players") or []}
-    for team in teams:
-        for player in team.get("players") or []:
-            key = team["id"], player["id"]
-            yield *key, player, deltas.pop(key, {})
-    for (team_id, player_id), delta in deltas.items():
+def player_patches(teams, delta_teams, cast, caster_team):
+    """Pair player reports by identity. A cast target can also report the caster's remaining charges."""
+    posts = {p["id"]: (t["id"], p) for t in teams for p in t.get("players") or []}
+    deltas = {p["id"]: (t["id"], p) for t in delta_teams for p in t.get("players") or []}
+    if cast:
+        delta_team, delta = deltas.get(cast.player_id, (caster_team, {}))
+        team, post = posts.get(cast.player_id, (delta_team, {}))
+        report = delta | post
+        # Explicit null and empty inventories take precedence. With no inventory report,
+        # the target's remaining count (possibly unknown) is the observation for this cast.
+        accepts_target_count = "abilities" not in report or bool(report["abilities"])
+        has_charge_delta = any(a["id"] == cast.ability_id and "charges" in a for a in delta.get("abilities") or [])
+        if team and accepts_target_count and (cast.charges_left is not None or not has_charge_delta):
+            ability = {"id": cast.ability_id, "charges": cast.charges_left}
+            posts[cast.player_id] = team, post | {"abilities": [ability, *post.get("abilities", [])]}
+
+    for player_id, (team_id, post) in posts.items():
+        _, delta = deltas.pop(player_id, (team_id, {}))
+        yield team_id, player_id, post, delta
+    for player_id, (team_id, delta) in deltas.items():
         yield team_id, player_id, {}, delta
 
 
 def charge_after(previous, increment):
-    return previous + increment if previous is not None else None
+    return previous + increment if previous is not None and increment is not None else None
 
 
-def player_state(old, post, delta, full, undone_charges):
+def ability_changes(previous, feed_charges, post, delta, full):
+    charges = {} if full else previous.copy()
+    increments = {}
+    # Resolve feed deltas on the balance *before* any historical correction.
+    # A single reversal frame can include a refund and another spend of the same ability.
+    for ability in delta.get("abilities") or []:
+        key = ability["id"]
+        if "charges" not in ability:
+            charges.setdefault(key, None)
+        elif ability["charges"] is None:
+            increments[key] = None
+            charges[key] = None
+        else:
+            increments[key] = charge_after(increments.get(key, 0), ability["charges"])
+            charges[key] = charge_after(feed_charges.get(key), increments[key])
+    for ability in post.get("abilities") or []:
+        key = ability["id"]
+        if "charges" in ability:
+            increments.pop(key, None)
+            charges[key] = ability["charges"]
+        else:
+            charges.setdefault(key, None)
+
+    # Record the movement from the corrected balance. Absolute readings also describe
+    # a movement when both ends are known, so they replay correctly after a later undo.
+    for key, value in charges.items():
+        if value is not None and previous.get(key) is not None:
+            difference = value - previous[key]
+            if difference:
+                increments[key] = difference
+            else:
+                increments.pop(key, None)
+        elif previous.get(key) != feed_charges.get(key):
+            increments.pop(key, None)
+    return charges, increments
+
+
+def player_state(old, post, delta, full, feed_state):
     state = {} if full else old.copy()
     patch = delta | post
     for key in ("name", "alive"):
@@ -107,30 +156,9 @@ def player_state(old, post, delta, full, undone_charges):
     if "abilities" in patch and not patch["abilities"]:
         state["abilities"] = {} if patch["abilities"] == [] else None
     elif patch.get("abilities"):
-        charges = dict(state.get("abilities") or {})
-        # Numeric deltas are increments. An absolute charge count wins for the same ability.
-        # Removing a matched forward event already undoes its increment.
-        for ability in delta.get("abilities") or []:
-            key = ability["id"]
-            if key in undone_charges:
-                continue
-            if "charges" not in ability:
-                charges.setdefault(key, None)
-            elif ability["charges"] is None:
-                charges[key] = None
-            else:
-                increments[key] = ability["charges"]
-                charges[key] = charge_after(charges.get(key), increments[key])
-        for ability in post.get("abilities") or []:
-            key = ability["id"]
-            if "charges" in ability:
-                # Keep a corroborated increment for replay if an earlier cast is later reversed.
-                if charges.get(key) != ability["charges"] or ability["charges"] is None:
-                    increments.pop(key, None)
-                charges[key] = ability["charges"]
-            else:
-                charges.setdefault(key, None)
-        state["abilities"] = charges
+        previous = old.get("abilities") or {}
+        feed_charges = feed_state.get("abilities") or {}
+        state["abilities"], increments = ability_changes(previous, feed_charges, post, delta, full)
     return state, increments
 
 
@@ -175,7 +203,6 @@ def event_effects(event, player_id, delta):
 
 @dataclass
 class PlayerChange:
-    team_id: str
     player_id: str
     before: dict
     after: dict
@@ -235,7 +262,7 @@ class PlayerChange:
         return PlayerSample(
             at=at,
             player_id=self.player_id,
-            team_id=self.team_id,
+            team_id=state["team_id"],
             name=state.get("name"),
             agent=state.get("agent"),
             position=position(state.get("position")),
@@ -268,36 +295,38 @@ class RoundData:
         kind = event["type"]
         key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
         reverse = "-!" in kind
-        undone_charges = {}
+        feed_states = self.states
         if reverse and self.reversals.get(key):
             index = self.reversals[key].pop()
             if index is not None:
                 reversed_frame = self.frames[index]
                 for change in reversed_frame.players:
                     change.undo_effects()
-                    undone_charges[change.player_id] = change.effect_charges
-                if isinstance(reversed_frame.action, Cast):
-                    # A feed can report the cast without also reporting a caster inventory patch.
-                    cast = reversed_frame.action
-                    undone_charges.setdefault(cast.player_id, set()).add(cast.ability_id)
                 reversed_frame.action = None
-                self.states.clear()
+                self.states = {}
                 for frame in self.frames:
                     for change in frame.players:
                         change.apply(self.states)
 
         full = event.get("includesFullState", False)
+        action = None if reverse else reported_event(event, at, supplement)
+        cast = action if isinstance(action, Cast) and not full else None
+        caster_team = None
+        if cast:
+            caster_team = (event["actor"].get("state") or {}).get("teamId") or self.states.get(cast.player_id, {}).get(
+                "team_id"
+            )
         players = []
-        for team_id, player_id, post, delta in player_patches(teams, delta_teams):
+        for team_id, player_id, post, delta in player_patches(teams, delta_teams, cast, caster_team):
             if full and not post:
                 continue
             old = self.states.get(player_id, {})
-            state, increments = player_state(old, post, {} if full else delta, full, undone_charges.get(player_id, ()))
+            state, increments = player_state(old, post, {} if full else delta, full, feed_states.get(player_id, {}))
+            state["team_id"] = team_id
             if old != state or increments:
                 fields, charges = event_effects(event, player_id, delta)
-                players.append(PlayerChange(team_id, player_id, old, state, increments, fields, charges))
+                players.append(PlayerChange(player_id, old, state, increments, fields, charges))
                 self.states[player_id] = state
-        action = None if reverse else reported_event(event, at, supplement)
         index = None
         if players or action:
             index = len(self.frames)

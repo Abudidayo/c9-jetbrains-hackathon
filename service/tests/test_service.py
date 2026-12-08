@@ -244,7 +244,8 @@ def test_explicit_empty_inventory_clears_prior_charges(starter, source):
     assert sample["abilities"] == [] and "abilities" not in sample["missing"]
 
 
-def test_undo_cast_rebases_other_charge_changes_without_applying_inverse_twice(starter):
+@pytest.mark.parametrize("include_delta", [True, False], ids=["with-delta", "absolute-only"])
+def test_undo_cast_rebases_other_charge_changes_without_applying_inverse_twice(starter, include_delta):
     actor = {"type": "player", "id": "kite"}
     target = {"type": "ability", "id": "cloudburst"}
     spent = {"abilities": [{"id": "cloudburst", "charges": -1}]}
@@ -257,7 +258,7 @@ def test_undo_cast_rebases_other_charge_changes_without_applying_inverse_twice(s
                 "2026-01-01T12:00:15Z",
                 "player-updated-player",
                 state={"abilities": [{"id": "cloudburst", "charges": 0}]},
-                delta=spent,
+                delta=spent if include_delta else None,
             ),
             observation("2026-01-01T12:00:16Z", "player-!used-ability", delta=refund, actor=actor, target=target),
             observation("2026-01-01T12:00:17Z", "player-updated-player", delta=refund),
@@ -317,3 +318,47 @@ def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
         ],
     )
     assert [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"] == [2]
+
+
+@pytest.mark.parametrize("changes", [[0], [1, -1]], ids=["net-change", "separate-changes"])
+@pytest.mark.parametrize("player_patch", [True, False], ids=["inventory-report", "target-report"])
+def test_refund_and_spend_of_same_ability_in_reversal_frame(starter, changes, player_patch):
+    if not player_patch:
+        _, envelopes = starter
+        cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")
+        del cast["seriesState"]
+    undo = observation(
+        "2026-01-01T12:00:16Z",
+        "player-!used-ability",
+        actor={"type": "player", "id": "kite"},
+        target={"type": "ability", "id": "cloudburst"},
+        delta={"abilities": [{"id": "cloudburst", "charges": n} for n in changes]},
+    )
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [undo])
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges == ([2, 2, 1] if player_patch else [2, 1])
+
+
+def test_second_undo_replays_independent_spend_from_first_undo(starter):
+    _, envelopes = starter
+    first = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")
+    second = deepcopy(first)
+    second["id"] = "another-invented-cast"
+    second["target"]["state"]["charges"] = 0
+    second["seriesState"]["games"][0]["teams"][0]["players"][0]["abilities"][0]["charges"] = 0
+    updates = [{"occurredAt": "2026-01-01T12:00:15Z", "events": [second]}]
+    for at, change in [("2026-01-01T12:00:16Z", 0), ("2026-01-01T12:00:17Z", 1)]:
+        updates.append(
+            observation(
+                at,
+                "player-!used-ability",
+                actor=first["actor"],
+                target=first["target"],
+                delta={"abilities": [{"id": "cloudburst", "charges": change}]},
+            )
+        )
+    replay = insert_round_updates(starter, "player-completed-plantBomb", updates)
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    charges = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges[-1] == ("2026-01-01T12:00:16Z", 1)
