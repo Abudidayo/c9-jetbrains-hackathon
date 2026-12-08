@@ -75,8 +75,8 @@ def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increme
         delta_team, delta = deltas.get(cast.player_id, (caster_team, {}))
         team, post = posts.get(cast.player_id, (delta_team, {}))
         report = delta | post
-        # Explicit null and empty inventories take precedence. With no inventory report,
-        # the target's remaining count (possibly unknown) is the observation for this cast.
+        # Explicit null and empty inventories take precedence. If the inventory reports
+        # a charge change, ability_changes can resolve it alongside the cast reading.
         accepts_target_count = "abilities" not in report or bool(report["abilities"])
         has_charge_delta = any(a["id"] == cast.ability_id and "charges" in a for a in delta.get("abilities") or [])
         if team and accepts_target_count and not has_charge_delta:
@@ -98,7 +98,7 @@ def charge_after(previous, increment):
     return previous + increment if previous is not None and increment is not None else None
 
 
-def ability_changes(previous, feed_charges, post, delta, full):
+def ability_changes(previous, feed_charges, post, delta, full, *, cast=None, measured_cast_increment=None):
     charges = {} if full else previous.copy()
     increments = {}
     # Resolve feed deltas on the balance *before* any historical correction.
@@ -113,6 +113,15 @@ def ability_changes(previous, feed_charges, post, delta, full):
         else:
             increments[key] = charge_after(increments.get(key, 0), ability["charges"])
             charges[key] = charge_after(feed_charges.get(key), increments[key])
+
+    if cast is not None and cast.charges_left is not None and measured_cast_increment is not None:
+        key = cast.ability_id
+        inventory_increment = increments.get(key)
+        if feed_charges.get(key) is None and inventory_increment is not None:
+            # The target reports the count after the cast. Apply the rest of the frame's change.
+            charges[key] = cast.charges_left + (inventory_increment - measured_cast_increment)
+            del increments[key]
+
     for ability in post.get("abilities") or []:
         key = ability["id"]
         if "charges" in ability:
@@ -129,7 +138,7 @@ def ability_changes(previous, feed_charges, post, delta, full):
     return charges, increments
 
 
-def player_state(old, post, delta, full, feed_state):
+def player_state(old, post, delta, full, feed_state, *, cast=None, measured_cast_increment=None):
     state = {} if full else old.copy()
     patch = delta | post
     for key in ("name", "alive"):
@@ -151,7 +160,9 @@ def player_state(old, post, delta, full, feed_state):
     elif patch.get("abilities"):
         previous = old.get("abilities") or {}
         feed_charges = feed_state.get("abilities") or {}
-        state["abilities"], increments = ability_changes(previous, feed_charges, post, delta, full)
+        state["abilities"], increments = ability_changes(
+            previous, feed_charges, post, delta, full, cast=cast, measured_cast_increment=measured_cast_increment
+        )
     return state, increments
 
 
@@ -180,7 +191,7 @@ def event_effects(event, player_id, delta):
     return set(), set()
 
 
-def cast_charge_increment(event, supplement, previous, cast) -> tuple[int | None, bool]:
+def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None, bool]:
     """Return the signed change and whether the source measured the cast itself."""
     _, consumed = supplement.get(event["id"], (None, None))
     if consumed is not None:
@@ -188,7 +199,6 @@ def cast_charge_increment(event, supplement, previous, cast) -> tuple[int | None
     change = (event["target"].get("stateDelta") or {}).get("charges")
     if change is not None:
         return change, True
-    earlier = (previous.get("abilities") or {}).get(cast.ability_id)
     if earlier is not None and cast.charges_left is not None:
         return cast.charges_left - earlier, False
     return None, False
@@ -267,7 +277,8 @@ class RoundData:
         if cast:
             previous = self.states.get(cast.player_id, {})
             caster_team = (event["actor"].get("state") or {}).get("teamId") or previous.get("team_id")
-            cost, measured = cast_charge_increment(event, supplement, previous, cast)
+            previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
+            cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
         edits_by_player = {}
         victim = action.victim_id if isinstance(action, Kill) else None
         if victim is not None:
@@ -282,12 +293,21 @@ class RoundData:
             if player_id == victim:
                 # Compare observations against the kill so a later dead reading adds no second death.
                 old = old | {"alive": False}
-            state, increments = player_state(old, post, {} if full else delta, full, feed_states.get(player_id, {}))
+            player_cast = cast if cast and cast.player_id == player_id else None
+            state, increments = player_state(
+                old,
+                post,
+                {} if full else delta,
+                full,
+                feed_states.get(player_id, {}),
+                cast=player_cast,
+                measured_cast_increment=cost if measured else None,
+            )
             if player_id == victim:
                 state.setdefault("alive", False)
             state["team_id"] = team_id
             fields, charges = event_effects(event, player_id, delta)
-            cast_id = cast.ability_id if cast and cast.player_id == player_id else None
+            cast_id = player_cast.ability_id if player_cast else None
             edits_by_player.setdefault(player_id, []).extend(
                 edits_for_player(old, state, increments, fields, charges, cast_id)
             )
