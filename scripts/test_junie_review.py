@@ -82,6 +82,41 @@ class ParseReview(unittest.TestCase):
         text = CHANGES_REVIEW.replace("Verdict: Merge after fixes", "Verdict: Safe to merge")
         self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 4, "nits": 1})
 
+    def test_counts_priority_markers_in_each_review_format(self):
+        for finding in (
+            "- [P1] Missing validation",
+            "1. [P2] Missing validation",
+            "### [P1] Missing validation",
+            "**[P2] Missing validation**",
+            "Missing validation **[P1]**",
+            "- Missing validation [P2] when mode is empty",
+        ):
+            with self.subTest(finding=finding):
+                text = f"{finding}\n\nVerdict: Safe to merge"
+                self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 1, "nits": 0})
+
+    def test_ignores_priority_markers_inside_code(self):
+        text = (
+            "A literal `[P1]` and ``another ` [P2] literal``.\n\n"
+            "An inline example `on two\n[P1] lines`.\n\n"
+            "````text\n### [P1] Example\n```\n- [P2] Still inside the block\n````\n\n"
+            "~~~text\n1. [P1] Example\n~~~\n\n"
+            "- ```text\n  [P1] Example in a list item\n  ```\n\n"
+            "    [P2] An indented example\n\n"
+            "Verdict: Safe to merge"
+        )
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
+
+    def test_counts_a_finding_beside_inline_code(self):
+        text = "- `[P1]` is an example. Missing validation [P2].\n\nVerdict: Safe to merge"
+        self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 1, "nits": 0})
+
+    def test_code_delimiters_in_an_earlier_block_cannot_hide_a_heading_finding(self):
+        for example in ("    ```\n\n", "An unmatched backtick ` here.\n"):
+            with self.subTest(example=example):
+                text = f"{example}### [P1] Missing validation for `mode`\n\nVerdict: Safe to merge"
+                self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 1, "nits": 0})
+
 
 class Files(unittest.TestCase):
     def test_docs_only(self):
@@ -321,7 +356,7 @@ class ReviewCommands(unittest.TestCase):
         self.assertIn("Git could not apply the reviewed changes", review["why"])
 
     def test_rejects_an_older_safe_verdict_with_uncounted_findings(self):
-        self.review_body = CHANGES_REVIEW.replace("Verdict: Merge after fixes", "Verdict: Safe to merge")
+        self.review_body = "### [P1] app.py:1 - Drops the existing setting.\n\nVerdict: Safe to merge"
         status, review = self.gate()
         self.assertEqual((status, review["ok"], review["verdict"]), (1, False, "Unclear"))
         self.assertIn("conflicts with the findings", review["why"])
@@ -339,6 +374,26 @@ class ReviewCommands(unittest.TestCase):
         brief = Path(state["brief"]).read_text()
         self.assertIn(f"git diff {state['diff_base']} HEAD", brief)
         self.assertIn("Drops the existing setting.", brief)
+
+    def test_rereview_keeps_full_earlier_findings(self):
+        self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
+        first = (
+            "### [P1] Drops the existing setting.\n"
+            "This happens when the existing mode is empty.\n\n"
+            "#### Reproduction\n\n"
+            "The following input triggers it.\n"
+            "```text\n[P2] example input\n```"
+        )
+        second = "2. [P2] Accepts an invalid mode.\n   The setting is then written with the wrong value."
+        self.review_body = (
+            f"### Changes\n\n{first}\n\n{second}\n\nNits:\n- Shorten the message.\n\nVerdict: Merge after fixes"
+        )
+        with self.pull_request() as mocks:
+            jr.prepare(argparse.Namespace(pr=1, max_rounds=2, force=False, comment_id=None, issue_file=None))
+        state = mocks["out"].call_args.args[0]
+        brief = Path(state["brief"]).read_text()
+        self.assertIn(f"{first}\n\n{second}", brief)
+        self.assertNotIn("Shorten the message.", brief)
 
 
 class BuildLog(unittest.TestCase):
