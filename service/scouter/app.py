@@ -9,9 +9,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .catalog import DEFAULT_DATA, SAMPLE, catalog
 from .feed import read_game
 from .models import ErrorResponse, Game, GameDetail, Timeline
+from .store import DEFAULT_STORE, CoachStore, work_router
 
 
-def create_app(data_dir: Path | None = None) -> FastAPI:
+def create_app(data_dir: Path | None = None, store_dir: Path | None = None) -> FastAPI:
     app = FastAPI(
         title="Team Scouter local match service",
         version="0.1.0",
@@ -60,6 +61,8 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             raise HTTPException(404, "Round not found.")
         return rounds[round_number].timeline(game_id)
 
+    store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
+    app.include_router(work_router(store, lambda: entries().keys()))
     return app
 
 
