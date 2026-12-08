@@ -22,6 +22,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Check generated API types
+        run: |
+          git ls-files --error-unmatch -- src/api/schema.ts
+          npm run generate:api
+          git diff --exit-code -- src/api/schema.ts
       - run: npm run lint
       - run: npm test
       - run: npm run build
