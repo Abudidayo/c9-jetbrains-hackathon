@@ -7,7 +7,7 @@ The coach adds an opponent's games, reviews each one - Replay, Utility, Stats, H
 snapshots, and can ask little homie, an assistant that answers only from the match data and names the rounds behind
 every answer.
 
-**Status: design agreed, build not started.**
+**Status: the web app shell is ready.**
 
 - What we are building: `PRODUCT.md`
 - What it looks like: the clickable prototype (private link, held by the team)
@@ -19,6 +19,7 @@ every answer.
 | Path | Contents |
 |---|---|
 | `PRODUCT.md` | Who it is for, what it does, the principles |
+| `web/` | Team Scouter web app |
 | `docs/` | Architecture, API contract, data licensing, decisions, testing, the little homie design |
 | `scripts/` | `check_no_restricted_data.py` (commit guard) |
 | `fixtures/synthetic/` | Hand-made data for development and tests |
@@ -29,6 +30,10 @@ every answer.
 ```sh
 git config core.hooksPath .githooks          # restricted-data guard on every commit
 ```
+
+Use Node.js 24 LTS and npm. From the repository root, run `npm --prefix web ci` once to install dependencies,
+then run `npm --prefix web run dev` to start the app. Open the URL Vite prints. See [the web app README](web/README.md)
+for routes and checks.
 
 Working with real match data needs the licensed GRID starter repository cloned **next to** this repo
 (`../stl-hackathon-2026-grid-starter`, or set `STL_DATA_DIR`). See `docs/DATA_LICENSING.md` and `docs/TESTING.md`.
