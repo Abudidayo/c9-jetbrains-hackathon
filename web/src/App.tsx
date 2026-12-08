@@ -40,14 +40,14 @@ function Page({ title, description, children }: PageProps) {
   );
 }
 
-export function App({ sampleDataLoaded }: AppProps) {
+export function App({ sampleDataLoaded = false }: AppProps) {
   return (
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} />}>
         <Route index element={<Navigate to="/my-team" replace />} />
-        <Route path="my-team" element={<MyTeamPage />} />
+        <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} />} />
         <Route path="library">
-          <Route index element={<LibraryPage />} />
+          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} />} />
           <Route
             path="add"
             element={<Page title="Add a game" description="Game selection is coming soon." />}

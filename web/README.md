@@ -15,9 +15,12 @@ To run with the local match API, start the service from the repository root in a
 uv run --locked --directory service python server.py
 ```
 
-Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127.0.0.1:8000`. To use the
-invented practice game, start the service with `STL_DATA_DIR="$PWD/service/sample"`. See the
+Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127.0.0.1:8000`. See the
 [service README](../service/README.md) for local data setup.
+
+To run the invented demo, start the service with `STL_DATA_DIR="$PWD/service/sample"` and
+`SCOUTER_STORE_DIR="$(mktemp -d)"`. Start Vite with `VITE_SCOUTER_DEMO=1 npm --prefix web run dev`.
+The demo displays only invented games from the service and labels them in the header.
 
 | Page | URL |
 |---|---|
@@ -26,13 +29,11 @@ invented practice game, start the service with `STL_DATA_DIR="$PWD/service/sampl
 | Add a game | `/library/add` |
 | Game review | `/library/games/:gameId` |
 
-Pass `sampleDataLoaded` to `App` when invented sample data is loaded. The note is hidden by default. The shared
-Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`.
+The shared Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`.
 
-Library and My team share the card in `src/games/GameCard.tsx`. Until C9-61 supplies saved work, the
-`useCoachGames` hook reports no chosen team and returns "Not started" for each game. The match API has no
-team or tournament logo fields, so cards show initials. Map pictures use the public
-[VALORANT-API map artwork](https://valorant-api.com/) with a text fallback.
+Library and My team share the card in `src/games/GameCard.tsx`. They read the coach's team and saved
+evaluation statuses from the local work API. The match API has no team or tournament logo fields, so
+cards show initials. Cards show a map placeholder until local map artwork is available.
 
 ## API
 
