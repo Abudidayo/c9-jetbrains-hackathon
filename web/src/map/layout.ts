@@ -12,6 +12,8 @@ type Marker<T> = { player: T; anchor: GamePoint; x: number; y: number };
 
 const FAN_SPACING = PORTRAIT_SIZE + 8;
 const ANCHOR_CLEARANCE = PORTRAIT_SIZE / 2 + 5;
+// Leave room for the spike badge and focus outline as well as the face.
+const BOARD_MARGIN = PORTRAIT_SIZE / 2 + 8;
 const distance = (a: GamePoint, b: GamePoint) => Math.hypot(a.x - b.x, a.y - b.y);
 
 function fanOut<T>(group: Marker<T>[]) {
@@ -29,13 +31,13 @@ function fanOut<T>(group: Marker<T>[]) {
     return { x: centre.x + radius * Math.cos(angle), y: centre.y + radius * Math.sin(angle) };
   });
 
-  const margin = PORTRAIT_SIZE / 2;
-  if (slots.some(p => p.x < margin || p.y < margin || p.x > MAP_SIZE - margin || p.y > MAP_SIZE - margin)) {
+  if (slots.some(p => p.x < BOARD_MARGIN || p.y < BOARD_MARGIN
+    || p.x > MAP_SIZE - BOARD_MARGIN || p.y > MAP_SIZE - BOARD_MARGIN)) {
     // At the map edge a full ring may not fit. Choose the nearest spaced slots inside the board
     // that leave the recorded dots clear. The board fits far more slots than a round has players.
     const available: GamePoint[] = [];
-    for (let x = margin; x <= MAP_SIZE - margin; x += FAN_SPACING) {
-      for (let y = margin; y <= MAP_SIZE - margin; y += FAN_SPACING) {
+    for (let x = BOARD_MARGIN; x <= MAP_SIZE - BOARD_MARGIN; x += FAN_SPACING) {
+      for (let y = BOARD_MARGIN; y <= MAP_SIZE - BOARD_MARGIN; y += FAN_SPACING) {
         const point = { x, y };
         if (group.every(marker => distance(point, marker.anchor) >= ANCHOR_CLEARANCE)) available.push(point);
       }
@@ -55,11 +57,18 @@ function fanOut<T>(group: Marker<T>[]) {
   }
 }
 
+// When a portrait must move, leave enough space to see the dot and its leader line.
+function insetPortrait(value: number) {
+  if (value < BOARD_MARGIN) return Math.max(BOARD_MARGIN, value + ANCHOR_CLEARANCE);
+  if (value > MAP_SIZE - BOARD_MARGIN) return Math.min(MAP_SIZE - BOARD_MARGIN, value - ANCHOR_CLEARANCE);
+  return value;
+}
+
 export function playerMarkers<T extends { position: GamePoint | null }>(players: T[], project: Project) {
   const markers = players.flatMap(player => {
     if (!player.position) return [];
     const anchor = project(player.position);
-    return [{ player, anchor, ...anchor }];
+    return [{ player, anchor, x: insetPortrait(anchor.x), y: insetPortrait(anchor.y) }];
   });
 
   const groups: Marker<T>[][] = [];

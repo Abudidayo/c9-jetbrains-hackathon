@@ -81,7 +81,8 @@ Run `npm run fetch:assets` from `web/` once before starting Vite or building the
 available public minimap, map card picture and playable agent portrait, plus the full map metadata, into
 the git-ignored `src/map/game-assets/` folder. The command takes no game input. Rerun it to refresh or
 repair the catalog and rebuild the production app after updating art. Without the folder the app uses its
-bundled area names, player initials and an install hint.
+bundled area names and player initials. A message on the map says which pictures are missing. The developer
+console shows the setup command.
 
 All screens can import `mapImageUrl(name)` for a minimap, `mapImageUrl(name, "card")` for card art and
 `agentPortraitUrl(agent)` for a portrait from `src/map`. These return local asset URLs or `undefined`.

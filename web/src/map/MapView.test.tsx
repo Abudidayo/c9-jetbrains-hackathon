@@ -199,6 +199,28 @@ it.each([
   expect(centres.reduce((sum, p) => sum + p.y, 0)).toBeCloseTo(totalY, 5);
 });
 
+it("keeps a lone player at Sunset attacker spawn fully on the board with a line to the recorded spot", () => {
+  // Invented observation at the spawn from the public Sunset map catalog.
+  const atSpawn = { ...player, position: { x: -6025, y: -400 } };
+  const { container } = render(<MapView {...props} mapName="Sunset" timeline={{ ...props.timeline, players: [atSpawn] }} />);
+  const line = container.querySelector(".map-leaders line");
+  expect(line).not.toBeNull();
+  const dot = container.querySelector(".map-leaders circle")!;
+  const trueX = Number(dot.getAttribute("cx"));
+  const trueY = Number(dot.getAttribute("cy"));
+  expect(trueX).toBeCloseTo(480.0512, 4);
+  expect(trueY).toBeCloseTo(1009.2288, 4);
+  expect(Number(line!.getAttribute("x1"))).toBe(trueX);
+  expect(Number(line!.getAttribute("y1"))).toBe(trueY);
+  const x = Number(line!.getAttribute("x2"));
+  const y = Number(line!.getAttribute("y2"));
+  expect(x).toBe(trueX);
+  expect(y - 24).toBeGreaterThanOrEqual(0);
+  expect(y + 24).toBeLessThanOrEqual(1024);
+  expect(trueY - y).toBeGreaterThan(24 + Number(dot.getAttribute("r")));
+  expect(screen.getByRole("button", { name: /^Wren/ }).closest("g")).toHaveAttribute("transform", `translate(${x} ${y})`);
+});
+
 it("keeps portraits inside the board and clear of all recorded points at map edges", () => {
   // Invented projected points form a tight group at each corner.
   for (const x of [0, 1024]) {
@@ -253,13 +275,16 @@ it("keeps every named area at a distinct label position on both sides of every m
   }
 });
 
-it("shows the setup hint and player placeholders when local art is missing", () => {
+it("describes missing art in plain words and sends the setup command to the console", () => {
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
   vi.mocked(agentPortraitUrl).mockReturnValue(undefined);
   vi.mocked(mapImageUrl).mockReturnValue(undefined);
   const { container } = render(<MapView {...props} />);
-  expect(screen.getByText("Map picture unavailable.")).toBeVisible();
-  expect(screen.getByText("Agent portraits unavailable.")).toBeVisible();
-  expect(screen.getByText("npm run fetch:assets")).toBeVisible();
+  expect(screen.getByText("Map picture not installed yet.")).toBeVisible();
+  expect(screen.getByText("Agent portraits not installed yet.")).toBeVisible();
+  expect(container).not.toHaveTextContent(/npm|fetch:assets/);
+  expect(info).toHaveBeenCalledWith(expect.stringContaining("npm run fetch:assets"));
   expect(container.querySelector("img, image")).toBeNull();
   expect(screen.getByRole("button", { name: /^Wren/ })).toHaveTextContent("KA");
+  info.mockRestore();
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { areaLabels, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
@@ -92,14 +92,19 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
   const [failedPortraits, setFailedPortraits] = useState<ReadonlySet<string>>(() => new Set());
   const selectedId = interaction[interaction.last] ?? interaction.hover ?? interaction.focus;
   const selected = players.find(player => player.player_id === selectedId && player.position);
-  if (!map || !view) return <p className="map-missing">{mapName ? `Map unavailable for ${mapName}.` : "Map name unavailable."}</p>;
 
-  const markers = showPlayers ? playerMarkers(players, view.project) : [];
+  const markers = showPlayers && view ? playerMarkers(players, view.project) : [];
   const portraitMissing = markers.some(({ player }) => {
     const url = agentPortraitUrl(player.agent);
     return getAgentByName(player.agent) && (!url || failedPortraits.has(url));
   });
-  const mapMissing = art.status === "failed" && mapImagesEnabled();
+  const mapMissing = Boolean(map) && art.status === "failed" && mapImagesEnabled();
+  const artMissing = mapMissing || portraitMissing;
+  useEffect(() => {
+    if (artMissing) console.info("To install game art, run npm run fetch:assets from the web folder.");
+  }, [artMissing]);
+  if (!map || !view) return <p className="map-missing">{mapName ? `Map unavailable for ${mapName}.` : "Map name unavailable."}</p>;
+
   const missing = players.filter(player => !player.position).map(playerName);
   const carrier = spike.kind === "carried"
     ? players.find(player => player.player_id === spike.playerId && player.alive !== false)
@@ -153,9 +158,8 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">
-        {mapMissing && <span>Map picture unavailable.</span>}
-        {portraitMissing && <span>Agent portraits unavailable.</span>}
-        {(mapMissing || portraitMissing) && <span>Run <code>npm run fetch:assets</code> in the web folder to install game art.</span>}
+        {mapMissing && <span>Map picture not installed yet.</span>}
+        {portraitMissing && <span>Agent portraits not installed yet.</span>}
         {showPlayers && players.length === 0 && <span>{timeline.missing.players || "No player positions recorded by this time."}</span>}
         {showPlayers && missing.length > 0 && <span>Position unavailable for {missing.join(", ")}</span>}
         {showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>

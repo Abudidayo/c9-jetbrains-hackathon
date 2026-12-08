@@ -61,4 +61,5 @@ colour, fixed for the whole game. Colours do not swap by side at half-time.
 
 Setup downloads the complete public VALORANT map and agent catalog into a git-ignored folder on the machine.
 A request for a particular map or portrait during review would reveal information about the coach's games.
-Every screen loads game art locally. Missing art uses a placeholder with the install command.
+Every screen loads game art locally. Missing art uses a placeholder and a plain-language message. The web README and
+developer console give the install command.
