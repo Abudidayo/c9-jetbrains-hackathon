@@ -16,9 +16,13 @@ To run with the local match API, start the service from the repository root in a
 uv run --locked --directory service python server.py
 ```
 
-Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127.0.0.1:8000`. To use the
-invented practice game, start the service with `STL_DATA_DIR="$PWD/service/sample"`. See the
+Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127.0.0.1:8000`. See the
 [service README](../service/README.md) for local data setup.
+
+To run the invented demo, start the service with `STL_DATA_DIR="$PWD/service/sample"` and set
+`SCOUTER_LIBRARY_DIR` and `SCOUTER_STORE_DIR` to separate temporary folders.
+Start Vite with `VITE_SCOUTER_DEMO=1 npm --prefix web run dev`.
+The demo displays only invented games from the service and labels them in the header.
 
 | Page | URL |
 |---|---|
@@ -27,8 +31,12 @@ invented practice game, start the service with `STL_DATA_DIR="$PWD/service/sampl
 | Add a game | `/library/add` |
 | Game review | `/library/games/:gameId` |
 
-Pass `sampleDataLoaded` to `App` when invented sample data is loaded. The note is hidden by default. The shared
-Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`.
+The shared Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`.
+
+Library and My team share the card in `src/games/GameCard.tsx`. They read the coach's team and saved
+evaluation statuses from the local work API. The match API has no team or tournament logo fields, so
+cards show initials. Cards use installed map artwork and show a placeholder when the picture is missing.
+Library lists unreadable games separately and lets the coach see why each game could not be read.
 
 The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time
 stay in place when switching views. The Replay map slot is in `src/review/GameReview.tsx`.

@@ -1,0 +1,113 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import type { components } from "../api/schema";
+import { mapImageUrl } from "../map";
+import "./games.css";
+
+interface GameCardProps {
+  game: components["schemas"]["Game"];
+  status: components["schemas"]["EvaluationStatus"] | null;
+  coachTeamId: string | null;
+}
+
+type Team = components["schemas"]["Team"];
+
+const formatDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+// C9-37 shows the stage word on the card, with the full recorded name in the tooltip.
+function stageLabel(name: string | null) {
+  if (!name) return "Stage unavailable";
+  const label = name.toLowerCase().replace(/[-\s]+/g, " ");
+  if (/\bgrand finals?\b/.test(label)) return "Grand Finals";
+  if (/\bsemi ?finals?\b/.test(label)) return "Semifinals";
+  if (/\bquarter ?finals?\b/.test(label)) return "Quarterfinals";
+  if (/\bplay ?offs?\b/.test(label)) return "Playoffs";
+  if (/\bgroups?\b/.test(label)) return "Groups";
+  return name;
+}
+
+function Monogram({ name }: { name: string | null | undefined }) {
+  const words = name?.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const initials = words.slice(0, 2).map((word) => Array.from(word)[0]).join("");
+  return <span className="game-monogram" aria-hidden="true">{initials || "?"}</span>;
+}
+
+function CardPicture({ src }: { src: string | undefined }) {
+  const [failed, setFailed] = useState(false);
+
+  return src && !failed
+    ? <img className="game-art-image" src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+    : <span className="game-art-empty">No map picture</span>;
+}
+
+function TeamLabel({ team, coachTeamId }: { team?: Team; coachTeamId: string | null }) {
+  const name = team?.name || "Unknown team";
+  const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
+  return (
+    <span className="game-team" data-side={side}>
+      <Monogram name={team?.name} />
+      <span className="game-team-name" title={name}>{name}</span>
+    </span>
+  );
+}
+
+export function GameCard({ game, status, coachTeamId }: GameCardProps) {
+  const [first, second] = game.teams;
+  const firstScore = first?.rounds_won ?? null;
+  const secondScore = second?.rounds_won ?? null;
+  const hasScore = firstScore !== null && secondScore !== null;
+  const date = game.started_at ? new Date(game.started_at) : null;
+  const recordedStage = game.stage?.trim() || null;
+  const stage = stageLabel(recordedStage);
+  const picture = mapImageUrl(game.map, "card");
+  const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
+  const cardTeamId = game.teams.some((team) => team.id === coachTeamId) ? coachTeamId : null;
+
+  return (
+    <Link className="game-card" to={`/library/games/${encodeURIComponent(game.id)}`}>
+      <span className="game-art">
+        <CardPicture key={picture} src={picture} />
+        <span className="game-map-name">{game.map || "Unknown map"}</span>
+        <span className="game-meta">
+          {date && Number.isFinite(date.getTime()) ? (
+            <time className="game-chip" dateTime={game.started_at ?? undefined}>{formatDate.format(date)}</time>
+          ) : <span className="game-chip">Date unavailable</span>}
+          <span className="game-stage" title={game.event || "Tournament unavailable"}>
+            <span className="sr-only">{game.event || "Tournament unavailable"}</span>
+            <Monogram name={game.event} />
+            <span
+              className="game-stage-name"
+              role="group"
+              title={recordedStage ?? stage}
+              aria-label={recordedStage ? `Stage: ${recordedStage}` : stage}
+            >
+              <span aria-hidden="true">{stage}</span>
+            </span>
+          </span>
+        </span>
+        <span className="game-chip game-evaluation" data-status={status ?? undefined}>
+          <span className="sr-only">Evaluation</span>
+          {status ?? "Status unavailable"}
+        </span>
+      </span>
+      <span className="game-matchup">
+        <TeamLabel team={first} coachTeamId={cardTeamId} />
+        <span className="game-score" title={scoreLabel}>
+          <span className="sr-only">{scoreLabel}</span>
+          <span className="game-score-value" aria-hidden="true">
+            <span data-leading={hasScore && firstScore > secondScore}>{firstScore ?? "?"}</span>
+            <span className="game-score-divider">-</span>
+            <span data-leading={hasScore && secondScore > firstScore}>{secondScore ?? "?"}</span>
+          </span>
+          <span className="game-score-label" aria-hidden="true">Rounds won</span>
+        </span>
+        <TeamLabel team={second} coachTeamId={cardTeamId} />
+      </span>
+    </Link>
+  );
+}

@@ -1,10 +1,62 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { components } from "./api/schema";
 import { App } from "./App";
-import { inventedGame } from "./api/fixtures";
+import { inventedGame as apiInventedGame, inventedGameList } from "./api/fixtures";
+import { mapImageUrl } from "./map";
+
+type Game = components["schemas"]["Game"];
+type GameList = components["schemas"]["GameList"];
+
+vi.mock("./map", () => ({ mapImageUrl: vi.fn() }));
+
+// Invented game, teams and result. The map name is public.
+const inventedGame: Game = {
+  ...apiInventedGame,
+  started_at: "2026-09-10T12:00:00Z",
+  event: "Invented Cup",
+  stage: "Upper Bracket Quarter-finals",
+  score_scope: "all rounds in this game",
+  teams: [
+    { id: "invented-blue", name: "The Extremely Long Practice Team Name", rounds_won: 13, missing: {} },
+    { id: "invented-red", name: "Practice Red", rounds_won: 0, missing: {} },
+  ],
+  missing: {},
+};
+
+const fetchApi = vi.fn<typeof fetch>();
+const replies = new Map<string, () => Response | Promise<Response>>();
+const reviewPath = `/games/${encodeURIComponent(inventedGame.id)}`;
+
+function respond(path: string, body: unknown, status = 200) {
+  replies.set(`/api${path}`, () => Response.json(body, { status }));
+}
+
+function respondWithGames(games: Game[], unreadable: GameList["unreadable"] = []) {
+  respond("/games", { games, unreadable } satisfies GameList);
+}
+
+beforeEach(() => {
+  replies.clear();
+  respondWithGames([]);
+  respond(reviewPath, {
+    game: inventedGame,
+    rounds: null,
+    missing: { rounds: "Round records unavailable." },
+  } satisfies components["schemas"]["GameDetail"]);
+  respond("/work/my-team", { detail: "No saved work here yet." }, 404);
+  respond("/work/evaluation-statuses", {});
+  vi.mocked(mapImageUrl).mockReset();
+  fetchApi.mockReset().mockImplementation(async (path) => {
+    const reply = replies.get(String(path));
+    if (!reply) throw new Error(`Unexpected request: ${path}`);
+    return reply();
+  });
+  vi.stubGlobal("fetch", fetchApi);
+});
 
 afterEach(() => {
   cleanup();
@@ -27,6 +79,8 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   const library = screen.getByRole("link", { name: "Library" });
 
   expect(screen.getByRole("heading", { name: "My team" })).toBeInTheDocument();
+  expect(await screen.findByText("No team chosen yet.")).toBeVisible();
+  expect(fetchApi.mock.calls.map(([path]) => path)).toEqual(["/api/work/my-team"]);
   expect(team).toHaveAttribute("aria-current", "page");
 
   await user.click(library);
@@ -34,9 +88,11 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   expect(library).toHaveAttribute("aria-current", "page");
   expect(team).not.toHaveAttribute("aria-current");
 
+  expect(await screen.findByText("Your library is empty.")).toBeVisible();
   await user.click(team);
   expect(screen.getByRole("heading", { name: "My team" })).toBeInTheDocument();
   expect(team).toHaveAttribute("aria-current", "page");
+  await screen.findByText("No team chosen yet.");
 });
 
 it("tabs to both navigation links and opens them with Enter", async () => {
@@ -55,11 +111,194 @@ it("tabs to both navigation links and opens them with Enter", async () => {
 
   await user.keyboard("{Enter}");
   expect(screen.getByRole("heading", { name: "Library" })).toBeInTheDocument();
+  await screen.findByText("Your library is empty.");
 
   await user.tab({ shift: true });
   expect(team).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("heading", { name: "My team" })).toBeInTheDocument();
+  await screen.findByText("No team chosen yet.");
+});
+
+it("loads a game card and opens its review with Enter", async () => {
+  let finishRequest: (response: Response) => void = () => {};
+  const games = new Promise<Response>((resolve) => {
+    finishRequest = resolve;
+  });
+  replies.set("/api/games", () => games);
+  const user = openApp("/library", true);
+
+  expect(screen.getByRole("status")).toHaveTextContent("Loading games");
+  expect(fetchApi).toHaveBeenCalledWith("/api/games", { signal: expect.any(AbortSignal) });
+
+  finishRequest(Response.json({ games: [inventedGame], unreadable: [] } satisfies GameList));
+  const card = await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ });
+  const content = within(card);
+  expect(card).toHaveAttribute("href", `/library${reviewPath}`);
+  expect(content.getByText("10 Sept 2026")).toBeVisible();
+  expect(content.getByText("Quarterfinals")).toBeVisible();
+  expect(content.getByText("Rounds won", { exact: true })).toBeVisible();
+  expect(content.getByText("Rounds won in this game: 13 to 0")).toBeInTheDocument();
+  expect(content.getByText("No map picture")).toBeVisible();
+  expect(card.querySelector("img")).toBeNull();
+  expect(content.getByText("Not started")).toBeVisible();
+  expect(content.queryByRole("button")).not.toBeInTheDocument();
+
+  for (let step = 0; step < 6; step += 1) {
+    await user.tab();
+  }
+  expect(card).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("tab", { name: "Replay", selected: true })).toBeVisible();
+});
+
+it("opens the selected game's review frame on Replay when a Library card is clicked", async () => {
+  respondWithGames([inventedGame]);
+  const user = openApp("/library", true);
+
+  await user.click(await screen.findByRole("link", { name: /Long Practice Team/ }));
+
+  expect(await screen.findByRole("tab", { name: "Replay", selected: true })).toBeVisible();
+  expect(screen.getByRole("tabpanel", { name: "Replay" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: /Long Practice Team/ })).toBeVisible();
+  expect(fetchApi).toHaveBeenCalledWith(`/api${reviewPath}`, { signal: expect.any(AbortSignal) });
+  expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "location");
+});
+
+it("uses the installed card artwork and falls back when the picture fails", async () => {
+  const path = "/assets/invented-ascent-card.png";
+  vi.mocked(mapImageUrl).mockReturnValue(path);
+  respondWithGames([inventedGame]);
+  openApp("/library", true);
+
+  const card = await screen.findByRole("link", { name: /Long Practice Team/ });
+  const content = within(card);
+  const picture = content.getByRole("presentation");
+  expect(mapImageUrl).toHaveBeenCalledWith("Ascent", "card");
+  expect(picture).toHaveAttribute("src", path);
+  fireEvent.error(picture);
+  expect(content.getByText("No map picture")).toBeVisible();
+  expect(card.querySelector("img")).toBeNull();
+});
+
+it("shows readable cards alongside a disclosure of the unreadable games", async () => {
+  respondWithGames([{ ...inventedGame, source: "local" }], [
+    ...inventedGameList.unreadable,
+    { added: true, id: null, reason: "No game number was recorded.", missing: { id: "Unknown" } },
+  ]);
+  const user = openApp("/library");
+
+  expect(await screen.findByRole("link", { name: /Long Practice Team/ })).toBeVisible();
+  const summary = screen.getByText("2 games couldn't be read");
+  expect(summary).toBeVisible();
+  const details = summary.closest("details");
+  expect(details).not.toHaveAttribute("open");
+
+  await user.click(summary);
+  expect(details).toHaveAttribute("open");
+  expect(screen.getByText(/Game invented-other-game - The recorded final score/)).toBeVisible();
+  expect(screen.getByText("No game number was recorded.")).toBeVisible();
+});
+
+it("shows the unreadable count when there are no readable games", async () => {
+  respondWithGames([], inventedGameList.unreadable);
+  openApp("/library");
+
+  expect(await screen.findByText("1 game couldn't be read")).toBeVisible();
+  expect(screen.queryByText("Your library is empty.")).not.toBeInTheDocument();
+});
+
+it("shows missing information as missing", async () => {
+  respondWithGames([{
+    ...inventedGame,
+    event: null,
+    stage: null,
+    started_at: null,
+    teams: [],
+    missing: { event: "Unknown", stage: "Unknown", started_at: "Unknown", teams: "Unknown" },
+  }]);
+  openApp("/library", true);
+
+  const card = await screen.findByRole("link", { name: /Unknown team/ });
+  const content = within(card);
+  expect(content.getByText("Date unavailable")).toBeVisible();
+  expect(content.getByText("Stage unavailable")).toBeVisible();
+  expect(content.getByText("Rounds won in this game: unknown to unknown")).toBeInTheDocument();
+});
+
+it.each([
+  ["Upper Bracket Quarter-finals", "Quarterfinals"],
+  ["Lower Bracket Semi-finals", "Semifinals"],
+])("shows the short label and exposes the full stage for %s", async (recorded, short) => {
+  respondWithGames([{ ...inventedGame, stage: recorded }]);
+  openApp("/library", true);
+
+  const card = await screen.findByRole("link", { name: /Long Practice Team/ });
+  const stage = within(card).getByRole("group", { name: `Stage: ${recorded}` });
+  expect(stage).toHaveAttribute("title", recorded);
+  expect(within(stage).getByText(short)).toBeVisible();
+  expect(card).toHaveAccessibleName(new RegExp(`Stage: ${recorded}`));
+});
+
+it("preserves a recorded stage outside the usual labels", async () => {
+  respondWithGames([{ ...inventedGame, stage: "Final" }]);
+  openApp("/library", true);
+
+  expect(await screen.findByText("Final")).toBeVisible();
+  expect(screen.queryByText("Stage unavailable")).not.toBeInTheDocument();
+});
+
+it("leaves the normal Library empty when the API only returns an invented game", async () => {
+  respondWithGames([inventedGame]);
+  openApp("/library");
+
+  expect(await screen.findByText("Your library is empty.")).toBeVisible();
+  expect(screen.queryByText("Ascent")).not.toBeInTheDocument();
+});
+
+it("labels the demo and shows only invented games in it", async () => {
+  respondWithGames([inventedGame, { ...inventedGame, id: "invented-local-test", source: "local", map: "Haven" }]);
+  openApp("/library", true);
+
+  expect(await screen.findByText("Ascent")).toBeVisible();
+  expect(screen.getByText("Sample data, invented results")).toBeVisible();
+  expect(screen.queryByText("Haven")).not.toBeInTheDocument();
+});
+
+it("uses the same card and saved status on each page, filtering My team by team ID", async () => {
+  const anotherGame: Game = {
+    ...inventedGame,
+    id: "invented-other",
+    teams: [{ id: "invented-other-team", name: "Practice Green", rounds_won: null, missing: {} }],
+  };
+  respondWithGames([inventedGame, anotherGame]);
+  respond("/work/my-team", { team_id: "invented-blue" });
+  respond("/work/evaluation-statuses", { [inventedGame.id]: "Done", [anotherGame.id]: "In progress" });
+  const user = openApp("/my-team", true);
+
+  const myTeamCard = await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ });
+  expect(screen.queryByText("Practice Green")).not.toBeInTheDocument();
+  expect(within(myTeamCard).getByText("Done")).toBeVisible();
+
+  await user.click(screen.getByRole("link", { name: "Library" }));
+  const libraryCard = await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ });
+  expect(libraryCard.outerHTML).toBe(myTeamCard.outerHTML);
+  expect(screen.getByRole("link", { name: /In progress.*Practice Green/ })).toBeVisible();
+
+  await user.click(libraryCard);
+  respond("/work/evaluation-statuses", { [inventedGame.id]: "In progress" });
+  await user.click(screen.getByRole("link", { name: "Library" }));
+  expect(await screen.findByRole("link", { name: /In progress.*Long Practice Team/ })).toBeVisible();
+});
+
+it("keeps the Library card when the status request fails", async () => {
+  respondWithGames([{ ...inventedGame, source: "local" }]);
+  respond("/work/evaluation-statuses", { detail: "The saved work could not be read." }, 503);
+  openApp("/library");
+
+  const card = await screen.findByRole("link", { name: /Long Practice Team/ });
+  expect(within(card).getByText("Status unavailable")).toBeVisible();
+  expect(within(card).queryByText("Not started")).not.toBeInTheDocument();
 });
 
 it("opens Add a game from Library and keeps Library selected", async () => {
@@ -72,23 +311,19 @@ it("opens Add a game from Library and keeps Library selected", async () => {
 });
 
 it("opens a game card's review URL on Replay and keeps Library selected", async () => {
-  const fetchGame = vi.fn(async (url: string) => {
-    if (url === "/api/work/my-team") return Response.json({ team_id: "invented-team" });
-    return Response.json({ game: inventedGame, rounds: null, missing: { rounds: "Round records unavailable." } });
-  });
-  vi.stubGlobal("fetch", fetchGame);
-  openApp(`/library/games/${encodeURIComponent(inventedGame.id)}`);
+  openApp(`/library${reviewPath}`);
 
   expect(await screen.findByRole("tab", { name: "Replay", selected: true })).toBeVisible();
-  expect(fetchGame).toHaveBeenCalledWith(`/api/games/${encodeURIComponent(inventedGame.id)}`, {
+  expect(fetchApi).toHaveBeenCalledWith(`/api${reviewPath}`, {
     signal: expect.any(AbortSignal),
   });
   expect(screen.getByText("Round records unavailable.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "location");
 });
 
-it.each([false, true])("shows the sample data note when sampleDataLoaded is %s", (loaded) => {
+it.each([false, true])("shows the sample data note when sampleDataLoaded is %s", async (loaded) => {
   openApp("/my-team", loaded);
+  await screen.findByText("No team chosen yet.");
   const note = screen.queryByText("Sample data, invented results");
 
   if (loaded) {
