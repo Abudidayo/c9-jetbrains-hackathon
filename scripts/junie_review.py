@@ -364,7 +364,9 @@ def prepare(args: argparse.Namespace) -> None:
         rereview = (
             f"This is a re-review of the full pull request diff. Round {last['round']} "
             f"(commit {last['head'][:7]}) reported:\n\n{last['body']}\n\n"
-            "Check which earlier findings still apply to the pull request, then look for new findings.\n\n"
+            "Check which earlier findings still apply to the pull request, then look for new findings. "
+            "Refer to earlier findings by round and number, without a [P1] or [P2] tag. "
+            "Tag only findings that are still open.\n\n"
         )
     if args.issue_file:
         issue = Path(args.issue_file).read_text().strip()
