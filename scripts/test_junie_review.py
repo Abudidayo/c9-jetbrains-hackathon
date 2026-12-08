@@ -99,6 +99,18 @@ class ParseReview(unittest.TestCase):
         text = "Findings: None. Nits: None. Verdict: Safe to merge.\n- Reviewed the diff.\n- Found nothing."
         self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
 
+    def test_round_four_edge_cases(self):
+        cases = (
+            ("Verdict: Safe to merge. Verdict: Safe to merge after fixes.", "Unclear", 0),
+            ("Nits:\n- guide.md:1 - Explain Verdict: in the guide.\n\nVerdict: Safe to merge", "Safe to merge", 1),
+            ("**Verdict: Safe to merge.** No other issues.", "Safe to merge", 0),
+            ("Nits:\n- None. Verdict: Safe to merge.\n- Reviewed the diff.", "Safe to merge", 0),
+            ("Verdict: Safe to merge | Merge after fixes | Do not merge", "Unclear", 0),
+        )
+        for text, verdict, nits in cases:
+            with self.subTest(text=text):
+                self.assertEqual(jr.parse_review(text), {"verdict": verdict, "findings": 0, "nits": nits})
+
     def test_unknown_shape_is_unclear_not_safe(self):
         self.assertEqual(jr.parse_review("I could not finish.")["verdict"], "Unclear")
 

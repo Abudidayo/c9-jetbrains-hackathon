@@ -103,16 +103,22 @@ def render(template: str, values: dict[str, Any]) -> str:
 VERDICTS = ("Safe to merge", "Merge after fixes", "Do not merge")
 
 
+def verdict_named(mention: str) -> str | None:
+    """The verdict a "Verdict:" mention names: None if none, "Unclear" if it starts like one but isn't exact."""
+    sentence = re.split(r"\.(?:\s|$)|\n", mention.replace("*", "").strip(), maxsplit=1)[0].strip(" \t.")
+    if not sentence.startswith(VERDICTS):
+        return None
+    return sentence if sentence in VERDICTS else "Unclear"
+
+
 def parse_review(text: str) -> dict[str, Any]:
     """Pull the verdict and finding counts out of Junie's reply. Anything ambiguous gives verdict 'Unclear'.
 
-    Every "Verdict:" in the reply must name the same verdict, so a verdict quoted in a nit can't override or fake the
-    real one. Nits are only what follows "Nits:": the rest of that line, or else the bullet list right under it.
+    Every "Verdict:" that names a verdict must name the same one, so a verdict quoted in a nit can't override or fake
+    the real one. Nits are only what follows "Nits:": the rest of that line, or else the bullets right under it, up to
+    the first one that mentions a verdict.
     """
-    named = set()
-    for mention in re.findall(r"Verdict:([^\n]*)", text):
-        sentence = re.split(r"\.(?:\s|$)", mention.strip(" \t*"))[0]
-        named.add(sentence.strip(" \t*."))
+    named = {v for v in map(verdict_named, re.split(r"Verdict:", text)[1:]) if v}
     verdict = named.pop() if len(named) == 1 and named <= set(VERDICTS) else "Unclear"
 
     nits = 0
@@ -122,7 +128,10 @@ def parse_review(text: str) -> dict[str, Any]:
         if inline:
             nits = 0 if re.match(r"None\b", inline) else 1
         else:
-            nits = len(re.findall(r"^[ \t]*[-*][ \t]+(?!None\b)\S", below, re.MULTILINE))
+            for line in re.findall(r"^[ \t]*[-*][ \t]+(\S[^\n]*)", below, re.MULTILINE):
+                if any(map(verdict_named, line.split("Verdict:")[1:])):
+                    break
+                nits += 0 if re.match(r"None\b", line) else 1
 
     findings = len(PRIORITY_MARKER_RE.findall(text))
     if verdict == "Safe to merge" and findings:
