@@ -64,3 +64,10 @@ can add a game from another local file or folder. Imported game files are an exc
 its copy in the coach's application data folder and requires any configured location to be outside the repository.
 Each game appears once by game ID. Only a game added this way can be removed. The original match folder stays
 read-only. Removing a coach's saved work is a separate action.
+
+## D-029 Game art is installed in full during setup - Accepted
+
+Setup downloads the complete public VALORANT map and agent catalog into a git-ignored folder on the machine.
+A request for a particular map or portrait during review would reveal information about the coach's games.
+Every screen loads game art locally. Missing art uses a placeholder and a plain-language message. The web README and
+developer console give the install command.
