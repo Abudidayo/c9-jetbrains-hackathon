@@ -19,6 +19,8 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 
 function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
   const [first, second] = game.teams;
+  const event = game.event?.trim();
+  const stage = game.stage?.trim();
   return (
     <header className="review-match">
       <h1 className="review-scoreline">
@@ -38,6 +40,10 @@ function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
         {game.started_at
           ? <time dateTime={game.started_at}>{matchDate.format(new Date(game.started_at))}</time>
           : <span title={game.missing.started_at}>Date unknown</span>}
+        <span className="review-event">
+          <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{" "}
+          <span title={stage ? undefined : game.missing.stage}>{stage || "Stage unavailable"}</span>
+        </span>
       </p>
       {game.source === "invented" && <span className="review-sample">Invented game</span>}
     </header>
