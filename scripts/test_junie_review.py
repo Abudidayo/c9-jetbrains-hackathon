@@ -1,0 +1,138 @@
+"""Tests for the pure parts of junie_review.py. Run: python3 -m unittest discover -s scripts -p 'test_*.py'"""
+
+from __future__ import annotations
+
+import json
+import unittest
+
+import junie_review as jr
+
+REVIEW = """Findings:
+1. [P1] service/app.py:22 - The browser cannot reach the service - a request from the web app is blocked.
+2. [P2] service/feed.py:196 - Delta updates are dropped - a position only in the delta never shows.
+
+Nits:
+- service/feed.py:165 - Sort on parsed times.
+
+Verdict: Merge after fixes
+"""
+
+
+def marker_comment(created: str, record: dict, text: str = REVIEW) -> dict:
+    return {"created_at": created, "body": f"## Junie review\n\n{text}\n<!-- junie-review {json.dumps(record)} -->\n"}
+
+
+def record(round_: int, head: str, verdict: str = "Merge after fixes") -> dict:
+    return {
+        "head": head,
+        "round": round_,
+        "verdict": verdict,
+        "findings": 2,
+        "nits": 1,
+        "model": "gpt-6.1-terra",
+        "effort": "high",
+        "credits": 0.1167,
+        "who": "Abudi",
+        "date": "2026-12-08",
+    }
+
+
+class ParseReview(unittest.TestCase):
+    def test_counts_findings_nits_and_verdict(self):
+        self.assertEqual(jr.parse_review(REVIEW), {"verdict": "Merge after fixes", "findings": 2, "nits": 1})
+
+    def test_none_sections(self):
+        text = "Findings:\nNone\n\nNits:\n- None\n\nVerdict: Safe to merge"
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
+
+    def test_bold_headings_and_last_verdict_win(self):
+        text = "**Findings:**\nNone\n\n**Nits:**\nNone\n\n**Verdict:** Do not merge\n...\nVerdict: Safe to merge"
+        self.assertEqual(jr.parse_review(text)["verdict"], "Safe to merge")
+
+    def test_unknown_shape_is_unclear_not_safe(self):
+        self.assertEqual(jr.parse_review("I could not finish.")["verdict"], "Unclear")
+
+
+class Files(unittest.TestCase):
+    def test_docs_only(self):
+        self.assertTrue(all(jr.is_docs(f) for f in ["README.md", "docs/DECISIONS.md", ".junie/guidelines.md"]))
+        self.assertFalse(jr.is_docs("scripts/junie_review.py"))
+        self.assertFalse(jr.is_docs("web/src/App.tsx"))
+
+    def test_excluded(self):
+        self.assertTrue(jr.is_excluded("web/package-lock.json"))
+        self.assertTrue(jr.is_excluded("service/uv.lock"))
+        self.assertTrue(jr.is_excluded("service/openapi.json"))
+        self.assertFalse(jr.is_excluded("service/sample/val/casts.json"))
+
+
+class Render(unittest.TestCase):
+    def test_fills_every_placeholder(self):
+        self.assertEqual(jr.render("PR #{{pr}} {{title}}", {"pr": 7, "title": "Shell"}), "PR #7 Shell")
+
+    def test_refuses_leftovers(self):
+        with self.assertRaises(ValueError):
+            jr.render("{{pr}} {{issue}}", {"pr": 7})
+
+    def test_real_brief_has_only_known_placeholders(self):
+        keys = [
+            "pr",
+            "title",
+            "round",
+            "max_rounds",
+            "head",
+            "diff_base",
+            "excludes",
+            "excluded_names",
+            "rereview",
+            "issue",
+        ]
+        jr.render(jr.BRIEF.read_text(), {k: "x" for k in keys})
+
+
+class Links(unittest.TestCase):
+    def test_local_paths_become_github_links(self):
+        checkout = "/Users/someone/.cache/junie-review/pr-24/round-1/checkout"
+        text = f"1. [app.py:22]({checkout}/service/scouter/app.py:22) - see {checkout}/docs/A.md"
+        out = jr.github_links(text, checkout, "o/r", "abc123")
+        self.assertIn("(https://github.com/o/r/blob/abc123/service/scouter/app.py#L22)", out)
+        self.assertNotIn("/Users/", out)
+
+
+class Markers(unittest.TestCase):
+    def test_reads_records_oldest_first_and_ignores_other_comments(self):
+        comments = [
+            marker_comment("2026-12-08T12:00:00Z", record(2, "bbb")),
+            {"created_at": "2026-12-08T11:30:00Z", "body": "/junie review"},
+            marker_comment("2026-12-08T11:00:00Z", record(1, "aaa")),
+        ]
+        found = jr.parse_markers(comments)
+        self.assertEqual([m["head"] for m in found], ["aaa", "bbb"])
+        self.assertIn("Delta updates are dropped", jr.findings_text(found[0]["body"]))
+
+
+class BuildLog(unittest.TestCase):
+    LOG = "# Build log\n\n| Date | Who |\n|---|---|\n| 2026-12-08 | Codex |\n\nFooter\n"
+
+    def test_one_row_per_review_and_decision_on_last(self):
+        markers = [record(1, "aaaaaaaa1"), record(2, "bbbbbbbb2", "Safe to merge")]
+        rows = jr.build_log_rows(24, markers, self.LOG, "Merged")
+        self.assertEqual(len(rows), 2)
+        self.assertIn("Review PR #24, round 1, at `aaaaaaa`", rows[0])
+        self.assertIn("round 2 re-reviewed them", rows[0])
+        self.assertTrue(rows[1].endswith("| Merged |"))
+        self.assertIn("0.117 credits", rows[1])
+
+    def test_skips_rows_already_logged(self):
+        markers = [record(1, "aaaaaaaa1")]
+        first = jr.build_log_rows(24, markers, self.LOG, "Merged")
+        log = jr.insert_rows(self.LOG, first)
+        self.assertEqual(jr.build_log_rows(24, markers, log, "Merged"), [])
+
+    def test_insert_keeps_rows_inside_the_table(self):
+        log = jr.insert_rows(self.LOG, ["| new |"])
+        self.assertIn("| 2026-12-08 | Codex |\n| new |\n\nFooter", log)
+
+
+if __name__ == "__main__":
+    unittest.main()
