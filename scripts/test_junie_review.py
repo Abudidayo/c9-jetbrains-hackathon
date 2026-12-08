@@ -1,12 +1,15 @@
-"""Tests for the pure parts of junie_review.py. Run: python3 -m unittest discover -s scripts -p 'test_*.py'"""
+"""Tests for junie_review.py. Run: python3 -m unittest discover -s scripts -p 'test_*.py'"""
 
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import junie_review as jr
 
@@ -16,6 +19,18 @@ REVIEW = """Findings:
 
 Nits:
 - service/feed.py:165 - Sort on parsed times.
+
+Verdict: Merge after fixes
+"""
+
+CHANGES_REVIEW = """### Changes
+- [P1] app.py:1 - Drops the existing setting.
+- [P2] app.py:2 - Accepts a missing mode.
+* **[P2]** app.py:3 - Reports the wrong value.
+4. [P2] app.py:4 - Repeats the warning.
+
+Nits:
+- app.py:5 - Shorten the message.
 
 Verdict: Merge after fixes
 """
@@ -31,7 +46,7 @@ def record(round_: int, head: str, verdict: str = "Merge after fixes") -> dict:
         "head": head,
         "round": round_,
         "verdict": verdict,
-        "findings": 2,
+        "findings": 0 if verdict == "Safe to merge" else 2,
         "nits": 1,
         "model": "gpt-6.1-terra",
         "effort": "high",
@@ -59,6 +74,13 @@ class ParseReview(unittest.TestCase):
 
     def test_unknown_shape_is_unclear_not_safe(self):
         self.assertEqual(jr.parse_review("I could not finish.")["verdict"], "Unclear")
+
+    def test_counts_priority_findings_under_changes(self):
+        self.assertEqual(jr.parse_review(CHANGES_REVIEW), {"verdict": "Merge after fixes", "findings": 4, "nits": 1})
+
+    def test_a_safe_verdict_with_priority_findings_is_unclear(self):
+        text = CHANGES_REVIEW.replace("Verdict: Merge after fixes", "Verdict: Safe to merge")
+        self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 4, "nits": 1})
 
 
 class Files(unittest.TestCase):
@@ -90,7 +112,9 @@ class Guard(unittest.TestCase):
             subprocess.run(["git", "init", "--quiet"], cwd=checkout, check=True)
             (checkout / "pathlib.py").write_text("import sys\nsys.exit(42)\n")
             subprocess.run(["git", "add", "pathlib.py"], cwd=checkout, check=True)
-            done = subprocess.run(jr.guard_command(jr.GUARD, checkout), cwd=checkout, capture_output=True, text=True)
+            done = subprocess.run(
+                jr.guard_command(jr.GUARD, checkout), cwd=checkout, capture_output=True, text=True, check=False
+            )
         self.assertNotEqual(done.returncode, 42, done.stdout + done.stderr)
         self.assertIn("Restricted-data check passed", done.stdout)
 
@@ -168,6 +192,155 @@ class Markers(unittest.TestCase):
             self.assertEqual(jr.parse_markers([forged]), [])
 
 
+class Comment(unittest.TestCase):
+    def test_does_not_post_an_invalid_verdict(self):
+        text = CHANGES_REVIEW.replace("Verdict: Merge after fixes", "Verdict: Safe to merge")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            state = folder / "state.json"
+            state.write_text(json.dumps({"status": "ready", "folder": tmp}))
+            (folder / "result.json").write_text(json.dumps(jr.parse_review(text)))
+            with mock.patch.object(jr, "sh") as shell, self.assertRaisesRegex(SystemExit, "valid verdict"):
+                jr.comment(argparse.Namespace(state=state, result=None, dry_run=False))
+            shell.assert_not_called()
+            self.assertFalse((folder / "comment.md").exists())
+
+
+class ReviewCommands(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        self.git("init", "--quiet", "--initial-branch=main")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "core.hooksPath", "/dev/null")
+        self.commit_file("app.py", "enabled = False\n")
+        self.commit_file("docs/build-log.md", "# Build log\n")
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.git("switch", "--quiet", "-c", "pull-request")
+        self.commit_file("app.py", "enabled = True\n")
+        self.reviewed = self.git("rev-parse", "HEAD").stdout.strip()
+        self.review_body = ""
+
+    def git(self, *args, check=True):
+        return subprocess.run(["git", *args], cwd=self.repo, check=check, capture_output=True, text=True)
+
+    def commit_file(self, filename, contents):
+        path = self.repo / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents)
+        self.git("add", "--", filename)
+        self.git("commit", "--quiet", "-m", f"Update {filename}")
+
+    def merge_main(self, filename, contents, *, check=True):
+        self.git("switch", "--quiet", "main")
+        self.commit_file(filename, contents)
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.git("switch", "--quiet", "pull-request")
+        return self.git("merge", "--quiet", "--no-edit", "main", check=check)
+
+    def pull_request(self):
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        shell = jr.sh
+
+        def run_command(*cmd, **kwargs):
+            if cmd[:3] == ("gh", "pr", "checks"):
+                return '[{"name": "CI", "bucket": "pass"}]'
+            return shell(*cmd, cwd=self.repo, **kwargs)
+
+        return mock.patch.multiple(
+            jr,
+            ROOT=self.repo,
+            WORK=self.repo / "reviews",
+            sh=run_command,
+            pr_info=mock.Mock(
+                return_value={
+                    "headRefOid": head,
+                    "baseRefName": "main",
+                    "title": "Test change",
+                    "url": "https://example.invalid/pull/1",
+                    "state": "OPEN",
+                    "body": "Review the setting.",
+                },
+            ),
+            pr_markers=mock.Mock(
+                return_value=[{**record(1, self.reviewed, "Safe to merge"), "body": self.review_body}]
+            ),
+            fetch=mock.DEFAULT,
+            run_guard=mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", "")),
+            out=mock.DEFAULT,
+        )
+
+    def gate(self):
+        with self.pull_request() as mocks, self.assertRaises(SystemExit) as result:
+            jr.gate(argparse.Namespace(pr=1))
+        return result.exception.code, mocks["out"].call_args.args[0]["junie"]
+
+    def test_merging_main_keeps_the_review_current(self):
+        self.merge_main("main.py", "added_on_main = True\n")
+        self.git("switch", "--quiet", "main")
+        self.commit_file("later.py", "not_in_pull_request = True\n")
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.git("switch", "--quiet", "pull-request")
+        status, review = self.gate()
+        self.assertEqual((status, review["ok"]), (0, True), review["why"])
+
+    def test_merging_main_and_editing_the_build_log_keeps_the_review_current(self):
+        self.merge_main("main.py", "added_on_main = True\n")
+        self.commit_file("docs/build-log.md", "# Build log\n\nReview recorded.\n")
+        status, review = self.gate()
+        self.assertEqual((status, review["ok"]), (0, True), review["why"])
+
+    def test_code_changed_after_review_requires_another_review(self):
+        self.merge_main("main.py", "added_on_main = True\n")
+        self.commit_file("app.py", "enabled = False\nmode = 'new'\n")
+        self.commit_file("docs/build-log.md", "# Build log\n\nReview recorded.\n")
+        status, review = self.gate()
+        self.assertEqual((status, review["ok"]), (1, False))
+        self.assertIn("app.py", review["why"])
+        self.assertNotIn("main.py", review["why"])
+        self.assertNotIn("docs/build-log.md", review["why"])
+
+    def test_conflicting_merge_requires_another_review_even_with_the_reviewed_tree(self):
+        merge = self.merge_main("app.py", "enabled = None\n", check=False)
+        self.assertEqual(merge.returncode, 1, merge.stdout + merge.stderr)
+        self.commit_file("app.py", "enabled = True\n")
+        self.assertEqual(self.git("diff", self.reviewed, "HEAD").stdout, "")
+        status, review = self.gate()
+        self.assertEqual((status, review["ok"]), (1, False))
+        self.assertIn("conflict", review["why"])
+        self.assertIn("app.py", review["why"])
+
+    def test_missing_reviewed_commit_requires_another_review(self):
+        self.merge_main("main.py", "added_on_main = True\n")
+        self.reviewed = "f" * 40
+        status, review = self.gate()
+        self.assertEqual((status, review["ok"]), (1, False))
+        self.assertIn("Git could not apply the reviewed changes", review["why"])
+
+    def test_rejects_an_older_safe_verdict_with_uncounted_findings(self):
+        self.review_body = CHANGES_REVIEW.replace("Verdict: Merge after fixes", "Verdict: Safe to merge")
+        status, review = self.gate()
+        self.assertEqual((status, review["ok"], review["verdict"]), (1, False, "Unclear"))
+        self.assertIn("conflicts with the findings", review["why"])
+
+    def test_rereview_prepares_the_pull_request_diff_after_merging_main(self):
+        self.merge_main("main.py", "added_on_main = True\n")
+        self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
+        self.review_body = CHANGES_REVIEW
+        with self.pull_request() as mocks:
+            jr.prepare(argparse.Namespace(pr=1, max_rounds=2, force=False, comment_id=None, issue_file=None))
+        state = mocks["out"].call_args.args[0]
+        self.assertEqual(state["status"], "ready")
+        self.assertEqual(state["round"], 2)
+        self.assertEqual(self.git("diff", "--name-only", state["diff_base"], "HEAD").stdout.splitlines(), ["app.py"])
+        brief = Path(state["brief"]).read_text()
+        self.assertIn(f"git diff {state['diff_base']} HEAD", brief)
+        self.assertIn("Drops the existing setting.", brief)
+
+
 class BuildLog(unittest.TestCase):
     LOG = "# Build log\n\n| Date | Who |\n|---|---|\n| 2026-12-08 | Codex |\n\nFooter\n"
 
@@ -176,7 +349,7 @@ class BuildLog(unittest.TestCase):
         rows = jr.build_log_rows(24, markers, self.LOG, "Merged")
         self.assertEqual(len(rows), 2)
         self.assertIn("Review PR #24, round 1, at `aaaaaaa`", rows[0])
-        self.assertIn("round 2 re-reviewed them", rows[0])
+        self.assertIn("Followed by review round 2", rows[0])
         self.assertTrue(rows[1].endswith("| Merged |"))
         self.assertIn("0.117 credits", rows[1])
 
@@ -200,6 +373,22 @@ class BuildLog(unittest.TestCase):
     def test_insert_keeps_rows_inside_the_table(self):
         log = jr.insert_rows(self.LOG, ["| new |"])
         self.assertIn("| 2026-12-08 | Codex |\n| new |\n\nFooter", log)
+
+    def test_log_defaults_to_recording_the_review_without_a_merge_decision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "build-log.md"
+            path.write_text(self.LOG)
+            with (
+                mock.patch.object(sys, "argv", ["junie_review.py", "log", "--pr", "24"]),
+                mock.patch.multiple(
+                    jr,
+                    BUILD_LOG=path,
+                    pr_markers=mock.Mock(return_value=[record(1, "aaaaaaaa1", "Safe to merge")]),
+                    out=mock.DEFAULT,
+                ),
+            ):
+                jr.main()
+            self.assertIn("| Review recorded |", path.read_text())
 
 
 if __name__ == "__main__":

@@ -99,8 +99,11 @@ Once Junie's latest verdict is "Safe to merge":
 
 It is ready only when all three hold on the current head:
 
-1. Junie's latest verdict is "Safe to merge" and it reviewed this head. A later commit that changes only
-   `docs/build-log.md` still counts. Pull requests that change only `.md` or `.txt` files skip this check.
+1. Junie's latest verdict is "Safe to merge" and the pull request still makes the changes Junie reviewed.
+   Merging `main` into the branch and updating `docs/build-log.md` are fine. The gate compares the current branch
+   with the result of applying the reviewed changes to the version of `main` the branch includes. If Git can't
+   apply those changes cleanly, ask for another review. Pull requests that change only `.md` or `.txt` files skip
+   this check.
 2. Every GitHub check passed or was skipped, and at least one passed. Pending checks are not green; run the gate again
    when they finish.
 3. The data guard passes on the head. The gate runs its own copy of `scripts/check_no_restricted_data.py`, not the pull
