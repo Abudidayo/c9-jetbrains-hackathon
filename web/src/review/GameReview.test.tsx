@@ -73,6 +73,38 @@ it("shows the teams in game order around their labelled score, with the map and 
   expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
 });
 
+it("shows the full recorded stage, tournament and team names in the review header", async () => {
+  const event = "Invented Winter Invitational";
+  const stage = "Upper Bracket Quarter-finals";
+  const first = "Northern Lights Competitive Gaming Club";
+  const second = "Southern Cross International Esports Academy";
+  openReview(Response.json({
+    ...detail,
+    game: {
+      ...detail.game,
+      event,
+      stage,
+      teams: [{ ...detail.game.teams[0], name: first }, { ...detail.game.teams[1], name: second }],
+      missing: {},
+    },
+  }));
+
+  const heading = await screen.findByRole("heading", { level: 1, name: `${first} Rounds won 13 - 4 ${second}` });
+  expect(within(heading).getByText(first)).toBeVisible();
+  expect(within(heading).getByText(second)).toBeVisible();
+  const header = within(screen.getByRole("banner"));
+  expect(header.getByText(event)).toBeVisible();
+  expect(header.getByText(stage)).toBeVisible();
+});
+
+it("says when the tournament and stage are missing", async () => {
+  openReview(Response.json({ ...detail, game: { ...detail.game, event: null, stage: null } }));
+
+  const header = within(await screen.findByRole("banner"));
+  expect(header.getByText("Tournament unavailable")).toBeVisible();
+  expect(header.getByText("Stage unavailable")).toBeVisible();
+});
+
 it("shows the selected round at the shared time, with the review's team colours", async () => {
   const rounds = detail.rounds.map(round => ({
     ...round,

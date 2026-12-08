@@ -5,7 +5,7 @@
   margin: calc(-1 * var(--spacing-section)) calc(-1 * var(--shell-gutter)) calc(-1 * var(--shell-gutter));
 }
 
-.review-match, .review-scoreline, .review-team, .review-metadata, .review-tabs,
+.review-match, .review-team, .review-metadata, .review-event, .review-tabs,
 .review-round-row, .review-clock {
   display: flex;
   align-items: center;
@@ -19,7 +19,10 @@
 }
 
 .review-scoreline {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, auto) max-content minmax(0, auto);
+  align-items: center;
+  max-width: 100%;
   gap: 12px;
   font-size: 18px;
   font-weight: 600;
@@ -50,13 +53,17 @@
 .review-score-label { color: var(--color-muted); font: 600 12px/1.2 var(--font-sans); }
 .review-team-error { padding: 8px var(--shell-gutter); }
 .review-metadata {
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  max-width: 100%;
   padding-left: 16px;
   border-left: 1px solid var(--color-border-strong);
   color: var(--color-muted);
+  overflow-wrap: anywhere;
 }
 
 .review-metadata strong { color: var(--color-ink); }
+.review-event { flex-wrap: wrap; gap: 4px 12px; }
 .review-sample { margin-left: auto; color: var(--color-sample); font-size: 12px; }
 
 .review-tabs {
@@ -186,7 +193,8 @@
 }
 
 @media (max-width: 30rem) {
-  .review-scoreline { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; width: 100%; }
+  .review-scoreline { grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr); gap: 8px; width: 100%; }
+  .review-scoreline .review-monogram { display: none; }
   .review-scoreline > .review-team:last-child { justify-content: end; }
   .review-tabs { gap: 12px; }
   .review-tabs button { font-size: 18px; }
