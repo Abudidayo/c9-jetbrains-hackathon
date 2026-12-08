@@ -82,40 +82,17 @@ class ParseReview(unittest.TestCase):
         text = CHANGES_REVIEW.replace("Verdict: Merge after fixes", "Verdict: Safe to merge")
         self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 4, "nits": 1})
 
-    def test_counts_priority_markers_in_each_review_format(self):
-        for finding in (
-            "- [P1] Missing validation",
-            "1. [P2] Missing validation",
-            "### [P1] Missing validation",
-            "**[P2] Missing validation**",
-            "Missing validation **[P1]**",
-            "- Missing validation [P2] when mode is empty",
-        ):
-            with self.subTest(finding=finding):
-                text = f"{finding}\n\nVerdict: Safe to merge"
-                self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 1, "nits": 0})
-
-    def test_ignores_priority_markers_inside_code(self):
-        text = (
-            "A literal `[P1]` and ``another ` [P2] literal``.\n\n"
-            "An inline example `on two\n[P1] lines`.\n\n"
-            "````text\n### [P1] Example\n```\n- [P2] Still inside the block\n````\n\n"
-            "~~~text\n1. [P1] Example\n~~~\n\n"
-            "- ```text\n  [P1] Example in a list item\n  ```\n\n"
-            "    [P2] An indented example\n\n"
-            "Verdict: Safe to merge"
+    def test_counts_every_priority_marker_even_in_code(self):
+        cases = (
+            ("1. Settings\n    - [P1] Missing validation", 1),
+            ("### [P1] Missing validation", 1),
+            ("```text\n[P1] example\n```", 1),
+            ("[P1] and `[P2]` and [P1]", 3),
         )
-        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
-
-    def test_counts_a_finding_beside_inline_code(self):
-        text = "- `[P1]` is an example. Missing validation [P2].\n\nVerdict: Safe to merge"
-        self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 1, "nits": 0})
-
-    def test_code_delimiters_in_an_earlier_block_cannot_hide_a_heading_finding(self):
-        for example in ("    ```\n\n", "An unmatched backtick ` here.\n"):
-            with self.subTest(example=example):
-                text = f"{example}### [P1] Missing validation for `mode`\n\nVerdict: Safe to merge"
-                self.assertEqual(jr.parse_review(text), {"verdict": "Unclear", "findings": 1, "nits": 0})
+        for text, count in cases:
+            with self.subTest(text=text):
+                reply = f"{text}\n\nVerdict: Safe to merge"
+                self.assertEqual(jr.parse_review(reply), {"verdict": "Unclear", "findings": count, "nits": 0})
 
 
 class Files(unittest.TestCase):
@@ -218,7 +195,7 @@ class Markers(unittest.TestCase):
         ]
         found = jr.parse_markers(comments)
         self.assertEqual([m["head"] for m in found], ["aaa", "bbb"])
-        self.assertIn("Delta updates are dropped", jr.findings_text(found[0]["body"]))
+        self.assertEqual(found[0]["body"], f"## Junie review\n\n{REVIEW}".rstrip())
 
     def test_ignores_records_from_anyone_but_the_poster(self):
         # A teammate, or an agent using a teammate's login, can't post a verdict by hand.
@@ -301,7 +278,14 @@ class ReviewCommands(unittest.TestCase):
                 },
             ),
             pr_markers=mock.Mock(
-                return_value=[{**record(1, self.reviewed, "Safe to merge"), "body": self.review_body}]
+                return_value=jr.parse_markers(
+                    [
+                        marker_comment(
+                            "2026-12-08T12:00:00Z", record(1, self.reviewed, "Safe to merge"), self.review_body
+                        )
+                    ],
+                    poster="github-actions[bot]",
+                ),
             ),
             fetch=mock.DEFAULT,
             run_guard=mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", "")),
@@ -356,7 +340,7 @@ class ReviewCommands(unittest.TestCase):
         self.assertIn("Git could not apply the reviewed changes", review["why"])
 
     def test_rejects_an_older_safe_verdict_with_uncounted_findings(self):
-        self.review_body = "### [P1] app.py:1 - Drops the existing setting.\n\nVerdict: Safe to merge"
+        self.review_body = "```text\n[P1] Drops the existing setting.\n```\n\nVerdict: Safe to merge"
         status, review = self.gate()
         self.assertEqual((status, review["ok"], review["verdict"]), (1, False, "Unclear"))
         self.assertIn("conflicts with the findings", review["why"])
@@ -375,25 +359,19 @@ class ReviewCommands(unittest.TestCase):
         self.assertIn(f"git diff {state['diff_base']} HEAD", brief)
         self.assertIn("Drops the existing setting.", brief)
 
-    def test_rereview_keeps_full_earlier_findings(self):
+    def test_rereview_keeps_the_full_previous_review_without_its_record(self):
         self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
-        first = (
-            "### [P1] Drops the existing setting.\n"
-            "This happens when the existing mode is empty.\n\n"
-            "#### Reproduction\n\n"
-            "The following input triggers it.\n"
-            "```text\n[P2] example input\n```"
-        )
-        second = "2. [P2] Accepts an invalid mode.\n   The setting is then written with the wrong value."
         self.review_body = (
-            f"### Changes\n\n{first}\n\n{second}\n\nNits:\n- Shorten the message.\n\nVerdict: Merge after fixes"
+            "1. [P1] Drops the existing setting.\n\n"
+            "### Reproduction\n\n```text\nEmpty mode\n```\n\n"
+            "Nits:\n- Shorten the message.\n\nVerdict: Merge after fixes"
         )
         with self.pull_request() as mocks:
             jr.prepare(argparse.Namespace(pr=1, max_rounds=2, force=False, comment_id=None, issue_file=None))
         state = mocks["out"].call_args.args[0]
         brief = Path(state["brief"]).read_text()
-        self.assertIn(f"{first}\n\n{second}", brief)
-        self.assertNotIn("Shorten the message.", brief)
+        self.assertIn(f"## Junie review\n\n{self.review_body}", brief)
+        self.assertNotIn("<!-- junie-review ", brief)
 
 
 class BuildLog(unittest.TestCase):

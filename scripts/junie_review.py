@@ -44,11 +44,7 @@ BUILD_LOG = ROOT / "docs" / "build-log.md"
 DATA_REPO_NAME = "stl-hackathon-2026-grid-starter"
 
 MARKER_RE = re.compile(r"<!-- junie-review (\{.*?\}) -->", re.DOTALL)
-FINDING_RE = re.compile(r"\[P[12]\]")
-CODE_FENCE_RE = re.compile(r"^ {0,3}(?:>[ \t]*)*(?P<item>(?:[-*+]|\d+[.)])[ \t]+)?(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
-INLINE_CODE_RE = re.compile(r"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
-HEADING_RE = re.compile(r"^[ \t]*(#{1,6})[ \t]+")
-REVIEW_SECTION_RE = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+)?\**(?:Findings|Changes|Nits|Verdict)(?:[:*]|\s*$)")
+PRIORITY_MARKER_RE = re.compile(r"\[P[12]\]")
 EXCLUDED_GLOBS = ("**/package-lock.json", "**/*.lock", "service/openapi.json")
 QUOTA_UNITS_PER_CREDIT = 100_000
 # Loads the guard from a trusted path and points it at another checkout: argv[1] is the guard, argv[2] the checkout.
@@ -104,52 +100,6 @@ def render(template: str, values: dict[str, Any]) -> str:
     return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values[m.group(1)]), template)
 
 
-def review_prose(lines: list[str]) -> list[str]:
-    """Mask Markdown code while keeping line positions aligned with the original review."""
-    prose = []
-    fence = ""
-    for line in lines:
-        fence_line = CODE_FENCE_RE.match(line)
-        if fence:
-            if (
-                fence_line
-                and not fence_line["item"]
-                and fence_line["fence"].startswith(fence)
-                and not fence_line["info"].strip()
-            ):
-                fence = ""
-            prose.append("")
-        elif fence_line and (fence_line["fence"].startswith("~") or "`" not in fence_line["info"]):
-            fence = fence_line["fence"]
-            prose.append("")
-        else:
-            prose.append("" if line.startswith(("    ", "\t")) else line)
-    # Inline code can wrap within a paragraph. A blank line, heading or new list item starts a different block.
-    paragraphs = re.split(r"(\n[ \t]*\n|\n(?= {0,3}(?:#{1,6}|[-*+]|\d+[.)])[ \t]+))", "\n".join(prose))
-    return "".join(
-        INLINE_CODE_RE.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), paragraph) for paragraph in paragraphs
-    ).split("\n")
-
-
-def review_findings(text: str) -> list[str]:
-    """Return each priority finding with its original Markdown and continuation lines."""
-    lines = text.splitlines()
-    findings: list[list[str]] = []
-    current = None
-    depth = 6
-    for line, prose in zip(lines, review_prose(lines)):
-        heading = HEADING_RE.match(prose)
-        if FINDING_RE.search(prose):
-            current = []
-            findings.append(current)
-            depth = len(heading[1]) if heading else 6
-        elif REVIEW_SECTION_RE.match(prose) or (heading and len(heading[1]) <= depth):
-            current = None
-        if current is not None:
-            current.append(line)
-    return ["\n".join(finding).rstrip() for finding in findings]
-
-
 def parse_review(text: str) -> dict[str, Any]:
     """Pull the verdict and finding counts out of Junie's reply. Unknown shapes give verdict 'Unclear'."""
     verdicts = re.findall(
@@ -158,14 +108,14 @@ def parse_review(text: str) -> dict[str, Any]:
         re.MULTILINE,
     )
     nits_block = re.search(r"Nits:\s*(.*?)(?:\n\s*\**Verdict:|\Z)", text, re.DOTALL)
-    findings = review_findings(text)
+    findings = len(PRIORITY_MARKER_RE.findall(text))
     nits = re.findall(r"^\s*-\s+(?!None\b)\S", nits_block.group(1), re.MULTILINE) if nits_block else []
     verdict = verdicts[-1] if verdicts else "Unclear"
     if verdict == "Safe to merge" and findings:
         verdict = "Unclear"
     return {
         "verdict": verdict,
-        "findings": len(findings),
+        "findings": findings,
         "nits": len(nits),
     }
 
@@ -194,21 +144,20 @@ def github_links(text: str, checkout: str, slug: str, head: str) -> str:
 
 
 def parse_markers(comments: list[dict[str, Any]], poster: str = POSTER) -> list[dict[str, Any]]:
-    """Review records posted by `poster`, oldest first. Each carries the comment body for later rounds."""
+    """Review records posted by `poster`, oldest first, with the visible comment body for later rounds."""
     found = []
     for comment in sorted(comments, key=lambda c: c["created_at"]):
         if (comment.get("user") or {}).get("login") != poster:
             continue
-        match = MARKER_RE.search(comment.get("body") or "")
-        if match:
+        body = comment.get("body") or ""
+        markers = list(MARKER_RE.finditer(body))
+        if markers:
+            # The posting step appends its record after Junie's reply.
+            match = markers[-1]
             record = json.loads(match.group(1))
-            record["body"] = comment["body"]
+            record["body"] = (body[: match.start()] + body[match.end() :]).rstrip()
             found.append(record)
     return found
-
-
-def findings_text(body: str) -> str:
-    return "\n\n".join(review_findings(body))
 
 
 def build_log_rows(pr: int, markers: list[dict[str, Any]], existing: str, decision: str) -> list[str]:
@@ -412,10 +361,9 @@ def prepare(args: argparse.Namespace) -> None:
     last = markers[-1] if markers else None
     rereview = ""
     if last:
-        earlier = findings_text(last["body"]) or "None"
         rereview = (
             f"This is a re-review of the full pull request diff. Round {last['round']} "
-            f"(commit {last['head'][:7]}) reported:\n\n{earlier}\n\n"
+            f"(commit {last['head'][:7]}) reported:\n\n{last['body']}\n\n"
             "Check which earlier findings still apply to the pull request, then look for new findings.\n\n"
         )
     if args.issue_file:
@@ -609,7 +557,7 @@ def gate(args: argparse.Namespace) -> None:
         current, why = review_status(merge_base, last["head"], head)
         verdict = last["verdict"]
         # Earlier reviews could record a safe verdict despite findings in the review text.
-        if verdict == "Safe to merge" and (last.get("findings") or findings_text(last.get("body", ""))):
+        if verdict == "Safe to merge" and (last.get("findings") or PRIORITY_MARKER_RE.search(last.get("body", ""))):
             verdict = "Unclear"
             if current:
                 why = "Junie's verdict conflicts with the findings in the review"
