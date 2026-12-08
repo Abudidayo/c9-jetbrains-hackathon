@@ -8,8 +8,8 @@ pull request with several pushes costs one review. It runs on GitHub Actions, so
 1. When a pull request is ready, comment exactly `/junie review` on it.
 2. Within a minute an 👀 reaction shows the request was picked up. A few minutes later Junie's verdict appears as a
    comment: "Safe to merge", "Merge after fixes" or "Do not merge", with numbered findings and the cost.
-3. After fixing, push and comment `/junie review` again. A re-review looks only at what changed since the last review
-   and checks the earlier findings first.
+3. After fixing, push and comment `/junie review` again. A re-review looks at the pull request's whole diff against
+   `main` and checks the earlier findings first. Merging `main` into the branch doesn't add `main`'s changes to it.
 4. Each pull request gets 2 rounds. After that, move what is left to a Linear follow-up, or comment
    `/junie review force` for one more round.
 

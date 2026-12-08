@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ApiError, getGame, getRound, listGames } from "./client";
+import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
+import { ApiError, getGame, getMyTeam, getRound, listGames, saveMyTeam } from "./client";
 import { inventedGame } from "./fixtures";
 import type { components } from "./schema";
 
@@ -93,4 +93,30 @@ it("reports a malformed successful response as unreadable", async () => {
     message: "The match service returned an unreadable response.",
     status: 200,
   });
+});
+
+it("saves the invented team selection with an empty 204 response", async () => {
+  const team = { team_id: "invented-practice-team" } satisfies components["schemas"]["MyTeam"];
+  const { signal } = new AbortController();
+  fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+  const saved = saveMyTeam(team, signal);
+  expectTypeOf(saved).toEqualTypeOf<Promise<void>>();
+  await expect(saved).resolves.toBeUndefined();
+  expect(fetchMock).toHaveBeenCalledWith("/api/work/my-team", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(team),
+    signal,
+  });
+});
+
+it("loads the invented team selection from a 200 JSON response", async () => {
+  const team = { team_id: "invented-practice-team" } satisfies components["schemas"]["MyTeam"];
+  fetchMock.mockResolvedValue(Response.json(team));
+
+  const loaded = getMyTeam();
+  expectTypeOf(loaded).toEqualTypeOf<Promise<components["schemas"]["MyTeam"]>>();
+  await expect(loaded).resolves.toEqual(team);
+  expect(fetchMock).toHaveBeenCalledWith("/api/work/my-team", { signal: undefined });
 });
