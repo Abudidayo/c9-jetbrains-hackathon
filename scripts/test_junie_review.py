@@ -80,6 +80,14 @@ class ParseReview(unittest.TestCase):
         self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
         self.assertEqual(jr.parse_review("Nits: None. Verdict: Safe to merge after fixes.")["verdict"], "Unclear")
 
+    def test_bold_verdict_with_full_stop(self):
+        self.assertEqual(jr.parse_review("**Verdict: Safe to merge.**")["verdict"], "Safe to merge")
+        self.assertEqual(jr.parse_review("Verdict: Safe to merge. Nothing else to add.")["verdict"], "Safe to merge")
+
+    def test_nit_mentioning_verdict_keeps_counting(self):
+        text = 'Nits:\n- brief.md:1 - Say "Verdict:" once.\n- app.py:2 - Shorten.\n\nVerdict: Safe to merge'
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 2})
+
     def test_unknown_shape_is_unclear_not_safe(self):
         self.assertEqual(jr.parse_review("I could not finish.")["verdict"], "Unclear")
 

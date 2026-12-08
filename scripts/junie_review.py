@@ -103,15 +103,12 @@ def render(template: str, values: dict[str, Any]) -> str:
 def parse_review(text: str) -> dict[str, Any]:
     """Pull the verdict and finding counts out of Junie's reply. Unknown shapes give verdict 'Unclear'."""
     # Junie sometimes puts the whole summary on one line ("Findings: None. Nits: None. Verdict: Safe to merge."), so
-    # the verdict can appear anywhere. The last one wins.
-    # It must end its line or sentence, so "Safe to merge after fixes" is not read as "Safe to merge".
-    verdicts = re.findall(
-        r"\bVerdict:[ \t*]*(Safe to merge|Merge after fixes|Do not merge)\**(?=[ \t]*(?:$|\.(?:\s|$)))",
-        text,
-        re.MULTILINE,
-    )
+    # the verdict can appear anywhere. The last one wins. It must end its line or sentence (bold and a full stop are
+    # fine), so "Safe to merge after fixes" is not read as "Safe to merge".
+    verdict_re = r"\**Verdict:[ \t*]*(Safe to merge|Merge after fixes|Do not merge)"
+    verdicts = re.findall(rf"{verdict_re}(?:[*.]*[ \t]*$|\**\.\**(?=\s))", text, re.MULTILINE)
     # The nits list ends at the verdict or at the next heading, so later sections are not counted as nits.
-    nits_block = re.search(r"Nits:\s*(.*?)(?=\**Verdict:|^[ \t]*#{1,6}[ \t]|\Z)", text, re.DOTALL | re.MULTILINE)
+    nits_block = re.search(rf"Nits:\s*(.*?)(?={verdict_re}|^[ \t]*#{{1,6}}[ \t]|\Z)", text, re.DOTALL | re.MULTILINE)
     findings = len(PRIORITY_MARKER_RE.findall(text))
     nits = re.findall(r"^\s*-\s+(?!None\b)\S", nits_block.group(1), re.MULTILINE) if nits_block else []
     verdict = verdicts[-1] if verdicts else "Unclear"
