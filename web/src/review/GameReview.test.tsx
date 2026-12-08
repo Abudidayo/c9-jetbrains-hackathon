@@ -121,6 +121,36 @@ it("explains loading, a failed round request and a round without positions", asy
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+it("distinguishes a round with only null positions from one with a later recorded position", async () => {
+  const user = openReview(Response.json(detail), undefined, (number) => {
+    const player = {
+      player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", alive: true, abilities: [],
+      at: `2030-01-01T${number}:00:02Z`, position: null, missing: { position: "No coordinates recorded." },
+    };
+    return Response.json({
+      game_id: inventedGame.id, round_number: number, events: [], missing: {},
+      players: [player, {
+        ...player, at: `2030-01-01T${number}:00:08Z`,
+        ...(number === 13 && { position: { x: 100, y: 200 }, missing: {} }),
+      }],
+    } satisfies components["schemas"]["Timeline"]);
+  });
+  const replay = within(await screen.findByRole("region", { name: "Replay map" }));
+  const clock = screen.getByRole("slider", { name: "Time in round" });
+  expect(await replay.findByText("No player positions for this round.")).toBeVisible();
+  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+  fireEvent.change(clock, { target: { value: 8 } });
+  expect(replay.getByText("No player positions for this round.")).toBeVisible();
+  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(await replay.findByText("No player positions yet.")).toBeVisible();
+  expect(replay.queryByText("No player positions for this round.")).not.toBeInTheDocument();
+  fireEvent.change(clock, { target: { value: 8 } });
+  expect(replay.getByRole("button", { name: /Lark/ })).toBeVisible();
+  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+});
+
 it.each([
   ["05.800000", "05.900000", "05.900001", "0:05.9"],
   ["00.000001", "00.000001", "00.000002", "0:00.000001"],
