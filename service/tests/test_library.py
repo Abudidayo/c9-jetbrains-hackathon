@@ -263,3 +263,20 @@ def test_reject_final_score_with_wins_assigned_to_wrong_team(client, pick, tmp_p
     assert job["status"] == "failed" and "score" in job["message"]
     assert client.get("/games/" + ADDED).status_code == 404
     assert not list((tmp_path / "added-games").glob("*"))
+
+
+def test_added_game_keeps_its_saved_evaluation_after_removal(pick, tmp_path):
+    app = create_app(SAMPLE, tmp_path / "coach-work", library_dir=tmp_path / "library")
+    client = TestClient(app, base_url="http://127.0.0.1")
+    assert start(client, pick)["status"] == "done"
+    statuses = "/work/evaluation-statuses"
+    evaluation = f"/work/games/{ADDED}/evaluation"
+    assert client.get(statuses).json()[ADDED] == "Not started"
+    draft = {"schema_version": 1, "updated_at": "2026-01-01T12:00:00Z", "content": "Practice round", "status": "Done"}
+    assert client.put(evaluation, json=draft).status_code == 204
+    assert client.get(statuses).json()[ADDED] == "Done"
+    assert client.delete(f"/library/games/{ADDED}").status_code == 204
+    assert ADDED not in client.get(statuses).json()
+    assert client.get(evaluation).json() == draft
+    assert start(client, pick)["status"] == "done"
+    assert client.get(statuses).json()[ADDED] == "Done"

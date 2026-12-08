@@ -21,6 +21,9 @@ and joins caster positions by event ID. The process keeps the index and most rec
 Restart it after replacing the local dataset. Access logging is disabled. Never proxy the service to a public host
 or share payloads from a licensed starter clone.
 
+The coach's team, map work, evaluations and questions are saved under `data/coach-work/` at the repo root.
+Set `SCOUTER_STORE_DIR` to change this location. See the [coach work endpoints](../docs/API_CONTRACT.md#coach-work).
+
 ## Add a game
 
 Pass a local indexed game folder or its feed file to `POST /library/check`, then start the copy with

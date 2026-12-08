@@ -1,6 +1,6 @@
 # Local match API
 
-The local service listens on `127.0.0.1:8000`. Its Pydantic models define the response types. The web app generates
+The service listens on `127.0.0.1:8000`. Match routes are read-only. The Pydantic models define the API types. The web app generates
 TypeScript from [the exported OpenAPI schema](../service/openapi.json). Run `uv run --directory service python export_openapi.py`
 from the repo root when the models change. The schema export reads no match data.
 
@@ -12,7 +12,7 @@ from the repo root when the models change. The schema export reads no match data
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
-with a UTC offset. Every nullable field has a reason in the same object's `missing` map, keyed by field name.
+with a UTC offset. Every nullable match observation has a reason in the same object's `missing` map, keyed by field name.
 For example, an unknown team balance gives `credits: null` and a `missing.credits` explanation. Zero is a recorded
 value. Counts belong to the enclosing game, round, team or player as described below.
 
@@ -52,6 +52,45 @@ value. Counts belong to the enclosing game, round, team or player as described b
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503. After changing the contract, update this document, export the schema and regenerate existing
 web types in the same pull request.
+
+## Coach work
+
+The service saves the coach's work under `data/coach-work/` at the repository root. Set `SCOUTER_STORE_DIR` to
+use another local folder. Use the same folder after a restart. Match routes and coach work use separate files.
+
+| Request | Body or result |
+|---|---|
+| `GET` or `PUT /work/my-team` | `MyTeam` with the selected team's `team_id` |
+| `GET` or `PUT /work/games/{game_id}/drawings` | `WorkDocument` for the map drawings and markers |
+| `GET` or `PUT /work/games/{game_id}/questions` | `WorkDocument` for questions asked to little homie |
+| `GET` or `PUT /work/games/{game_id}/evaluation` | `EvaluationDocument` for the write-up and its status |
+| `GET /work/evaluation-statuses` | Object keyed by every game ID in `GET /games`, with its current evaluation status |
+| `DELETE /work/games/{game_id}` | Remove this game's drawings, questions and evaluation after the coach confirms |
+
+Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and
+returns 204 once the service has written a temporary file and renamed it into place. Other features can save
+independently. Send successive edits to the same document in order and wait for each response before sending the
+next one. The last replacement wins. The service does not use the timestamp to resolve competing edits.
+
+A document carries a positive integer `schema_version` chosen by the feature, an `updated_at` timestamp with a
+UTC offset supplied by the client, and an opaque JSON `content` value. An evaluation also requires `status`
+with one of the exact values `Not started`, `In progress` or `Done`. An invented evaluation request body follows.
+
+```json
+{
+  "schema_version": 1,
+  "updated_at": "2026-01-01T12:00:00Z",
+  "content": [{"heading": "Practice review"}],
+  "status": "In progress"
+}
+```
+
+A first-time load of any unsaved document or team returns 404. A game with no evaluation has status `Not started`.
+An invalid save returns 422. A damaged document or filesystem error returns 503. If an evaluation cannot be read,
+the status request also returns 503 and the match list remains available. The web app should surface the error and
+retry before starting an edit from an empty document.
+
+Removing game work returns 204, including when the game has no saved work. The team selection is global.
 
 ## Bring a game into the Library
 
