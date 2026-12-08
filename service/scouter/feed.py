@@ -67,7 +67,7 @@ def reported_event(event, at, supplement):
     return None
 
 
-def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increment=None):
+def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increment=None, *, previous_cast_charges=None):
     """Pair player reports by identity. A cast target can also report the caster's remaining charges."""
     posts = {p["id"]: (t["id"], p) for t in teams for p in t.get("players") or []}
     deltas = {p["id"]: (t["id"], p) for t in delta_teams for p in t.get("players") or []}
@@ -75,11 +75,12 @@ def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increme
         delta_team, delta = deltas.get(cast.player_id, (caster_team, {}))
         team, post = posts.get(cast.player_id, (delta_team, {}))
         report = delta | post
-        # Explicit null and empty inventories take precedence. With no inventory report,
-        # the target's remaining count (possibly unknown) is the observation for this cast.
+        # Explicit null and empty inventories take precedence. A charge delta needs an
+        # earlier count; without one, the target can establish the remaining count.
         accepts_target_count = "abilities" not in report or bool(report["abilities"])
         has_charge_delta = any(a["id"] == cast.ability_id and "charges" in a for a in delta.get("abilities") or [])
-        if team and accepts_target_count and not has_charge_delta:
+        target_establishes_count = previous_cast_charges is None and cast.charges_left is not None
+        if team and accepts_target_count and (not has_charge_delta or target_establishes_count):
             if cast.charges_left is None and cast_increment is not None:
                 ability = {"id": cast.ability_id, "charges": cast_increment}
                 deltas[cast.player_id] = team, delta | {"abilities": [*delta.get("abilities", []), ability]}
@@ -180,7 +181,7 @@ def event_effects(event, player_id, delta):
     return set(), set()
 
 
-def cast_charge_increment(event, supplement, previous, cast) -> tuple[int | None, bool]:
+def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None, bool]:
     """Return the signed change and whether the source measured the cast itself."""
     _, consumed = supplement.get(event["id"], (None, None))
     if consumed is not None:
@@ -188,7 +189,6 @@ def cast_charge_increment(event, supplement, previous, cast) -> tuple[int | None
     change = (event["target"].get("stateDelta") or {}).get("charges")
     if change is not None:
         return change, True
-    earlier = (previous.get("abilities") or {}).get(cast.ability_id)
     if earlier is not None and cast.charges_left is not None:
         return cast.charges_left - earlier, False
     return None, False
@@ -264,17 +264,19 @@ class RoundData:
         action = None if reverse else reported_event(event, at, supplement)
         cast = action if isinstance(action, Cast) else None
         caster_team, cost, measured = None, None, False
+        previous_cast_charges = None
         if cast:
             previous = self.states.get(cast.player_id, {})
             caster_team = (event["actor"].get("state") or {}).get("teamId") or previous.get("team_id")
-            cost, measured = cast_charge_increment(event, supplement, previous, cast)
+            previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
+            cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
         edits_by_player = {}
         victim = action.victim_id if isinstance(action, Kill) else None
         if victim is not None:
             # Every kill owns a death, including a second kill of an already reported dead player.
             edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
         for team_id, player_id, post, delta in player_patches(
-            teams, delta_teams, None if full else cast, caster_team, cost
+            teams, delta_teams, None if full else cast, caster_team, cost, previous_cast_charges=previous_cast_charges
         ):
             if full and not post:
                 continue

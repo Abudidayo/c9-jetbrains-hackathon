@@ -80,3 +80,4 @@ who did it. Never invent or tidy up an entry after the fact.
 | 2026-12-08 | Abudi | Junie CLI, gpt-6.1-terra (high), via GitHub Actions | Review PR #34, round 1, at `9682136` | 2 findings, 0 nits, Merge after fixes; 0.117 credits | Followed by review round 2 |
 | 2026-12-08 | Abudi | Junie CLI, gpt-6.1-terra (high), via GitHub Actions | Review PR #34, round 2, at `ba7daf7` | 1 findings, 0 nits, Merge after fixes; 0.105 credits | Followed by review round 3 |
 | 2026-12-08 | Abudi | Junie CLI, gpt-6.1-terra (high), via GitHub Actions | Review PR #34, round 3, at `cbe62a4` | 0 findings, 0 nits, Safe to merge; 0.115 credits | Merged after the merge gate passed |
+| 2026-12-08 | Abudi | Codex in T3 Code | Fix C9-84 replay ability counts after a charge change | Use the reported cast count when the replay has no earlier count | Checked reported counts and missing counts through the replay endpoint with invented data |

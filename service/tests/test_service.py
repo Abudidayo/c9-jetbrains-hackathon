@@ -216,6 +216,43 @@ def test_delta_only_and_partial_post_state_share_one_player_sample(starter):
         assert charges[ability]["charges"] is None and charges[ability]["missing"]["charges"]
 
 
+@pytest.mark.parametrize("reported", [0, 1, None], ids=["known-zero", "known-count", "unknown"])
+def test_cast_charge_delta_without_earlier_count_uses_target_reading(starter, reported):
+    # This invented ability has no earlier inventory reading in the sample round.
+    ability = "invented-ability"
+    cast_at = "2026-01-01T12:00:16Z"
+    refund_at = "2026-01-01T12:00:17Z"
+    cast = observation(
+        cast_at,
+        "player-used-ability",
+        actor={"type": "player", "id": "kite"},
+        target={"type": "ability", "id": ability, "state": {"charges": reported}},
+        delta={"abilities": [{"id": ability, "charges": -1}]},
+    )
+    cast["events"][0]["id"] = "invented-charge-cast"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            cast,
+            observation(
+                refund_at,
+                "player-updated-player",
+                state={"position": {"y": 41}},
+                delta={"abilities": [{"id": ability, "charges": 1}]},
+            ),
+        ],
+    )
+    counts = {
+        sample["at"]: next(a for a in sample["abilities"] if a["id"] == ability)
+        for sample in replay["players"]
+        if sample["player_id"] == "kite" and sample["at"] in {cast_at, refund_at}
+    }
+    assert counts[cast_at]["charges"] == reported
+    assert counts[refund_at]["charges"] == (None if reported is None else reported + 1)
+    assert all(("charges" in count["missing"]) == (reported is None) for count in counts.values())
+
+
 def test_reversed_kill_removes_death_from_intervening_player_samples(starter):
     root, envelopes = starter
     kill_index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-killed-player")
