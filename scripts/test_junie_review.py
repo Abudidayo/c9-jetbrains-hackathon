@@ -72,6 +72,14 @@ class ParseReview(unittest.TestCase):
         self.assertEqual(jr.parse_review("Verdict: Safe to merge after fixes")["verdict"], "Unclear")
         self.assertEqual(jr.parse_review("Verdict: **Safe to merge**.")["verdict"], "Safe to merge")
 
+    def test_one_line_summary(self):
+        text = (
+            "Findings: None. Nits: None. Verdict: Safe to merge.\n\n### Changes\n- Reviewed the pull request diff.\n"
+            "- Found no issues requiring fixes.\n\n### Verification\n- Read-only review."
+        )
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
+        self.assertEqual(jr.parse_review("Nits: None. Verdict: Safe to merge after fixes.")["verdict"], "Unclear")
+
     def test_unknown_shape_is_unclear_not_safe(self):
         self.assertEqual(jr.parse_review("I could not finish.")["verdict"], "Unclear")
 
