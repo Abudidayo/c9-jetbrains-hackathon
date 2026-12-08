@@ -216,20 +216,41 @@ def test_delta_only_and_partial_post_state_share_one_player_sample(starter):
         assert charges[ability]["charges"] is None and charges[ability]["missing"]["charges"]
 
 
-@pytest.mark.parametrize("reported", [0, 1, None], ids=["known-zero", "known-count", "unknown"])
-def test_cast_charge_delta_without_earlier_count_uses_target_reading(starter, reported):
+@pytest.mark.parametrize(
+    ("reported", "inventory_changes", "cost_source", "expected"),
+    [
+        pytest.param(0, [-1], "target", 0, id="known-zero"),
+        pytest.param(1, [-1], "target", 1, id="cast-only"),
+        pytest.param(1, [0], "target", 2, id="same-frame-gain"),
+        pytest.param(1, [-1, 1], "supplement", 2, id="separate-changes-with-supplement"),
+        pytest.param(1, [0], None, None, id="missing-cast-cost"),
+        pytest.param(1, [None], "target", None, id="missing-inventory-change"),
+        pytest.param(None, [-1], "target", None, id="missing-target-count"),
+    ],
+)
+def test_cast_charge_delta_without_earlier_count(starter, reported, inventory_changes, cost_source, expected):
     # This invented ability has no earlier inventory reading in the sample round.
     ability = "invented-ability"
     cast_at = "2026-01-01T12:00:16Z"
     refund_at = "2026-01-01T12:00:17Z"
+    cast_id = "invented-charge-cast"
+    target = {"type": "ability", "id": ability, "state": {"charges": reported}}
+    if cost_source == "target":
+        target["stateDelta"] = {"charges": -1}
+    if cost_source == "supplement":
+        root, _ = starter
+        path = root / "val/casts.json"
+        casts = json.loads(path.read_text())
+        casts.append({"game_id": "ascent", "grid_event_id": cast_id, "in_grid": True, "charges_consumed": 1})
+        path.write_text(json.dumps(casts))
     cast = observation(
         cast_at,
         "player-used-ability",
         actor={"type": "player", "id": "kite"},
-        target={"type": "ability", "id": ability, "state": {"charges": reported}},
-        delta={"abilities": [{"id": ability, "charges": -1}]},
+        target=target,
+        delta={"abilities": [{"id": ability, "charges": change} for change in inventory_changes]},
     )
-    cast["events"][0]["id"] = "invented-charge-cast"
+    cast["events"][0]["id"] = cast_id
     replay = insert_round_updates(
         starter,
         "player-completed-plantBomb",
@@ -248,9 +269,9 @@ def test_cast_charge_delta_without_earlier_count_uses_target_reading(starter, re
         for sample in replay["players"]
         if sample["player_id"] == "kite" and sample["at"] in {cast_at, refund_at}
     }
-    assert counts[cast_at]["charges"] == reported
-    assert counts[refund_at]["charges"] == (None if reported is None else reported + 1)
-    assert all(("charges" in count["missing"]) == (reported is None) for count in counts.values())
+    assert counts[cast_at]["charges"] == expected
+    assert counts[refund_at]["charges"] == (None if expected is None else expected + 1)
+    assert all(("charges" in count["missing"]) == (expected is None) for count in counts.values())
 
 
 def test_reversed_kill_removes_death_from_intervening_player_samples(starter):
