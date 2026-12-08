@@ -5,11 +5,14 @@ import { agentPortraitUrl, mapImageUrl } from "./mapImages";
 vi.mock(import("./installedAssets"), () => ({
   installedCatalog: {
     maps: [],
+    missingImages: ["minimap/dune.png", "portrait/ash.png"],
     mapPictures: [{ id: "harbor", name: "Harbor" }, { id: "dune", name: "Dune" }],
     agents: [{ id: "light", name: "Bolt/Light" }, { id: "ash", name: "Ash" }],
   },
   installedImages: {
     "./game-assets/minimap/harbor.png": "/assets/harbor-minimap.png",
+    "./game-assets/minimap/dune.png": "/assets/old-dune.png",
+    "./game-assets/portrait/ash.png": "/assets/old-ash.png",
     "./game-assets/card/harbor.png": "/assets/harbor-card.png",
     "./game-assets/portrait/light.png": "/assets/bolt-light.png",
   },
@@ -24,8 +27,9 @@ it("finds installed local map and agent images by name or agent ID", () => {
   expect(agentPortraitUrl("light")).toBe("/assets/bolt-light.png");
 });
 
-it("returns undefined for absent files and unknown names", () => {
+it("skips files marked missing after a refresh, absent files and unknown names", () => {
   expect(mapImageUrl("Dune")).toBeUndefined();
+  expect(mapImageUrl("Dune", "card")).toBeUndefined();
   expect(agentPortraitUrl("Ash")).toBeUndefined();
   expect(mapImageUrl("https://example.org/invented.png")).toBeUndefined();
   expect(agentPortraitUrl("https://example.org/invented.png")).toBeUndefined();

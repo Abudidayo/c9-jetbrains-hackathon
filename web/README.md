@@ -79,8 +79,9 @@ a player to inspect their recorded state. The production entry does not import t
 
 Run `npm run fetch:assets` from `web/` once before starting Vite or building the app. It downloads every
 available public minimap, map card picture and playable agent portrait, plus the full map metadata, into
-the git-ignored `src/map/game-assets/` folder. The command takes no game input. Rerun it to refresh or
-repair the catalog and rebuild the production app after updating art. Without the folder the app uses its
+the git-ignored `src/map/game-assets/` folder. The command takes no game input. If one picture fails,
+setup lists it in the console, marks it missing and continues with the rest of the catalog. Rerun the
+command to retry, then rebuild the production app after updating art. Without the folder the app uses its
 bundled area names and player initials. A message on the map says which pictures are missing. The developer
 console shows the setup command.
 

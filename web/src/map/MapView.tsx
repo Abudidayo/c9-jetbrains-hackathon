@@ -29,11 +29,16 @@ export interface MapViewProps {
 }
 
 function playerName(player: Player) {
-  return player.name?.trim() || "Name unavailable";
+  return player.name?.trim() || "Unknown player";
 }
 
 function agentName(player: Player) {
-  return getAgentByName(player.agent)?.name ?? (player.agent?.trim() || "Agent unavailable");
+  const raw = player.agent?.trim();
+  const known = getAgentByName(player.agent);
+  if (known) return known.name;
+  // The service may supply a character ID when it has no display name.
+  if (!raw || /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(raw)) return undefined;
+  return raw;
 }
 
 function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFocus }: {
@@ -41,10 +46,10 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
   broken: boolean; onError: (url: string) => void;
   onHover: (id: string | null) => void; onFocus: (id: string | null) => void;
 }) {
-  const agent = getAgentByName(player.agent);
+  const agent = agentName(player);
   const url = agentPortraitUrl(player.agent);
-  const label = [playerName(player), agentName(player), "Weapon unavailable",
-    player.alive === false && "Dead", player.alive === null && "Alive status unavailable",
+  const label = [playerName(player), agent || "Unknown agent", "Weapon unavailable",
+    player.alive === false && "Dead", player.alive === null && "Unknown whether this player was alive",
     carrier && "Carrying the spike"].filter(Boolean).join(", ");
   return (
     <g transform={`translate(${x} ${y})`}>
@@ -57,7 +62,7 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
           onFocus={() => onFocus(player.player_id)} onBlur={() => onFocus(null)}>
           {url && !broken
             ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onError(url)} />
-            : <span aria-hidden="true">{(agent?.name || player.agent || "?").slice(0, 2)}</span>}
+            : <span aria-hidden="true">{(agent || "?").slice(0, 2)}</span>}
           {carrier && <span className="map-carrier" aria-hidden="true"><SpikeIcon /></span>}
         </button>
       </foreignObject>
@@ -111,14 +116,14 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
     : undefined;
   let spikeLabel: string | undefined;
   switch (spike.kind) {
-    case "planted": spikeLabel = "Spike planted - position unavailable"; break;
-    case "dropped": spikeLabel = "Spike dropped - position unavailable"; break;
+    case "planted": spikeLabel = "Spike planted - spot unknown"; break;
+    case "dropped": spikeLabel = "Spike dropped - spot unknown"; break;
     case "defused": spikeLabel = "Spike defused"; break;
     case "exploded": spikeLabel = "Spike exploded"; break;
-    case "unknown": spikeLabel = "Spike carrier unavailable"; break;
+    case "unknown": spikeLabel = "Spike carrier unknown"; break;
     case "carried":
       if (!carrier?.position) {
-        spikeLabel = carrier ? `${playerName(carrier)} has the spike - position unavailable` : "Spike carrier unavailable";
+        spikeLabel = carrier ? `${playerName(carrier)} has the spike - location unknown` : "Spike carrier unknown";
       }
       break;
   }
@@ -151,17 +156,17 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
         </g>
       </svg>
       {showPlayers && selected && <div className="map-tip" role="tooltip">
-        <strong>{playerName(selected)}</strong><span>{agentName(selected)}</span>
+        <strong>{playerName(selected)}</strong><span>{agentName(selected) || "Unknown agent"}</span>
         <small>Weapon unavailable</small>
         {selected.alive === false && <small>Dead</small>}
-        {selected.alive === null && <small>Alive status unavailable</small>}
+        {selected.alive === null && <small>Unknown whether this player was alive</small>}
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">
         {mapMissing && <span>Map picture not installed yet.</span>}
         {portraitMissing && <span>Agent portraits not installed yet.</span>}
-        {showPlayers && players.length === 0 && <span>{timeline.missing.players || "No player positions recorded by this time."}</span>}
-        {showPlayers && missing.length > 0 && <span>Position unavailable for {missing.join(", ")}</span>}
+        {showPlayers && players.length === 0 && <span>{timeline.players?.length ? "No player positions yet." : "No player positions for this round."}</span>}
+        {showPlayers && missing.length > 0 && <span>No position for {missing.join(", ")}</span>}
         {showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
           {spike.kind === "planted" && <SpikeIcon />}{spikeLabel}
         </span>}

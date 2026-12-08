@@ -3,6 +3,7 @@ import type { MapInfo } from "./types";
 type Catalog = {
   maps: MapInfo[];
   agents: { id: string; name: string }[];
+  missingImages?: string[];
   mapPictures?: { id: string; name: string }[];
 };
 const catalogs = import.meta.glob<Catalog>("./game-assets/catalog.json", { eager: true, import: "default" });

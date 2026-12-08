@@ -1,9 +1,9 @@
 // npm run fetch:assets installs public catalog metadata, minimaps, card art and portraits locally.
 // Running the script without --assets refreshes the tracked metadata-only fallback.
 // Only setup and maintenance contact VALORANT API.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Callout, MapInfo } from "./types";
 
@@ -169,6 +169,30 @@ function readCommitted(): MapMetadataSnapshot | null {
   }
 }
 
+function writeAtomic(file: string, contents: string | Buffer) {
+  mkdirSync(dirname(file), { recursive: true });
+  const temporary = file + "." + randomUUID();
+  try {
+    writeFileSync(temporary, contents);
+    renameSync(temporary, file);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+async function downloadImage(url: string, id: string, file: string) {
+  if (!/^[a-zA-Z0-9-]+$/.test(id) || new URL(url).origin !== "https://media.valorant-api.com") {
+    throw new Error("Invalid public game asset in catalog");
+  }
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
+    throw new Error("Expected a PNG image");
+  }
+  writeAtomic(file, bytes);
+}
+
 // Setup uses only the two complete public responses. It takes no game, map or roster input.
 export async function installAssets(directory: string, rawMaps: RawMap[], rawAgents: RawAgent[], date: string) {
   const assets = [
@@ -178,36 +202,46 @@ export async function installAssets(directory: string, rawMaps: RawMap[], rawAge
     ]),
     ...rawAgents.map(agent => ({ folder: "portrait", id: agent.uuid, url: agent.displayIcon || agent.displayIconSmall })),
   ];
-  const run = randomUUID();
+  const missingImages: string[] = [];
+  const failures: string[] = [];
+  let installed = 0;
   for (const { folder, id, url } of assets) {
-    if (!url) continue;
-    if (!/^[a-zA-Z0-9-]+$/.test(id) || new URL(url).origin !== "https://media.valorant-api.com") {
-      throw new Error("Invalid public game asset in catalog.");
+    const path = `${folder}/${id}.png`;
+    if (!url) {
+      missingImages.push(path);
+      continue;
     }
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url} answered ${response.status}. Run npm run fetch:assets to retry.`);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
-      throw new Error(`Expected a PNG at ${url}.`);
+    try {
+      await downloadImage(url, id, join(directory, path));
+      installed++;
+    } catch (error) {
+      missingImages.push(path);
+      failures.push(path);
+      console.warn(`Skipping ${path}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const file = join(directory, folder, id + ".png");
-    mkdirSync(join(directory, folder), { recursive: true });
-    writeFileSync(file + "." + run, bytes);
-    renameSync(file + "." + run, file);
   }
+
   const catalog = buildSnapshot(rawMaps, rawAgents, date);
-  const file = join(directory, "catalog.json");
-  mkdirSync(directory, { recursive: true });
   // Keep the raw map metadata for every mode, including maps without playable geometry.
-  writeFileSync(join(directory, "maps." + run), JSON.stringify(rawMaps));
-  renameSync(join(directory, "maps." + run), join(directory, "maps.json"));
-  writeFileSync(file + "." + run, JSON.stringify({
-    maps: catalog.maps,
-    agents: catalog.agents.map(({ id, name }) => ({ id, name })),
-    mapPictures: rawMaps.map(map => ({ id: map.uuid, name: map.displayName })),
-  }));
-  renameSync(file + "." + run, file);
-  console.log(`Installed public art for ${rawMaps.length} maps and ${rawAgents.length} agents.`);
+  const files = {
+    "maps.json": rawMaps,
+    "catalog.json": {
+      maps: catalog.maps,
+      agents: catalog.agents.map(({ id, name }) => ({ id, name })),
+      mapPictures: rawMaps.map(map => ({ id: map.uuid, name: map.displayName })),
+      missingImages,
+    },
+  };
+  for (const [name, data] of Object.entries(files)) {
+    try {
+      writeAtomic(join(directory, name), JSON.stringify(data));
+    } catch (error) {
+      failures.push(name);
+      console.warn(`Could not save ${name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const examples = failures.slice(0, 3).join(", ") + (failures.length > 3 ? ", ..." : "");
+  console.log(`Game art: ${installed} images installed, ${failures.length} failed${examples ? " (" + examples + ")" : ""}.`);
 }
 
 async function main() {

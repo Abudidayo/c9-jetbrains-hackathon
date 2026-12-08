@@ -129,3 +129,32 @@ it("installs the whole public catalog, including card art for a map without a mi
     rmSync(output, { recursive: true, force: true });
   }
 });
+
+it("records a missing image, finishes later downloads and clears the missing entry on retry", async () => {
+  const output = mkdtempSync(join(tmpdir(), "scouter-invented-partial-"));
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const maps = [rawMap()];
+  const agents = [rawAgent];
+  const download = vi.fn(async () => new Response(png));
+  download.mockResolvedValueOnce(new Response(null, { status: 404 }));
+  vi.stubGlobal("fetch", download);
+  const catalog = () => JSON.parse(readFileSync(join(output, "catalog.json"), "utf8"));
+  try {
+    await installAssets(output, maps, agents, "2030-01-01");
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/minimap\/m1\.png.*404/));
+    expect(log).toHaveBeenLastCalledWith(expect.stringMatching(/1 failed.*minimap\/m1\.png/));
+    expect(catalog().missingImages).toContain("minimap/m1.png");
+    expect(catalog().maps[0].name).toBe("Testmap");
+    expect(readFileSync(join(output, "portrait/a1.png"))).toEqual(png);
+
+    await installAssets(output, maps, agents, "2030-01-02");
+    expect(catalog().missingImages).not.toContain("minimap/m1.png");
+    expect(readFileSync(join(output, "minimap/m1.png"))).toEqual(png);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    rmSync(output, { recursive: true, force: true });
+  }
+});

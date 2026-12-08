@@ -74,7 +74,7 @@ it("shows recorded states when scrubbing forward and back, including the precise
   const { rerender } = render(<MapView {...props} at={after} />);
   expect(screen.getByText("Spike exploded")).toBeInTheDocument();
   rerender(<MapView {...props} at="2030-01-01T13:00:05.123456+01:00" />);
-  expect(screen.getByText("Spike planted - position unavailable")).toBeInTheDocument();
+  expect(screen.getByText("Spike planted - spot unknown")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Wren/ })).toHaveAttribute("data-dead", "true");
   expect(screen.queryByRole("button", { name: /carrying the spike/i })).toBeNull();
   rerender(<MapView {...props} at="2030-01-01T12:00:05.123455Z" />);
@@ -82,7 +82,7 @@ it("shows recorded states when scrubbing forward and back, including the precise
   expect(screen.getByRole("button", { name: /^Wren/ })).toHaveAttribute("data-dead", "false");
   rerender(<MapView {...props} at="2030-01-01T11:59:59Z" />);
   expect(screen.queryAllByRole("button")).toHaveLength(0);
-  expect(screen.getByText("No player positions recorded by this time.")).toBeInTheDocument();
+  expect(screen.getByText("No player positions yet.")).toBeInTheDocument();
 });
 
 it("shows the name, agent and missing weapon by pointer and keyboard, with a portrait fallback", async () => {
@@ -106,14 +106,28 @@ it("keeps unavailable positions, maps and streams explicit", () => {
   const { rerender } = render(<MapView {...props} mapName={null} />);
   expect(screen.getByText("Map name unavailable.")).toBeInTheDocument();
   rerender(<MapView {...props} timeline={{ ...props.timeline, players: [ { ...player, position: null } ] }} />);
-  expect(screen.getByText("Position unavailable for Wren")).toBeInTheDocument();
+  expect(screen.getByText("No position for Wren")).toBeInTheDocument();
   expect(screen.queryAllByRole("button")).toHaveLength(0);
-  rerender(<MapView {...props} timeline={{ ...props.timeline, players: null, events: null, missing: { players: "Player stream unavailable." } }} />);
-  expect(screen.getByText("Player stream unavailable.")).toBeInTheDocument();
-  expect(screen.getByText("Spike carrier unavailable")).toBeInTheDocument();
+  rerender(<MapView {...props} timeline={{ ...props.timeline, players: null, events: null, missing: { players: "No timed player observations were recorded for this round." } }} />);
+  expect(screen.getByText("No player positions for this round.")).toBeInTheDocument();
+  expect(screen.queryByText(/timed player observations/i)).toBeNull();
+  rerender(<MapView {...props} timeline={{ ...props.timeline, players: [] }} />);
+  expect(screen.getByText("No player positions for this round.")).toBeInTheDocument();
+  expect(screen.getByText("Spike carrier unknown")).toBeInTheDocument();
   rerender(<MapView {...props} showPlayers={false}>{() => <text>Invented cast</text>}</MapView>);
   expect(screen.getByText("Invented cast")).toBeInTheDocument();
   expect(screen.queryAllByRole("button")).toHaveLength(0);
+});
+
+it("describes unknown player details without showing a character ID", async () => {
+  const user = userEvent.setup();
+  const unknown = { ...player, name: null, alive: null, agent: "00000000-0000-4000-8000-000000000001" };
+  render(<MapView {...props} timeline={{ ...props.timeline, players: [unknown] }} />);
+  const marker = screen.getByRole("button", { name: /Unknown player, Unknown agent/ });
+  expect(marker).toHaveTextContent("?");
+  await user.hover(marker);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Unknown whether this player was alive");
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent(unknown.agent);
 });
 
 it("clears the carrier at a recorded death, and ignores an incomplete defuse", () => {
