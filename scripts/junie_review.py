@@ -32,6 +32,9 @@ REPO_SLUG = os.environ.get("JUNIE_REVIEW_REPO", "Abudidayo/c9-jetbrains-hackatho
 WORK = Path(os.environ.get("JUNIE_REVIEW_HOME", "~/.cache/junie-review")).expanduser()
 TOKENS = Path(os.environ.get("JUNIE_REVIEW_TOKENS", "~/.config/junie-review")).expanduser()
 DEFAULT_ACCOUNT = os.environ.get("JUNIE_REVIEW_DEFAULT_ACCOUNT", "abudi")
+# Review records count only when this GitHub login posted them (the automation posts with it), so a hand-written
+# comment cannot fake a verdict.
+POSTER = os.environ.get("JUNIE_REVIEW_POSTER", "Abudidayo")
 SESSIONS = Path.home() / ".junie" / "sessions"
 BRIEF = ROOT / ".junie" / "review-brief.md"
 BUILD_LOG = ROOT / "docs" / "build-log.md"
@@ -47,8 +50,8 @@ QUOTA_UNITS_PER_CREDIT = 100_000
 
 
 def is_docs(path: str) -> bool:
-    """Docs-only files get no Junie run: prose and Junie's own instructions."""
-    return path.endswith((".md", ".txt")) or path.startswith(("docs/", ".junie/"))
+    """Prose files. A pull request made only of these gets no Junie run."""
+    return path.endswith((".md", ".txt"))
 
 
 def is_request(body: str) -> bool:
@@ -61,17 +64,16 @@ def is_excluded(path: str) -> bool:
 
 
 def render(template: str, values: dict[str, Any]) -> str:
-    for key, value in values.items():
-        template = template.replace("{{" + key + "}}", str(value))
-    leftover = re.findall(r"\{\{\w+\}\}", template)
-    if leftover:
-        raise ValueError(f"unfilled placeholders: {leftover}")
-    return template
+    """Fill {{name}} placeholders in one pass, so braces inside the values (an issue's text) are kept as written."""
+    missing = sorted(set(re.findall(r"\{\{(\w+)\}\}", template)) - set(values))
+    if missing:
+        raise ValueError(f"unfilled placeholders: {missing}")
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values[m.group(1)]), template)
 
 
 def parse_review(text: str) -> dict[str, Any]:
     """Pull the verdict and finding counts out of Junie's reply. Unknown shapes give verdict 'Unclear'."""
-    verdicts = re.findall(r"Verdict:\s*\**\s*(Safe to merge|Merge after fixes|Do not merge)", text)
+    verdicts = re.findall(r"Verdict:\s*\**\s*(Safe to merge|Merge after fixes|Do not merge)[\s*.]*$", text, re.M)
     findings_block = re.search(r"Findings:\s*(.*?)(?:\n\s*\**Nits:|\Z)", text, re.S)
     nits_block = re.search(r"Nits:\s*(.*?)(?:\n\s*\**Verdict:|\Z)", text, re.S)
     findings = re.findall(r"^\s*\d+\.\s", findings_block.group(1), re.M) if findings_block else []
@@ -94,13 +96,22 @@ def github_links(text: str, checkout: str, slug: str, head: str) -> str:
     text = re.sub(
         r"\(" + prefix + r"([^)]+)\)", lambda m: f"(https://github.com/{slug}/blob/{head}/{m.group(1)})", text
     )
-    return re.sub(prefix, "", text)
+    text = re.sub(prefix, "", text)
+    # Plain "path:line" at the start of a finding or nit becomes a link too.
+    return re.sub(
+        r"^(\s*(?:\d+\.|-)\s+(?:\[P\d\]\s+)?)`?([\w./-]+\.\w+):(\d+)`?(?=\s)",
+        lambda m: f"{m.group(1)}[{m.group(2)}:{m.group(3)}](https://github.com/{slug}/blob/{head}/{m.group(2)}#L{m.group(3)})",
+        text,
+        flags=re.M,
+    )
 
 
-def parse_markers(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Review records in the PR's comments, oldest first. Each carries the comment body for later rounds."""
+def parse_markers(comments: list[dict[str, Any]], poster: str = POSTER) -> list[dict[str, Any]]:
+    """Review records posted by `poster`, oldest first. Each carries the comment body for later rounds."""
     found = []
     for comment in sorted(comments, key=lambda c: c["created_at"]):
+        if (comment.get("user") or {}).get("login") != poster:
+            continue
         match = MARKER_RE.search(comment.get("body") or "")
         if match:
             record = json.loads(match.group(1))
@@ -255,10 +266,21 @@ def prepare(args: argparse.Namespace) -> None:
         diff_base = sh("git", "merge-base", f"origin/{info['baseRefName']}", head).strip()
     rereview = ""
     if last:
+        earlier = findings_text(last["body"]) or "None"
+        if diff_base == last["head"]:
+            scope = (
+                f"This is a re-review. The diff above shows only what changed since round {last['round']} "
+                f"(commit {last['head'][:7]})."
+            )
+            focus = "Then look for new findings in the new code only."
+        else:
+            scope = (
+                f"This is a re-review, but the branch was rewritten since round {last['round']} "
+                f"(commit {last['head'][:7]}), so the diff above is the whole change again."
+            )
+            focus = "Then look for new findings, without repeating ones that are fixed."
         rereview = (
-            f"This is a re-review. The diff above shows only what changed since round {last['round']} "
-            f"(commit {last['head'][:7]}). Round {last['round']} found:\n\n{findings_text(last['body']) or 'None'}\n\n"
-            "First say which of those are fixed. Then look for new findings in the new code only.\n\n"
+            f"{scope} Round {last['round']} found:\n\n{earlier}\n\nFirst say which of those are fixed. {focus}\n\n"
         )
     if args.issue_file:
         issue = Path(args.issue_file).read_text().strip()
@@ -426,13 +448,13 @@ def gate(args: argparse.Namespace) -> None:
     markers = pr_markers(args.pr)
     report: dict[str, Any] = {"pr": args.pr, "head": head}
 
+    fetch(args.pr, info["baseRefName"])
     if all(is_docs(f) for f in files):
         report["junie"] = {"ok": True, "why": "docs-only pull request"}
     elif not markers:
         report["junie"] = {"ok": False, "why": "no Junie review yet; comment /junie review"}
     else:
         last = markers[-1]
-        fetch(args.pr, info["baseRefName"])
         since = sh("git", "diff", "--name-only", last["head"], head).split() if last["head"] != head else []
         current = not since or since == ["docs/build-log.md"]
         ok = current and last["verdict"] == "Safe to merge"
@@ -444,11 +466,17 @@ def gate(args: argparse.Namespace) -> None:
         sh("gh", "pr", "checks", str(args.pr), "-R", REPO_SLUG, "--json", "name,bucket", check=False) or "[]"
     )
     bad = [c["name"] for c in checks if c["bucket"] not in ("pass", "skipping")]
-    report["ci"] = {"ok": bool(checks) and not bad, "not_green": bad, "checks": len(checks)}
+    passed = sum(c["bucket"] == "pass" for c in checks)
+    report["ci"] = {"ok": passed > 0 and not bad, "not_green": bad, "passed": passed, "checks": len(checks)}
 
     checkout = WORK / f"pr-{args.pr}" / "gate-checkout"
     add_checkout(checkout, head)
     try:
+        # Run this checkout's own copy of the guard, never the pull request's: the PR could change it, and the gate
+        # runs with local credentials and access to the data repo.
+        shutil.copy2(
+            ROOT / "scripts" / "check_no_restricted_data.py", checkout / "scripts" / "check_no_restricted_data.py"
+        )
         env = dict(os.environ)
         data = Path(env.get("STL_DATA_DIR", ROOT.parent / DATA_REPO_NAME))
         if data.exists():

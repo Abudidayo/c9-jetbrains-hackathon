@@ -15,7 +15,7 @@ pull request with several pushes costs one review.
 
 When the verdict is posted, the request gets a 👍. A 😕 means the run failed; the "Junie reviews" thread in T3 says why.
 
-Pull requests that change only docs get no Junie run. The merge gate still checks them.
+Pull requests that change only `.md` or `.txt` files get no Junie run. The merge gate still checks them.
 
 ## What happens behind the comment
 
@@ -62,27 +62,33 @@ Cost test on 2026-12-08, same brief, first version of PR #24 (it had 3 bugs that
 
 ## Merge gate
 
-Before merging, run:
+Once Junie's latest verdict is "Safe to merge":
 
-```sh
-GH_TOKEN=$(gh auth token -u Abudidayo) python3 scripts/junie_review.py gate --pr <n>
-```
+1. Add the build-log rows and push them to the pull request:
+
+   ```sh
+   python3 scripts/junie_review.py log --pr <n>
+   ```
+
+   This writes one row per real Junie review of that pull request, from the review records: date, whose credits,
+   model, findings, verdict and credits.
+
+2. Run the gate on the new head and merge only when it says ready:
+
+   ```sh
+   GH_TOKEN=$(gh auth token -u Abudidayo) python3 scripts/junie_review.py gate --pr <n>
+   ```
 
 It is ready only when all three hold on the current head:
 
 1. Junie's latest verdict is "Safe to merge" and it reviewed this head. A later commit that changes only
-   `docs/build-log.md` still counts. Docs-only pull requests skip this check.
-2. Every GitHub check passed or was skipped.
-3. `scripts/check_no_restricted_data.py --all` passes on the head.
+   `docs/build-log.md` still counts. Pull requests that change only `.md` or `.txt` files skip this check.
+2. Every GitHub check passed or was skipped, and at least one passed. Pending checks are not green; run the gate again
+   when they finish.
+3. The data guard passes on the head. The gate runs its own copy of `scripts/check_no_restricted_data.py`, not the pull
+   request's.
 
-Then add the build-log rows, commit them to the pull request, and merge:
-
-```sh
-python3 scripts/junie_review.py log --pr <n>
-```
-
-This writes one row per real Junie review of that pull request, from the review records: date, whose credits, model,
-findings, verdict and credits.
+Only records posted by the automation's GitHub login count, so a comment written by hand can't fake a verdict.
 
 ## Setting it up on a Mac
 
