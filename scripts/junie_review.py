@@ -229,10 +229,12 @@ def review_status(merge_base: str, reviewed: str, head: str) -> tuple[bool, str]
         check=False,
     )
     tree, _, conflict_paths = merged.stdout.partition("\0")
-    if merged.returncode != 0:
-        conflicts = split_paths(conflict_paths)
-        if conflicts:
-            return False, f"head moved since review because the reviewed changes conflict in {', '.join(conflicts)}"
+    # Every pull request adds build-log rows, so a conflict in the build log alone is expected. The build log is left
+    # out of the comparison below.
+    conflicts = [path for path in split_paths(conflict_paths) if path != "docs/build-log.md"]
+    if conflicts:
+        return False, f"head moved since review because the reviewed changes conflict in {', '.join(conflicts)}"
+    if merged.returncode not in (0, 1) or not tree:
         return False, "head moved since review and Git could not apply the reviewed changes"
 
     since = [path for path in changed_files(tree, head) if path != "docs/build-log.md"]

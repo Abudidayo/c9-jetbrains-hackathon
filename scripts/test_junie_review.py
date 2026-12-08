@@ -312,6 +312,15 @@ class ReviewCommands(unittest.TestCase):
         status, review = self.gate()
         self.assertEqual((status, review["ok"]), (0, True), review["why"])
 
+    def test_build_log_conflict_from_main_keeps_the_review_current(self):
+        self.commit_file("docs/build-log.md", "# Build log\n\nPull request row.\n")
+        self.reviewed = self.git("rev-parse", "HEAD").stdout.strip()
+        merge = self.merge_main("docs/build-log.md", "# Build log\n\nMain row.\n", check=False)
+        self.assertEqual(merge.returncode, 1, merge.stdout + merge.stderr)
+        self.commit_file("docs/build-log.md", "# Build log\n\nMain row.\nPull request row.\n")
+        status, review = self.gate()
+        self.assertEqual((status, review["ok"]), (0, True), review["why"])
+
     def test_code_changed_after_review_requires_another_review(self):
         self.merge_main("main.py", "added_on_main = True\n")
         self.commit_file("app.py", "enabled = False\nmode = 'new'\n")
