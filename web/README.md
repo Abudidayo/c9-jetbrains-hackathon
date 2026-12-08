@@ -29,6 +29,11 @@ invented practice game, start the service with `STL_DATA_DIR="$PWD/service/sampl
 Pass `sampleDataLoaded` to `App` when invented sample data is loaded. The note is hidden by default. The shared
 Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`.
 
+Library and My team share the card in `src/games/GameCard.tsx`. Until C9-61 supplies saved work, the
+`useCoachGames` hook reports no chosen team and returns "Not started" for each game. The match API has no
+team or tournament logo fields, so cards show initials. Map pictures use the public
+[VALORANT-API map artwork](https://valorant-api.com/) with a text fallback.
+
 ## API
 
 Use `listGames`, `getGame` and `getRound` from `src/api/client.ts`. In React, call `useApi(listGames)` or

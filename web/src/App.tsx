@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Link, Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
+import { LibraryPage, MyTeamPage } from "./games/GamePages";
 import { Header } from "./Header";
 
 interface AppProps {
@@ -39,29 +40,12 @@ function Page({ title, description, children }: PageProps) {
   );
 }
 
-function LibraryPage() {
-  return (
-    <Page title="Library" description="Your library is empty.">
-      <Link to="add" className="add-game-link mt-5">
-        <span className="add-game-icon" aria-hidden="true">+</span>
-        <span className="font-display text-[22px] font-semibold tracking-[.08em] uppercase">
-          Add a game
-        </span>
-        <span className="text-[13px] text-muted">Pick a team, a map and a year</span>
-      </Link>
-    </Page>
-  );
-}
-
 export function App({ sampleDataLoaded }: AppProps) {
   return (
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} />}>
         <Route index element={<Navigate to="/my-team" replace />} />
-        <Route
-          path="my-team"
-          element={<Page title="My team" description="Your team's games will appear here." />}
-        />
+        <Route path="my-team" element={<MyTeamPage />} />
         <Route path="library">
           <Route index element={<LibraryPage />} />
           <Route
