@@ -64,13 +64,52 @@ class ParseReview(unittest.TestCase):
         text = "Findings:\nNone\n\nNits:\n- None\n\nVerdict: Safe to merge"
         self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
 
-    def test_bold_headings_and_last_verdict_win(self):
-        text = "**Findings:**\nNone\n\n**Nits:**\nNone\n\n**Verdict:** Do not merge\n...\nVerdict: Safe to merge"
-        self.assertEqual(jr.parse_review(text)["verdict"], "Safe to merge")
+    def test_bold_headings(self):
+        text = "**Findings:**\nNone\n\n**Nits:**\nNone\n\n**Verdict:** Safe to merge"
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
+
+    def test_conflicting_verdicts_are_unclear(self):
+        text = "Verdict: Do not merge\n...\nVerdict: Safe to merge"
+        self.assertEqual(jr.parse_review(text)["verdict"], "Unclear")
+        text = (
+            "Nits:\n- brief.md:1 - Replace Verdict: Safe to merge. It is misleading.\n\n"
+            "Verdict: Safe to merge after fixes"
+        )
+        self.assertEqual(jr.parse_review(text)["verdict"], "Unclear")
 
     def test_verdict_must_end_the_line(self):
         self.assertEqual(jr.parse_review("Verdict: Safe to merge after fixes")["verdict"], "Unclear")
         self.assertEqual(jr.parse_review("Verdict: **Safe to merge**.")["verdict"], "Safe to merge")
+
+    def test_one_line_summary(self):
+        text = (
+            "Findings: None. Nits: None. Verdict: Safe to merge.\n\n### Changes\n- Reviewed the pull request diff.\n"
+            "- Found no issues requiring fixes.\n\n### Verification\n- Read-only review."
+        )
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
+        self.assertEqual(jr.parse_review("Nits: None. Verdict: Safe to merge after fixes.")["verdict"], "Unclear")
+
+    def test_bold_verdict_with_full_stop(self):
+        self.assertEqual(jr.parse_review("**Verdict: Safe to merge.**")["verdict"], "Safe to merge")
+        self.assertEqual(jr.parse_review("Verdict: Safe to merge. Nothing else to add.")["verdict"], "Safe to merge")
+
+    def test_nits_are_only_what_follows_the_heading(self):
+        text = "Nits:\n- brief.md:1 - Quote the verdict once.\n- app.py:2 - Shorten.\n\nVerdict: Safe to merge"
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 2})
+        text = "Findings: None. Nits: None. Verdict: Safe to merge.\n- Reviewed the diff.\n- Found nothing."
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
+
+    def test_round_four_edge_cases(self):
+        cases = (
+            ("Verdict: Safe to merge. Verdict: Safe to merge after fixes.", "Unclear", 0),
+            ("Nits:\n- guide.md:1 - Explain Verdict: in the guide.\n\nVerdict: Safe to merge", "Safe to merge", 1),
+            ("**Verdict: Safe to merge.** No other issues.", "Safe to merge", 0),
+            ("Nits:\n- None. Verdict: Safe to merge.\n- Reviewed the diff.", "Safe to merge", 0),
+            ("Verdict: Safe to merge | Merge after fixes | Do not merge", "Unclear", 0),
+        )
+        for text, verdict, nits in cases:
+            with self.subTest(text=text):
+                self.assertEqual(jr.parse_review(text), {"verdict": verdict, "findings": 0, "nits": nits})
 
     def test_unknown_shape_is_unclear_not_safe(self):
         self.assertEqual(jr.parse_review("I could not finish.")["verdict"], "Unclear")
@@ -309,6 +348,15 @@ class ReviewCommands(unittest.TestCase):
     def test_merging_main_and_editing_the_build_log_keeps_the_review_current(self):
         self.merge_main("main.py", "added_on_main = True\n")
         self.commit_file("docs/build-log.md", "# Build log\n\nReview recorded.\n")
+        status, review = self.gate()
+        self.assertEqual((status, review["ok"]), (0, True), review["why"])
+
+    def test_build_log_conflict_from_main_keeps_the_review_current(self):
+        self.commit_file("docs/build-log.md", "# Build log\n\nPull request row.\n")
+        self.reviewed = self.git("rev-parse", "HEAD").stdout.strip()
+        merge = self.merge_main("docs/build-log.md", "# Build log\n\nMain row.\n", check=False)
+        self.assertEqual(merge.returncode, 1, merge.stdout + merge.stderr)
+        self.commit_file("docs/build-log.md", "# Build log\n\nMain row.\nPull request row.\n")
         status, review = self.gate()
         self.assertEqual((status, review["ok"]), (0, True), review["why"])
 

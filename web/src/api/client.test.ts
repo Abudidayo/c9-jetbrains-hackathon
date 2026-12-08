@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
 import { ApiError, getGame, getMyTeam, getRound, listGames, saveMyTeam } from "./client";
-import { inventedGame } from "./fixtures";
+import { inventedGame, inventedGameList } from "./fixtures";
 import type { components } from "./schema";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -13,9 +13,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 it("loads the game list through the relative API prefix", async () => {
-  fetchMock.mockResolvedValue(Response.json([inventedGame]));
+  fetchMock.mockResolvedValue(Response.json(inventedGameList));
 
-  await expect(listGames()).resolves.toEqual([inventedGame]);
+  await expect(listGames()).resolves.toEqual(inventedGameList);
   expect(fetchMock).toHaveBeenCalledWith("/api/games", { signal: undefined });
 });
 

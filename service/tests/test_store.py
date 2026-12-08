@@ -72,7 +72,7 @@ def test_remove_only_this_games_work_and_allow_retry(tmp_path):
         assert api.get(f"{other}/{name}").status_code == 200
     assert api.get(TEAM).json() == {"team_id": "practice-blue"}
     assert api.get(STATUS).json() == {GAME_ID: "Not started"}
-    assert api.get("/games").json()[0]["id"] == GAME_ID
+    assert api.get("/games").json()["games"][0]["id"] == GAME_ID
 
 
 @pytest.mark.parametrize(

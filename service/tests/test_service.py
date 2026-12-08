@@ -24,7 +24,8 @@ def client(tmp_path):
 def test_game_list_uses_invented_sample_without_data(client):
     response = client.get("/games")
     assert response.status_code == 200
-    (game,) = response.json()
+    assert response.json()["unreadable"] == []
+    (game,) = response.json()["games"]
     assert game["source"] == "invented"
     assert game["id"] == "practice.1.ascent"
     assert [game[k] for k in ("map", "event", "stage")] == ["Ascent", "Invented practice game", "Two-round drill"]
@@ -35,7 +36,7 @@ def test_game_list_uses_invented_sample_without_data(client):
 
 def test_game_rounds_link_results_sides_and_economy(client):
     detail = client.get(GAME).json()
-    assert detail["game"] == client.get("/games").json()[0]
+    assert detail["game"] == client.get("/games").json()["games"][0]
     first, second = detail["rounds"]
     assert [(r["number"], r["winner_team_id"], r["end_reason"]) for r in (first, second)] == [
         (1, "blue", "explosion"),
@@ -134,7 +135,7 @@ def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starte
         writer.writerow(dict(game, session=2))
         writer.writerow(dict(game, session=3, session_valid="false"))
     client = TestClient(create_app(root), base_url=HOST)
-    assert len(client.get("/games").json()) == 2
+    assert len(client.get("/games").json()["games"]) == 2
     assert client.get(ROUND + "1").json()["events"][0]["kind"] == "cast"
     replayed = client.get("/games/practice.2.ascent/rounds/1").json()
     assert [e["kind"] for e in replayed["events"]] == ["spike", "spike"]
