@@ -226,6 +226,20 @@ it("shows missing information as missing", async () => {
   expect(content.getByText("Rounds won in this game: unknown to unknown")).toBeInTheDocument();
 });
 
+it.each([
+  ["Upper Bracket Quarter-finals", "Quarterfinals"],
+  ["Lower Bracket Semi-finals", "Semifinals"],
+])("shows the short label and exposes the full stage for %s", async (recorded, short) => {
+  respondWithGames([{ ...inventedGame, stage: recorded }]);
+  openApp("/library", true);
+
+  const card = await screen.findByRole("link", { name: /Long Practice Team/ });
+  const stage = within(card).getByRole("group", { name: `Stage: ${recorded}` });
+  expect(stage).toHaveAttribute("title", recorded);
+  expect(within(stage).getByText(short)).toBeVisible();
+  expect(card).toHaveAccessibleName(new RegExp(`Stage: ${recorded}`));
+});
+
 it("preserves a recorded stage outside the usual labels", async () => {
   respondWithGames([{ ...inventedGame, stage: "Final" }]);
   openApp("/library", true);

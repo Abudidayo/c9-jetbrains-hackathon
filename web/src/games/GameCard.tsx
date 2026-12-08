@@ -19,8 +19,8 @@ const formatDate = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-function stageLabel(stage: string | null) {
-  const name = stage?.trim();
+// C9-37 shows the stage word on the card, with the full recorded name in the tooltip.
+function stageLabel(name: string | null) {
   if (!name) return "Stage unavailable";
   const label = name.toLowerCase().replace(/[-\s]+/g, " ");
   if (/\bgrand finals?\b/.test(label)) return "Grand Finals";
@@ -62,7 +62,8 @@ export function GameCard({ game, status, coachTeamId }: GameCardProps) {
   const secondScore = second?.rounds_won ?? null;
   const hasScore = firstScore !== null && secondScore !== null;
   const date = game.started_at ? new Date(game.started_at) : null;
-  const stage = stageLabel(game.stage);
+  const recordedStage = game.stage?.trim() || null;
+  const stage = stageLabel(recordedStage);
   const picture = mapImageUrl(game.map, "card");
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
   const cardTeamId = game.teams.some((team) => team.id === coachTeamId) ? coachTeamId : null;
@@ -79,7 +80,14 @@ export function GameCard({ game, status, coachTeamId }: GameCardProps) {
           <span className="game-stage" title={game.event || "Tournament unavailable"}>
             <span className="sr-only">{game.event || "Tournament unavailable"}</span>
             <Monogram name={game.event} />
-            <span className="game-stage-name" title={stage}>{stage}</span>
+            <span
+              className="game-stage-name"
+              role="group"
+              title={recordedStage ?? stage}
+              aria-label={recordedStage ? `Stage: ${recordedStage}` : stage}
+            >
+              <span aria-hidden="true">{stage}</span>
+            </span>
           </span>
         </span>
         <span className="game-chip game-evaluation" data-status={status ?? undefined}>
