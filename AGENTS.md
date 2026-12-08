@@ -33,6 +33,11 @@ The clickable prototype is the source of truth for look and behaviour. The link 
   `docs/API_CONTRACT.md`.
 - No jargon in the product UI. Use the words a coach uses.
 
+## Agent roles
+
+- Junie is the reviewer for every pull request (`.junie/guidelines.md`). Other agents build.
+- After each real agent task, add one line to `docs/build-log.md`. It is our evidence of JetBrains use.
+
 ## Conventions
 
 - The stack is not chosen yet (DECISIONS D-024). Tooling conventions are added here once it is.
