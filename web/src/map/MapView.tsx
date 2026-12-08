@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { calloutDisplayName } from "./callouts";
+import { areaLabels, playerMarkers } from "./layout";
+import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
 import { getAgentByName, getMapByName } from "./catalog";
 import { indexRound } from "./frame";
 import type { Timeline } from "./frame";
@@ -35,13 +36,13 @@ function agentName(player: Player) {
   return getAgentByName(player.agent)?.name ?? (player.agent?.trim() || "Agent unavailable");
 }
 
-function Portrait({ player, coach, carrier, x, y, onHover, onFocus }: {
+function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFocus }: {
   player: Player; coach: boolean; carrier: boolean; x: number; y: number;
+  broken: boolean; onError: (url: string) => void;
   onHover: (id: string | null) => void; onFocus: (id: string | null) => void;
 }) {
   const agent = getAgentByName(player.agent);
-  const [broken, setBroken] = useState<string>();
-  const url = agent?.iconUrl;
+  const url = agentPortraitUrl(player.agent);
   const label = [playerName(player), agentName(player), "Weapon unavailable",
     player.alive === false && "Dead", player.alive === null && "Alive status unavailable",
     carrier && "Carrying the spike"].filter(Boolean).join(", ");
@@ -51,9 +52,10 @@ function Portrait({ player, coach, carrier, x, y, onHover, onFocus }: {
         <button type="button" className="map-player" aria-label={label}
           data-team={coach ? "coach" : "opponent"} data-dead={player.alive === false}
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}
+          onPointerMove={() => onHover(player.player_id)}
           onFocus={() => onFocus(player.player_id)} onBlur={() => onFocus(null)}>
-          {url && url !== broken
-            ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => setBroken(url)} />
+          {url && !broken
+            ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onError(url)} />
             : <span aria-hidden="true">{(agent?.name || player.agent || "?").slice(0, 2)}</span>}
           {carrier && <span className="map-carrier" aria-hidden="true"><SpikeIcon /></span>}
         </button>
@@ -73,14 +75,30 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
   underlay, children }: MapViewProps) {
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
-  const art = useMapImage(map);
+  const art = useMapImage(mapImageUrl(mapName));
+  const labels = useMemo(() => map && view ? areaLabels(map.callouts, view.project) : [], [map, view]);
   const frameAt = useMemo(() => indexRound(timeline), [timeline]);
   const { players, spike } = frameAt(at);
-  const [hover, setHover] = useState<string | null>(null);
-  const [focus, setFocus] = useState<string | null>(null);
-  const selected = players.find(player => player.player_id === (hover ?? focus) && player.position);
+  const [interaction, setInteraction] = useState<{ hover: string | null; focus: string | null; last: "hover" | "focus" }>(
+    { hover: null, focus: null, last: "hover" },
+  );
+  function interact(source: "hover" | "focus", id: string | null) {
+    setInteraction(previous => {
+      const last = id === null ? previous.last : source;
+      return previous[source] === id && previous.last === last ? previous : { ...previous, [source]: id, last };
+    });
+  }
+  const [failedPortraits, setFailedPortraits] = useState<ReadonlySet<string>>(() => new Set());
+  const selectedId = interaction[interaction.last] ?? interaction.hover ?? interaction.focus;
+  const selected = players.find(player => player.player_id === selectedId && player.position);
   if (!map || !view) return <p className="map-missing">{mapName ? `Map unavailable for ${mapName}.` : "Map name unavailable."}</p>;
 
+  const markers = showPlayers ? playerMarkers(players, view.project) : [];
+  const portraitMissing = markers.some(({ player }) => {
+    const url = agentPortraitUrl(player.agent);
+    return getAgentByName(player.agent) && (!url || failedPortraits.has(url));
+  });
+  const mapMissing = art.status === "failed" && mapImagesEnabled();
   const missing = players.filter(player => !player.position).map(playerName);
   const carrier = spike.kind === "carried"
     ? players.find(player => player.player_id === spike.playerId && player.alive !== false)
@@ -107,16 +125,22 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}
         <g className="map-areas">
-          {map.callouts.map(callout => {
-            const name = calloutDisplayName(callout);
-            return <text key={`${name}-${callout.x}-${callout.y}`} {...view.project(callout)}
-              className={callout.region === "Site" ? "map-site" : undefined}>{name}</text>;
-          })}
+          {labels.map(({ name, site, x, y }) =>
+            <text key={`${name}-${x}-${y}`} x={x} y={y} className={site ? "map-site" : undefined}>{name}</text>)}
         </g>
-        {showPlayers && players.map(player => player.position &&
-          <Portrait key={player.player_id} player={player} {...view.project(player.position)}
-            coach={player.team_id === coachTeamId} carrier={Boolean(carrier && carrier.player_id === player.player_id)}
-            onHover={setHover} onFocus={setFocus} />)}
+        <g className="map-leaders" aria-hidden="true">
+          {markers.map(({ player, anchor, x, y }) => (anchor.x !== x || anchor.y !== y) &&
+            <g key={player.player_id}>
+              <line x1={anchor.x} y1={anchor.y} x2={x} y2={y} />
+              <circle cx={anchor.x} cy={anchor.y} r="3" />
+            </g>)}
+        </g>
+        {markers.map(({ player, x, y }) =>
+          <Portrait key={player.player_id} player={player} x={x} y={y}
+            coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
+            broken={failedPortraits.has(agentPortraitUrl(player.agent) ?? "")}
+            onError={url => setFailedPortraits(previous => new Set([...previous, url]))}
+            onHover={id => interact("hover", id)} onFocus={id => interact("focus", id)} />)}
         {children?.(view)}
       </svg>
       {showPlayers && selected && <div className="map-tip" role="tooltip">
@@ -127,7 +151,9 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">
-        {art.status === "failed" && <span>Map picture unavailable</span>}
+        {mapMissing && <span>Map picture unavailable.</span>}
+        {portraitMissing && <span>Agent portraits unavailable.</span>}
+        {(mapMissing || portraitMissing) && <span>Run <code>npm run fetch:assets</code> in the web folder to install game art.</span>}
         {showPlayers && players.length === 0 && <span>{timeline.missing.players || "No player positions recorded by this time."}</span>}
         {showPlayers && missing.length > 0 && <span>Position unavailable for {missing.join(", ")}</span>}
         {showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>

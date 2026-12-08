@@ -1,15 +1,21 @@
-import type { MapInfo } from "./types";
+import { getAgentByName, getMapPictureId } from "./catalog";
 
-/**
- * Build-time switch for Riot's map art. `VITE_MAP_IMAGES=off` (also `false` or `0`) makes every map use the
- * labelled fallback and skips the map picture request. Read at call time so tests can stub it.
- */
-export function mapImagesEnabled(env: { VITE_MAP_IMAGES?: string } = import.meta.env): boolean {
-  const value = env.VITE_MAP_IMAGES?.trim().toLowerCase();
+// Vite resolves only files installed by fetch:assets, including in an offline build.
+const files = import.meta.glob<string>("./game-assets/*/*.png", {
+  eager: true, import: "default", query: "?url&no-inline",
+});
+
+export function mapImagesEnabled() {
+  const value = import.meta.env.VITE_MAP_IMAGES?.trim().toLowerCase();
   return value !== "off" && value !== "false" && value !== "0";
 }
 
-/** The minimap image URL, or `undefined` when images are switched off. */
-export function getMapImageUrl(map: MapInfo, env?: { VITE_MAP_IMAGES?: string }): string | undefined {
-  return mapImagesEnabled(env) ? map.imageUrl : undefined;
+export function mapImageUrl(name: string | null, kind: "minimap" | "card" = "minimap"): string | undefined {
+  const id = getMapPictureId(name);
+  return id && mapImagesEnabled() ? files[`./game-assets/${kind}/${id}.png`] : undefined;
+}
+
+export function agentPortraitUrl(agent: string | null): string | undefined {
+  const id = getAgentByName(agent)?.id;
+  return id ? files[`./game-assets/portrait/${id}.png`] : undefined;
 }

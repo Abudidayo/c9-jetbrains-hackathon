@@ -1,7 +1,9 @@
 // @vitest-environment node
-import { readFileSync, statSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { buildSnapshot, isUsableMap, SNAPSHOT_PATH, withoutDate } from "./fetch-map-metadata";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { buildSnapshot, installAssets, isUsableMap, SNAPSHOT_PATH, withoutDate } from "./fetch-map-metadata";
 
 const callout = (regionName: string, superRegionName: string, x: number, y: number) => ({
   regionName,
@@ -99,4 +101,31 @@ describe("committed snapshot", () => {
       expect(url).toMatch(/^"https:\/\/(media\.)?valorant-api\.com\//);
     }
   });
+});
+
+it("installs the whole public catalog, including card art for a map without a minimap", async () => {
+  const output = mkdtempSync(join(tmpdir(), "scouter-invented-art-"));
+  const card = "https://media.valorant-api.com/maps/m1/listviewicon.png";
+  const splash = "https://media.valorant-api.com/maps/m2/splash.png";
+  const maps = [
+    { ...rawMap(), listViewIcon: card },
+    { ...rawMap(), uuid: "m2", displayIcon: null, callouts: null, splash },
+  ];
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const download = vi.fn(async () => new Response(png));
+  vi.stubGlobal("fetch", download);
+  try {
+    await installAssets(output, maps, [rawAgent], "2030-01-01");
+    expect(download.mock.calls).toEqual([[maps[0].displayIcon], [card], [splash], [rawAgent.displayIcon]]);
+    expect(readdirSync(join(output, "card")).sort()).toEqual(["m1.png", "m2.png"]);
+    expect(readdirSync(join(output, "minimap"))).toEqual(["m1.png"]);
+    expect(readdirSync(join(output, "portrait"))).toEqual(["a1.png"]);
+    expect(JSON.parse(readFileSync(join(output, "maps.json"), "utf8"))).toEqual(maps);
+    const manifest = JSON.parse(readFileSync(join(output, "catalog.json"), "utf8"));
+    expect(manifest.mapPictures).toHaveLength(2);
+    expect(manifest.agents).toEqual([{ id: "a1", name: "KAY/O" }]);
+  } finally {
+    vi.unstubAllGlobals();
+    rmSync(output, { recursive: true, force: true });
+  }
 });

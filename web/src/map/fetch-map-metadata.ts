@@ -1,14 +1,9 @@
-// Writes src/map/data/map-metadata.json: public VALORANT map and agent metadata from valorant-api.com.
-//
-//   node src/map/fetch-map-metadata.ts     fetch both endpoints and rewrite the snapshot (only when the data changed)
-//
-// The snapshot holds metadata only: ids, names, coordinate multipliers, callouts, role and ability names, and image
-// URLs. No image is downloaded or committed. The app reads the committed file at build time and never fetches metadata
-// at runtime. The output is deterministic: sorted, rounded, and left untouched when nothing but
-// the retrieval date would change.
-//
-// Run with Node's built-in TypeScript support; nothing here needs a build step.
-import { readFileSync, writeFileSync } from "node:fs";
+// npm run fetch:assets installs public catalog metadata, minimaps, card art and portraits locally.
+// Running the script without --assets refreshes the tracked metadata-only fallback.
+// Only setup and maintenance contact VALORANT API.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Callout, MapInfo } from "./types";
 
@@ -53,6 +48,8 @@ interface RawMap {
   uuid: string;
   displayName: string;
   displayIcon: string | null;
+  listViewIcon?: string | null;
+  splash?: string | null;
   xMultiplier: number;
   yMultiplier: number;
   xScalarToAdd: number;
@@ -96,7 +93,7 @@ export function isUsableMap(map: RawMap): boolean {
   );
 }
 
-export function toMapInfo(map: RawMap): MapInfo {
+export function toMapInfo(map: RawMap): MapInfo & { imageUrl: string } {
   const callouts: Callout[] = (map.callouts ?? [])
     .map((c) => ({
       region: c.regionName,
@@ -172,12 +169,57 @@ function readCommitted(): MapMetadataSnapshot | null {
   }
 }
 
+// Setup uses only the two complete public responses. It takes no game, map or roster input.
+export async function installAssets(directory: string, rawMaps: RawMap[], rawAgents: RawAgent[], date: string) {
+  const assets = [
+    ...rawMaps.flatMap(map => [
+      { folder: "minimap", id: map.uuid, url: map.displayIcon },
+      { folder: "card", id: map.uuid, url: map.listViewIcon || map.splash },
+    ]),
+    ...rawAgents.map(agent => ({ folder: "portrait", id: agent.uuid, url: agent.displayIcon || agent.displayIconSmall })),
+  ];
+  const run = randomUUID();
+  for (const { folder, id, url } of assets) {
+    if (!url) continue;
+    if (!/^[a-zA-Z0-9-]+$/.test(id) || new URL(url).origin !== "https://media.valorant-api.com") {
+      throw new Error("Invalid public game asset in catalog.");
+    }
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url} answered ${response.status}. Run npm run fetch:assets to retry.`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (!bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
+      throw new Error(`Expected a PNG at ${url}.`);
+    }
+    const file = join(directory, folder, id + ".png");
+    mkdirSync(join(directory, folder), { recursive: true });
+    writeFileSync(file + "." + run, bytes);
+    renameSync(file + "." + run, file);
+  }
+  const catalog = buildSnapshot(rawMaps, rawAgents, date);
+  const file = join(directory, "catalog.json");
+  mkdirSync(directory, { recursive: true });
+  // Keep the raw map metadata for every mode, including maps without playable geometry.
+  writeFileSync(join(directory, "maps." + run), JSON.stringify(rawMaps));
+  renameSync(join(directory, "maps." + run), join(directory, "maps.json"));
+  writeFileSync(file + "." + run, JSON.stringify({
+    maps: catalog.maps,
+    agents: catalog.agents.map(({ id, name }) => ({ id, name })),
+    mapPictures: rawMaps.map(map => ({ id: map.uuid, name: map.displayName })),
+  }));
+  renameSync(file + "." + run, file);
+  console.log(`Installed public art for ${rawMaps.length} maps and ${rawAgents.length} agents.`);
+}
+
 async function main() {
   const [rawMaps, rawAgents] = await Promise.all([
     fetchData<RawMap[]>(MAPS_URL),
     fetchData<RawAgent[]>(AGENTS_URL),
   ]);
   const today = new Date().toISOString().slice(0, 10);
+  if (process.argv.includes("--assets")) {
+    await installAssets(fileURLToPath(new URL("./game-assets/", import.meta.url)), rawMaps, rawAgents, today);
+    return;
+  }
   const fresh = buildSnapshot(rawMaps, rawAgents, today);
   const committed = readCommitted();
   if (committed && withoutDate(committed) === withoutDate(fresh)) {

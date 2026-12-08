@@ -56,3 +56,9 @@ sit on the big issue they affect and are recorded here once settled.
 
 Decided by Abudi on 2026-12-08 (C9-60). The coach's team is always Cloud9 blue and the opponent is always one other
 colour, fixed for the whole game. Colours do not swap by side at half-time.
+
+## D-028 Game art is installed in full during setup - Accepted
+
+Setup downloads the complete public VALORANT map and agent catalog into a git-ignored folder on the machine.
+A request for a particular map or portrait during review would reveal information about the coach's games.
+Every screen loads game art locally. Missing art uses a placeholder with the install command.

@@ -21,8 +21,6 @@ export interface Callout {
 export interface MapInfo {
   id: string;
   name: string;
-  /** The minimap image (square) on valorant-api.com's media host. Never downloaded into the repo. */
-  imageUrl: string;
   xMultiplier: number;
   yMultiplier: number;
   xScalarToAdd: number;

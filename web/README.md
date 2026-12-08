@@ -4,6 +4,7 @@ Use Node.js 24 LTS and npm. From the repository root, install dependencies once 
 
 ```sh
 npm --prefix web ci
+npm --prefix web run fetch:assets
 npm --prefix web run dev
 ```
 
@@ -76,8 +77,15 @@ const castMark: MapLayer = ({ project }) => {
 Run the dev server and open `/src/map/demo.html` for the invented practice round. Scrub, hover or focus
 a player to inspect their recorded state. The production entry does not import the demo.
 
-Map transforms, named areas and agent portraits come from the archived public VALORANT API snapshot.
-Refresh it from `web/` with `node src/map/fetch-map-metadata.ts`. Map pictures and portraits are
-requested from the public URLs in that snapshot. Use `VITE_MAP_IMAGES=off` for a map with area labels only
-behind the markers. The timeline supplies no held weapon, initial spike carrier or spike coordinates.
-Recorded spike actions identify a carrier when possible. A yellow status shows a confirmed plant.
+Run `npm run fetch:assets` from `web/` once before starting Vite or building the app. It downloads every
+available public minimap, map card picture and playable agent portrait, plus the full map metadata, into
+the git-ignored `src/map/game-assets/` folder. The command takes no game input. Rerun it to refresh or
+repair the catalog and rebuild the production app after updating art. Without the folder the app uses its
+bundled area names, player initials and an install hint.
+
+All screens can import `mapImageUrl(name)` for a minimap, `mapImageUrl(name, "card")` for card art and
+`agentPortraitUrl(agent)` for a portrait from `src/map`. These return local asset URLs or `undefined`.
+Use `VITE_MAP_IMAGES=off` to hide map pictures.
+
+The timeline supplies no held weapon, initial spike carrier or spike coordinates. Recorded spike actions
+identify a carrier when possible. A yellow status shows a confirmed plant.

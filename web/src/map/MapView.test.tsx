@@ -1,10 +1,17 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { MapView } from "./MapView";
 import type { MapLayer, MapViewProps } from "./MapView";
+import { agentPortraitUrl, mapImageUrl } from "./mapImages";
+import snapshot from "./data/map-metadata.json";
 import { indexRound } from "./frame";
+
+vi.mock(import("./mapImages"), async importActual => {
+  const actual = await importActual();
+  return { ...actual, agentPortraitUrl: vi.fn(actual.agentPortraitUrl), mapImageUrl: vi.fn(actual.mapImageUrl) };
+});
 
 // Invented round. The world point has a hand-computed answer on Ascent in the archive.
 const point = { x: 5000, y: -4000 };
@@ -19,7 +26,7 @@ const props: MapViewProps = {
     game_id: "invented-test", round_number: 1, missing: {},
     players: [
       player,
-      { ...player, player_id: "moth", team_id: "red", name: "Moth", agent: "Sage" },
+      { ...player, player_id: "moth", team_id: "red", name: "Moth", agent: "Sage", position: { x: 0, y: -2000 } },
       { ...player, at: plant, alive: false, position: { x: 4100, y: -3000 } },
     ],
     events: [
@@ -30,7 +37,7 @@ const props: MapViewProps = {
   },
 };
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it("puts each face and both layer slots on the same rotated map", () => {
   const dot: MapLayer = ({ project }) => {
@@ -79,9 +86,10 @@ it("shows recorded states when scrubbing forward and back, including the precise
 
 it("shows the name, agent and missing weapon by pointer and keyboard, with a portrait fallback", async () => {
   const user = userEvent.setup();
+  vi.mocked(agentPortraitUrl).mockReturnValue("/game-assets/invented-agent.png");
   render(<MapView {...props} />);
   const marker = screen.getByRole("button", { name: /^Wren/ });
-  expect(marker.querySelector("img")).toHaveAttribute("src", expect.stringContaining("media.valorant-api.com"));
+  expect(marker.querySelector("img")).toHaveAttribute("src", "/game-assets/invented-agent.png");
   fireEvent.error(marker.querySelector("img")!);
   expect(marker.querySelector("img")).toBeNull();
   await user.hover(marker);
@@ -115,4 +123,70 @@ it("clears the carrier at a recorded death, and ignores an incomplete defuse", (
   ] });
   expect(frame(first).spike).toEqual({ kind: "carried", playerId: "wren" });
   expect(frame(after).spike).toEqual({ kind: "dropped" });
+});
+
+it("fans coincident players out into separate pointer targets connected to the recorded spot", async () => {
+  const user = userEvent.setup();
+  const names = ["Alto", "Briar", "Crane", "Dove", "Elk", "Fox", "Finch", "Gull", "Hare", "Ibis"];
+  const players = names.map(name => ({ ...player, player_id: name, name }));
+  const { container } = render(<MapView {...props} timeline={{ ...props.timeline, players }} />);
+  const anchors = container.querySelectorAll(".map-leaders line");
+  expect(anchors).toHaveLength(names.length);
+  const centres = [];
+  for (const [index, name] of names.entries()) {
+    const line = anchors[index];
+    expect(Number(line.getAttribute("x1"))).toBeCloseTo(795.400192, 5);
+    expect(Number(line.getAttribute("y1"))).toBeCloseTo(546.70848, 5);
+    const x = Number(line.getAttribute("x2"));
+    const y = Number(line.getAttribute("y2"));
+    for (const centre of centres) expect(Math.hypot(x - centre.x, y - centre.y)).toBeGreaterThan(48);
+    centres.push({ x, y });
+    const button = screen.getByRole("button", { name: new RegExp(`^${name}`) });
+    expect(button.closest("g")).toHaveAttribute("transform", `translate(${x} ${y})`);
+    await user.hover(button);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(name);
+  }
+});
+
+it("lets the most recent pointer or keyboard interaction choose the tooltip", async () => {
+  const user = userEvent.setup();
+  render(<MapView {...props} />);
+  const moth = screen.getByRole("button", { name: /^Moth/ });
+  await user.hover(moth);
+  await user.tab();
+  expect(screen.getByRole("button", { name: /^Wren/ })).toHaveFocus();
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Wren");
+  fireEvent.pointerMove(moth);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Moth");
+  await user.unhover(moth);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Wren");
+});
+
+it("keeps every named area at a distinct label position on both sides of every map", () => {
+  const { container, rerender } = render(<MapView {...props} />);
+  for (const map of snapshot.maps) {
+    for (const side of ["attacker", "defender"] as const) {
+      rerender(<MapView {...props} mapName={map.name} side={side} />);
+      const labels = [...container.querySelectorAll(".map-areas text")];
+      expect(labels.length, map.name).toBe(map.callouts.length);
+      const points = labels.map(label => [label.getAttribute("x"), label.getAttribute("y")].join(","));
+      expect(new Set(points).size, map.name).toBe(points.length);
+      if (map.name === "Pearl") {
+        const club = screen.getByText("B Club");
+        const shops = screen.getByText("Mid Shops");
+        expect(Math.abs(Number(club.getAttribute("y")) - Number(shops.getAttribute("y")))).toBeGreaterThan(20);
+      }
+    }
+  }
+});
+
+it("shows the setup hint and player placeholders when local art is missing", () => {
+  vi.mocked(agentPortraitUrl).mockReturnValue(undefined);
+  vi.mocked(mapImageUrl).mockReturnValue(undefined);
+  const { container } = render(<MapView {...props} />);
+  expect(screen.getByText("Map picture unavailable.")).toBeVisible();
+  expect(screen.getByText("Agent portraits unavailable.")).toBeVisible();
+  expect(screen.getByText("npm run fetch:assets")).toBeVisible();
+  expect(container.querySelector("img, image")).toBeNull();
+  expect(screen.getByRole("button", { name: /^Wren/ })).toHaveTextContent("KA");
 });

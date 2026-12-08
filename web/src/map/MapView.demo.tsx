@@ -13,7 +13,7 @@ const timeline: Timeline = {
   game_id: "invented-map-demo", round_number: 1, missing: {},
   players: [
     player("Ember", "Omen", "sky", 4900, -4600),
-    player("Wren", "Jett", "sky", 2100, -3100),
+    player("Wren", "Jett", "sky", 4900, -4600),
     player("Moth", "KAY/O", "sky", -500, -4200),
     player("Pine", "Sage", "sky", -2700, -6100),
     player("Sol", "Sova", "sky", 3500, -2000),
