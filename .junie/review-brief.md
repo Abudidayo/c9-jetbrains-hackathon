@@ -44,3 +44,6 @@ Nits:
 Verdict: Safe to merge | Merge after fixes | Do not merge
 ("Merge after fixes" only when there is a P1 or P2 finding. "Do not merge" only for GRID data or a broken hard rule.
 Nits never change the verdict.)
+
+Write `[P1]` or `[P2]` only at the start of a finding that is still open. Refer to earlier findings by round and number
+without the tag, for example "Round 1 finding 2 is fixed". Any tag in your reply counts as an open finding.
