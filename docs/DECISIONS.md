@@ -29,10 +29,16 @@ Utility by ability, Stats with Duels and Economy, Heatmap, Evaluations) and litt
 the source of truth for look and behaviour. Out: combos, lineups, first kills. Abudi agreed the design on 2026-12-07;
 Proposed until Jessica has agreed.
 
-## D-024 Stack - Proposed
+## D-024 Stack - Accepted
 
-React + TypeScript + Vite + Tailwind for the web app; Python (uv, ruff, pytest) with a small local server bound to
-`127.0.0.1` for the backend. To be confirmed or changed on the Foundation issue before any app code is written.
+Decided by Abudi as Foundation owner on 2026-12-08 (C9-60). The app is a quick prototype for the hackathon, not a
+product built to scale, so the stack favours speed.
+
+- **Web app:** React + TypeScript + Vite + Tailwind. It only shows data; it does no counting of its own.
+- **Data service:** Python (uv, ruff, pytest) with FastAPI, bound to `127.0.0.1`. It reads the match data and does all
+  the number crunching (rounds, economy, duels, utility, heatmaps). Python is a must here.
+- **One source of truth for data shapes:** the Python service defines them; the TypeScript types are generated from
+  its OpenAPI schema, never written by hand, so the two sides cannot drift. `docs/API_CONTRACT.md` describes them.
 
 ## D-025 Earlier research code removed - Accepted
 
@@ -45,3 +51,8 @@ issue. The old code remains in the git history if a piece of it is ever needed.
 Linear, project "Team Scouter - web app". One big issue per feature with its sub-issues nested under it. Foundation is
 done first by one person and unlocks the rest. Whoever takes a big issue owns all of its sub-issues. Open decisions
 sit on the big issue they affect and are recorded here once settled.
+
+## D-027 Team colours - Accepted
+
+Decided by Abudi on 2026-12-08 (C9-60). The coach's team is always Cloud9 blue and the opponent is always one other
+colour, fixed for the whole game. Colours do not swap by side at half-time.

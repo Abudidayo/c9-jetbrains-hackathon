@@ -1,6 +1,6 @@
 # Architecture
 
-Status 2026-12-07: design agreed, nothing built. The stack is not chosen yet (DECISIONS D-024). This page names the
+Status 2026-12-08: design agreed, nothing built. Stack: React + TypeScript web app, Python data service (DECISIONS D-024). This page names the
 parts and how they depend on each other; it gets filled in as the Foundation issue is built.
 
 ```text
