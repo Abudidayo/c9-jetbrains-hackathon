@@ -58,3 +58,6 @@ test-results/
 
 # --- OS ---
 .DS_Store
+
+# Complete public game art downloaded once during web setup.
+/web/src/map/game-assets/

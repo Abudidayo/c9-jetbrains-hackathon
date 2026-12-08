@@ -26,12 +26,24 @@ class Team(Observation):
 class Game(Observation):
     id: str
     source: Literal["invented", "local"]
+    added: bool = False
     map: str | None
     started_at: datetime | None
     event: str | None
     stage: str | None
     teams: list[Team]
     score_scope: Literal["all rounds in this game"] = "all rounds in this game"
+
+
+class UnreadableGame(Observation):
+    added: bool = False
+    id: str | None = Field(description="The game index did not provide a usable ID.")
+    reason: str
+
+
+class GameList(BaseModel):
+    games: list[Game]
+    unreadable: list[UnreadableGame]
 
 
 class RoundTeam(Observation):

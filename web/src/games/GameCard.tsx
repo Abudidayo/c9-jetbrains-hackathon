@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
+import { mapImageUrl } from "../map";
 import "./games.css";
 
 interface GameCardProps {
@@ -35,6 +37,14 @@ function Monogram({ name }: { name: string | null | undefined }) {
   return <span className="game-monogram" aria-hidden="true">{initials || "?"}</span>;
 }
 
+function CardPicture({ src }: { src: string | undefined }) {
+  const [failed, setFailed] = useState(false);
+
+  return src && !failed
+    ? <img className="game-art-image" src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+    : <span className="game-art-empty">No map picture</span>;
+}
+
 function TeamLabel({ team, coachTeamId }: { team?: Team; coachTeamId: string | null }) {
   const name = team?.name || "Unknown team";
   const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
@@ -53,13 +63,14 @@ export function GameCard({ game, status, coachTeamId }: GameCardProps) {
   const hasScore = firstScore !== null && secondScore !== null;
   const date = game.started_at ? new Date(game.started_at) : null;
   const stage = stageLabel(game.stage);
+  const picture = mapImageUrl(game.map, "card");
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
   const cardTeamId = game.teams.some((team) => team.id === coachTeamId) ? coachTeamId : null;
 
   return (
     <Link className="game-card" to={`/library/games/${encodeURIComponent(game.id)}`}>
       <span className="game-art">
-        <span className="game-art-empty">No map picture</span>
+        <CardPicture key={picture} src={picture} />
         <span className="game-map-name">{game.map || "Unknown map"}</span>
         <span className="game-meta">
           {date && Number.isFinite(date.getTime()) ? (

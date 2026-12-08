@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
 import { LibraryPage, MyTeamPage } from "./games/GamePages";
 import { Header } from "./Header";
+import { GameReview } from "./review/GameReview";
 
 interface AppProps {
   sampleDataLoaded?: boolean;
@@ -52,12 +53,7 @@ export function App({ sampleDataLoaded = false }: AppProps) {
             path="add"
             element={<Page title="Add a game" description="Game selection is coming soon." />}
           />
-          <Route
-            path="games/:gameId"
-            element={
-              <Page title="Game review" description="Open a game from the library to review it here." />
-            }
-          />
+          <Route path="games/:gameId" element={<GameReview />} />
         </Route>
         <Route
           path="*"

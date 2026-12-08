@@ -16,47 +16,62 @@ function GameList({ library, coachTeamId, sampleDataLoaded }: GameListProps) {
   const { data, loading: loadingGames, error } = useApi(listGames);
   const evaluations = useApi(listEvaluationStatuses);
   const source = sampleDataLoaded ? "invented" : "local";
-  const games = data?.filter((game) => (
+  const games = data?.games.filter((game) => (
     game.source === source && (library || game.teams.some((team) => team.id === coachTeamId))
   ));
+  const unreadable = library ? (data?.unreadable ?? []) : [];
   const loading = loadingGames || (Boolean(games?.length) && evaluations.loading);
 
   return (
-    <ul className="game-grid" aria-label="Games" role="list">
-      {library && (
-        <li>
-          <Link to="add" className="add-game-link">
-            <span className="add-game-icon" aria-hidden="true">+</span>
-            <span className="font-display text-[22px] font-semibold tracking-[.08em] uppercase">
-              Add a game
-            </span>
-            <span className="text-[13px] text-muted">Pick a team, a map and a year</span>
-          </Link>
-        </li>
+    <>
+      {unreadable.length > 0 && (
+        <details className="mt-3 text-muted">
+          <summary className="w-fit cursor-pointer">
+            {unreadable.length} {unreadable.length === 1 ? "game" : "games"} couldn't be read
+          </summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+            {unreadable.map(({ id, reason }, index) => (
+              <li key={index}>{id && `Game ${id} - `}{reason}</li>
+            ))}
+          </ul>
+        </details>
       )}
-      {loading && (
-        <>
-          <li className="game-skeleton"><span className="sr-only" role="status">Loading games</span></li>
-          <li className="game-skeleton" aria-hidden="true" />
-          <li className="game-skeleton" aria-hidden="true" />
-        </>
-      )}
-      {error && <li className="game-list-message" role="alert">{error.message}</li>}
-      {games?.length === 0 && (
-        <li className="game-list-message" role="status">
-          {library ? "Your library is empty." : "No games for your team yet."}
-        </li>
-      )}
-      {!loading && games?.map((game) => (
-        <li key={game.id}>
-          <GameCard
-            game={game}
-            status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
-            coachTeamId={coachTeamId}
-          />
-        </li>
-      ))}
-    </ul>
+      <ul className="game-grid" aria-label="Games" role="list">
+        {library && (
+          <li>
+            <Link to="add" className="add-game-link">
+              <span className="add-game-icon" aria-hidden="true">+</span>
+              <span className="font-display text-[22px] font-semibold tracking-[.08em] uppercase">
+                Add a game
+              </span>
+              <span className="text-[13px] text-muted">Pick a team, a map and a year</span>
+            </Link>
+          </li>
+        )}
+        {loading && (
+          <>
+            <li className="game-skeleton"><span className="sr-only" role="status">Loading games</span></li>
+            <li className="game-skeleton" aria-hidden="true" />
+            <li className="game-skeleton" aria-hidden="true" />
+          </>
+        )}
+        {error && <li className="game-list-message" role="alert">{error.message}</li>}
+        {games?.length === 0 && unreadable.length === 0 && (
+          <li className="game-list-message" role="status">
+            {library ? "Your library is empty." : "No games for your team yet."}
+          </li>
+        )}
+        {!loading && games?.map((game) => (
+          <li key={game.id}>
+            <GameCard
+              game={game}
+              status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
+              coachTeamId={coachTeamId}
+            />
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

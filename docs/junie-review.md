@@ -8,8 +8,8 @@ pull request with several pushes costs one review. It runs on GitHub Actions, so
 1. When a pull request is ready, comment exactly `/junie review` on it.
 2. Within a minute an 👀 reaction shows the request was picked up. A few minutes later Junie's verdict appears as a
    comment: "Safe to merge", "Merge after fixes" or "Do not merge", with numbered findings and the cost.
-3. After fixing, push and comment `/junie review` again. A re-review looks only at what changed since the last review
-   and checks the earlier findings first.
+3. After fixing, push and comment `/junie review` again. A re-review looks at the pull request's whole diff against
+   `main` and checks the earlier findings first. Merging `main` into the branch doesn't add `main`'s changes to it.
 4. Each pull request gets 2 rounds. After that, move what is left to a Linear follow-up, or comment
    `/junie review force` for one more round.
 
@@ -99,8 +99,11 @@ Once Junie's latest verdict is "Safe to merge":
 
 It is ready only when all three hold on the current head:
 
-1. Junie's latest verdict is "Safe to merge" and it reviewed this head. A later commit that changes only
-   `docs/build-log.md` still counts. Pull requests that change only `.md` or `.txt` files skip this check.
+1. Junie's latest verdict is "Safe to merge" and the pull request still makes the changes Junie reviewed.
+   Merging `main` into the branch and updating `docs/build-log.md` are fine. The gate compares the current branch
+   with the result of applying the reviewed changes to the version of `main` the branch includes. If Git can't
+   apply those changes cleanly, ask for another review. Pull requests that change only `.md` or `.txt` files skip
+   this check.
 2. Every GitHub check passed or was skipped, and at least one passed. Pending checks are not green; run the gate again
    when they finish.
 3. The data guard passes on the head. The gate runs its own copy of `scripts/check_no_restricted_data.py`, not the pull

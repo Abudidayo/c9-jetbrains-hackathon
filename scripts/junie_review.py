@@ -43,15 +43,16 @@ GUIDELINES = ROOT / ".junie" / "guidelines.md"
 BUILD_LOG = ROOT / "docs" / "build-log.md"
 DATA_REPO_NAME = "stl-hackathon-2026-grid-starter"
 
-MARKER_RE = re.compile(r"<!-- junie-review (\{.*?\}) -->", re.S)
-VERDICTS = ("Safe to merge", "Merge after fixes", "Do not merge")
+MARKER_RE = re.compile(r"<!-- junie-review (\{.*?\}) -->", re.DOTALL)
+PRIORITY_MARKER_RE = re.compile(r"\[P[12]\]")
 EXCLUDED_GLOBS = ("**/package-lock.json", "**/*.lock", "service/openapi.json")
 QUOTA_UNITS_PER_CREDIT = 100_000
 # Loads the guard from a trusted path and points it at another checkout: argv[1] is the guard, argv[2] the checkout.
 TRUSTED_GUARD = (
     "import importlib.util, sys; from pathlib import Path; "
-    "spec = importlib.util.spec_from_file_location('guard', sys.argv[1]); guard = importlib.util.module_from_spec(spec); "
-    "spec.loader.exec_module(guard); guard.REPO = Path(sys.argv[2]); sys.argv = ['guard', '--all']; sys.exit(guard.main())"
+    "spec = importlib.util.spec_from_file_location('guard', sys.argv[1]); "
+    "guard = importlib.util.module_from_spec(spec); spec.loader.exec_module(guard); "
+    "guard.REPO = Path(sys.argv[2]); sys.argv = ['guard', '--all']; sys.exit(guard.main())"
 )
 
 
@@ -69,7 +70,7 @@ def split_paths(out: str) -> list[str]:
 
 
 def guard_command(guard: Path, checkout: Path) -> list[str]:
-    """Runs a trusted guard over a checkout. -I keeps the checkout off sys.path, so a planted pathlib.py is not imported."""
+    """Runs a trusted guard with -I so Python cannot import modules planted in the checkout."""
     return [sys.executable, "-I", "-c", TRUSTED_GUARD, str(guard), str(checkout)]
 
 
@@ -99,18 +100,43 @@ def render(template: str, values: dict[str, Any]) -> str:
     return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values[m.group(1)]), template)
 
 
+VERDICTS = ("Safe to merge", "Merge after fixes", "Do not merge")
+
+
+def verdict_named(mention: str) -> str | None:
+    """The verdict a "Verdict:" mention names: None if none, "Unclear" if it starts like one but isn't exact."""
+    sentence = re.split(r"\.(?:\s|$)|\n", mention.replace("*", "").strip(), maxsplit=1)[0].strip(" \t.")
+    if not sentence.startswith(VERDICTS):
+        return None
+    return sentence if sentence in VERDICTS else "Unclear"
+
+
 def parse_review(text: str) -> dict[str, Any]:
-    """Pull the verdict and finding counts out of Junie's reply. Unknown shapes give verdict 'Unclear'."""
-    verdicts = re.findall(r"Verdict:\s*\**\s*(Safe to merge|Merge after fixes|Do not merge)[\s*.]*$", text, re.M)
-    findings_block = re.search(r"Findings:\s*(.*?)(?:\n\s*\**Nits:|\Z)", text, re.S)
-    nits_block = re.search(r"Nits:\s*(.*?)(?:\n\s*\**Verdict:|\Z)", text, re.S)
-    findings = re.findall(r"^\s*\d+\.\s", findings_block.group(1), re.M) if findings_block else []
-    nits = re.findall(r"^\s*-\s+(?!None\b)\S", nits_block.group(1), re.M) if nits_block else []
-    return {
-        "verdict": verdicts[-1] if verdicts else "Unclear",
-        "findings": len(findings),
-        "nits": len(nits),
-    }
+    """Pull the verdict and finding counts out of Junie's reply. Anything ambiguous gives verdict 'Unclear'.
+
+    Every "Verdict:" that names a verdict must name the same one, so a verdict quoted in a nit can't override or fake
+    the real one. Nits are only what follows "Nits:": the rest of that line, or else the bullets right under it, up to
+    the first one that mentions a verdict.
+    """
+    named = {v for v in map(verdict_named, re.split(r"Verdict:", text)[1:]) if v}
+    verdict = named.pop() if len(named) == 1 and named <= set(VERDICTS) else "Unclear"
+
+    nits = 0
+    block = re.search(r"Nits:[ \t*]*([^\n]*)((?:\n(?:[ \t]*[-*][ \t][^\n]*|[ \t]*))*)", text)
+    if block:
+        inline, below = block.group(1).strip(" \t*"), block.group(2)
+        if inline:
+            nits = 0 if re.match(r"None\b", inline) else 1
+        else:
+            for line in re.findall(r"^[ \t]*[-*][ \t]+(\S[^\n]*)", below, re.MULTILINE):
+                if any(map(verdict_named, line.split("Verdict:")[1:])):
+                    break
+                nits += 0 if re.match(r"None\b", line) else 1
+
+    findings = len(PRIORITY_MARKER_RE.findall(text))
+    if verdict == "Safe to merge" and findings:
+        verdict = "Unclear"
+    return {"verdict": verdict, "findings": findings, "nits": nits}
 
 
 def github_links(text: str, checkout: str, slug: str, head: str) -> str:
@@ -132,27 +158,25 @@ def github_links(text: str, checkout: str, slug: str, head: str) -> str:
             f"{m.group(1)}[{m.group(2)}:{m.group(3)}](https://github.com/{slug}/blob/{head}/{m.group(2)}#L{m.group(3)})"
         ),
         text,
-        flags=re.M,
+        flags=re.MULTILINE,
     )
 
 
 def parse_markers(comments: list[dict[str, Any]], poster: str = POSTER) -> list[dict[str, Any]]:
-    """Review records posted by `poster`, oldest first. Each carries the comment body for later rounds."""
+    """Review records posted by `poster`, oldest first, with the visible comment body for later rounds."""
     found = []
     for comment in sorted(comments, key=lambda c: c["created_at"]):
         if (comment.get("user") or {}).get("login") != poster:
             continue
-        match = MARKER_RE.search(comment.get("body") or "")
-        if match:
+        body = comment.get("body") or ""
+        markers = list(MARKER_RE.finditer(body))
+        if markers:
+            # The posting step appends its record after Junie's reply.
+            match = markers[-1]
             record = json.loads(match.group(1))
-            record["body"] = comment["body"]
+            record["body"] = (body[: match.start()] + body[match.end() :]).rstrip()
             found.append(record)
     return found
-
-
-def findings_text(body: str) -> str:
-    match = re.search(r"Findings:\s*(.*?)(?:\n\s*\**Nits:|\Z)", body, re.S)
-    return match.group(1).strip() if match else ""
 
 
 def build_log_rows(pr: int, markers: list[dict[str, Any]], existing: str, decision: str) -> list[str]:
@@ -163,10 +187,10 @@ def build_log_rows(pr: int, markers: list[dict[str, Any]], existing: str, decisi
         if asked in existing:
             continue
         later = index + 1 < len(markers)
-        changed = f"Pushed fixes; round {markers[index + 1]['round']} re-reviewed them" if later else decision
+        changed = f"Followed by review round {markers[index + 1]['round']}" if later else decision
         rows.append(
-            f"| {m['date']} | {m['who']} | Junie CLI, {m['model']} ({m['effort']}), via {m.get('via', 'a T3 automation')} "
-            f"| {asked} "
+            f"| {m['date']} | {m['who']} | Junie CLI, {m['model']} ({m['effort']}), "
+            f"via {m.get('via', 'a T3 automation')} | {asked} "
             f"| {m['findings']} findings, {m['nits']} nits, {m['verdict']}; {credits_text(m['credits'])} | {changed} |"
         )
     return rows
@@ -182,7 +206,7 @@ def insert_rows(log: str, rows: list[str]) -> str:
 
 
 def sh(*cmd: str, cwd: Path = ROOT, env: Optional[dict[str, str]] = None, check: bool = True) -> str:
-    done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if check and done.returncode != 0:
         raise SystemExit(f"{' '.join(cmd[:3])} failed: {done.stderr.strip()[-800:]}")
     return done.stdout
@@ -202,18 +226,44 @@ def pr_markers(pr: int) -> list[dict[str, Any]]:
     return parse_markers([c for page in pages for c in page])
 
 
-def changed_files(base: str, head: str) -> list[str]:
+def pull_request_base(base: str, head: str) -> str:
+    return sh("git", "merge-base", f"origin/{base}", head).strip()
+
+
+def changed_files(old: str, new: str) -> list[str]:
     """Every path the change touches. A rename counts as both paths, so renaming code to .md is not "docs only"."""
-    merge_base = sh("git", "merge-base", f"origin/{base}", head).strip()
-    return split_paths(sh("git", "diff", "--name-only", "-z", "--no-renames", merge_base, head))
+    return split_paths(sh("git", "diff", "--name-only", "-z", "--no-renames", old, new))
+
+
+def review_status(merge_base: str, reviewed: str, head: str) -> tuple[bool, str]:
+    if reviewed == head:
+        return True, "reviewed head is current"
+
+    # Compare with the tree we'd have if the branch had only brought in changes from the base.
+    merged = subprocess.run(
+        ["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", merge_base, reviewed],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    tree, _, conflict_paths = merged.stdout.partition("\0")
+    # Every pull request adds build-log rows, so a conflict in the build log alone is expected. The build log is left
+    # out of the comparison below.
+    conflicts = [path for path in split_paths(conflict_paths) if path != "docs/build-log.md"]
+    if conflicts:
+        return False, f"head moved since review because the reviewed changes conflict in {', '.join(conflicts)}"
+    if merged.returncode not in (0, 1) or not tree:
+        return False, "head moved since review and Git could not apply the reviewed changes"
+
+    since = [path for path in changed_files(tree, head) if path != "docs/build-log.md"]
+    if since:
+        return False, f"head moved since review with changes in {', '.join(since)}"
+    return True, "reviewed head is current"
 
 
 def fetch(pr: int, base: str) -> None:
     sh("git", "fetch", "--quiet", "origin", f"+refs/pull/{pr}/head:refs/junie-review/pr-{pr}", base)
-
-
-def is_ancestor(old: str, new: str) -> bool:
-    return subprocess.run(["git", "merge-base", "--is-ancestor", old, new], cwd=ROOT).returncode == 0
 
 
 def add_checkout(path: Path, head: str) -> None:
@@ -282,7 +332,8 @@ def prepare(args: argparse.Namespace) -> None:
     info = pr_info(args.pr)
     head = info["headRefOid"]
     fetch(args.pr, info["baseRefName"])
-    files = changed_files(info["baseRefName"], head)
+    merge_base = pull_request_base(info["baseRefName"], head)
+    files = changed_files(merge_base, head)
     markers = pr_markers(args.pr)
     state: dict[str, Any] = {
         "pr": args.pr,
@@ -329,27 +380,14 @@ def prepare(args: argparse.Namespace) -> None:
         return out(state)
 
     last = markers[-1] if markers else None
-    if last and is_ancestor(last["head"], head):
-        diff_base = last["head"]
-    else:
-        diff_base = sh("git", "merge-base", f"origin/{info['baseRefName']}", head).strip()
     rereview = ""
     if last:
-        earlier = findings_text(last["body"]) or "None"
-        if diff_base == last["head"]:
-            scope = (
-                f"This is a re-review. The diff above shows only what changed since round {last['round']} "
-                f"(commit {last['head'][:7]})."
-            )
-            focus = "Then look for new findings in the new code only."
-        else:
-            scope = (
-                f"This is a re-review, but the branch was rewritten since round {last['round']} "
-                f"(commit {last['head'][:7]}), so the diff above is the whole change again."
-            )
-            focus = "Then look for new findings, without repeating ones that are fixed."
         rereview = (
-            f"{scope} Round {last['round']} found:\n\n{earlier}\n\nFirst say which of those are fixed. {focus}\n\n"
+            f"This is a re-review of the full pull request diff. Round {last['round']} "
+            f"(commit {last['head'][:7]}) reported:\n\n{last['body']}\n\n"
+            "Check which earlier findings still apply to the pull request, then look for new findings. "
+            "Refer to earlier findings by round and number, without a [P1] or [P2] tag. "
+            "Tag only findings that are still open.\n\n"
         )
     if args.issue_file:
         issue = Path(args.issue_file).read_text().strip()
@@ -364,7 +402,7 @@ def prepare(args: argparse.Namespace) -> None:
             "round": state["round"],
             "max_rounds": args.max_rounds,
             "head": head,
-            "diff_base": diff_base,
+            "diff_base": merge_base,
             "excludes": " ".join(f"':(exclude,glob){g}'" for g in EXCLUDED_GLOBS),
             "excluded_names": ", ".join(f"`{f}`" for f in excluded) or "none in this change",
             "rereview": rereview,
@@ -372,7 +410,7 @@ def prepare(args: argparse.Namespace) -> None:
         },
     )
     (folder / "brief.md").write_text(brief)
-    state.update({"status": "ready", "diff_base": diff_base, "brief": str(folder / "brief.md")})
+    state.update({"status": "ready", "diff_base": merge_base, "brief": str(folder / "brief.md")})
     (folder / "state.json").write_text(json.dumps(state, indent=2))
     out(state)
 
@@ -410,7 +448,9 @@ def run(args: argparse.Namespace) -> None:
     add_checkout(checkout, state["head"])
     started = dt.datetime.now(dt.timezone.utc)
     try:
-        done = subprocess.run(cmd, cwd=checkout, env=env, capture_output=True, text=True, timeout=args.timeout)
+        done = subprocess.run(
+            cmd, cwd=checkout, env=env, capture_output=True, text=True, timeout=args.timeout, check=False
+        )
     finally:
         remove_checkout(checkout)
     if done.returncode != 0 or not result_file.exists():
@@ -466,10 +506,10 @@ def react(args: argparse.Namespace) -> None:
 
 SKIP_NOTES = {
     "already-reviewed": "Junie already reviewed this head commit. Push a change, then comment `/junie review`.",
-    "docs-only": "This pull request changes only docs, so Junie does not review it. The merge gate still runs CI and the "
-    "data guard.",
-    "round-cap": "This pull request has used all {max_rounds} Junie rounds. Move what is left to a Linear follow-up, or "
-    "comment `/junie review force` for one more round.",
+    "docs-only": "This pull request changes only docs, so Junie does not review it. "
+    "The merge gate still runs CI and the data guard.",
+    "round-cap": "This pull request has used all {max_rounds} Junie rounds. "
+    "Move what is left to a Linear follow-up, or comment `/junie review force` for one more round.",
     "closed": "This pull request is closed.",
     "data-guard": "The data guard failed on this head, so it was not sent to Junie. Fix that first; the CI run "
     "shows which files.",
@@ -487,7 +527,7 @@ def comment(args: argparse.Namespace) -> None:
     else:
         result = json.loads(Path(args.result or Path(state["folder"]) / "result.json").read_text())
         if result["verdict"] == "Unclear":
-            raise SystemExit("Junie's reply has no verdict in the expected format; nothing posted")
+            raise SystemExit("Junie's reply does not give a valid verdict")
         who = args.who or result["account"].capitalize()
         record = {
             "head": state["head"],
@@ -529,18 +569,23 @@ def gate(args: argparse.Namespace) -> None:
     report: dict[str, Any] = {"pr": args.pr, "head": head}
 
     fetch(args.pr, info["baseRefName"])
-    files = changed_files(info["baseRefName"], head)
+    merge_base = pull_request_base(info["baseRefName"], head)
+    files = changed_files(merge_base, head)
     if all(is_docs(f) for f in files):
         report["junie"] = {"ok": True, "why": "docs-only pull request"}
     elif not markers:
         report["junie"] = {"ok": False, "why": "no Junie review yet; comment /junie review"}
     else:
         last = markers[-1]
-        since = split_paths(sh("git", "diff", "--name-only", "-z", last["head"], head)) if last["head"] != head else []
-        current = not since or since == ["docs/build-log.md"]
-        ok = current and last["verdict"] == "Safe to merge"
-        why = "reviewed head is current" if current else f"head moved since review: {', '.join(since[:5])}"
-        report["junie"] = {"ok": ok, "verdict": last["verdict"], "reviewed": last["head"][:7], "why": why}
+        current, why = review_status(merge_base, last["head"], head)
+        verdict = last["verdict"]
+        # Earlier reviews could record a safe verdict despite findings in the review text.
+        if verdict == "Safe to merge" and (last.get("findings") or PRIORITY_MARKER_RE.search(last.get("body", ""))):
+            verdict = "Unclear"
+            if current:
+                why = "Junie's verdict conflicts with the findings in the review"
+        ok = current and verdict == "Safe to merge"
+        report["junie"] = {"ok": ok, "verdict": verdict, "reviewed": last["head"][:7], "why": why}
 
     # gh exits non-zero while checks are pending or failing, so read the JSON whatever the exit code.
     checks = json.loads(
@@ -613,7 +658,7 @@ def main() -> None:
 
     p = sub.add_parser("log")
     p.add_argument("--pr", type=int, required=True)
-    p.add_argument("--decision", default="Merged after the merge gate passed")
+    p.add_argument("--decision", default="Review recorded", help="record an explicit decision when one has been made")
     p.set_defaults(func=log)
 
     args = parser.parse_args()

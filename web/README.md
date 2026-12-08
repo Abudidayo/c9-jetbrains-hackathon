@@ -4,6 +4,7 @@ Use Node.js 24 LTS and npm. From the repository root, install dependencies once 
 
 ```sh
 npm --prefix web ci
+npm --prefix web run fetch:assets
 npm --prefix web run dev
 ```
 
@@ -18,8 +19,9 @@ uv run --locked --directory service python server.py
 Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127.0.0.1:8000`. See the
 [service README](../service/README.md) for local data setup.
 
-To run the invented demo, start the service with `STL_DATA_DIR="$PWD/service/sample"` and
-`SCOUTER_STORE_DIR="$(mktemp -d)"`. Start Vite with `VITE_SCOUTER_DEMO=1 npm --prefix web run dev`.
+To run the invented demo, start the service with `STL_DATA_DIR="$PWD/service/sample"` and set
+`SCOUTER_LIBRARY_DIR` and `SCOUTER_STORE_DIR` to separate temporary folders.
+Start Vite with `VITE_SCOUTER_DEMO=1 npm --prefix web run dev`.
 The demo displays only invented games from the service and labels them in the header.
 
 | Page | URL |
@@ -33,7 +35,13 @@ The shared Tailwind tokens live in `src/theme.css`, including `--color-team-coac
 
 Library and My team share the card in `src/games/GameCard.tsx`. They read the coach's team and saved
 evaluation statuses from the local work API. The match API has no team or tournament logo fields, so
-cards show initials. Cards show a map placeholder until local map artwork is available.
+cards show initials. Cards use installed map artwork and show a placeholder when the picture is missing.
+Library lists unreadable games separately and lets the coach see why each game could not be read.
+
+The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time
+stay in place when switching views. The Replay map slot is in `src/review/GameReview.tsx`.
+The review reads the coach's saved team from `GET /work/my-team` and gives it Cloud9 blue when it plays.
+Otherwise, the first listed team uses blue. The other team keeps the opponent colour throughout the game.
 
 ## API
 
@@ -58,3 +66,41 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+## Round map
+
+Import `MapView` and the optional `MapLayer` type from `src/map`. Pass `game.map` from `getGame`, the
+timeline from `getRound`, the coach's team ID and an ISO timestamp on the same clock as the samples.
+The default view puts the attacker spawn at the bottom. Set `side="defender"` to turn it around.
+The map fits a sized container and holds each player at the most recent recorded position.
+
+Layers return SVG elements. Both slots receive the same `project` function as the player markers.
+Use `children` for Replay drawings or Utility cast positions and `underlay` for Heatmap cells below the labels.
+Set `showPlayers={false}` for a layer-only view.
+
+```tsx
+const castMark: MapLayer = ({ project }) => {
+  if (!cast.cast_position) return null;
+  const { x, y } = project(cast.cast_position);
+  return <circle cx={x} cy={y} r={9} fill="var(--color-accent)" />;
+};
+<MapView mapName={game.map} timeline={round} at={at} coachTeamId={teamId}>{castMark}</MapView>
+```
+
+Run the dev server and open `/src/map/demo.html` for the invented practice round. Scrub, hover or focus
+a player to inspect their recorded state. The production entry does not import the demo.
+
+Run `npm run fetch:assets` from `web/` once before starting Vite or building the app. It downloads every
+available public minimap, map card picture and playable agent portrait, plus the full map metadata, into
+the git-ignored `src/map/game-assets/` folder. The command takes no game input. If one picture fails,
+setup lists it in the console, marks it missing and continues with the rest of the catalog. Rerun the
+command to retry, then rebuild the production app after updating art. Without the folder the app uses its
+bundled area names and player initials. A message on the map says which pictures are missing. The developer
+console shows the setup command.
+
+All screens can import `mapImageUrl(name)` for a minimap, `mapImageUrl(name, "card")` for card art and
+`agentPortraitUrl(agent)` for a portrait from `src/map`. These return local asset URLs or `undefined`.
+Use `VITE_MAP_IMAGES=off` to hide map pictures.
+
+The timeline supplies no held weapon, initial spike carrier or spike coordinates. Recorded spike actions
+identify a carrier when possible. A yellow status shows a confirmed plant.
