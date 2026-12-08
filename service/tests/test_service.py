@@ -234,6 +234,38 @@ def test_reversed_kill_removes_death_from_intervening_player_samples(starter):
     assert [p["position"] for p in kite] == [{"x": 20, "y": 40}, {"x": 90, "y": 40}, {"x": 90, "y": 41}]
 
 
+@pytest.mark.parametrize("second_kill", [False, True], ids=["delayed-observation", "independent-death"])
+def test_reversed_kill_without_player_patch(starter, second_kill):
+    root, envelopes = starter
+    index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-killed-player")
+    kill = envelopes[index]["events"][0]
+    del kill["seriesState"]
+    victim = kill["target"]
+    moved_at = "2026-01-01T12:01:45.100000Z"
+    killed_at = "2026-01-01T12:01:45.200000Z"
+    updates = [observation(moved_at, "player-updated-player", state={"alive": False, "position": {"y": 41}})]
+    if second_kill:
+        updates.append(
+            observation(killed_at, "player-killed-player", actor={"type": "player", "id": "wren"}, target=victim)
+        )
+    updates.append(
+        observation("2026-01-01T12:01:45.300000Z", "player-!killed-player", actor=kill["actor"], target=victim)
+    )
+    envelopes[index + 1 : index + 1] = updates
+    write_feed(root, envelopes)
+
+    response = TestClient(create_app(root), base_url=HOST).get(ROUND + "2")
+    assert response.status_code == 200
+    timeline = response.json()
+    assert [event["killer_id"] for event in timeline["events"]] == (["wren"] if second_kill else [])
+    victim_samples = [(p["at"], p["alive"]) for p in timeline["players"] if p["player_id"] == victim["id"]]
+    assert victim_samples == [
+        ("2026-01-01T12:01:30Z", True),
+        (moved_at, True),
+        *([(killed_at, False)] if second_kill else []),
+    ]
+
+
 @pytest.mark.parametrize("source", ["state", "delta"])
 def test_explicit_empty_inventory_clears_prior_charges(starter, source):
     at = "2026-01-01T12:00:16Z"

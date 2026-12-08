@@ -16,7 +16,7 @@ from .models import (
     Spike,
     Timeline,
 )
-from .replay import PlayerUpdate, edits_for_player, position
+from .replay import Edit, PlayerUpdate, edits_for_player, position
 
 
 def records(path: Path):
@@ -268,22 +268,32 @@ class RoundData:
             previous = self.states.get(cast.player_id, {})
             caster_team = (event["actor"].get("state") or {}).get("teamId") or previous.get("team_id")
             cost, measured = cast_charge_increment(event, supplement, previous, cast)
-        players = []
+        edits_by_player = {}
+        victim = action.victim_id if isinstance(action, Kill) else None
+        if victim is not None:
+            # Every kill owns a death, including a second kill of an already reported dead player.
+            edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
         for team_id, player_id, post, delta in player_patches(
             teams, delta_teams, None if full else cast, caster_team, cost
         ):
             if full and not post:
                 continue
             old = self.states.get(player_id, {})
+            if player_id == victim:
+                # Compare observations against the kill so a later dead reading adds no second death.
+                old = old | {"alive": False}
             state, increments = player_state(old, post, {} if full else delta, full, feed_states.get(player_id, {}))
+            if player_id == victim:
+                state.setdefault("alive", False)
             state["team_id"] = team_id
             fields, charges = event_effects(event, player_id, delta)
             cast_id = cast.ability_id if cast and cast.player_id == player_id else None
-            edits = tuple(edits_for_player(old, state, increments, fields, charges, cast_id))
-            if edits:
-                update = PlayerUpdate(player_id, edits)
-                update.apply(self.states)
-                players.append(update)
+            edits_by_player.setdefault(player_id, []).extend(
+                edits_for_player(old, state, increments, fields, charges, cast_id)
+            )
+        players = [PlayerUpdate(pid, tuple(edits)) for pid, edits in edits_by_player.items() if edits]
+        for update in players:
+            update.apply(self.states)
         frame = None
         if players or action:
             frame = ReplayFrame(at, players, action, cost, measured)
@@ -323,7 +333,7 @@ class RoundData:
                 actions.append(frame.action)
             for change in frame.players:
                 state = change.apply(states, frame.reversed_action, frame.cast_increment)
-                if state is not None:
+                if state is not None and "team_id" in state:
                     samples.append(change.sample(frame.at, state))
         return Timeline(
             game_id=game_id,
