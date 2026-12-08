@@ -107,8 +107,11 @@ def parse_review(text: str) -> dict[str, Any]:
     # fine), so "Safe to merge after fixes" is not read as "Safe to merge".
     verdict_re = r"\**Verdict:[ \t*]*(Safe to merge|Merge after fixes|Do not merge)"
     verdicts = re.findall(rf"{verdict_re}(?:[*.]*[ \t]*$|\**\.\**(?=\s))", text, re.MULTILINE)
-    # The nits list ends at the verdict or at the next heading, so later sections are not counted as nits.
-    nits_block = re.search(rf"Nits:\s*(.*?)(?={verdict_re}|^[ \t]*#{{1,6}}[ \t]|\Z)", text, re.DOTALL | re.MULTILINE)
+    # The nits list ends at a verdict that starts a line or at the next heading, so a nit that quotes a verdict and
+    # the sections after the nits are not miscounted.
+    nits_block = re.search(
+        rf"Nits:\s*(.*?)(?=^[ \t]*{verdict_re}|^[ \t]*#{{1,6}}[ \t]|\Z)", text, re.DOTALL | re.MULTILINE
+    )
     findings = len(PRIORITY_MARKER_RE.findall(text))
     nits = re.findall(r"^\s*-\s+(?!None\b)\S", nits_block.group(1), re.MULTILINE) if nits_block else []
     verdict = verdicts[-1] if verdicts else "Unclear"
