@@ -167,6 +167,27 @@ def test_multiple_maps_require_selection_and_only_one_is_indexed(client, pick):
     assert {g["id"] for g in client.get("/games").json()} == {ORIGINAL, ADDED}
 
 
+@pytest.mark.parametrize("selection", ["id", "folder", "feed"])
+def test_malformed_unrelated_score_does_not_block_a_valid_pick(client, pick, selection):
+    games = pick / "meta/games.csv"
+    header, valid = games.read_text().splitlines()
+    malformed = valid.replace(",ascent,", ",other,").replace("Cloud9,1,", "Cloud9,unknown,")
+    games.write_text(f"{header}\n{malformed}\n{valid}\n")
+
+    path = pick / "val/practice.json" if selection == "feed" else pick
+    options = {"game_id": ADDED} if selection == "id" else {}
+    checked = check(client, path, **options)
+    assert checked["readable"] and checked["game_id"] == ADDED
+    assert start(client, path, **options)["status"] == "done"
+    assert client.get("/games/" + ADDED).status_code == 200
+
+    bad_id = "another-drill.1.other"
+    rejected = check(client, pick, game_id=bad_id)
+    assert not rejected["readable"] and rejected["message"]
+    assert start(client, pick, game_id=bad_id)["status"] == "failed"
+    assert {game["id"] for game in client.get("/games").json()} == {ORIGINAL, ADDED}
+
+
 def test_concurrent_adds_publish_once_and_show_copying(client, pick, monkeypatch, tmp_path):
     job_id = "invented-job"
     entered, release = Event(), Event()

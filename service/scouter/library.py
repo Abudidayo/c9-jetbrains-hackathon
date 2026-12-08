@@ -128,15 +128,8 @@ def candidates(pick: GamePick) -> list[Candidate]:
         root = next((p for p in path.parents if (p / "meta/games.csv").is_file()), path.parent)
     for name in ("meta/games.csv", "val/series.csv"):
         local_file(root, root / name)
-    matches = []
-    for row, info, entry in indexed_games(root):
-        if pick.game_id is not None and pick.game_id != entry.game.id:
-            continue
-        if path != root and path != entry.feed.resolve():
-            continue
-        if not row["series_id"] or not row["game_id"] or "/" in entry.game.id or entry.session < 1:
-            raise PickError("The game is missing a usable ID.")
-        matches.append(Candidate(root, row, info, entry))
+    games = indexed_games(root, game_id=pick.game_id, feed=path if path != root else None)
+    matches = [Candidate(root, row, info, entry) for row, info, entry in games]
     if not matches:
         raise PickError("No indexed VALORANT game matches this selection.")
     return matches
