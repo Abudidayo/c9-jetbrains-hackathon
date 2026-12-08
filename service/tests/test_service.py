@@ -123,6 +123,7 @@ def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starte
     abandoned = events[2 : cast + 1] + [rollback]
     undo_cast = deepcopy(events[cast])
     undo_cast["events"][0]["type"] = "player-!used-ability"
+    del undo_cast["events"][0]["seriesState"]
     replay = events[:2] + abandoned + events[2 : cast + 1] + [undo_cast] + events[cast + 1 :]
     write_feed(root, events + replay)
     games_csv = root / "meta/games.csv"
@@ -137,7 +138,7 @@ def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starte
     assert client.get(ROUND + "1").json()["events"][0]["kind"] == "cast"
     replayed = client.get("/games/practice.2.ascent/rounds/1").json()
     assert [e["kind"] for e in replayed["events"]] == ["spike", "spike"]
-    assert len(replayed["players"]) == 3
+    assert [(p["player_id"], p["abilities"][0]["charges"]) for p in replayed["players"]] == [("kite", 2), ("fern", 1)]
 
 
 def test_missing_feed_and_bad_routes(starter, client):
@@ -157,3 +158,106 @@ def test_missing_feed_and_bad_routes(starter, client):
 def test_committed_schema_matches_live_api(client):
     schema = Path(__file__).resolve().parents[1] / "openapi.json"
     assert client.get("/openapi.json").json() == json.loads(schema.read_text())
+
+
+def insert_round_updates(starter, before, updates, number=1):
+    root, envelopes = starter
+    index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == before)
+    envelopes[index:index] = updates
+    write_feed(root, envelopes)
+    response = TestClient(create_app(root), base_url=HOST).get(ROUND + str(number))
+    assert response.status_code == 200
+    return response.json()
+
+
+def observation(at, kind, *, state=None, delta=None, actor=None, target=None):
+    event = {"type": kind, "actor": actor or {}, "target": target or {}}
+    for key, patch in (("seriesState", state), ("seriesStateDelta", delta)):
+        if patch is not None:
+            team = {"id": "blue", "players": [{"id": "kite", **patch}]}
+            event[key] = {"games": [{"id": "ascent", "teams": [team]}]}
+    return {"occurredAt": at, "events": [event]}
+
+
+def test_delta_only_and_partial_post_state_share_one_player_sample(starter):
+    first = "2026-01-01T12:00:16Z"
+    second = "2026-01-01T12:00:17Z"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                first,
+                "player-updated-player",
+                delta={"alive": False, "abilities": [{"id": "cloudburst", "charges": -1}]},
+            ),
+            observation(
+                second,
+                "player-updated-player",
+                state={"abilities": [{"id": "cloudburst", "charges": 2}]},
+                delta={
+                    "alive": True,
+                    "abilities": [{"id": "cloudburst", "charges": 2}, {"id": "drift", "charges": 1}, {"id": "dash"}],
+                },
+            ),
+        ],
+    )
+    dead, alive = [p for p in replay["players"] if p["at"] in {first, second}]
+    assert dead["alive"] is False and dead["abilities"][0]["charges"] == 0
+    assert alive["alive"] is True
+    charges = {a["id"]: a for a in alive["abilities"]}
+    assert charges["cloudburst"]["charges"] == 2
+    for ability in ("drift", "dash"):
+        assert charges[ability]["charges"] is None and charges[ability]["missing"]["charges"]
+
+
+def test_reversed_kill_removes_death_from_intervening_player_samples(starter):
+    root, envelopes = starter
+    kill_index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-killed-player")
+    kill = envelopes[kill_index]["events"][0]
+    kill["seriesState"]["games"][0]["teams"][0]["players"][0]["position"] = {"x": 90, "y": 40}
+    between = "2026-01-01T12:01:45.100000Z"
+    reverse = "2026-01-01T12:01:45.200000Z"
+    envelopes[kill_index + 1 : kill_index + 1] = [
+        observation(between, "player-updated-player", state={"alive": False, "position": {"y": 41}}),
+        observation(reverse, "player-!killed-player", actor=kill["actor"], target=kill["target"]),
+    ]
+    write_feed(root, envelopes)
+    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "2").json()
+    assert replay["events"] == []
+    kite = [p for p in replay["players"] if p["player_id"] == "kite"]
+    assert all(p["alive"] for p in kite)
+    assert [p["position"] for p in kite] == [{"x": 20, "y": 40}, {"x": 20, "y": 41}]
+
+
+def test_explicit_empty_inventory_clears_prior_charges(starter):
+    at = "2026-01-01T12:00:16Z"
+    replay = insert_round_updates(
+        starter, "player-completed-plantBomb", [observation(at, "player-updated-player", state={"abilities": []})]
+    )
+    (sample,) = [p for p in replay["players"] if p["at"] == at]
+    assert sample["abilities"] == [] and "abilities" not in sample["missing"]
+
+
+def test_undo_cast_rebases_other_charge_changes_without_applying_inverse_twice(starter):
+    actor = {"type": "player", "id": "kite"}
+    target = {"type": "ability", "id": "cloudburst"}
+    spent = {"abilities": [{"id": "cloudburst", "charges": -1}]}
+    refund = {"abilities": [{"id": "cloudburst", "charges": 1}]}
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "2026-01-01T12:00:15Z",
+                "player-updated-player",
+                state={"abilities": [{"id": "cloudburst", "charges": 0}]},
+                delta=spent,
+            ),
+            observation("2026-01-01T12:00:16Z", "player-!used-ability", delta=refund, actor=actor, target=target),
+            observation("2026-01-01T12:00:17Z", "player-updated-player", delta=refund),
+        ],
+    )
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges == [2, 1, 2]

@@ -69,22 +69,129 @@ def reported_event(event, at, supplement):
     return None
 
 
-def player_state(old: dict, patch: dict, full: bool) -> dict:
+def player_patches(teams, delta_teams):
+    """Pair post-event state and delta by identity, including players present on only one side."""
+    deltas = {(t["id"], p["id"]): p for t in delta_teams for p in t.get("players") or []}
+    for team in teams:
+        for player in team.get("players") or []:
+            key = team["id"], player["id"]
+            yield *key, player, deltas.pop(key, {})
+    for (team_id, player_id), delta in deltas.items():
+        yield team_id, player_id, {}, delta
+
+
+def charge_after(previous, increment):
+    return previous + increment if previous is not None else None
+
+
+def player_state(old, post, delta, full, undo):
     state = {} if full else old.copy()
-    for key in ("name", "position", "alive"):
+    patch = delta | post
+    for key in ("name", "alive"):
         if key in patch:
             state[key] = patch[key]
+    if "position" in patch:
+        # A partial observation may update only one coordinate.
+        point = patch["position"]
+        if point is not None:
+            point = (state.get("position") or {}) | (delta.get("position") or {}) | point
+        state["position"] = point
     if "character" in patch:
         character = patch["character"] or {}
         state["agent"] = character.get("name") or character.get("id")
-    if "abilities" in patch:
-        abilities = dict(state.get("abilities") or {})
-        for ability in patch["abilities"] or []:
+
+    increments = {}
+    if "abilities" in post and not post["abilities"]:
+        state["abilities"] = {} if post["abilities"] == [] else None
+    elif patch.get("abilities") or delta.get("abilities"):
+        charges = dict(state.get("abilities") or {})
+        # Numeric deltas are increments. An absolute charge count wins for the same ability.
+        # Removing a matched forward event already undoes its increment.
+        for ability in delta.get("abilities") or []:
             key = ability["id"]
-            if "charges" in ability or key not in abilities:
-                abilities[key] = ability.get("charges")
-        state["abilities"] = abilities if patch["abilities"] is not None else None
-    return state
+            if undo:
+                continue
+            if "charges" not in ability:
+                charges.setdefault(key, None)
+            elif ability["charges"] is None:
+                charges[key] = None
+            else:
+                increments[key] = ability["charges"]
+                charges[key] = charge_after(charges.get(key), increments[key])
+        for ability in post.get("abilities") or []:
+            key = ability["id"]
+            if "charges" in ability:
+                # Keep a corroborated increment for replay if an earlier cast is later reversed.
+                if charges.get(key) != ability["charges"] or ability["charges"] is None:
+                    increments.pop(key, None)
+                charges[key] = ability["charges"]
+            else:
+                charges.setdefault(key, None)
+        state["abilities"] = charges
+    return state, increments
+
+
+def rebase_fields(before, after, current, increments):
+    """Replay the entries that changed in a position or inventory onto the corrected state."""
+    previous = before or {}
+    result = dict(current or {})
+    for key in previous.keys() - after.keys():
+        result.pop(key, None)
+    for key, value in after.items():
+        if key in increments:
+            result[key] = charge_after(result.get(key), increments[key])
+        elif key not in previous or previous[key] != value:
+            result[key] = value
+    return result
+
+
+@dataclass
+class PlayerChange:
+    team_id: str
+    player_id: str
+    before: dict
+    after: dict
+    increments: dict
+
+    def apply(self, states):
+        old = states.get(self.player_id, {})
+        if old == self.before:
+            state = self.after
+        else:
+            # An earlier event was removed. Carry forward only fields that changed at this event.
+            state = old.copy()
+            for key in self.before.keys() | self.after.keys():
+                before = self.before.get(key)
+                after = self.after.get(key)
+                increments = self.increments if key == "abilities" else {}
+                if before == after and not increments:
+                    continue
+                if isinstance(after, dict) and after:
+                    state[key] = rebase_fields(before, after, old.get(key), increments)
+                else:
+                    state[key] = after
+        states[self.player_id] = state
+        return state if old != state else None
+
+    def sample(self, at, state):
+        abilities = state.get("abilities")
+        return PlayerSample(
+            at=at,
+            player_id=self.player_id,
+            team_id=self.team_id,
+            name=state.get("name"),
+            agent=state.get("agent"),
+            position=position(state.get("position")),
+            alive=state.get("alive"),
+            abilities=[Ability(id=k, charges=v) for k, v in abilities.items()] if abilities is not None else None,
+        )
+
+
+@dataclass
+class ReplayFrame:
+    at: str
+    players: list[PlayerChange]
+    action: RoundEvent | None
 
 
 @dataclass
@@ -97,45 +204,39 @@ class RoundData:
     sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
     states: dict = field(default_factory=dict)
-    samples: list[PlayerSample] = field(default_factory=list)
-    actions: list[RoundEvent | None] = field(default_factory=list)
-    reversals: dict[tuple, list[int]] = field(default_factory=dict)
+    frames: list[ReplayFrame | None] = field(default_factory=list)
+    reversals: dict[tuple, list[int | None]] = field(default_factory=dict)
 
-    def observe_players(self, teams, at, full):
-        for team in teams:
-            for patch in team.get("players") or []:
-                player_id = patch["id"]
-                old = self.states.get(player_id, {})
-                state = player_state(old, patch, full)
-                if state == old:
-                    continue
-                self.states[player_id] = state
-                abilities = state.get("abilities")
-                self.samples.append(
-                    PlayerSample(
-                        at=at,
-                        player_id=player_id,
-                        team_id=team["id"],
-                        name=state.get("name"),
-                        agent=state.get("agent"),
-                        position=position(state.get("position")),
-                        alive=state.get("alive"),
-                        abilities=[Ability(id=k, charges=v) for k, v in abilities.items()]
-                        if abilities is not None
-                        else None,
-                    )
-                )
-
-    def observe_event(self, event, at, supplement):
+    def observe_event(self, event, at, teams, delta_teams, supplement):
         kind = event["type"]
         key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
-        if "-!" in kind:
-            matching = self.reversals.get(key)
-            if matching:
-                self.actions[matching.pop()] = None
-        elif action := reported_event(event, at, supplement):
-            self.reversals.setdefault(key, []).append(len(self.actions))
-            self.actions.append(action)
+        reverse = "-!" in kind
+        matched = reverse and bool(self.reversals.get(key))
+        if matched:
+            index = self.reversals[key].pop()
+            if index is not None:
+                self.frames[index] = None
+                self.states.clear()
+                for frame in self.frames:
+                    if frame:
+                        for change in frame.players:
+                            change.apply(self.states)
+
+        full = event.get("includesFullState", False)
+        players = []
+        for team_id, player_id, post, delta in player_patches(teams, [] if full else delta_teams):
+            old = self.states.get(player_id, {})
+            state, increments = player_state(old, post, delta, full, matched)
+            if old != state or increments:
+                players.append(PlayerChange(team_id, player_id, old, state, increments))
+                self.states[player_id] = state
+        action = None if reverse else reported_event(event, at, supplement)
+        index = None
+        if players or action:
+            index = len(self.frames)
+            self.frames.append(ReplayFrame(at, players, action))
+        if not reverse:
+            self.reversals.setdefault(key, []).append(index)
 
     def summary(self, game):
         teams = []
@@ -159,11 +260,23 @@ class RoundData:
         )
 
     def timeline(self, game_id):
+        states = {}
+        samples = []
+        actions = []
+        for frame in self.frames:
+            if frame is None:
+                continue
+            if frame.action:
+                actions.append(frame.action)
+            for change in frame.players:
+                state = change.apply(states)
+                if state is not None:
+                    samples.append(change.sample(frame.at, state))
         return Timeline(
             game_id=game_id,
             round_number=self.number,
-            players=sorted(self.samples, key=lambda p: p.at) or None,
-            events=sorted((e for e in self.actions if e), key=lambda e: e.at) if self.started_at else None,
+            players=sorted(samples, key=lambda p: p.at) or None,
+            events=sorted(actions, key=lambda e: e.at) if self.started_at else None,
         )
 
 
@@ -194,7 +307,8 @@ def game_events(envelopes: Iterable, entry: Entry):
                 current_game = games[0]["id"]
             if current_game == entry.grid_id:
                 state = next((g for g in games if g["id"] == entry.grid_id), {})
-                yield envelope["occurredAt"], event, state
+                delta = next((g for g in changed if g["id"] == entry.grid_id), {})
+                yield envelope["occurredAt"], event, state, delta
 
 
 def round_number(target: dict) -> int | None:
@@ -210,7 +324,7 @@ def read_game(entry: Entry) -> tuple[GameDetail, dict[int, RoundData]]:
     rounds = {}
     current = None
     final_segments = []
-    for at, event, game in game_events(records(entry.feed), entry):
+    for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:
@@ -241,8 +355,7 @@ def read_game(entry: Entry) -> tuple[GameDetail, dict[int, RoundData]]:
         for team in teams:
             if team.get("side"):
                 current.sides[team["id"]] = team["side"]
-        current.observe_players(teams, at, full)
-        current.observe_event(event, at, supplement)
+        current.observe_event(event, at, teams, delta.get("teams") or [], supplement)
         if kind == "game-ended-round":
             current.ended_at = at
             current = None
