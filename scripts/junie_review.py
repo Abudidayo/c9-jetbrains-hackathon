@@ -100,24 +100,43 @@ def render(template: str, values: dict[str, Any]) -> str:
     return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values[m.group(1)]), template)
 
 
+VERDICTS = ("Safe to merge", "Merge after fixes", "Do not merge")
+
+
+def verdict_named(mention: str) -> str | None:
+    """The verdict a "Verdict:" mention names: None if none, "Unclear" if it starts like one but isn't exact."""
+    sentence = re.split(r"\.(?:\s|$)|\n", mention.replace("*", "").strip(), maxsplit=1)[0].strip(" \t.")
+    if not sentence.startswith(VERDICTS):
+        return None
+    return sentence if sentence in VERDICTS else "Unclear"
+
+
 def parse_review(text: str) -> dict[str, Any]:
-    """Pull the verdict and finding counts out of Junie's reply. Unknown shapes give verdict 'Unclear'."""
-    verdicts = re.findall(
-        r"^[ \t]*(?:#{1,6}[ \t]+)?\**Verdict:[ \t*]*(Safe to merge|Merge after fixes|Do not merge)[ \t*.]*$",
-        text,
-        re.MULTILINE,
-    )
-    nits_block = re.search(r"Nits:\s*(.*?)(?:\n\s*\**Verdict:|\Z)", text, re.DOTALL)
+    """Pull the verdict and finding counts out of Junie's reply. Anything ambiguous gives verdict 'Unclear'.
+
+    Every "Verdict:" that names a verdict must name the same one, so a verdict quoted in a nit can't override or fake
+    the real one. Nits are only what follows "Nits:": the rest of that line, or else the bullets right under it, up to
+    the first one that mentions a verdict.
+    """
+    named = {v for v in map(verdict_named, re.split(r"Verdict:", text)[1:]) if v}
+    verdict = named.pop() if len(named) == 1 and named <= set(VERDICTS) else "Unclear"
+
+    nits = 0
+    block = re.search(r"Nits:[ \t*]*([^\n]*)((?:\n(?:[ \t]*[-*][ \t][^\n]*|[ \t]*))*)", text)
+    if block:
+        inline, below = block.group(1).strip(" \t*"), block.group(2)
+        if inline:
+            nits = 0 if re.match(r"None\b", inline) else 1
+        else:
+            for line in re.findall(r"^[ \t]*[-*][ \t]+(\S[^\n]*)", below, re.MULTILINE):
+                if any(map(verdict_named, line.split("Verdict:")[1:])):
+                    break
+                nits += 0 if re.match(r"None\b", line) else 1
+
     findings = len(PRIORITY_MARKER_RE.findall(text))
-    nits = re.findall(r"^\s*-\s+(?!None\b)\S", nits_block.group(1), re.MULTILINE) if nits_block else []
-    verdict = verdicts[-1] if verdicts else "Unclear"
     if verdict == "Safe to merge" and findings:
         verdict = "Unclear"
-    return {
-        "verdict": verdict,
-        "findings": findings,
-        "nits": len(nits),
-    }
+    return {"verdict": verdict, "findings": findings, "nits": nits}
 
 
 def github_links(text: str, checkout: str, slug: str, head: str) -> str:
@@ -229,10 +248,12 @@ def review_status(merge_base: str, reviewed: str, head: str) -> tuple[bool, str]
         check=False,
     )
     tree, _, conflict_paths = merged.stdout.partition("\0")
-    if merged.returncode != 0:
-        conflicts = split_paths(conflict_paths)
-        if conflicts:
-            return False, f"head moved since review because the reviewed changes conflict in {', '.join(conflicts)}"
+    # Every pull request adds build-log rows, so a conflict in the build log alone is expected. The build log is left
+    # out of the comparison below.
+    conflicts = [path for path in split_paths(conflict_paths) if path != "docs/build-log.md"]
+    if conflicts:
+        return False, f"head moved since review because the reviewed changes conflict in {', '.join(conflicts)}"
+    if merged.returncode not in (0, 1) or not tree:
         return False, "head moved since review and Git could not apply the reviewed changes"
 
     since = [path for path in changed_files(tree, head) if path != "docs/build-log.md"]
