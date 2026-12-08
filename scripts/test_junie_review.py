@@ -64,9 +64,18 @@ class ParseReview(unittest.TestCase):
         text = "Findings:\nNone\n\nNits:\n- None\n\nVerdict: Safe to merge"
         self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
 
-    def test_bold_headings_and_last_verdict_win(self):
-        text = "**Findings:**\nNone\n\n**Nits:**\nNone\n\n**Verdict:** Do not merge\n...\nVerdict: Safe to merge"
-        self.assertEqual(jr.parse_review(text)["verdict"], "Safe to merge")
+    def test_bold_headings(self):
+        text = "**Findings:**\nNone\n\n**Nits:**\nNone\n\n**Verdict:** Safe to merge"
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
+
+    def test_conflicting_verdicts_are_unclear(self):
+        text = "Verdict: Do not merge\n...\nVerdict: Safe to merge"
+        self.assertEqual(jr.parse_review(text)["verdict"], "Unclear")
+        text = (
+            "Nits:\n- brief.md:1 - Replace Verdict: Safe to merge. It is misleading.\n\n"
+            "Verdict: Safe to merge after fixes"
+        )
+        self.assertEqual(jr.parse_review(text)["verdict"], "Unclear")
 
     def test_verdict_must_end_the_line(self):
         self.assertEqual(jr.parse_review("Verdict: Safe to merge after fixes")["verdict"], "Unclear")
@@ -84,14 +93,11 @@ class ParseReview(unittest.TestCase):
         self.assertEqual(jr.parse_review("**Verdict: Safe to merge.**")["verdict"], "Safe to merge")
         self.assertEqual(jr.parse_review("Verdict: Safe to merge. Nothing else to add.")["verdict"], "Safe to merge")
 
-    def test_nit_mentioning_verdict_keeps_counting(self):
-        text = 'Nits:\n- brief.md:1 - Say "Verdict:" once.\n- app.py:2 - Shorten.\n\nVerdict: Safe to merge'
+    def test_nits_are_only_what_follows_the_heading(self):
+        text = "Nits:\n- brief.md:1 - Quote the verdict once.\n- app.py:2 - Shorten.\n\nVerdict: Safe to merge"
         self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 2})
-        text = (
-            'Nits:\n- brief.md:1 - Quote "Verdict: Safe to merge after fixes" once.\n- app.py:2 - Shorten.\n\n'
-            "Verdict: Safe to merge"
-        )
-        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 2})
+        text = "Findings: None. Nits: None. Verdict: Safe to merge.\n- Reviewed the diff.\n- Found nothing."
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 0})
 
     def test_unknown_shape_is_unclear_not_safe(self):
         self.assertEqual(jr.parse_review("I could not finish.")["verdict"], "Unclear")

@@ -100,28 +100,34 @@ def render(template: str, values: dict[str, Any]) -> str:
     return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values[m.group(1)]), template)
 
 
+VERDICTS = ("Safe to merge", "Merge after fixes", "Do not merge")
+
+
 def parse_review(text: str) -> dict[str, Any]:
-    """Pull the verdict and finding counts out of Junie's reply. Unknown shapes give verdict 'Unclear'."""
-    # Junie sometimes puts the whole summary on one line ("Findings: None. Nits: None. Verdict: Safe to merge."), so
-    # the verdict can appear anywhere. The last one wins. It must end its line or sentence (bold and a full stop are
-    # fine), so "Safe to merge after fixes" is not read as "Safe to merge".
-    verdict_re = r"\**Verdict:[ \t*]*(Safe to merge|Merge after fixes|Do not merge)"
-    verdicts = re.findall(rf"{verdict_re}(?:[*.]*[ \t]*$|\**\.\**(?=\s))", text, re.MULTILINE)
-    # The nits list ends at a verdict that starts a line or at the next heading, so a nit that quotes a verdict and
-    # the sections after the nits are not miscounted.
-    nits_block = re.search(
-        rf"Nits:\s*(.*?)(?=^[ \t]*{verdict_re}|^[ \t]*#{{1,6}}[ \t]|\Z)", text, re.DOTALL | re.MULTILINE
-    )
+    """Pull the verdict and finding counts out of Junie's reply. Anything ambiguous gives verdict 'Unclear'.
+
+    Every "Verdict:" in the reply must name the same verdict, so a verdict quoted in a nit can't override or fake the
+    real one. Nits are only what follows "Nits:": the rest of that line, or else the bullet list right under it.
+    """
+    named = set()
+    for mention in re.findall(r"Verdict:([^\n]*)", text):
+        sentence = re.split(r"\.(?:\s|$)", mention.strip(" \t*"))[0]
+        named.add(sentence.strip(" \t*."))
+    verdict = named.pop() if len(named) == 1 and named <= set(VERDICTS) else "Unclear"
+
+    nits = 0
+    block = re.search(r"Nits:[ \t*]*([^\n]*)((?:\n(?:[ \t]*[-*][ \t][^\n]*|[ \t]*))*)", text)
+    if block:
+        inline, below = block.group(1).strip(" \t*"), block.group(2)
+        if inline:
+            nits = 0 if re.match(r"None\b", inline) else 1
+        else:
+            nits = len(re.findall(r"^[ \t]*[-*][ \t]+(?!None\b)\S", below, re.MULTILINE))
+
     findings = len(PRIORITY_MARKER_RE.findall(text))
-    nits = re.findall(r"^\s*-\s+(?!None\b)\S", nits_block.group(1), re.MULTILINE) if nits_block else []
-    verdict = verdicts[-1] if verdicts else "Unclear"
     if verdict == "Safe to merge" and findings:
         verdict = "Unclear"
-    return {
-        "verdict": verdict,
-        "findings": findings,
-        "nits": len(nits),
-    }
+    return {"verdict": verdict, "findings": findings, "nits": nits}
 
 
 def github_links(text: str, checkout: str, slug: str, head: str) -> str:
