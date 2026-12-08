@@ -47,7 +47,7 @@ def create_app(
 
     @app.get("/games", operation_id="listGames")
     def list_games() -> GameList:
-        listing = library.catalog()
+        listing = library.catalog(refresh=True)
         return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})

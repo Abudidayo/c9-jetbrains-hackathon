@@ -22,6 +22,9 @@ class Catalog:
     entries: dict[str, Entry]
     unreadable: list[UnreadableGame]
 
+    def contains(self, game_id: str) -> bool:
+        return game_id in self.entries or any(problem.id == game_id for problem in self.unreadable)
+
 
 class InvalidScore(ValueError):
     pass

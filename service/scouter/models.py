@@ -36,6 +36,7 @@ class Game(Observation):
 
 
 class UnreadableGame(Observation):
+    added: bool = False
     id: str | None = Field(description="The game index did not provide a usable ID.")
     reason: str
 

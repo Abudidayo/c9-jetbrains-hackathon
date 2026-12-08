@@ -19,9 +19,10 @@ value. Counts belong to the enclosing game, round, team or player as described b
 ## Game cards and round results
 
 `GET /games` returns an object. Read the cards from `games`. Each entry in `unreadable` has a plain-language
-`reason` and the indexed game `id` when known. An unusable ID is `null` with an explanation in `missing.id`.
+`reason`, an `added` flag and the game `id` when known. An unusable ID is `null` with an explanation in `missing.id`.
 A malformed row can appear alongside readable cards. If all eligible rows are unreadable, the request still
-returns 200 with an empty `games` array and the reasons. A failure to read the index file itself returns 503.
+returns 200 with an empty `games` array and the reasons. A failure to read an original collection index file returns 503.
+Listing games refreshes the added copies. An unreadable added copy with a known ID can be removed by that ID.
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
@@ -123,7 +124,7 @@ use the returned `game_id` to open the game. Adding an existing ID also returns 
 `message`. Job IDs last until the local service restarts. An unknown job returns 404.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
-replay, then renames the folder into place. Each added copy persists across restarts in the coach's application
+replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application
 data folder. If `SCOUTER_LIBRARY_DIR` points inside the repository, listing games returns 503 and an import job
 returns `failed`. The card's `added` flag is true only for a removable copy. Original games take precedence when the same ID appears in both collections.
 Removing an original returns 409 with a plain `detail`. An unknown game returns 404. Successful removal affects

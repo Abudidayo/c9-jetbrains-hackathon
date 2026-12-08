@@ -555,6 +555,11 @@ export interface components {
         /** UnreadableGame */
         UnreadableGame: {
             /**
+             * Added
+             * @default false
+             */
+            added: boolean;
+            /**
              * Id
              * @description The game index did not provide a usable ID.
              */

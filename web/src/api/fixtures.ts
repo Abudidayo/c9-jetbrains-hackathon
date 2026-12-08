@@ -15,5 +15,5 @@ export const inventedGame = {
 
 export const inventedGameList = {
   games: [inventedGame],
-  unreadable: [{ id: "invented-other-game", reason: "The recorded final score could not be read.", missing: {} }],
+  unreadable: [{ added: false, id: "invented-other-game", reason: "The recorded final score could not be read.", missing: {} }],
 } satisfies components["schemas"]["GameList"];

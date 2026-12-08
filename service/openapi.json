@@ -935,6 +935,11 @@
       },
       "UnreadableGame": {
         "properties": {
+          "added": {
+            "default": false,
+            "title": "Added",
+            "type": "boolean"
+          },
           "id": {
             "anyOf": [
               {

@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import os
+import re
 import shutil
 import sys
 from collections import Counter
@@ -167,6 +168,31 @@ def folder_name(game_id: str) -> str:
     return "game-" + hashlib.sha256(game_id.encode()).hexdigest()
 
 
+def read_added_game(folder: Path) -> Entry | UnreadableGame:
+    reason = "The stored game details could not be read."
+    try:
+        stored = catalog(folder, added=True)
+        for game_id, entry in stored.entries.items():
+            if folder.name == folder_name(game_id):
+                return entry
+        for problem in stored.unreadable:
+            if problem.id is not None and folder.name == folder_name(problem.id):
+                return UnreadableGame(id=problem.id, added=True, reason=problem.reason)
+    except READ_ERRORS:
+        pass
+
+    # The independent ID also identifies the copy when its match indexes are damaged.
+    identity = folder / "game-id"
+    if identity.is_file(follow_symlinks=False):
+        try:
+            game_id = identity.read_text(encoding="utf-8")
+            if folder.name == folder_name(game_id):
+                return UnreadableGame(id=game_id, added=True, reason=reason)
+        except OSError, UnicodeError:
+            pass
+    return UnreadableGame(id=None, added=True, reason=reason)
+
+
 class Library:
     def __init__(self, original: Path, directory: Path):
         self.original = original.resolve()
@@ -182,6 +208,8 @@ class Library:
 
     def check_location(self):
         directory = self.directory.resolve()
+        if directory != self.directory:
+            raise PickError("The folder for added games has moved. Check the Library location.")
         if directory.is_relative_to(SAMPLE.parents[1]):
             raise PickError("Choose a folder for added games outside the Team Scouter repository.")
         for protected in (self.original, SAMPLE):
@@ -193,18 +221,22 @@ class Library:
         games = Catalog(self.originals.entries.copy(), self.originals.unreadable.copy())
         if self.directory.exists():
             for folder in sorted(self.directory.iterdir()):
-                if folder.name.startswith("game-") and folder.is_dir() and not folder.is_symlink():
-                    added = catalog(folder, added=True)
-                    games.unreadable.extend(added.unreadable)
-                    for game_id, entry in added.entries.items():
-                        if folder.name == folder_name(game_id):
-                            games.entries.setdefault(game_id, entry)
+                if not re.fullmatch(r"game-[0-9a-f]{64}", folder.name) or not folder.is_dir(follow_symlinks=False):
+                    continue
+                stored = read_added_game(folder)
+                if isinstance(stored, UnreadableGame):
+                    if stored.id is None or not self.originals.contains(stored.id):
+                        games.unreadable.append(stored)
+                elif not self.originals.contains(stored.game.id):
+                    games.entries[stored.game.id] = stored
         return games
 
-    def catalog(self) -> Catalog:
+    def catalog(self, *, refresh: bool = False) -> Catalog:
         with self.lock:
             try:
                 self.check_location()
+                if refresh:
+                    self.__dict__.pop("games", None)
                 return self.games
             except PickError as exc:
                 raise HTTPException(503, str(exc)) from None
@@ -216,19 +248,20 @@ class Library:
         duplicate = False
         try:
             matches = candidates(pick)
-            entries = self.catalog().entries
+            listing = self.catalog()
             if len(matches) > 1:
                 return GameCheck(
                     readable=False,
                     already_in_library=False,
                     choices=[
-                        LibraryChoice(game=m.entry.game, already_in_library=m.entry.game.id in entries) for m in matches
+                        LibraryChoice(game=m.entry.game, already_in_library=listing.contains(m.entry.game.id))
+                        for m in matches
                     ],
                     message="Choose one game from this selection.",
                 ), None
             candidate = matches[0]
             game_id = candidate.entry.game.id
-            duplicate = game_id in entries
+            duplicate = listing.contains(game_id)
             candidate.check_files()
             if read_replay or duplicate:
                 validate_replay(candidate.entry)
@@ -253,8 +286,9 @@ class Library:
             stage.mkdir()
             candidate.stage(stage)
             validate_replay(catalog(stage).entries[game_id])
+            (stage / "game-id").write_text(game_id, encoding="utf-8")
             with self.lock:
-                if game_id in self.catalog().entries:
+                if self.catalog().contains(game_id):
                     return False
                 stage.rename(self.directory / folder_name(game_id))
                 del self.games
@@ -262,18 +296,22 @@ class Library:
 
     def remove(self, game_id: str):
         with self.lock:
-            entry = self.catalog().entries.get(game_id)
-            if entry is None:
-                raise HTTPException(404, "Game not found.")
-            if not entry.game.added:
-                raise HTTPException(
-                    409, "This game comes from the original collection. Only added games can be removed."
-                )
             try:
+                self.check_location()
+                if self.originals.contains(game_id):
+                    raise HTTPException(
+                        409, "This game comes from the original collection. Only added games can be removed."
+                    )
+                # The game ID determines one direct child of our storage, even if its contents are unreadable.
+                folder = self.directory / folder_name(game_id)
+                if not folder.is_dir(follow_symlinks=False):
+                    raise HTTPException(404, "Game not found.")
                 with TemporaryDirectory(dir=self.directory, prefix=".removing-") as tmp:
-                    (self.directory / folder_name(game_id)).rename(Path(tmp) / "game")
-                    del self.games
-            except OSError:
+                    folder.rename(Path(tmp) / "game")
+                    self.__dict__.pop("games", None)
+            except PickError as exc:
+                raise HTTPException(503, str(exc)) from None
+            except READ_ERRORS:
                 raise HTTPException(503, "The added game's files could not be removed.") from None
 
 

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from scouter.app import create_app
 from scouter.catalog import SAMPLE
-from scouter.library import Candidate, default_library
+from scouter.library import Candidate, default_library, folder_name
 
 ORIGINAL = "practice.1.ascent"
 ADDED = "another-drill.1.ascent"
@@ -315,6 +315,7 @@ def test_list_reports_an_unreadable_original_alongside_the_readable_game(pick, t
     listing = response.json()
     assert [game["id"] for game in listing["games"]] == [ADDED]
     (unreadable,) = listing["unreadable"]
+    assert not unreadable["added"]
     assert unreadable["id"] == "another-drill.1.other"
     assert "score" in unreadable["reason"]
     assert client.get("/games/" + ADDED).status_code == 200
@@ -332,3 +333,63 @@ def test_list_reports_games_without_a_usable_id(pick, tmp_path):
     (unreadable,) = listing["unreadable"]
     assert unreadable["id"] is None
     assert unreadable["missing"]["id"] and unreadable["reason"]
+
+
+@pytest.mark.parametrize("damage", ["score", "legacy-score", "missing-index"])
+def test_remove_unreadable_added_game_and_reimport(client, pick, tmp_path, damage):
+    assert start(client, pick)["status"] == "done"
+    assert ADDED in {game["id"] for game in client.get("/games").json()["games"]}
+    (folder,) = (tmp_path / "added-games").iterdir()
+    index = folder / "meta/games.csv"
+    if damage == "legacy-score":
+        (folder / "game-id").unlink()
+    if damage in {"score", "legacy-score"}:
+        index.write_text(index.read_text().replace("Cloud9,1,", "Cloud9,unknown,"))
+    else:
+        index.unlink()
+
+    listing = client.get("/games").json()
+    assert [game["id"] for game in listing["games"]] == [ORIGINAL]
+    (problem,) = listing["unreadable"]
+    assert problem["id"] == ADDED and problem["added"] and problem["reason"]
+
+    restarted = TestClient(create_app(SAMPLE, library_dir=folder.parent), base_url="http://127.0.0.1")
+    assert restarted.delete("/library/games/" + ADDED).status_code == 204
+    assert not folder.exists()
+    assert restarted.get("/games").json()["unreadable"] == []
+    assert start(restarted, pick)["status"] == "done"
+    assert restarted.get("/games/" + ADDED).status_code == 200
+
+
+def test_remove_refuses_link_to_external_game(tmp_path, pick):
+    library = tmp_path / "added-games"
+    library.mkdir()
+    link = library / folder_name(ADDED)
+    link.symlink_to(pick, target_is_directory=True)
+    client = TestClient(create_app(SAMPLE, library_dir=library), base_url="http://127.0.0.1")
+    assert client.delete("/library/games/" + ADDED).status_code == 404
+    assert link.is_symlink() and (pick / "meta/games.csv").is_file()
+
+
+def test_unreadable_original_keeps_precedence_over_stored_copy(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    games = pick / "meta/games.csv"
+    games.write_text(games.read_text().replace("Cloud9,1,", "Cloud9,unknown,"))
+    directory = tmp_path / "added-games"
+    restarted = TestClient(create_app(pick, library_dir=directory), base_url="http://127.0.0.1")
+    listing = restarted.get("/games").json()
+    assert listing["games"] == []
+    (problem,) = listing["unreadable"]
+    assert problem["id"] == ADDED and not problem["added"]
+    assert restarted.delete("/library/games/" + ADDED).status_code == 409
+    assert (directory / folder_name(ADDED)).is_dir() and games.is_file()
+
+
+def test_refuse_removal_when_storage_redirects_after_startup(tmp_path, pick):
+    directory = tmp_path / "library"
+    client = TestClient(create_app(SAMPLE, library_dir=directory), base_url="http://127.0.0.1")
+    assert start(client, pick)["status"] == "done"
+    external = directory.rename(tmp_path / "moved")
+    directory.symlink_to(external, target_is_directory=True)
+    assert client.delete("/library/games/" + ADDED).status_code == 503
+    assert (external / folder_name(ADDED)).is_dir()
