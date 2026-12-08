@@ -33,8 +33,10 @@ Anything else is a nit. Skip style nitpicks unless they hide a bug.
 
 ## What not to do
 
-- Don't install anything, build, run the test suite, or check CI or GitHub. CI is checked separately by the merge gate,
-  so never base the verdict on CI or on what you could not check.
+- Don't run the code under review: no scripts, tests or Python from the checkout. Read it. Use only read-only commands
+  such as `git diff`, `grep` and `cat`.
+- Don't install anything, build, or check CI or GitHub. CI is checked separately by the merge gate, so never base the
+  verdict on CI or on what you could not check.
 - Never open, list or read the licensed match data (`data/`, `../stl-hackathon-2026-grid-starter`, `STL_DATA_DIR`).
   You run on hosted models.
 

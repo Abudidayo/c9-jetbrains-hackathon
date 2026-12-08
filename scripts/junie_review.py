@@ -10,7 +10,8 @@ Every subcommand prints one JSON object on stdout. See docs/junie-review.md for 
   log     --pr N [--decision TEXT]                              add build-log rows for this PR's Junie reviews
 
 Needs git, gh (with GH_TOKEN for the repository) and the Junie CLI. Standard library only, Python 3.9+.
-Junie runs in a checkout under ~/.cache/junie-review, away from the licensed data repo, with STL_DATA_DIR unset.
+.github/workflows/junie-review.yml runs it on GitHub Actions. Junie gets a throwaway checkout of the pull request under
+~/.cache/junie-review as data: its .junie folder is not loaded, and the guidelines come from this checkout.
 """
 
 from __future__ import annotations
@@ -32,11 +33,13 @@ REPO_SLUG = os.environ.get("JUNIE_REVIEW_REPO", "Abudidayo/c9-jetbrains-hackatho
 WORK = Path(os.environ.get("JUNIE_REVIEW_HOME", "~/.cache/junie-review")).expanduser()
 TOKENS = Path(os.environ.get("JUNIE_REVIEW_TOKENS", "~/.config/junie-review")).expanduser()
 DEFAULT_ACCOUNT = os.environ.get("JUNIE_REVIEW_DEFAULT_ACCOUNT", "abudi")
-# Review records count only when this GitHub login posted them (the automation posts with it), so a hand-written
-# comment cannot fake a verdict.
-POSTER = os.environ.get("JUNIE_REVIEW_POSTER", "Abudidayo")
+# Review records count only when this GitHub login posted them (the workflow posts as it), so a hand-written comment
+# cannot fake a verdict.
+POSTER = os.environ.get("JUNIE_REVIEW_POSTER", "github-actions[bot]")
 SESSIONS = Path.home() / ".junie" / "sessions"
 BRIEF = ROOT / ".junie" / "review-brief.md"
+GUARD = ROOT / "scripts" / "check_no_restricted_data.py"
+GUIDELINES = ROOT / ".junie" / "guidelines.md"
 BUILD_LOG = ROOT / "docs" / "build-log.md"
 DATA_REPO_NAME = "stl-hackathon-2026-grid-starter"
 
@@ -58,6 +61,25 @@ TRUSTED_GUARD = (
 def is_docs(path: str) -> bool:
     """Prose files. A pull request made only of these gets no Junie run."""
     return path.endswith((".md", ".txt"))
+
+
+def split_paths(out: str) -> list[str]:
+    """Paths from `git diff --name-only -z`. Splitting on NUL keeps paths with spaces whole."""
+    return [p for p in out.split("\0") if p]
+
+
+def guard_command(guard: Path, checkout: Path) -> list[str]:
+    """Runs a trusted guard over a checkout. -I keeps the checkout off sys.path, so a planted pathlib.py is not imported."""
+    return [sys.executable, "-I", "-c", TRUSTED_GUARD, str(guard), str(checkout)]
+
+
+def redact_ids(text: str) -> str:
+    """Hide anything shaped like a GRID series ID, so guard output can be shown to a hosted model."""
+    return re.sub(r"\b\d{5,9}\b", "<id>", text)
+
+
+def credits_text(credits: Optional[float]) -> str:
+    return "credits not reported" if credits is None else f"{credits:.3f} credits"
 
 
 def is_request(body: str) -> bool:
@@ -106,7 +128,9 @@ def github_links(text: str, checkout: str, slug: str, head: str) -> str:
     # Plain "path:line" at the start of a finding or nit becomes a link too.
     return re.sub(
         r"^(\s*(?:\d+\.|-)\s+(?:\[P\d\]\s+)?)`?([\w./-]+\.\w+):(\d+)`?(?=\s)",
-        lambda m: f"{m.group(1)}[{m.group(2)}:{m.group(3)}](https://github.com/{slug}/blob/{head}/{m.group(2)}#L{m.group(3)})",
+        lambda m: (
+            f"{m.group(1)}[{m.group(2)}:{m.group(3)}](https://github.com/{slug}/blob/{head}/{m.group(2)}#L{m.group(3)})"
+        ),
         text,
         flags=re.M,
     )
@@ -141,8 +165,9 @@ def build_log_rows(pr: int, markers: list[dict[str, Any]], existing: str, decisi
         later = index + 1 < len(markers)
         changed = f"Pushed fixes; round {markers[index + 1]['round']} re-reviewed them" if later else decision
         rows.append(
-            f"| {m['date']} | {m['who']} | Junie CLI, {m['model']} ({m['effort']}), via a T3 automation | {asked} "
-            f"| {m['findings']} findings, {m['nits']} nits, {m['verdict']}; {m['credits']:.3f} credits | {changed} |"
+            f"| {m['date']} | {m['who']} | Junie CLI, {m['model']} ({m['effort']}), via {m.get('via', 'a T3 automation')} "
+            f"| {asked} "
+            f"| {m['findings']} findings, {m['nits']} nits, {m['verdict']}; {credits_text(m['credits'])} | {changed} |"
         )
     return rows
 
@@ -168,7 +193,7 @@ def gh_json(*args: str) -> Any:
 
 
 def pr_info(pr: int) -> dict[str, Any]:
-    fields = "number,title,body,state,headRefOid,baseRefName,url"
+    fields = "number,title,body,state,headRefOid,baseRefName,url,isCrossRepository"
     return gh_json("pr", "view", str(pr), "-R", REPO_SLUG, "--json", fields)
 
 
@@ -180,7 +205,7 @@ def pr_markers(pr: int) -> list[dict[str, Any]]:
 def changed_files(base: str, head: str) -> list[str]:
     """Every path the change touches. A rename counts as both paths, so renaming code to .md is not "docs only"."""
     merge_base = sh("git", "merge-base", f"origin/{base}", head).strip()
-    return sh("git", "diff", "--name-only", "--no-renames", merge_base, head).split()
+    return split_paths(sh("git", "diff", "--name-only", "-z", "--no-renames", merge_base, head))
 
 
 def fetch(pr: int, base: str) -> None:
@@ -215,6 +240,21 @@ def junie_binary() -> str:
     if not on_path:
         raise SystemExit("Junie CLI not found; set JUNIE_BIN")
     return on_path
+
+
+def run_guard(checkout: Path, head: str, env: Optional[dict[str, str]] = None) -> subprocess.CompletedProcess:
+    """This checkout's own guard over the head commit, never the pull request's copy of the guard."""
+    add_checkout(checkout, head)
+    try:
+        return subprocess.run(
+            guard_command(GUARD, checkout), cwd=ROOT, env=env, capture_output=True, text=True, check=False
+        )
+    finally:
+        remove_checkout(checkout)
+
+
+def guard_passes(checkout: Path, head: str) -> bool:
+    return run_guard(checkout, head).returncode == 0
 
 
 def balance_left(session_id: str) -> Optional[float]:
@@ -271,12 +311,17 @@ def prepare(args: argparse.Namespace) -> None:
     skip = None
     if info["state"] != "OPEN":
         skip = "closed"
+    elif info.get("isCrossRepository"):
+        skip = "fork"
     elif markers and markers[-1]["head"] == head:
         skip = "already-reviewed"
     elif all(is_docs(f) for f in files):
         skip = "docs-only"
     elif len(markers) >= args.max_rounds and not force:
         skip = "round-cap"
+    elif not guard_passes(folder / "guard-checkout", head):
+        # Junie runs on hosted models, so nothing the data guard rejects is sent to it.
+        skip = "data-guard"
     if skip:
         state["status"] = skip
         state["last_verdict"] = markers[-1]["verdict"] if markers else None
@@ -339,10 +384,12 @@ def run(args: argparse.Namespace) -> None:
     folder = Path(state["folder"])
     checkout = folder / "checkout"
     result_file = folder / "junie.json"
+    # No --trust-project: Junie then sets the checkout's .junie folder aside (config, MCP servers, skills, guidelines),
+    # so a pull request can't start programs or rewrite its own review rules. The guidelines come from this checkout.
     cmd = [
         junie_binary(),
         "--skip-update-check",
-        "--trust-project",
+        f"--ide-guidelines={GUIDELINES}",
         f"--model={args.model}",
         f"--effort={args.effort}",
         f"--max-steps={args.max_steps}",
@@ -351,7 +398,8 @@ def run(args: argparse.Namespace) -> None:
         "-p",
         str(checkout),
     ]
-    if args.account != DEFAULT_ACCOUNT:
+    # On GitHub Actions the key for the chosen account is in JUNIE_API_KEY, which Junie reads itself.
+    if args.account != DEFAULT_ACCOUNT and not os.environ.get("JUNIE_API_KEY"):
         token_file = TOKENS / f"{args.account}.token"
         if not token_file.exists():
             raise SystemExit(f"no Junie token for account '{args.account}' at {token_file}")
@@ -376,7 +424,8 @@ def run(args: argparse.Namespace) -> None:
         **parse_review(text),
         "text": text,
         "session": junie.get("sessionId"),
-        "credits": round(sum(u.get("cost", 0) for u in usage), 4),
+        # Missing cost is recorded as missing, never as zero.
+        "credits": round(sum(u["cost"] for u in usage), 4) if usage and all("cost" in u for u in usage) else None,
         "balance_left": balance_left(junie.get("sessionId") or ""),
         "models_used": sorted({u["model"] for u in usage}),
         "model": args.model,
@@ -422,6 +471,9 @@ SKIP_NOTES = {
     "round-cap": "This pull request has used all {max_rounds} Junie rounds. Move what is left to a Linear follow-up, or "
     "comment `/junie review force` for one more round.",
     "closed": "This pull request is closed.",
+    "data-guard": "The data guard failed on this head, so it was not sent to Junie. Fix that first; the CI run "
+    "shows which files.",
+    "fork": "This pull request comes from a fork. Junie reviews only branches in this repository.",
 }
 
 
@@ -434,6 +486,8 @@ def comment(args: argparse.Namespace) -> None:
         record = None
     else:
         result = json.loads(Path(args.result or Path(state["folder"]) / "result.json").read_text())
+        if result["verdict"] == "Unclear":
+            raise SystemExit("Junie's reply has no verdict in the expected format; nothing posted")
         who = args.who or result["account"].capitalize()
         record = {
             "head": state["head"],
@@ -448,13 +502,14 @@ def comment(args: argparse.Namespace) -> None:
             "who": who,
             "session": result["session"],
             "date": dt.date.today().isoformat(),
+            "via": "GitHub Actions" if os.environ.get("GITHUB_ACTIONS") == "true" else "a local run",
         }
         left = result.get("balance_left")
         left_note = f", about {left:.1f} left" if left is not None else ""
         body = (
             f"## Junie review - {result['verdict']}\n\n"
             f"Round {state['round']} of {state['max_rounds']} on `{state['head'][:7]}` - Junie CLI, {result['model']} "
-            f"({result['effort']}) - {result['credits']:.3f} of {who}'s credits{left_note}\n\n"
+            f"({result['effort']}) - {credits_text(result['credits'])}, {who}'s account{left_note}\n\n"
             f"{result['text'].strip()}\n\n"
             "<sub>After fixing, push and comment `/junie review`. CI and the data guard are checked by the merge gate, "
             "not by Junie.</sub>\n\n"
@@ -481,7 +536,7 @@ def gate(args: argparse.Namespace) -> None:
         report["junie"] = {"ok": False, "why": "no Junie review yet; comment /junie review"}
     else:
         last = markers[-1]
-        since = sh("git", "diff", "--name-only", last["head"], head).split() if last["head"] != head else []
+        since = split_paths(sh("git", "diff", "--name-only", "-z", last["head"], head)) if last["head"] != head else []
         current = not since or since == ["docs/build-log.md"]
         ok = current and last["verdict"] == "Safe to merge"
         why = "reviewed head is current" if current else f"head moved since review: {', '.join(since[:5])}"
@@ -495,26 +550,16 @@ def gate(args: argparse.Namespace) -> None:
     passed = sum(c["bucket"] == "pass" for c in checks)
     report["ci"] = {"ok": passed > 0 and not bad, "not_green": bad, "passed": passed, "checks": len(checks)}
 
-    checkout = WORK / f"pr-{args.pr}" / "gate-checkout"
-    add_checkout(checkout, head)
-    try:
-        env = dict(os.environ)
-        data = Path(env.get("STL_DATA_DIR", ROOT.parent / DATA_REPO_NAME))
-        if data.exists():
-            env["STL_DATA_DIR"] = str(data)
-        # Run this checkout's own guard against the PR's files, never the PR's copy of the guard: the PR could change
-        # it, and the gate runs with local credentials and access to the data repo. Nothing in the PR is overwritten,
-        # so the PR's own copy of the guard is scanned like any other file.
-        guard = subprocess.run(
-            [sys.executable, "-c", TRUSTED_GUARD, str(ROOT / "scripts" / "check_no_restricted_data.py"), str(checkout)],
-            cwd=checkout,
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-    finally:
-        remove_checkout(checkout)
-    report["data_guard"] = {"ok": guard.returncode == 0, "output": (guard.stdout + guard.stderr).strip()[-600:]}
+    env = dict(os.environ)
+    data = Path(env.get("STL_DATA_DIR", ROOT.parent / DATA_REPO_NAME))
+    if data.exists():
+        env["STL_DATA_DIR"] = str(data)
+    # The PR could change its copy of the guard, and the gate runs with local credentials and the data repo, so run
+    # this checkout's guard. Run the gate from an up-to-date main checkout. Series IDs are hidden from the output,
+    # because an agent may read it.
+    guard = run_guard(WORK / f"pr-{args.pr}" / "gate-checkout", head, env)
+    output = redact_ids((guard.stdout + guard.stderr).strip()[-600:])
+    report["data_guard"] = {"ok": guard.returncode == 0, "output": output}
     report["ready"] = all(report[k]["ok"] for k in ("junie", "ci", "data_guard"))
     out(report)
     sys.exit(0 if report["ready"] else 1)
