@@ -1,0 +1,476 @@
+import json
+import shutil
+import sys
+from compression import zstd
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from scouter.app import create_app
+from scouter.catalog import SAMPLE
+from scouter.library import Candidate, default_library, folder_name
+
+ORIGINAL = "practice.1.ascent"
+ADDED = "another-drill.1.ascent"
+
+
+@pytest.fixture
+def pick(tmp_path):
+    """Give a copy of the invented practice game a second series identity."""
+    folder = shutil.copytree(SAMPLE, tmp_path / "chosen")
+    for index in (folder / "meta/games.csv", folder / "val/series.csv"):
+        index.write_text(index.read_text().replace("practice,", "another-drill,"))
+    return folder
+
+
+@pytest.fixture
+def client(tmp_path):
+    return TestClient(create_app(SAMPLE, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+
+
+def start(client, path, **selection):
+    response = client.post("/library/imports", json={"path": str(path), **selection})
+    assert response.status_code == 202
+    job = response.json()
+    assert job["status"] == "checking"
+    return client.get("/library/imports/" + job["job_id"]).json()
+
+
+def check(client, path, **selection):
+    response = client.post("/library/check", json={"path": str(path), **selection})
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_add_reopen_remove_and_readd(client, pick, tmp_path):
+    feed = pick / "val/practice.json"
+    assert check(client, feed)["readable"]
+    assert start(client, feed)["status"] == "done"
+    assert check(client, pick)["already_in_library"]
+    duplicate = start(client, pick)
+    assert duplicate["status"] == "done" and "already" in duplicate["message"]
+    assert len(list((tmp_path / "added-games").iterdir())) == 1
+
+    feed.rename(pick / "moved")
+    restarted = TestClient(create_app(SAMPLE, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    assert {g["id"]: g["added"] for g in restarted.get("/games").json()["games"]} == {ORIGINAL: False, ADDED: True}
+    detail = restarted.get("/games/" + ADDED).json()
+    assert detail["game"]["added"] and len(detail["rounds"]) == 2
+    cast = restarted.get(f"/games/{ADDED}/rounds/1").json()["events"][0]
+    assert cast["position_source"] == "supplement"
+
+    assert client.get("/games/" + ADDED).status_code == 200
+    assert client.delete("/library/games/" + ADDED).status_code == 204
+    assert not list((tmp_path / "added-games").iterdir())
+    assert client.get("/games/" + ADDED).status_code == 404
+    assert client.get(f"/games/{ADDED}/rounds/1").status_code == 404
+    assert [g["id"] for g in client.get("/games").json()["games"]] == [ORIGINAL]
+    assert (pick / "moved").is_file()
+
+    (pick / "moved").rename(feed)
+    index = pick / "meta/games.csv"
+    index.write_text(index.read_text().replace("Ascent,", "Lotus,"))
+    assert start(client, pick)["status"] == "done"
+    assert client.get("/games/" + ADDED).json()["game"]["map"] == "Lotus"
+
+
+def test_original_wins_and_cannot_be_removed(client, tmp_path):
+    assert check(client, SAMPLE)["already_in_library"]
+    assert start(client, SAMPLE)["status"] == "done"
+    assert not (tmp_path / "added-games").exists()
+    assert client.delete("/library/games/" + ORIGINAL).status_code == 409
+    assert client.delete("/library/games/unknown").status_code == 404
+    assert client.get("/library/imports/unknown").status_code == 404
+    assert client.get("/games/" + ORIGINAL).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("name", "replacement"),
+    [
+        ("meta/games.csv", None),
+        ("val/casts.json", None),
+        ("val/practice.json", "[]"),
+        ("val/practice.json", "{"),
+        ("val/practice.json", "[null]"),
+        ("val/series.csv", "bad index"),
+    ],
+)
+def test_incomplete_or_unreadable(client, pick, name, replacement, tmp_path):
+    path = pick / name
+    if replacement is None:
+        path.unlink()
+    else:
+        path.write_text(replacement)
+    result = check(client, pick)
+    assert not result["readable"] and result["message"]
+    failed = start(client, pick)
+    assert failed["status"] == "failed" and failed["message"]
+    assert not list((tmp_path / "added-games").glob("*"))
+    assert client.get("/games/" + ADDED).status_code == 404
+
+
+def test_missing_files_on_duplicate_still_reports_identity(client, tmp_path):
+    root = shutil.copytree(SAMPLE, tmp_path / "incomplete")
+    (root / "val/practice.json").unlink()
+    result = check(client, root)
+    assert not result["readable"] and result["already_in_library"] and result["game_id"] == ORIGINAL
+
+
+def test_copy_failure_leaves_nothing_and_can_retry(client, monkeypatch, pick, tmp_path):
+    copy = shutil.copyfile
+
+    def fail(source, target):
+        copy(source, target)
+        raise OSError("simulated disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "copyfile", fail)
+        result = start(client, pick)
+        assert result["status"] == "failed" and "copied" in result["message"]
+    assert list((tmp_path / "added-games").iterdir()) == []
+    assert start(client, pick)["status"] == "done"
+
+
+def test_file_must_stay_in_selected_folder(client, pick, tmp_path):
+    feed = pick / "val/practice.json"
+    other = feed.rename(tmp_path / "other.json")
+    feed.symlink_to(other)
+    assert not check(client, pick)["readable"]
+    assert start(client, pick)["status"] == "failed"
+
+
+def test_overlapping_roots_never_write(pick, tmp_path):
+    # The original is a disposable copy of the invented game.
+    original = shutil.copytree(SAMPLE, tmp_path / "original")
+    added = original / "added-games"
+    client = TestClient(create_app(original, library_dir=added), base_url="http://127.0.0.1")
+    assert start(client, pick)["status"] == "failed"
+    assert not added.exists()
+
+
+def test_multiple_maps_require_selection_and_only_one_is_indexed(client, pick):
+    games = pick / "meta/games.csv"
+    row = games.read_text().splitlines()[1]
+    with games.open("a") as stream:
+        stream.write(row.replace(",ascent,", ",other,") + "\n")
+    result = check(client, pick)
+    assert not result["readable"] and {choice["game"]["id"] for choice in result["choices"]} == {
+        ADDED,
+        "another-drill.1.other",
+    }
+    assert all(not choice["already_in_library"] for choice in result["choices"])
+    assert start(client, pick, game_id=ADDED)["status"] == "done"
+    assert {g["id"] for g in client.get("/games").json()["games"]} == {ORIGINAL, ADDED}
+
+
+@pytest.mark.parametrize("selection", ["id", "folder", "feed"])
+def test_malformed_unrelated_score_does_not_block_a_valid_pick(client, pick, selection):
+    games = pick / "meta/games.csv"
+    header, valid = games.read_text().splitlines()
+    malformed = valid.replace(",ascent,", ",other,").replace("Cloud9,1,", "Cloud9,unknown,")
+    games.write_text(f"{header}\n{malformed}\n{valid}\n")
+
+    path = pick / "val/practice.json" if selection == "feed" else pick
+    options = {"game_id": ADDED} if selection == "id" else {}
+    checked = check(client, path, **options)
+    assert checked["readable"] and checked["game_id"] == ADDED
+    assert start(client, path, **options)["status"] == "done"
+    assert client.get("/games/" + ADDED).status_code == 200
+
+    bad_id = "another-drill.1.other"
+    rejected = check(client, pick, game_id=bad_id)
+    assert not rejected["readable"] and rejected["message"]
+    assert start(client, pick, game_id=bad_id)["status"] == "failed"
+    assert {game["id"] for game in client.get("/games").json()["games"]} == {ORIGINAL, ADDED}
+
+
+def test_concurrent_adds_publish_once_and_show_copying(client, pick, monkeypatch, tmp_path):
+    job_id = "invented-job"
+    entered, release = Event(), Event()
+    stage = Candidate.stage
+
+    def paused(candidate, directory):
+        stage(candidate, directory)
+        entered.set()
+        assert release.wait(5)
+
+    with ThreadPoolExecutor() as pool, monkeypatch.context() as patch:
+        patch.setattr("scouter.library.uuid4", lambda: SimpleNamespace(hex=job_id))
+        patch.setattr(Candidate, "stage", paused)
+        first = pool.submit(start, client, pick)
+        try:
+            assert entered.wait(5)
+            assert client.get("/library/imports/" + job_id).json()["status"] == "copying"
+            assert client.get("/games/" + ADDED).status_code == 404
+            patch.undo()
+            second = start(client, pick)
+        finally:
+            release.set()
+        assert first.result()["status"] == second["status"] == "done"
+    assert len(list((tmp_path / "added-games").iterdir())) == 1
+
+
+def test_truncated_game_with_readable_rounds(client, pick):
+    feed = pick / "val/practice.json"
+    events = json.loads(feed.read_bytes())
+    first_end = next(i for i, env in enumerate(events) if env["events"][0]["type"] == "game-ended-round")
+    feed.write_text(json.dumps(events[: first_end + 1]))
+    assert not check(client, pick)["readable"]
+    assert start(client, pick)["status"] == "failed"
+
+
+def test_add_compressed_feed_without_supplement(client, pick, tmp_path):
+    feed = pick / "val/practice.json"
+    compressed = pick / "val/replay.jsonl.zst"
+    with zstd.open(compressed, "wt") as stream:
+        for envelope in json.loads(feed.read_bytes()):
+            stream.write(json.dumps(envelope) + "\n")
+    index = pick / "val/series.csv"
+    index.write_text(index.read_text().replace("val/practice.json,val/casts.json", "val/replay.jsonl.zst,"))
+    feed.unlink()
+    assert check(client, compressed)["readable"]
+    assert start(client, compressed)["status"] == "done"
+    assert client.get(f"/games/{ADDED}/rounds/1").json()["events"][0]["position_source"] == "feed"
+
+    # If the original collection later includes the same game, the original card wins.
+    restarted = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    assert [(game["id"], game["added"]) for game in restarted.get("/games").json()["games"]] == [(ADDED, False)]
+    assert restarted.delete("/library/games/" + ADDED).status_code == 409
+    assert compressed.exists()
+
+
+def test_default_library_is_in_user_data_outside_repo(tmp_path, monkeypatch, pick):
+    monkeypatch.delenv("SCOUTER_LIBRARY_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData/Local"))
+    expected = {"darwin": "Library/Application Support", "win32": "AppData/Local"}.get(sys.platform, ".local/share")
+    destination = tmp_path / expected / "Team Scouter/library"
+    # Fail before importing if a regression would put the copy in the real checkout.
+    assert default_library() == destination
+    assert not destination.resolve().is_relative_to(SAMPLE.parents[1])
+    client = TestClient(create_app(SAMPLE), base_url="http://127.0.0.1")
+    assert start(client, pick)["status"] == "done"
+    assert len(list(destination.iterdir())) == 1
+
+
+@pytest.mark.parametrize("via_symlink", [False, True])
+def test_refuse_library_in_repo(monkeypatch, pick, tmp_path, via_symlink):
+    repo = SAMPLE.parents[1]
+    if via_symlink:
+        alias = tmp_path / "alias"
+        alias.symlink_to(repo, target_is_directory=True)
+        repo = alias
+    destination = repo / "data" / tmp_path.name
+    monkeypatch.setenv("SCOUTER_LIBRARY_DIR", str(destination))
+    client = TestClient(create_app(SAMPLE), base_url="http://127.0.0.1")
+    response = client.get("/games")
+    assert response.status_code == 503 and "outside" in response.json()["detail"]
+    job = start(client, pick)
+    assert job["status"] == "failed" and "outside" in job["message"]
+    assert not destination.exists()
+
+
+def test_reject_final_score_with_wins_assigned_to_wrong_team(client, pick, tmp_path):
+    games = pick / "meta/games.csv"
+    games.write_text(games.read_text().replace("Cloud9,1,red,Team Liquid,1", "Cloud9,2,red,Team Liquid,0"))
+    result = check(client, pick)
+    assert not result["readable"] and "score" in result["message"]
+    job = start(client, pick)
+    assert job["status"] == "failed" and "score" in job["message"]
+    assert client.get("/games/" + ADDED).status_code == 404
+    assert not list((tmp_path / "added-games").glob("*"))
+
+
+def test_added_game_keeps_its_saved_evaluation_after_removal(pick, tmp_path):
+    app = create_app(SAMPLE, tmp_path / "coach-work", library_dir=tmp_path / "library")
+    client = TestClient(app, base_url="http://127.0.0.1")
+    assert start(client, pick)["status"] == "done"
+    statuses = "/work/evaluation-statuses"
+    evaluation = f"/work/games/{ADDED}/evaluation"
+    assert client.get(statuses).json()[ADDED] == "Not started"
+    draft = {"schema_version": 1, "updated_at": "2026-01-01T12:00:00Z", "content": "Practice round", "status": "Done"}
+    assert client.put(evaluation, json=draft).status_code == 204
+    assert client.get(statuses).json()[ADDED] == "Done"
+    assert client.delete(f"/library/games/{ADDED}").status_code == 204
+    assert ADDED not in client.get(statuses).json()
+    assert client.get(evaluation).json() == draft
+    assert start(client, pick)["status"] == "done"
+    assert client.get(statuses).json()[ADDED] == "Done"
+
+
+def test_list_reports_an_unreadable_original_alongside_the_readable_game(pick, tmp_path):
+    games = pick / "meta/games.csv"
+    header, valid = games.read_text().splitlines()
+    malformed = valid.replace(",ascent,", ",other,").replace("Cloud9,1,", "Cloud9,unknown,")
+    games.write_text(f"{header}\n{malformed}\n{valid}\n")
+
+    client = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    response = client.get("/games")
+    assert response.status_code == 200
+    listing = response.json()
+    assert [game["id"] for game in listing["games"]] == [ADDED]
+    (unreadable,) = listing["unreadable"]
+    assert not unreadable["added"]
+    assert unreadable["id"] == "another-drill.1.other"
+    assert "score" in unreadable["reason"]
+    assert client.get("/games/" + ADDED).status_code == 200
+
+
+def test_list_reports_games_without_a_usable_id(pick, tmp_path):
+    games = pick / "meta/games.csv"
+    games.write_text(games.read_text().replace(",ascent,1,", ",,1,"))
+    client = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+
+    response = client.get("/games")
+    assert response.status_code == 200
+    listing = response.json()
+    assert listing["games"] == []
+    (unreadable,) = listing["unreadable"]
+    assert unreadable["id"] is None
+    assert unreadable["missing"]["id"] and unreadable["reason"]
+
+
+@pytest.mark.parametrize("damage", ["score", "legacy-score", "missing-index"])
+def test_remove_unreadable_added_game_and_reimport(client, pick, tmp_path, damage):
+    assert start(client, pick)["status"] == "done"
+    assert ADDED in {game["id"] for game in client.get("/games").json()["games"]}
+    (folder,) = (tmp_path / "added-games").iterdir()
+    index = folder / "meta/games.csv"
+    if damage == "legacy-score":
+        (folder / "game-id").unlink()
+    if damage in {"score", "legacy-score"}:
+        index.write_text(index.read_text().replace("Cloud9,1,", "Cloud9,unknown,"))
+    else:
+        index.unlink()
+
+    listing = client.get("/games").json()
+    assert [game["id"] for game in listing["games"]] == [ORIGINAL]
+    (problem,) = listing["unreadable"]
+    assert problem["id"] == ADDED and problem["added"] and problem["reason"]
+
+    restarted = TestClient(create_app(SAMPLE, library_dir=folder.parent), base_url="http://127.0.0.1")
+    assert restarted.delete("/library/games/" + ADDED).status_code == 204
+    assert not folder.exists()
+    assert restarted.get("/games").json()["unreadable"] == []
+    assert start(restarted, pick)["status"] == "done"
+    assert restarted.get("/games/" + ADDED).status_code == 200
+
+
+def test_remove_refuses_link_to_external_game(tmp_path, pick):
+    library = tmp_path / "added-games"
+    library.mkdir()
+    link = library / folder_name(ADDED)
+    link.symlink_to(pick, target_is_directory=True)
+    client = TestClient(create_app(SAMPLE, library_dir=library), base_url="http://127.0.0.1")
+    assert client.delete("/library/games/" + ADDED).status_code == 404
+    assert link.is_symlink() and (pick / "meta/games.csv").is_file()
+
+
+def test_unreadable_original_keeps_precedence_over_stored_copy(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    games = pick / "meta/games.csv"
+    games.write_text(games.read_text().replace("Cloud9,1,", "Cloud9,unknown,"))
+    directory = tmp_path / "added-games"
+    restarted = TestClient(create_app(pick, library_dir=directory), base_url="http://127.0.0.1")
+    listing = restarted.get("/games").json()
+    assert listing["games"] == []
+    (problem,) = listing["unreadable"]
+    assert problem["id"] == ADDED and not problem["added"]
+    assert restarted.delete("/library/games/" + ADDED).status_code == 409
+    assert (directory / folder_name(ADDED)).is_dir() and games.is_file()
+
+
+def test_refuse_removal_when_storage_redirects_after_startup(tmp_path, pick):
+    directory = tmp_path / "library"
+    client = TestClient(create_app(SAMPLE, library_dir=directory), base_url="http://127.0.0.1")
+    assert start(client, pick)["status"] == "done"
+    external = directory.rename(tmp_path / "moved")
+    directory.symlink_to(external, target_is_directory=True)
+    assert client.delete("/library/games/" + ADDED).status_code == 503
+    assert (external / folder_name(ADDED)).is_dir()
+
+
+@pytest.fixture
+def unscored_game(pick):
+    index = pick / "meta/games.csv"
+    index.write_text(index.read_text().replace("Cloud9,1,red,Team Liquid,1", "Cloud9,,red,Team Liquid,"))
+    return pick
+
+
+def test_blank_scores_preserve_complete_rounds_and_missing_scores(client, unscored_game):
+    assert check(client, unscored_game)["readable"]
+    assert start(client, unscored_game)["status"] == "done"
+    detail = client.get("/games/" + ADDED).json()
+    assert [r["number"] for r in detail["rounds"]] == [1, 2]
+    for team in detail["game"]["teams"]:
+        assert team["rounds_won"] is None and team["missing"]["rounds_won"]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "gap",
+        "repeated-start",
+        "repeated-end",
+        "repeated-result",
+        "missing-number",
+        "wrong-end",
+        "unknown-winner",
+        "two-winners",
+    ],
+)
+def test_blank_scores_cannot_hide_malformed_rounds(client, unscored_game, damage):
+    feed = unscored_game / "val/practice.json"
+    frames = json.loads(feed.read_bytes())
+    last = frames[-1]["events"][0]
+    results = last["seriesState"]["games"][0]["segments"]
+    starts = [i for i, frame in enumerate(frames) if frame["events"][0]["type"] == "game-started-round"]
+    if damage == "gap":
+        for event in (frames[starts[-1]]["events"][0], last):
+            event["target"]["state"]["sequenceNumber"] = 3
+        results[-1]["sequenceNumber"] = 3
+    elif damage == "repeated-start":
+        frames.insert(starts[-1], frames[starts[-1]])
+    elif damage == "repeated-end":
+        frames.append(frames[-1])
+    elif damage == "repeated-result":
+        results.append(results[-1])
+    elif damage == "missing-number":
+        frames[starts[-1]]["events"][0]["target"] = {"id": "unknown"}
+    elif damage == "wrong-end":
+        last["target"]["state"]["sequenceNumber"] = 3
+    elif damage == "unknown-winner":
+        next(t for t in results[-1]["teams"] if t["won"])["id"] = "invented-stranger"
+    elif damage == "two-winners":
+        for team in results[-1]["teams"]:
+            team["won"] = True
+    feed.write_text(json.dumps(frames))
+
+    result = check(client, unscored_game)
+    assert not result["readable"] and "round" in result["message"].lower()
+    assert start(client, unscored_game)["status"] == "failed"
+    assert client.get("/games/" + ADDED).status_code == 404
+
+
+def test_one_missing_score_still_checks_the_other_team(client, unscored_game):
+    index = unscored_game / "meta/games.csv"
+    index.write_text(index.read_text().replace("Cloud9,,", "Cloud9,0,"))
+    assert not check(client, unscored_game)["readable"]
+    assert start(client, unscored_game)["status"] == "failed"
+
+
+def test_rolled_back_round_attempt_can_repeat_its_number(client, unscored_game):
+    feed = unscored_game / "val/practice.json"
+    frames = json.loads(feed.read_bytes())
+    i = next(i for i, frame in enumerate(frames) if frame["events"][0]["type"] == "game-started-round")
+    undo = deepcopy(frames[i])
+    undo["events"][0]["type"] = "game-!started-round"
+    frames[i:i] = [frames[i], undo]
+    feed.write_text(json.dumps(frames))
+    assert start(client, unscored_game)["status"] == "done"

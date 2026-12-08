@@ -24,6 +24,19 @@ or share payloads from a licensed starter clone.
 The coach's team, map work, evaluations and questions are saved under `data/coach-work/` at the repo root.
 Set `SCOUTER_STORE_DIR` to change this location. See the [coach work endpoints](../docs/API_CONTRACT.md#coach-work).
 
+## Add a game
+
+Pass a local indexed game folder or its feed file to `POST /library/check`, then start the copy with
+`POST /library/imports`. The [Library contract](../docs/API_CONTRACT.md#bring-a-game-into-the-library) describes
+progress, duplicates and removal. The original collection is read-only. Added copies use the coach's application data folder:
+
+- macOS: `~/Library/Application Support/Team Scouter/library`
+- Windows: `%LOCALAPPDATA%/Team Scouter/library`
+- Linux: `$XDG_DATA_HOME/Team Scouter/library`, defaulting to `~/.local/share/Team Scouter/library`
+
+Set `SCOUTER_LIBRARY_DIR` to use another private folder outside the repository and separate from the original
+collection. Run one service process for the Library.
+
 ## Development
 
 From `service/`:
