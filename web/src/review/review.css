@@ -1,0 +1,181 @@
+.game-review {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - 52px);
+  margin: calc(-1 * var(--spacing-section)) calc(-1 * var(--shell-gutter)) calc(-1 * var(--shell-gutter));
+}
+
+.review-match, .review-scoreline, .review-team, .review-metadata, .review-tabs,
+.review-round-row, .review-clock {
+  display: flex;
+  align-items: center;
+}
+
+.review-match {
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 14px var(--shell-gutter);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.review-scoreline {
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.review-team { gap: 7px; overflow-wrap: anywhere; }
+.review-monogram {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-header);
+  color: var(--color-muted);
+  font: 600 12px/1 var(--font-display);
+  text-transform: uppercase;
+}
+
+.review-score { font: 700 24px/1 var(--font-display); white-space: nowrap; }
+.review-metadata {
+  gap: 16px;
+  padding-left: 16px;
+  border-left: 1px solid var(--color-border-strong);
+  color: var(--color-muted);
+}
+
+.review-metadata strong { color: var(--color-ink); }
+.review-sample { margin-left: auto; color: var(--color-sample); font-size: 12px; }
+
+.review-tabs {
+  gap: clamp(12px, 2vw, 28px);
+  padding: 0 var(--shell-gutter);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.review-tabs button {
+  min-height: 50px;
+  border-bottom: 2px solid transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  font: 700 24px/1 var(--font-display);
+}
+
+.review-tabs button:last-child { margin-left: auto; }
+.review-tabs button:hover, .review-tabs button[aria-selected="true"] { color: var(--color-ink); }
+.review-tabs button[aria-selected="true"] { border-color: var(--color-accent); }
+.review-tabs button:focus-visible, .review-grid:focus-visible { outline-offset: -3px; }
+
+.review-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) clamp(220px, 31.7vw, 520px);
+  min-height: 320px;
+}
+
+.review-tools, .review-side { padding: 20px 16px; }
+.review-tools { border-right: 1px solid var(--color-border); }
+.review-side { border-left: 1px solid var(--color-border); }
+.review-grid h2 {
+  margin: 0;
+  font: 600 17px/1.2 var(--font-display);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.review-side dl {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.review-side dt, .review-tools h2 { color: var(--color-muted); }
+.review-map-slot, .review-placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--color-header);
+  color: var(--color-muted);
+  font: 600 22px/1.2 var(--font-display);
+}
+
+.review-round-bar {
+  padding: 14px var(--shell-gutter);
+  border-top: 1px solid var(--color-border-strong);
+}
+
+.review-round-row { gap: 20px; color: var(--color-muted); }
+.review-legend { flex: none; display: grid; gap: 4px; font-weight: 600; }
+.game-review [data-team="coach"] { --team-colour: var(--color-team-coach); }
+.game-review [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
+.review-legend li { color: var(--team-colour); }
+
+.review-rounds {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px;
+  overflow-x: auto;
+}
+.review-round {
+  flex: 1 0 30px;
+  max-width: 56px;
+  position: relative;
+  color: var(--team-colour, var(--color-muted));
+  cursor: pointer;
+}
+.review-round[data-after-half] { margin-left: 16px; }
+.review-round input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.review-round span {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  border-bottom: 2px solid currentColor;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font: 600 17px/1 var(--font-display);
+}
+.review-round:hover span { background: color-mix(in srgb, currentColor 22%, transparent); }
+.review-round input:checked + span { box-shadow: inset 0 0 0 2px var(--color-ink); }
+.review-round input:focus-visible + span { outline: var(--focus-ring); outline-offset: 2px; }
+
+.review-clock {
+  gap: 12px;
+  margin-top: 10px;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+}
+.review-clock b { color: var(--color-ink); }
+.review-clock input { flex: 1; min-width: 0; accent-color: var(--color-accent); }
+.review-clock output { min-width: 4ch; }
+
+@media (max-width: 52rem) {
+  .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  .review-map-slot, .review-placeholder { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
+  .review-tools, .review-side { border-top: 1px solid var(--color-border); }
+  .review-side { border-left: 0; }
+  .review-round-row { align-items: stretch; flex-direction: column; gap: 6px; }
+  .review-legend { display: flex; flex-wrap: wrap; gap: 12px; }
+}
+
+@media (max-width: 30rem) {
+  .review-tabs { gap: 12px; }
+  .review-tabs button { font-size: 18px; }
+  .review-metadata { padding-left: 0; border: 0; }
+}

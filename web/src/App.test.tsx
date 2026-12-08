@@ -2,10 +2,14 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { inventedGame } from "./api/fixtures";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function openApp(path = "/", sampleDataLoaded = false) {
   const user = userEvent.setup();
@@ -67,10 +71,18 @@ it("opens Add a game from Library and keeps Library selected", async () => {
   expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "location");
 });
 
-it("opens a Game review link directly", () => {
-  openApp("/library/games/example");
+it("opens a game card's review URL on Replay and keeps Library selected", async () => {
+  const fetchGame = vi.fn().mockResolvedValue(Response.json({
+    game: inventedGame, rounds: null, missing: { rounds: "Round records unavailable." },
+  }));
+  vi.stubGlobal("fetch", fetchGame);
+  openApp(`/library/games/${encodeURIComponent(inventedGame.id)}`);
 
-  expect(screen.getByRole("heading", { name: "Game review" })).toBeInTheDocument();
+  expect(await screen.findByRole("tab", { name: "Replay", selected: true })).toBeVisible();
+  expect(fetchGame).toHaveBeenCalledWith(`/api/games/${encodeURIComponent(inventedGame.id)}`, {
+    signal: expect.any(AbortSignal),
+  });
+  expect(screen.getByText("Round records unavailable.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "location");
 });
 
