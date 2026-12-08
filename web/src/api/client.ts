@@ -73,6 +73,10 @@ export function getMyTeam(signal?: AbortSignal) {
   return request<"getMyTeam">("/work/my-team", { signal });
 }
 
+export function listEvaluationStatuses(signal?: AbortSignal) {
+  return request<"listEvaluationStatuses">("/work/evaluation-statuses", { signal });
+}
+
 export function saveMyTeam(
   team: operations["saveMyTeam"]["requestBody"]["content"]["application/json"],
   signal?: AbortSignal,
