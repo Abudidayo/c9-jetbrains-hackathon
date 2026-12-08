@@ -31,8 +31,8 @@ Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--c
 
 The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time
 stay in place when switching views. The Replay map slot is in `src/review/GameReview.tsx`.
-The review reads the coach's saved team from `GET /work/my-team` and gives it Cloud9 blue.
-If no team has been chosen yet, the first listed team uses blue.
+The review reads the coach's saved team from `GET /work/my-team` and gives it Cloud9 blue when it plays.
+Otherwise, the first listed team uses blue. The other team keeps the opponent colour throughout the game.
 
 ## API
 

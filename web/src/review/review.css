@@ -124,7 +124,7 @@
 .review-legend { flex: none; display: grid; gap: 4px; font-weight: 600; }
 .game-review [data-team="coach"] { --team-colour: var(--color-team-coach); }
 .game-review [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
-.review-legend li { color: var(--team-colour); }
+.review-team[data-team] { color: var(--team-colour); }
 
 .review-rounds {
   flex: 1;

@@ -6,7 +6,7 @@ import { useApi } from "../api/useApi";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
 import { TeamName } from "./TeamName";
-import { useCoachTeam } from "./useCoachTeam";
+import { useCoachTeam, type TeamColours } from "./useCoachTeam";
 import "./review.css";
 
 type Game = components["schemas"]["Game"];
@@ -16,12 +16,12 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-function MatchHeader({ game }: { game: Game }) {
+function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
   const [first, second] = game.teams;
   return (
     <header className="review-match">
       <h1 className="review-scoreline">
-        <TeamName team={first} />{" "}
+        <TeamName team={first} colours={colours} />{" "}
         <span className="review-score" title={game.score_scope}>
           <span className="review-score-label">Rounds won</span>{" "}
           <span>
@@ -30,7 +30,7 @@ function MatchHeader({ game }: { game: Game }) {
             <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
           </span>
         </span>{" "}
-        <TeamName team={second} />
+        <TeamName team={second} colours={colours} />
       </h1>
       <p className="review-metadata">
         <strong title={game.missing.map}>{game.map ?? "Map unknown"}</strong>
@@ -47,16 +47,15 @@ function ReplayMapSlot() {
   return <section className="review-map-slot" aria-label="Replay map">Replay map</section>;
 }
 
-function ReviewFrame({ detail }: { detail: GameDetail }) {
+function ReviewFrame({ detail, colours, teamError }: { detail: GameDetail; colours: TeamColours; teamError: Error | null }) {
   const [tab, setTab] = useState<ReviewTab>("Replay");
   const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
   const round = detail.rounds?.find((item) => item.number === position.roundNumber);
-  const { blueTeamId, error: teamError } = useCoachTeam(detail.game.teams[0]?.id);
   const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
 
   return (
     <div className="game-review">
-      <MatchHeader game={detail.game} />
+      <MatchHeader game={detail.game} colours={colours} />
       <ReviewTabs active={tab} select={setTab} />
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
         <aside className="review-tools" aria-label="Tools"><h2>Tools</h2></aside>
@@ -67,7 +66,7 @@ function ReviewFrame({ detail }: { detail: GameDetail }) {
         </aside>
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-      <RoundBar detail={detail} blueTeamId={blueTeamId} round={round} seconds={position.seconds}
+      <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds}
         selectRound={(roundNumber) => setPosition({ roundNumber, seconds: 0 })}
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
     </div>
@@ -78,12 +77,13 @@ export function GameReview() {
   const { gameId = "" } = useParams();
   const load = useCallback((signal: AbortSignal) => getGame(gameId, signal), [gameId]);
   const { loading, error, data } = useApi(load);
+  const team = useCoachTeam(data?.game.teams ?? []);
   return (
     <>
       <title>Game review | Team Scouter</title>
-      {loading && <p role="status">Loading game...</p>}
+      {!error && (loading || team.loading) && <p role="status">Loading game...</p>}
       {error && <p role="alert">{error.message}</p>}
-      {data && <ReviewFrame key={gameId} detail={data} />}
+      {data && !team.loading && <ReviewFrame key={gameId} detail={data} colours={team.colours} teamError={team.error} />}
     </>
   );
 }

@@ -1,10 +1,14 @@
 import { ApiError, getMyTeam } from "../api/client";
+import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 
-export function useCoachTeam(firstTeamId?: string) {
-  const { data, error } = useApi(getMyTeam);
-  if (error instanceof ApiError && error.status === 404) {
-    return { blueTeamId: firstTeamId, error: null };
-  }
-  return { blueTeamId: data?.team_id, error };
+export type TeamColours = ReadonlyMap<string, "coach" | "opponent">;
+
+export function useCoachTeam(teams: components["schemas"]["Team"][]) {
+  const { data, loading, error } = useApi(getMyTeam);
+  const blueTeam = teams.find((team) => team.id === data?.team_id) ?? teams[0];
+  const colours: TeamColours = new Map(teams.map((team) => [
+    team.id, team.id === blueTeam?.id ? "coach" : "opponent",
+  ]));
+  return { colours, loading, error: error instanceof ApiError && error.status === 404 ? null : error };
 }

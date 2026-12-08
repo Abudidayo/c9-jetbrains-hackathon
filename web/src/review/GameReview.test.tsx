@@ -103,18 +103,33 @@ it("uses the saved team's blue and leaves missing winners and times unknown", as
   await waitFor(() => expect(screen.getByRole("radio", { name: "Round 13, North" }).parentElement)
     .toHaveAttribute("data-team", "opponent"));
   const legend = within(screen.getByRole("list", { name: "Team colours" }));
-  expect(legend.getByText("South").closest("li")).toHaveAttribute("data-team", "coach");
+  expect(legend.getByText("South")).toHaveAttribute("data-team", "coach");
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("? - ?");
   expect(screen.getByText("Round time unavailable")).toBeVisible();
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
 });
 
-it("leaves colours neutral if the saved team cannot be read", async () => {
+it("distinguishes both teams throughout the review when the saved team is not playing", async () => {
+  openReview(Response.json({
+    ...detail,
+    rounds: [detail.rounds[0], { ...detail.rounds[1], winner_team_id: "b" }],
+  }), Response.json({ team_id: "invented-third-team" }));
+  const header = within(await screen.findByRole("heading", { level: 1 }));
+  const legend = within(screen.getByRole("list", { name: "Team colours" }));
+  for (const [name, colour, round] of [["North", "coach", 12], ["South", "opponent", 13]] as const) {
+    const cell = screen.getByRole("radio", { name: `Round ${round}, ${name}` });
+    await waitFor(() => expect(cell.parentElement).toHaveAttribute("data-team", colour));
+    expect(header.getByText(name)).toHaveAttribute("data-team", colour);
+    expect(legend.getByText(name)).toHaveAttribute("data-team", colour);
+  }
+});
+
+it("reports a failed team lookup and still gives the two teams different colours", async () => {
   openReview(Response.json(detail), Response.json({ detail: "Storage unavailable." }, { status: 503 }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your team colours.");
   const legend = within(screen.getByRole("list", { name: "Team colours" }));
-  expect(legend.getByText("North").closest("li")).not.toHaveAttribute("data-team");
-  expect(screen.getByRole("radio", { name: "Round 12, North" }).parentElement).not.toHaveAttribute("data-team");
+  expect(legend.getByText("North")).toHaveAttribute("data-team", "coach");
+  expect(legend.getByText("South")).toHaveAttribute("data-team", "opponent");
 });
 
 it("shows the service error when the game is unavailable", async () => {

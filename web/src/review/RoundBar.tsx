@@ -1,5 +1,6 @@
 import type { components } from "../api/schema";
 import { TeamName } from "./TeamName";
+import type { TeamColours } from "./useCoachTeam";
 
 type GameDetail = components["schemas"]["GameDetail"];
 type Round = components["schemas"]["Round"];
@@ -10,19 +11,15 @@ function timeLabel(seconds: number) {
 
 interface RoundBarProps {
   detail: GameDetail;
-  blueTeamId?: string;
+  colours: TeamColours;
   round?: Round;
   seconds: number;
   selectRound: (number: number) => void;
   seek: (seconds: number) => void;
 }
 
-export function RoundBar({ detail, blueTeamId, round, seconds, selectRound, seek }: RoundBarProps) {
+export function RoundBar({ detail, colours, round, seconds, selectRound, seek }: RoundBarProps) {
   const { game, rounds } = detail;
-  function teamColour(teamId?: string) {
-    if (!teamId || !blueTeamId) return undefined;
-    return teamId === blueTeamId ? "coach" : "opponent";
-  }
 
   const duration = round?.started_at && round.ended_at
     ? Math.floor((Date.parse(round.ended_at) - Date.parse(round.started_at)) / 1000)
@@ -33,8 +30,8 @@ export function RoundBar({ detail, blueTeamId, round, seconds, selectRound, seek
       <div className="review-round-row">
         <ul className="review-legend" aria-label="Team colours">
           {game.teams.map((team) => (
-            <li key={team.id} data-team={teamColour(team.id)}>
-              <TeamName team={team} />
+            <li key={team.id}>
+              <TeamName team={team} colours={colours} />
             </li>
           ))}
         </ul>
@@ -48,7 +45,7 @@ export function RoundBar({ detail, blueTeamId, round, seconds, selectRound, seek
               return (
                 <label key={item.number} className="review-round" title={label}
                   data-after-half={afterHalf || undefined}
-                  data-team={teamColour(winner?.id)}>
+                  data-team={winner && colours.get(winner.id)}>
                   <input type="radio" name="review-round" aria-label={label}
                     checked={round?.number === item.number} onChange={() => selectRound(item.number)} />
                   <span>{item.number}</span>
