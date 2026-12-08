@@ -3,7 +3,7 @@
 Every subcommand prints one JSON object on stdout. See docs/junie-review.md for the whole flow.
 
   react   --pr N [--comment-id ID] [--status seen|done|failed]  react to the /junie review comment
-  prepare --pr N [--issue-file F] [--max-rounds 2] [--force]   decide whether to review now and write the brief
+  prepare --pr N [--comment-id ID] [--issue-file F] [--max-rounds 2] [--force]   decide whether to review now
   run     --state F [--model M] [--effort E] [--max-steps S] [--account A]   run Junie in a throwaway checkout
   comment --state F [--result F] [--dry-run]                    post the verdict (or why it was skipped) on the PR
   gate    --pr N                                                merge gate: Junie verdict on head, CI, data guard
@@ -44,6 +44,12 @@ MARKER_RE = re.compile(r"<!-- junie-review (\{.*?\}) -->", re.S)
 VERDICTS = ("Safe to merge", "Merge after fixes", "Do not merge")
 EXCLUDED_GLOBS = ("**/package-lock.json", "**/*.lock", "service/openapi.json")
 QUOTA_UNITS_PER_CREDIT = 100_000
+# Loads the guard from a trusted path and points it at another checkout: argv[1] is the guard, argv[2] the checkout.
+TRUSTED_GUARD = (
+    "import importlib.util, sys; from pathlib import Path; "
+    "spec = importlib.util.spec_from_file_location('guard', sys.argv[1]); guard = importlib.util.module_from_spec(spec); "
+    "spec.loader.exec_module(guard); guard.REPO = Path(sys.argv[2]); sys.argv = ['guard', '--all']; sys.exit(guard.main())"
+)
 
 
 # ---------------------------------------------------------------- pure helpers (unit tested)
@@ -162,13 +168,19 @@ def gh_json(*args: str) -> Any:
 
 
 def pr_info(pr: int) -> dict[str, Any]:
-    fields = "number,title,body,state,headRefOid,baseRefName,files,url"
+    fields = "number,title,body,state,headRefOid,baseRefName,url"
     return gh_json("pr", "view", str(pr), "-R", REPO_SLUG, "--json", fields)
 
 
 def pr_markers(pr: int) -> list[dict[str, Any]]:
     pages = gh_json("api", "--paginate", "--slurp", f"repos/{REPO_SLUG}/issues/{pr}/comments?per_page=100")
     return parse_markers([c for page in pages for c in page])
+
+
+def changed_files(base: str, head: str) -> list[str]:
+    """Every path the change touches. A rename counts as both paths, so renaming code to .md is not "docs only"."""
+    merge_base = sh("git", "merge-base", f"origin/{base}", head).strip()
+    return sh("git", "diff", "--name-only", "--no-renames", merge_base, head).split()
 
 
 def fetch(pr: int, base: str) -> None:
@@ -229,7 +241,8 @@ def out(payload: dict[str, Any]) -> None:
 def prepare(args: argparse.Namespace) -> None:
     info = pr_info(args.pr)
     head = info["headRefOid"]
-    files = [f["path"] for f in info["files"]]
+    fetch(args.pr, info["baseRefName"])
+    files = changed_files(info["baseRefName"], head)
     markers = pr_markers(args.pr)
     state: dict[str, Any] = {
         "pr": args.pr,
@@ -243,6 +256,18 @@ def prepare(args: argparse.Namespace) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     state["folder"] = str(folder)
 
+    force = args.force
+    if args.comment_id:
+        # Read the request from GitHub instead of trusting what the webhook said about it.
+        asked = gh_json("api", f"repos/{REPO_SLUG}/issues/comments/{args.comment_id}")
+        body = asked.get("body") or ""
+        state["comment_id"] = args.comment_id
+        if not is_request(body) or not asked.get("issue_url", "").endswith(f"/issues/{args.pr}"):
+            state["status"] = "not-a-request"
+            (folder / "state.json").write_text(json.dumps(state, indent=2))
+            return out(state)
+        force = force or "force" in body
+
     skip = None
     if info["state"] != "OPEN":
         skip = "closed"
@@ -250,7 +275,7 @@ def prepare(args: argparse.Namespace) -> None:
         skip = "already-reviewed"
     elif all(is_docs(f) for f in files):
         skip = "docs-only"
-    elif len(markers) >= args.max_rounds and not args.force:
+    elif len(markers) >= args.max_rounds and not force:
         skip = "round-cap"
     if skip:
         state["status"] = skip
@@ -258,7 +283,6 @@ def prepare(args: argparse.Namespace) -> None:
         (folder / "state.json").write_text(json.dumps(state, indent=2))
         return out(state)
 
-    fetch(args.pr, info["baseRefName"])
     last = markers[-1] if markers else None
     if last and is_ancestor(last["head"], head):
         diff_base = last["head"]
@@ -403,6 +427,8 @@ SKIP_NOTES = {
 
 def comment(args: argparse.Namespace) -> None:
     state = json.loads(Path(args.state).read_text())
+    if state["status"] == "not-a-request":
+        return out({"posted": False, "why": "the comment is not a /junie review request"})
     if state["status"] != "ready":
         body = "**Junie review skipped.** " + SKIP_NOTES[state["status"]].format(**state)
         record = None
@@ -444,11 +470,11 @@ def comment(args: argparse.Namespace) -> None:
 def gate(args: argparse.Namespace) -> None:
     info = pr_info(args.pr)
     head = info["headRefOid"]
-    files = [f["path"] for f in info["files"]]
     markers = pr_markers(args.pr)
     report: dict[str, Any] = {"pr": args.pr, "head": head}
 
     fetch(args.pr, info["baseRefName"])
+    files = changed_files(info["baseRefName"], head)
     if all(is_docs(f) for f in files):
         report["junie"] = {"ok": True, "why": "docs-only pull request"}
     elif not markers:
@@ -472,17 +498,15 @@ def gate(args: argparse.Namespace) -> None:
     checkout = WORK / f"pr-{args.pr}" / "gate-checkout"
     add_checkout(checkout, head)
     try:
-        # Run this checkout's own copy of the guard, never the pull request's: the PR could change it, and the gate
-        # runs with local credentials and access to the data repo.
-        shutil.copy2(
-            ROOT / "scripts" / "check_no_restricted_data.py", checkout / "scripts" / "check_no_restricted_data.py"
-        )
         env = dict(os.environ)
         data = Path(env.get("STL_DATA_DIR", ROOT.parent / DATA_REPO_NAME))
         if data.exists():
             env["STL_DATA_DIR"] = str(data)
+        # Run this checkout's own guard against the PR's files, never the PR's copy of the guard: the PR could change
+        # it, and the gate runs with local credentials and access to the data repo. Nothing in the PR is overwritten,
+        # so the PR's own copy of the guard is scanned like any other file.
         guard = subprocess.run(
-            [sys.executable, "scripts/check_no_restricted_data.py", "--all"],
+            [sys.executable, "-c", TRUSTED_GUARD, str(ROOT / "scripts" / "check_no_restricted_data.py"), str(checkout)],
             cwd=checkout,
             env=env,
             capture_output=True,
@@ -519,6 +543,7 @@ def main() -> None:
     p.add_argument("--issue-file")
     p.add_argument("--max-rounds", type=int, default=2)
     p.add_argument("--force", action="store_true", help="review once more past the round cap")
+    p.add_argument("--comment-id", type=int, help="the /junie review comment; force is read from its text")
     p.set_defaults(func=prepare)
 
     p = sub.add_parser("run")
