@@ -1,0 +1,13 @@
+[
+  {
+    "game_id": "ascent",
+    "grid_event_id": "practice-5",
+    "in_grid": true,
+    "interpolated": {
+      "position": {
+        "x": 25,
+        "y": 46
+      }
+    }
+  }
+]

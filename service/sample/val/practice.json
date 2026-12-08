@@ -1,0 +1,638 @@
+[
+  {
+    "occurredAt": "2026-01-01T12:00:00Z",
+    "events": [
+      {
+        "id": "practice-1",
+        "type": "grid-started-feed",
+        "actor": {
+          "type": "grid",
+          "id": "grid",
+          "state": {}
+        },
+        "target": {
+          "type": "feed",
+          "id": "practice",
+          "state": {}
+        },
+        "includesFullState": false
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:00:01Z",
+    "events": [
+      {
+        "id": "practice-2",
+        "type": "series-started-game",
+        "actor": {
+          "type": "series",
+          "id": "practice",
+          "state": {}
+        },
+        "target": {
+          "type": "game",
+          "id": "ascent",
+          "state": {}
+        },
+        "includesFullState": false
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:00:05Z",
+    "events": [
+      {
+        "id": "practice-3",
+        "type": "game-started-round",
+        "actor": {
+          "type": "game",
+          "id": "ascent",
+          "state": {}
+        },
+        "target": {
+          "type": "round",
+          "id": "drill-1",
+          "state": {
+            "sequenceNumber": 1
+          }
+        },
+        "includesFullState": true,
+        "seriesState": {
+          "games": [
+            {
+              "id": "ascent",
+              "teams": [
+                {
+                  "id": "blue",
+                  "side": "attacker",
+                  "players": [
+                    {
+                      "id": "kite",
+                      "name": "Kite",
+                      "character": {
+                        "name": "Jett"
+                      },
+                      "position": {
+                        "x": 20,
+                        "y": 40
+                      },
+                      "alive": true,
+                      "abilities": [
+                        {
+                          "id": "cloudburst",
+                          "charges": 2
+                        }
+                      ]
+                    }
+                  ],
+                  "money": 0,
+                  "loadoutValue": 800
+                },
+                {
+                  "id": "red",
+                  "side": "defender",
+                  "players": [
+                    {
+                      "id": "fern",
+                      "name": "Fern",
+                      "character": {
+                        "name": "Sage"
+                      },
+                      "position": {
+                        "x": 80,
+                        "y": 35
+                      },
+                      "alive": true,
+                      "abilities": [
+                        {
+                          "id": "slow-orb",
+                          "charges": 1
+                        }
+                      ]
+                    }
+                  ],
+                  "money": 150,
+                  "loadoutValue": 650
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:00:10Z",
+    "events": [
+      {
+        "id": "practice-4",
+        "type": "round-ended-freezetime",
+        "actor": {
+          "type": "round",
+          "id": "drill-1",
+          "state": {
+            "sequenceNumber": 1
+          }
+        },
+        "target": {
+          "type": "freezetime",
+          "id": "buy",
+          "state": {}
+        },
+        "includesFullState": true,
+        "seriesState": {
+          "games": [
+            {
+              "id": "ascent",
+              "teams": [
+                {
+                  "id": "blue",
+                  "side": "attacker",
+                  "players": [
+                    {
+                      "id": "kite",
+                      "name": "Kite",
+                      "character": {
+                        "name": "Jett"
+                      },
+                      "position": {
+                        "x": 20,
+                        "y": 40
+                      },
+                      "alive": true,
+                      "abilities": [
+                        {
+                          "id": "cloudburst",
+                          "charges": 2
+                        }
+                      ]
+                    }
+                  ],
+                  "money": 0,
+                  "loadoutValue": 800
+                },
+                {
+                  "id": "red",
+                  "side": "defender",
+                  "players": [
+                    {
+                      "id": "fern",
+                      "name": "Fern",
+                      "character": {
+                        "name": "Sage"
+                      },
+                      "position": {
+                        "x": 80,
+                        "y": 35
+                      },
+                      "alive": true,
+                      "abilities": [
+                        {
+                          "id": "slow-orb",
+                          "charges": 1
+                        }
+                      ]
+                    }
+                  ],
+                  "money": 150,
+                  "loadoutValue": 650
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:00:14Z",
+    "events": [
+      {
+        "id": "practice-5",
+        "type": "player-used-ability",
+        "actor": {
+          "type": "player",
+          "id": "kite",
+          "state": {
+            "game": {
+              "position": {
+                "x": 24,
+                "y": 45
+              }
+            }
+          }
+        },
+        "target": {
+          "type": "ability",
+          "id": "cloudburst",
+          "state": {
+            "charges": 1
+          }
+        },
+        "includesFullState": false,
+        "seriesState": {
+          "games": [
+            {
+              "id": "ascent",
+              "teams": [
+                {
+                  "id": "blue",
+                  "players": [
+                    {
+                      "id": "kite",
+                      "position": {
+                        "x": 24,
+                        "y": 45
+                      },
+                      "abilities": [
+                        {
+                          "id": "cloudburst",
+                          "charges": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:00:22Z",
+    "events": [
+      {
+        "id": "practice-6",
+        "type": "player-completed-plantBomb",
+        "actor": {
+          "type": "player",
+          "id": "kite",
+          "state": {
+            "game": {
+              "position": {
+                "x": 24,
+                "y": 45
+              }
+            }
+          }
+        },
+        "target": {
+          "type": "plantBomb",
+          "id": "plant",
+          "state": {}
+        },
+        "includesFullState": false
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:01:00Z",
+    "events": [
+      {
+        "id": "practice-7",
+        "type": "player-completed-explodeBomb",
+        "actor": {
+          "type": "player",
+          "id": "kite",
+          "state": {
+            "game": {
+              "position": {
+                "x": 24,
+                "y": 45
+              }
+            }
+          }
+        },
+        "target": {
+          "type": "explodeBomb",
+          "id": "explode",
+          "state": {}
+        },
+        "includesFullState": false
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:01:01Z",
+    "events": [
+      {
+        "id": "practice-8",
+        "type": "game-ended-round",
+        "actor": {
+          "type": "game",
+          "id": "ascent",
+          "state": {}
+        },
+        "target": {
+          "type": "round",
+          "id": "drill-1",
+          "state": {
+            "sequenceNumber": 1
+          }
+        },
+        "includesFullState": true,
+        "seriesState": {
+          "games": [
+            {
+              "id": "ascent",
+              "segments": [
+                {
+                  "type": "round",
+                  "sequenceNumber": 1,
+                  "teams": [
+                    {
+                      "id": "blue",
+                      "side": "attacker",
+                      "won": true,
+                      "winType": "explosion"
+                    },
+                    {
+                      "id": "red",
+                      "side": "defender",
+                      "won": false,
+                      "winType": null
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:01:30Z",
+    "events": [
+      {
+        "id": "practice-9",
+        "type": "game-started-round",
+        "actor": {
+          "type": "game",
+          "id": "ascent",
+          "state": {}
+        },
+        "target": {
+          "type": "round",
+          "id": "drill-2",
+          "state": {
+            "sequenceNumber": 2
+          }
+        },
+        "includesFullState": true,
+        "seriesState": {
+          "games": [
+            {
+              "id": "ascent",
+              "teams": [
+                {
+                  "id": "blue",
+                  "side": "defender",
+                  "players": [
+                    {
+                      "id": "kite",
+                      "name": "Kite",
+                      "character": {
+                        "name": "Jett"
+                      },
+                      "position": {
+                        "x": 20,
+                        "y": 40
+                      },
+                      "alive": true,
+                      "abilities": [
+                        {
+                          "id": "cloudburst",
+                          "charges": 2
+                        }
+                      ]
+                    }
+                  ],
+                  "money": 0,
+                  "loadoutValue": 800
+                },
+                {
+                  "id": "red",
+                  "side": "attacker",
+                  "players": [
+                    {
+                      "id": "fern",
+                      "name": "Fern",
+                      "character": {
+                        "name": "Sage"
+                      },
+                      "position": {
+                        "x": 80,
+                        "y": 35
+                      },
+                      "alive": true,
+                      "abilities": [
+                        {
+                          "id": "slow-orb",
+                          "charges": 1
+                        }
+                      ]
+                    }
+                  ],
+                  "money": 150,
+                  "loadoutValue": 650
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:01:35Z",
+    "events": [
+      {
+        "id": "practice-10",
+        "type": "round-ended-freezetime",
+        "actor": {
+          "type": "round",
+          "id": "drill-2",
+          "state": {
+            "sequenceNumber": 2
+          }
+        },
+        "target": {
+          "type": "freezetime",
+          "id": "buy",
+          "state": {}
+        },
+        "includesFullState": true,
+        "seriesState": {
+          "games": [
+            {
+              "id": "ascent",
+              "teams": [
+                {
+                  "id": "blue",
+                  "side": "defender",
+                  "players": [
+                    {
+                      "id": "kite",
+                      "name": "Kite",
+                      "character": {
+                        "name": "Jett"
+                      },
+                      "position": {
+                        "x": 20,
+                        "y": 40
+                      },
+                      "alive": true,
+                      "abilities": [
+                        {
+                          "id": "cloudburst",
+                          "charges": 2
+                        }
+                      ]
+                    }
+                  ],
+                  "money": 0,
+                  "loadoutValue": 800
+                },
+                {
+                  "id": "red",
+                  "side": "attacker",
+                  "players": [
+                    {
+                      "id": "fern",
+                      "name": "Fern",
+                      "character": {
+                        "name": "Sage"
+                      },
+                      "position": {
+                        "x": 80,
+                        "y": 35
+                      },
+                      "alive": true,
+                      "abilities": [
+                        {
+                          "id": "slow-orb",
+                          "charges": 1
+                        }
+                      ]
+                    }
+                  ],
+                  "money": 150,
+                  "loadoutValue": 650
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:01:45Z",
+    "events": [
+      {
+        "id": "practice-11",
+        "type": "player-killed-player",
+        "actor": {
+          "type": "player",
+          "id": "fern",
+          "state": {}
+        },
+        "target": {
+          "type": "player",
+          "id": "kite",
+          "state": {}
+        },
+        "includesFullState": false,
+        "seriesState": {
+          "games": [
+            {
+              "id": "ascent",
+              "teams": [
+                {
+                  "id": "blue",
+                  "players": [
+                    {
+                      "id": "kite",
+                      "alive": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "occurredAt": "2026-01-01T12:01:46Z",
+    "events": [
+      {
+        "id": "practice-12",
+        "type": "game-ended-round",
+        "actor": {
+          "type": "game",
+          "id": "ascent",
+          "state": {}
+        },
+        "target": {
+          "type": "round",
+          "id": "drill-2",
+          "state": {
+            "sequenceNumber": 2
+          }
+        },
+        "includesFullState": true,
+        "seriesState": {
+          "games": [
+            {
+              "id": "ascent",
+              "segments": [
+                {
+                  "type": "round",
+                  "sequenceNumber": 1,
+                  "teams": [
+                    {
+                      "id": "blue",
+                      "side": "attacker",
+                      "won": true,
+                      "winType": "explosion"
+                    },
+                    {
+                      "id": "red",
+                      "side": "defender",
+                      "won": false,
+                      "winType": null
+                    }
+                  ]
+                },
+                {
+                  "type": "round",
+                  "sequenceNumber": 2,
+                  "teams": [
+                    {
+                      "id": "blue",
+                      "side": "defender",
+                      "won": false,
+                      "winType": null
+                    },
+                    {
+                      "id": "red",
+                      "side": "attacker",
+                      "won": true,
+                      "winType": "elimination"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+]

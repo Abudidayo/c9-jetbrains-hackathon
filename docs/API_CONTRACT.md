@@ -1,17 +1,54 @@
-# API contract
+# Local match API
 
-**Status: empty on purpose.** The contract is written when the Foundation issue sets up the data service.
+The read-only service listens on `127.0.0.1:8000`. Its Pydantic models define the response types. The web app generates
+TypeScript from [the exported OpenAPI schema](../service/openapi.json). Run `uv run --directory service python export_openapi.py`
+from the repo root when the models change. The schema export reads no match data.
 
-The contract for Team Scouter is written as part of the Foundation issue in Linear, starting with "Read match data on
-this machine". Each later issue that adds a call (game import, saved work, the numbers, little homie's tools) adds it
-here in the same pull request.
+| Request | Response | Scope |
+|---|---|---|
+| `GET /games` | Array of `Game` | One card per VALORANT map in an indexed, valid feed session |
+| `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
+| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
+| `GET /openapi.json` | OpenAPI document | Types and routes only |
 
-## Rules the contract must keep
+Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
+with a UTC offset. Every nullable field has a reason in the same object's `missing` map, keyed by field name.
+For example, an unknown team balance gives `credits: null` and a `missing.credits` explanation. Zero is a recorded
+value. Counts belong to the enclosing game, round, team or player as described below.
 
-- Local mode only binds to `127.0.0.1`.
-- Shared types are defined once and used by both the backend and the web app. No second schema.
-- Every result that holds a count says which rounds and games it was counted over.
-- Missing data is `null` with a reason, never `0`.
-- A position for an ability is where it was cast. There is no field for where it landed.
-- After the contract is first agreed, a change goes through a pull request that updates this file, the backend models
-  and the web app types together.
+## Game cards and round results
+
+- A `Game` has `id`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
+  `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
+  this game. An unfinished game has an unknown final score.
+- A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason` and `teams`. The winner
+  and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to this
+  round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
+- A missing round list is null. A known round with no recoverable timeline still has a round summary.
+
+## One round over time
+
+- `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
+  `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
+  A sample carries the last recorded state for that player in the round. The observations are discrete. Each ability
+  entry gives an `id` and the player's remaining `charges` at that time. An explicit empty inventory in post-event state or a
+  player delta clears the recorded abilities. A cast target can also supply the remaining count for that ability.
+  A partial update can report player changes in either the post-event state or the delta. An absolute charge count
+  takes precedence. A charge increment without a known starting count leaves the count unknown.
+- `events` contains recorded casts, kills and spike actions, ordered by `at`. A `cast` has `player_id`, `ability_id`,
+  `charges_left`, `cast_position` and `position_source`. The point is where the caster stood. A matching ability
+  supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position
+  or returns null. Only casts linked to round events are included. There is no landing field.
+- A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
+  A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
+  skipping the reversed action's own effect. Independent spends, gains and positions retain their original times.
+  A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
+  When only balances are available, two known readings establish the net change. The reader pairs the observed
+  spend with the refund on reversal and retains any excess movement as independent. That split is an inference
+  when the feed supplies only net amounts. If the cast amount cannot be determined, the corrected count is null.
+  Rolled-back round attempts are excluded. An empty event list means the observed round stream contained no matching
+  action. A missing stream is null.
+
+Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
+feed returns 503. After changing the contract, update this document, export the schema and regenerate existing
+web types in the same pull request.

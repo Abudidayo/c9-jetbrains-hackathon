@@ -1,0 +1,482 @@
+import csv
+import json
+import shutil
+from compression import zstd
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from scouter.app import create_app
+from scouter.catalog import SAMPLE
+
+GAME = "/games/practice.1.ascent"
+ROUND = GAME + "/rounds/"
+HOST = "http://127.0.0.1"
+
+
+@pytest.fixture
+def client(tmp_path):
+    return TestClient(create_app(tmp_path / "no-local-data"), base_url=HOST)
+
+
+def test_game_list_uses_invented_sample_without_data(client):
+    response = client.get("/games")
+    assert response.status_code == 200
+    (game,) = response.json()
+    assert game["source"] == "invented"
+    assert game["id"] == "practice.1.ascent"
+    assert [game[k] for k in ("map", "event", "stage")] == ["Ascent", "Invented practice game", "Two-round drill"]
+    assert game["started_at"] == "2026-01-01T12:00:00Z"
+    assert game["score_scope"] == "all rounds in this game"
+    assert [(t["name"], t["rounds_won"]) for t in game["teams"]] == [("Cloud9", 1), ("Team Liquid", 1)]
+
+
+def test_game_rounds_link_results_sides_and_economy(client):
+    detail = client.get(GAME).json()
+    assert detail["game"] == client.get("/games").json()[0]
+    first, second = detail["rounds"]
+    assert [(r["number"], r["winner_team_id"], r["end_reason"]) for r in (first, second)] == [
+        (1, "blue", "explosion"),
+        (2, "red", "elimination"),
+    ]
+    assert [r["teams"][0]["side"] for r in (first, second)] == ["attacker", "defender"]
+    assert first["teams"][0] == {
+        "team_id": "blue",
+        "side": "attacker",
+        "credits": 0,
+        "loadout_value": 800,
+        "missing": {},
+    }
+
+
+def test_round_replay_reports_cast_charges_spike_and_player_state(client):
+    first = client.get(ROUND + "1").json()
+    assert (first["game_id"], first["round_number"]) == ("practice.1.ascent", 1)
+    cast, plant, explosion = first["events"]
+    assert [e["at"] for e in first["events"]] == sorted(e["at"] for e in first["events"])
+    assert cast["kind"] == "cast" and cast["ability_id"] == "cloudburst"
+    assert cast["player_id"] == "kite" and cast["charges_left"] == 1
+    assert (cast["cast_position"], cast["position_source"]) == ({"x": 25, "y": 46}, "supplement")
+    assert [e["action"] for e in (plant, explosion)] == ["player-completed-plantBomb", "player-completed-explodeBomb"]
+    kite = [p for p in first["players"] if p["player_id"] == "kite"]
+    assert [(p["abilities"][0]["charges"], p["position"]["x"], p["alive"]) for p in kite] == [
+        (2, 20, True),
+        (1, 24, True),
+    ]
+    second = client.get(ROUND + "2").json()
+    (kill,) = second["events"]
+    assert (kill["kind"], kill["killer_id"], kill["victim_id"]) == ("kill", "fern", "kite")
+    after = second["players"][-1]
+    assert after["at"] == kill["at"] and after["alive"] is False and after["name"] == "Kite"
+
+
+@pytest.fixture
+def starter(tmp_path):
+    """Repack only the invented sample into the starter's compressed on-disk format."""
+    root = shutil.copytree(SAMPLE, tmp_path / "invented-starter")
+    path = root / "val/practice.json"
+    envelopes = json.loads(path.read_bytes())
+    path.unlink()
+    index = root / "val/series.csv"
+    index.write_text(index.read_text().replace("val/practice.json", "val/replay.jsonl.zst"))
+    return root, envelopes
+
+
+def write_feed(root, envelopes):
+    with zstd.open(root / "val/replay.jsonl.zst", "wt") as stream:
+        for envelope in envelopes:
+            stream.write(json.dumps(envelope) + "\n")
+
+
+def test_missing_facts_are_explained_and_zero_charges_survive(starter, monkeypatch):
+    root, events = starter
+    (root / "val/casts.json").unlink()
+    for envelope in events:
+        (event,) = envelope["events"]
+        if event["type"] == "round-ended-freezetime":
+            del event["seriesState"]["games"][0]["teams"][0]["money"]
+        if event["type"] == "player-used-ability":
+            event["target"]["state"]["charges"] = 0
+            event["actor"]["state"] = {}
+    write_feed(root, events)
+    monkeypatch.setenv("STL_DATA_DIR", str(root))
+    client = TestClient(create_app(), base_url=HOST)
+    first = client.get(GAME).json()["rounds"][0]
+    assert first["teams"][0]["credits"] is None and first["teams"][0]["missing"]["credits"]
+    cast = client.get(ROUND + "1").json()["events"][0]
+    assert cast["charges_left"] == 0
+    assert cast["cast_position"] is None and cast["position_source"] is None
+    assert set(cast["missing"]) == {"cast_position", "position_source"}
+
+
+def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starter):
+    root, events = starter
+
+    def of_type(kind):
+        return next(i for i, envelope in enumerate(events) if envelope["events"][0]["type"] == kind)
+
+    cast = of_type("player-used-ability")
+    rollback = deepcopy(events[of_type("game-started-round")])
+    rollback["events"][0]["type"] = "game-!started-round"
+    abandoned = events[2 : cast + 1] + [rollback]
+    undo_cast = deepcopy(events[cast])
+    undo_cast["events"][0]["type"] = "player-!used-ability"
+    del undo_cast["events"][0]["seriesState"]
+    replay = events[:2] + abandoned + events[2 : cast + 1] + [undo_cast] + events[cast + 1 :]
+    write_feed(root, events + replay)
+    games_csv = root / "meta/games.csv"
+    with games_csv.open() as stream:
+        (game,) = csv.DictReader(stream)
+    with games_csv.open("a") as stream:
+        writer = csv.DictWriter(stream, fieldnames=game.keys())
+        writer.writerow(dict(game, session=2))
+        writer.writerow(dict(game, session=3, session_valid="false"))
+    client = TestClient(create_app(root), base_url=HOST)
+    assert len(client.get("/games").json()) == 2
+    assert client.get(ROUND + "1").json()["events"][0]["kind"] == "cast"
+    replayed = client.get("/games/practice.2.ascent/rounds/1").json()
+    assert [e["kind"] for e in replayed["events"]] == ["spike", "spike"]
+    assert [(p["player_id"], p["abilities"][0]["charges"]) for p in replayed["players"]] == [
+        ("kite", 2),
+        ("fern", 1),
+        ("kite", 2),
+    ]
+
+
+def test_missing_feed_and_bad_routes(starter, client):
+    root, _ = starter
+    incomplete = TestClient(create_app(root), base_url=HOST)
+    assert incomplete.get("/games").status_code == 200
+    assert incomplete.get(GAME).status_code == 503
+    (root / "val/replay.jsonl.zst").write_bytes(b"Invented broken feed")
+    assert incomplete.get(GAME).status_code == 503
+    assert client.get("/games/unknown").status_code == 404
+    assert client.get(ROUND + "99").status_code == 404
+    assert client.get(ROUND + "one").status_code == 422
+    assert client.post("/games").status_code == 405
+    assert client.get("/games", headers={"Host": "other.example"}).status_code == 400
+
+
+def test_committed_schema_matches_live_api(client):
+    schema = Path(__file__).resolve().parents[1] / "openapi.json"
+    assert client.get("/openapi.json").json() == json.loads(schema.read_text())
+
+
+def insert_round_updates(starter, before, updates, number=1):
+    root, envelopes = starter
+    index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == before)
+    envelopes[index:index] = updates
+    write_feed(root, envelopes)
+    response = TestClient(create_app(root), base_url=HOST).get(ROUND + str(number))
+    assert response.status_code == 200
+    return response.json()
+
+
+def observation(at, kind, *, state=None, delta=None, actor=None, target=None):
+    event = {"type": kind, "actor": actor or {}, "target": target or {}}
+    for key, patch in (("seriesState", state), ("seriesStateDelta", delta)):
+        if patch is not None:
+            team = {"id": "blue", "players": [{"id": "kite", **patch}]}
+            event[key] = {"games": [{"id": "ascent", "teams": [team]}]}
+    return {"occurredAt": at, "events": [event]}
+
+
+def test_delta_only_and_partial_post_state_share_one_player_sample(starter):
+    first = "2026-01-01T12:00:16Z"
+    second = "2026-01-01T12:00:17Z"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                first,
+                "player-updated-player",
+                delta={"alive": False, "abilities": [{"id": "cloudburst", "charges": -1}]},
+            ),
+            observation(
+                second,
+                "player-updated-player",
+                state={"abilities": [{"id": "cloudburst", "charges": 2}]},
+                delta={
+                    "alive": True,
+                    "abilities": [{"id": "cloudburst", "charges": 2}, {"id": "drift", "charges": 1}, {"id": "dash"}],
+                },
+            ),
+        ],
+    )
+    dead, alive = [p for p in replay["players"] if p["at"] in {first, second}]
+    assert dead["alive"] is False and dead["abilities"][0]["charges"] == 0
+    assert alive["alive"] is True
+    charges = {a["id"]: a for a in alive["abilities"]}
+    assert charges["cloudburst"]["charges"] == 2
+    for ability in ("drift", "dash"):
+        assert charges[ability]["charges"] is None and charges[ability]["missing"]["charges"]
+
+
+def test_reversed_kill_removes_death_from_intervening_player_samples(starter):
+    root, envelopes = starter
+    kill_index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-killed-player")
+    kill = envelopes[kill_index]["events"][0]
+    kill["seriesState"]["games"][0]["teams"][0]["players"][0]["position"] = {"x": 90, "y": 40}
+    between = "2026-01-01T12:01:45.100000Z"
+    reverse = "2026-01-01T12:01:45.200000Z"
+    envelopes[kill_index + 1 : kill_index + 1] = [
+        observation(between, "player-updated-player", state={"alive": False, "position": {"y": 41}}),
+        observation(reverse, "player-!killed-player", actor=kill["actor"], target=kill["target"]),
+    ]
+    write_feed(root, envelopes)
+    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "2").json()
+    assert replay["events"] == []
+    kite = [p for p in replay["players"] if p["player_id"] == "kite"]
+    assert all(p["alive"] for p in kite)
+    assert [p["position"] for p in kite] == [{"x": 20, "y": 40}, {"x": 90, "y": 40}, {"x": 90, "y": 41}]
+
+
+@pytest.mark.parametrize("second_kill", [False, True], ids=["delayed-observation", "independent-death"])
+def test_reversed_kill_without_player_patch(starter, second_kill):
+    root, envelopes = starter
+    index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-killed-player")
+    kill = envelopes[index]["events"][0]
+    del kill["seriesState"]
+    victim = kill["target"]
+    moved_at = "2026-01-01T12:01:45.100000Z"
+    killed_at = "2026-01-01T12:01:45.200000Z"
+    updates = [observation(moved_at, "player-updated-player", state={"alive": False, "position": {"y": 41}})]
+    if second_kill:
+        updates.append(
+            observation(killed_at, "player-killed-player", actor={"type": "player", "id": "wren"}, target=victim)
+        )
+    updates.append(
+        observation("2026-01-01T12:01:45.300000Z", "player-!killed-player", actor=kill["actor"], target=victim)
+    )
+    envelopes[index + 1 : index + 1] = updates
+    write_feed(root, envelopes)
+
+    response = TestClient(create_app(root), base_url=HOST).get(ROUND + "2")
+    assert response.status_code == 200
+    timeline = response.json()
+    assert [event["killer_id"] for event in timeline["events"]] == (["wren"] if second_kill else [])
+    victim_samples = [(p["at"], p["alive"]) for p in timeline["players"] if p["player_id"] == victim["id"]]
+    assert victim_samples == [
+        ("2026-01-01T12:01:30Z", True),
+        (moved_at, True),
+        *([(killed_at, False)] if second_kill else []),
+    ]
+
+
+@pytest.mark.parametrize("source", ["state", "delta"])
+def test_explicit_empty_inventory_clears_prior_charges(starter, source):
+    at = "2026-01-01T12:00:16Z"
+    replay = insert_round_updates(
+        starter, "player-completed-plantBomb", [observation(at, "player-updated-player", **{source: {"abilities": []}})]
+    )
+    (sample,) = [p for p in replay["players"] if p["at"] == at]
+    assert sample["abilities"] == [] and "abilities" not in sample["missing"]
+
+
+@pytest.mark.parametrize("include_delta", [True, False], ids=["with-delta", "absolute-only"])
+def test_undo_cast_rebases_other_charge_changes_without_applying_inverse_twice(starter, include_delta):
+    actor = {"type": "player", "id": "kite"}
+    target = {"type": "ability", "id": "cloudburst"}
+    spent = {"abilities": [{"id": "cloudburst", "charges": -1}]}
+    refund = {"abilities": [{"id": "cloudburst", "charges": 1}]}
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "2026-01-01T12:00:15Z",
+                "player-updated-player",
+                state={"abilities": [{"id": "cloudburst", "charges": 0}]},
+                delta=spent if include_delta else None,
+            ),
+            observation("2026-01-01T12:00:16Z", "player-!used-ability", delta=refund, actor=actor, target=target),
+            observation("2026-01-01T12:00:17Z", "player-updated-player", delta=refund),
+        ],
+    )
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges == [2, 2, 1, 2]
+
+
+def test_reversed_cast_keeps_other_observations_in_the_same_frame(starter):
+    root, envelopes = starter
+    i = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    at = envelopes[i]["occurredAt"]
+    cast = envelopes[i]["events"][0]
+    players = cast["seriesState"]["games"][0]["teams"][0]["players"]
+    players[0]["abilities"].append({"id": "dash", "charges": 3})
+    players.append({"id": "wren", "position": {"x": 51, "y": 64}, "abilities": [{"id": "drift", "charges": 2}]})
+    undo = observation(
+        "2026-01-01T12:00:16Z",
+        "player-!used-ability",
+        actor=cast["actor"],
+        target=cast["target"],
+        delta={"abilities": [{"id": "cloudburst", "charges": 1}, {"id": "dash", "charges": -1}]},
+    )
+    undo["events"][0]["seriesStateDelta"]["games"][0]["teams"][0]["players"].append(
+        {"id": "wren", "abilities": [{"id": "drift", "charges": -1}]}
+    )
+    envelopes.insert(i + 1, undo)
+    write_feed(root, envelopes)
+    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    frame = {p["player_id"]: p for p in replay["players"] if p["at"] == at}
+    assert frame["wren"]["position"] == {"x": 51, "y": 64}
+    assert frame["kite"]["position"] == {"x": 24, "y": 45}
+    assert {a["id"]: a["charges"] for a in frame["kite"]["abilities"]} == {"cloudburst": 2, "dash": 3}
+    newer = {p["player_id"]: p for p in replay["players"] if p["at"] == undo["occurredAt"]}
+    assert {a["id"]: a["charges"] for a in newer["kite"]["abilities"]} == {"cloudburst": 2, "dash": 2}
+    assert newer["wren"]["abilities"][0]["charges"] == 1
+
+
+def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
+    _, envelopes = starter
+    cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")
+    del cast["seriesState"]
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "2026-01-01T12:00:16Z",
+                "player-!used-ability",
+                actor=cast["actor"],
+                target=cast["target"],
+                delta={"abilities": [{"id": "cloudburst", "charges": 1}]},
+            )
+        ],
+    )
+    assert [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"] == [2]
+
+
+@pytest.mark.parametrize("changes", [[0], [1, -1]], ids=["net-change", "separate-changes"])
+@pytest.mark.parametrize("player_patch", [True, False], ids=["inventory-report", "target-report"])
+def test_refund_and_spend_of_same_ability_in_reversal_frame(starter, changes, player_patch):
+    if not player_patch:
+        _, envelopes = starter
+        cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")
+        del cast["seriesState"]
+    undo = observation(
+        "2026-01-01T12:00:16Z",
+        "player-!used-ability",
+        actor={"type": "player", "id": "kite"},
+        target={"type": "ability", "id": "cloudburst"},
+        delta={"abilities": [{"id": "cloudburst", "charges": n} for n in changes]},
+    )
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [undo])
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges == ([2, 2, 1] if player_patch else [2, 1])
+
+
+def test_second_undo_replays_independent_spend_from_first_undo(starter):
+    _, envelopes = starter
+    first = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")
+    second = deepcopy(first)
+    second["id"] = "another-invented-cast"
+    second["target"]["state"]["charges"] = 0
+    second["seriesState"]["games"][0]["teams"][0]["players"][0]["abilities"][0]["charges"] = 0
+    updates = [{"occurredAt": "2026-01-01T12:00:15Z", "events": [second]}]
+    for at, change in [("2026-01-01T12:00:16Z", 0), ("2026-01-01T12:00:17Z", 1)]:
+        updates.append(
+            observation(
+                at,
+                "player-!used-ability",
+                actor=first["actor"],
+                target=first["target"],
+                delta={"abilities": [{"id": "cloudburst", "charges": change}]},
+            )
+        )
+    replay = insert_round_updates(starter, "player-completed-plantBomb", updates)
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    charges = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges[-1] == ("2026-01-01T12:00:16Z", 1)
+
+
+@pytest.mark.parametrize("reading", ["absolute", "delta", "supplement"])
+@pytest.mark.parametrize("cast_count", [1, 2], ids=["one-undo", "repeated-undos"])
+@pytest.mark.parametrize("independent", [-1, 1], ids=["spend", "gain"])
+def test_cast_reversal_preserves_independent_charge_at_original_time(starter, reading, cast_count, independent):
+    root, envelopes = starter
+    start = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    template = envelopes[start]["events"][0]
+    actor, target = template["actor"], template["target"]
+    cost = 2 if reading == "supplement" else 1
+    initial = (cost + 1) * cast_count
+    for env in envelopes[:start]:
+        for game in env["events"][0].get("seriesState", {}).get("games", []):
+            for team in game.get("teams", []):
+                for player in team.get("players", []):
+                    if player["id"] == actor["id"]:
+                        player["abilities"][0]["charges"] = initial
+
+    frames = []
+    supplements = []
+    reported = initial
+    for index in range(cast_count):
+        cast_target = deepcopy(target)
+        cast_target["state"]["charges"] = reported - cost
+        reported += independent - cost
+        inventory = {"abilities": [{"id": target["id"], "charges": reported}]}
+        delta = None
+        if reading == "delta":
+            inventory = {}
+            cast_target["stateDelta"] = {"charges": -cost}
+            delta = {"abilities": [{"id": target["id"], "charges": independent - cost}]}
+        elif reading == "supplement":
+            # Only the supplement identifies the cast-specific part of this aggregate reading.
+            cast_target["state"]["charges"] = reported
+        at = f"2026-01-01T12:00:{14 + index:02}Z"
+        frame = observation(at, "player-used-ability", state=inventory, delta=delta, actor=actor, target=cast_target)
+        event_id = f"invented-cast-{index}"
+        frame["events"][0]["id"] = event_id
+        frames.append(frame)
+        supplements.append({"game_id": "ascent", "grid_event_id": event_id, "in_grid": True, "charges_consumed": cost})
+    if reading == "supplement":
+        (root / "val/casts.json").write_text(json.dumps(supplements))
+
+    for index in range(cast_count):
+        frames.append(
+            observation(
+                f"2026-01-01T12:00:{18 + index:02}Z",
+                "player-!used-ability",
+                actor=actor,
+                target=target,
+                delta={"abilities": [{"id": target["id"], "charges": cost}]},
+            )
+        )
+    envelopes[start : start + 1] = frames
+    write_feed(root, envelopes)
+    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    samples = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == actor["id"]]
+    assert samples[1:] == [(frames[i]["occurredAt"], initial + (i + 1) * independent) for i in range(cast_count)]
+
+
+def test_cast_and_undo_net_readings_keep_unmatched_spend_in_cast_frame(starter):
+    root, envelopes = starter
+    index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    at = envelopes[index]["occurredAt"]
+    cast = envelopes[index]["events"][0]
+    cast["target"]["state"]["charges"] = 0
+    cast["seriesState"]["games"][0]["teams"][0]["players"][0]["abilities"][0]["charges"] = 0
+    cast["seriesStateDelta"] = observation(at, "test", delta={"abilities": [{"id": "cloudburst", "charges": -2}]})[
+        "events"
+    ][0]["seriesStateDelta"]
+    envelopes.insert(
+        index + 1,
+        observation(
+            "2026-01-01T12:00:18Z",
+            "player-!used-ability",
+            actor=cast["actor"],
+            target=cast["target"],
+            delta={"abilities": [{"id": "cloudburst", "charges": 1}]},
+        ),
+    )
+    write_feed(root, envelopes)
+    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    samples = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == "kite"]
+    assert samples[1:] == [(at, 1)]
