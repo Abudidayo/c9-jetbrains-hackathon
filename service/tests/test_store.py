@@ -1,0 +1,148 @@
+"""Coach work scenarios with invented games and invented edits only."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+from fastapi.testclient import TestClient
+
+from scouter.app import create_app
+from scouter.catalog import SAMPLE
+from scouter.store import CoachStore
+
+GAME_ID = "practice.1.ascent"
+WORK = f"/work/games/{GAME_ID}"
+STATUS = "/work/evaluation-statuses"
+TEAM = "/work/my-team"
+EDITS = {
+    "drawings": {"markers": [{"text": "Practice spot"}], "lines": []},
+    "evaluation": [{"heading": "Practice review"}],
+    "questions": ["What happened in the practice round?"],
+}
+
+
+def client(root):
+    return TestClient(create_app(SAMPLE, root), base_url="http://127.0.0.1")
+
+
+def document(content, **fields):
+    return {"schema_version": 1, "updated_at": "2026-01-01T12:00:00Z", "content": content, **fields}
+
+
+def test_work_survives_restart_and_overwrite(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCOUTER_STORE_DIR", str(tmp_path))
+    first = client(None)
+    assert first.get(TEAM).status_code == 404
+    assert first.get(STATUS).json() == {GAME_ID: "Not started"}
+    assert first.put(TEAM, json={"team_id": "practice-blue"}).status_code == 204
+    expected = {}
+    for name, content in EDITS.items():
+        path = f"{WORK}/{name}"
+        assert first.get(path).status_code == 404
+        expected[path] = document(content, **({"status": "In progress"} if name == "evaluation" else {}))
+        assert first.put(path, json=expected[path]).status_code == 204
+
+    restarted = client(None)
+    assert restarted.get(TEAM).json() == {"team_id": "practice-blue"}
+    assert restarted.get(STATUS).json() == {GAME_ID: "In progress"}
+    for path, saved in expected.items():
+        assert restarted.get(path).json() == saved
+    final = document({"notes": []}, status="Done", schema_version=2)
+    assert restarted.put(f"{WORK}/evaluation", json=final).status_code == 204
+    assert restarted.put(TEAM, json={"team_id": "practice-red"}).status_code == 204
+    assert first.get(TEAM).json() == {"team_id": "practice-red"}
+    assert first.get(f"{WORK}/evaluation").json() == final
+    assert first.get(STATUS).json() == {GAME_ID: "Done"}
+    assert first.get(f"{WORK}/drawings").json() == expected[f"{WORK}/drawings"]
+
+
+def test_remove_only_this_games_work_and_allow_retry(tmp_path):
+    api = client(tmp_path)
+    other = "/work/games/another-invented-game"
+    assert api.delete(WORK).status_code == 204
+    assert api.put(TEAM, json={"team_id": "practice-blue"}).status_code == 204
+    for name, content in EDITS.items():
+        saved = document(content, **({"status": "Done"} if name == "evaluation" else {}))
+        for game in (WORK, other):
+            assert api.put(f"{game}/{name}", json=saved).status_code == 204
+    assert api.delete(WORK).status_code == 204
+    assert api.delete(WORK).status_code == 204
+    for name in EDITS:
+        assert api.get(f"{WORK}/{name}").status_code == 404
+        assert api.get(f"{other}/{name}").status_code == 200
+    assert api.get(TEAM).json() == {"team_id": "practice-blue"}
+    assert api.get(STATUS).json() == {GAME_ID: "Not started"}
+    assert api.get("/games").json()[0]["id"] == GAME_ID
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"schema_version": 0},
+        {"schema_version": True},
+        {"updated_at": "yesterday"},
+        {"updated_at": "2026-01-01T12:00:00"},
+        {"status": "Almost there"},
+        {"extra_field": "mistake"},
+    ],
+)
+def test_bad_autosave_preserves_previous_evaluation(tmp_path, edit):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    saved = document([], status="Not started")
+    assert api.put(path, json=saved).status_code == 204
+    assert api.put(path, json=saved | edit).status_code == 422
+    assert api.get(path).json() == saved
+
+
+@pytest.mark.parametrize("broken", [b'{"incomplete":', b'{"content":"no envelope"}'])
+def test_corrupt_evaluation_is_reported_and_can_be_removed(tmp_path, broken):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    assert api.put(path, json=document([], status="Done")).status_code == 204
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.write_bytes(broken)
+    for route in (path, STATUS):
+        response = api.get(route)
+        assert response.status_code == 503
+        assert response.json() == {"detail": "The saved work could not be read."}
+    assert on_disk.read_bytes() == broken
+    assert api.get("/games").status_code == 200
+    assert api.delete(WORK).status_code == 204
+    assert api.get(STATUS).json() == {GAME_ID: "Not started"}
+
+
+def test_failed_replacement_preserves_previous_save_and_cleans_temp_file(tmp_path, monkeypatch):
+    api = client(tmp_path)
+    assert api.put(TEAM, json={"team_id": "practice-blue"}).status_code == 204
+
+    def fail_replace(source, destination):
+        raise OSError("invented disk failure")
+
+    monkeypatch.setattr("scouter.store.os.replace", fail_replace)
+    assert api.put(TEAM, json={"team_id": "practice-red"}).status_code == 503
+    assert api.get(TEAM).json() == {"team_id": "practice-blue"}
+    assert [path.name for path in tmp_path.iterdir()] == ["my-team.json"]
+
+
+def test_concurrent_independent_writers_and_reader_see_whole_documents(tmp_path):
+    path = f"{WORK}/drawings"
+    documents = [document([str(index) * 16_384]) for index in range(4)]
+    assert client(tmp_path).put(path, json=documents[0]).status_code == 204
+    barrier = Barrier(len(documents) + 1)
+
+    def write(saved):
+        api = client(tmp_path)
+        barrier.wait(timeout=10)
+        for _ in range(5):
+            assert api.put(path, json=saved).status_code == 204
+
+    with ThreadPoolExecutor(max_workers=len(documents)) as pool:
+        writes = [pool.submit(write, saved) for saved in documents]
+        reader = client(tmp_path)
+        barrier.wait(timeout=10)
+        for _ in range(10):
+            assert reader.get(path).json() in documents
+        for future in writes:
+            future.result()
+    assert client(tmp_path).get(path).json() in documents

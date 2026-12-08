@@ -1,6 +1,6 @@
 # Team Scouter local match service
 
-From the repository root, start the read-only FastAPI service with uv:
+From the repository root, start the local FastAPI service with uv:
 
 ```sh
 uv run --locked --directory service python server.py
@@ -20,6 +20,9 @@ Game cards come from the VALORANT series index and game metadata. Opening a game
 and joins caster positions by event ID. The process keeps the index and most recently requested game in memory.
 Restart it after replacing the local dataset. Access logging is disabled. Never proxy the service to a public host
 or share payloads from a licensed starter clone.
+
+The coach's team, map work, evaluations and questions are saved under `data/coach-work/` at the repo root.
+Set `SCOUTER_STORE_DIR` to change this location. See the [coach work endpoints](../docs/API_CONTRACT.md#coach-work).
 
 ## Development
 
