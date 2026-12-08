@@ -69,16 +69,17 @@ tree. A standalone feed needs its indexes. Use an absolute path from the coach's
 The check returns `readable`, `already_in_library`, the identified `game_id` if available, and a plain `message`.
 When the selection covers several games, each item in `choices` contains a game card and its
 `already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
-has a finished index entry, the listed feed and any listed ability file, and readable rounds and results consistent
-with the recorded final score when known. Missing player observations and optional stats follow the normal match
-contract.
+has a finished index entry, the listed feed and any listed ability file, and readable rounds. Each team's round wins
+must match its recorded final score when known. Missing player observations and optional stats follow the normal
+match contract.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
 `message`. Job IDs last until the local service restarts. An unknown job returns 404.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
-replay, then renames the folder into place. Each added copy persists across restarts. The card's `added` flag is
-true only for a removable copy. Original games take precedence when the same ID appears in both collections.
+replay, then renames the folder into place. Each added copy persists across restarts in the coach's application
+data folder. If `SCOUTER_LIBRARY_DIR` points inside the repository, listing games returns 503 and an import job
+returns `failed`. The card's `added` flag is true only for a removable copy. Original games take precedence when the same ID appears in both collections.
 Removing an original returns 409 with a plain `detail`. An unknown game returns 404. Successful removal affects
 only the Library copy. The web app handles confirmation and the separate saved-work call.

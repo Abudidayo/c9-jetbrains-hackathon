@@ -2,7 +2,10 @@
 
 import csv
 import hashlib
+import os
 import shutil
+import sys
+from collections import Counter
 from compression.zstd import ZstdError
 from dataclasses import dataclass
 from functools import cached_property
@@ -19,7 +22,19 @@ from .catalog import SAMPLE, Entry, catalog, indexed_games
 from .feed import read_game
 from .models import ErrorResponse, Game
 
-DEFAULT_LIBRARY = SAMPLE.parents[1] / "data/added-games"
+
+def default_library() -> Path:
+    if sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or "")
+        if not base.is_absolute():
+            base = Path.home() / ".local/share"
+    return base / "Team Scouter/library"
+
+
 READ_ERRORS = (
     OSError,
     EOFError,
@@ -137,6 +152,10 @@ def validate_replay(entry: Entry):
             len(rounds) != sum(scores) or min(rounds) != 1 or max(rounds) != len(rounds)
         ):
             raise PickError("The file is missing rounds from the recorded game score.")
+        wins = Counter(record.winner for record in rounds.values())
+        for team in entry.game.teams:
+            if team.rounds_won is not None and wins[team.id] != team.rounds_won:
+                raise PickError("The round winners do not match the recorded team scores.")
         for record in rounds.values():
             if not (record.ended_at or record.winner):
                 raise PickError("The file is missing a round result.")
@@ -163,13 +182,15 @@ class Library:
         return catalog(root)
 
     def check_location(self):
+        directory = self.directory.resolve()
+        if directory.is_relative_to(SAMPLE.parents[1]):
+            raise PickError("Choose a folder for added games outside the Team Scouter repository.")
         for protected in (self.original, SAMPLE):
-            if self.directory.is_relative_to(protected) or protected.is_relative_to(self.directory):
+            if directory.is_relative_to(protected) or protected.is_relative_to(directory):
                 raise PickError("Choose a separate folder for added games.")
 
     @cached_property
     def games(self) -> dict[str, Entry]:
-        self.check_location()
         games = self.originals.copy()
         if self.directory.exists():
             for folder in sorted(self.directory.iterdir()):
@@ -182,8 +203,11 @@ class Library:
     def entries(self):
         with self.lock:
             try:
+                self.check_location()
                 return self.games
-            except (*READ_ERRORS, PickError):
+            except PickError as exc:
+                raise HTTPException(503, str(exc)) from None
+            except READ_ERRORS:
                 raise HTTPException(503, "The Library folders could not be read.") from None
 
     def check(self, pick: GamePick, *, read_replay: bool) -> tuple[GameCheck, Candidate | None]:

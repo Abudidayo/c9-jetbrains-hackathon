@@ -1,7 +1,9 @@
 import json
 import shutil
+import sys
 from compression import zstd
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 
@@ -10,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from scouter.app import create_app
 from scouter.catalog import SAMPLE
-from scouter.library import Candidate
+from scouter.library import Candidate, default_library
 
 ORIGINAL = "practice.1.ascent"
 ADDED = "another-drill.1.ascent"
@@ -218,3 +220,46 @@ def test_add_compressed_feed_without_supplement(client, pick, tmp_path):
     assert [(game["id"], game["added"]) for game in restarted.get("/games").json()] == [(ADDED, False)]
     assert restarted.delete("/library/games/" + ADDED).status_code == 409
     assert compressed.exists()
+
+
+def test_default_library_is_in_user_data_outside_repo(tmp_path, monkeypatch, pick):
+    monkeypatch.delenv("SCOUTER_LIBRARY_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData/Local"))
+    expected = {"darwin": "Library/Application Support", "win32": "AppData/Local"}.get(sys.platform, ".local/share")
+    destination = tmp_path / expected / "Team Scouter/library"
+    # Fail before importing if a regression would put the copy in the real checkout.
+    assert default_library() == destination
+    assert not destination.resolve().is_relative_to(SAMPLE.parents[1])
+    client = TestClient(create_app(SAMPLE), base_url="http://127.0.0.1")
+    assert start(client, pick)["status"] == "done"
+    assert len(list(destination.iterdir())) == 1
+
+
+@pytest.mark.parametrize("via_symlink", [False, True])
+def test_refuse_library_in_repo(monkeypatch, pick, tmp_path, via_symlink):
+    repo = SAMPLE.parents[1]
+    if via_symlink:
+        alias = tmp_path / "alias"
+        alias.symlink_to(repo, target_is_directory=True)
+        repo = alias
+    destination = repo / "data" / tmp_path.name
+    monkeypatch.setenv("SCOUTER_LIBRARY_DIR", str(destination))
+    client = TestClient(create_app(SAMPLE), base_url="http://127.0.0.1")
+    response = client.get("/games")
+    assert response.status_code == 503 and "outside" in response.json()["detail"]
+    job = start(client, pick)
+    assert job["status"] == "failed" and "outside" in job["message"]
+    assert not destination.exists()
+
+
+def test_reject_final_score_with_wins_assigned_to_wrong_team(client, pick, tmp_path):
+    games = pick / "meta/games.csv"
+    games.write_text(games.read_text().replace("Cloud9,1,red,Team Liquid,1", "Cloud9,2,red,Team Liquid,0"))
+    result = check(client, pick)
+    assert not result["readable"] and "score" in result["message"]
+    job = start(client, pick)
+    assert job["status"] == "failed" and "score" in job["message"]
+    assert client.get("/games/" + ADDED).status_code == 404
+    assert not list((tmp_path / "added-games").glob("*"))

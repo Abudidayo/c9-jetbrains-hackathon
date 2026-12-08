@@ -8,7 +8,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .catalog import DEFAULT_DATA, Entry
 from .feed import read_game
-from .library import DEFAULT_LIBRARY, Library, library_router
+from .library import Library, default_library, library_router
 from .models import ErrorResponse, Game, GameDetail, Timeline
 
 
@@ -24,7 +24,7 @@ def create_app(data_dir: Path | None = None, *, library_dir: Path | None = None)
 
     library = Library(
         data_dir or Path(os.environ.get("STL_DATA_DIR", DEFAULT_DATA)).expanduser(),
-        library_dir or Path(os.environ.get("SCOUTER_LIBRARY_DIR", DEFAULT_LIBRARY)).expanduser(),
+        library_dir or Path(os.environ.get("SCOUTER_LIBRARY_DIR") or default_library()).expanduser(),
     )
     app.include_router(library_router(library))
     entries = library.entries
