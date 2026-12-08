@@ -31,7 +31,8 @@ value. Counts belong to the enclosing game, round, team or player as described b
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. The observations are discrete. Each ability
-  entry gives an `id` and the player's remaining `charges` at that time. An explicitly empty inventory is an empty list.
+  entry gives an `id` and the player's remaining `charges` at that time. An explicit empty inventory in post-event state or a
+  player delta clears the recorded abilities.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
 - `events` contains recorded casts, kills and spike actions, ordered by `at`. A `cast` has `player_id`, `ability_id`,
@@ -39,9 +40,11 @@ value. Counts belong to the enclosing game, round, team or player as described b
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position
   or returns null. Only casts linked to round events are included. There is no landing field.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
-  A reversed event and its player changes are removed from the round history. Later independent observations are
-  retained. Rolled-back round attempts are excluded. An empty event list means the observed round stream
-  contained no matching action. A missing stream is null.
+  A reversed kill removes the death, and a reversed cast restores the affected charge count. Player positions,
+  other players' observations and independently updated abilities remain at their recorded timestamps. For other
+  actions, the reader uses explicitly attributed changes on participating players to identify reversible effects.
+  Rolled-back round attempts are excluded. An empty event list means the observed round stream contained no matching
+  action. A missing stream is null.
 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503. After changing the contract, update this document, export the schema and regenerate existing

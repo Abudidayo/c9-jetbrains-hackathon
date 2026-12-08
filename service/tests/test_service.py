@@ -138,7 +138,11 @@ def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starte
     assert client.get(ROUND + "1").json()["events"][0]["kind"] == "cast"
     replayed = client.get("/games/practice.2.ascent/rounds/1").json()
     assert [e["kind"] for e in replayed["events"]] == ["spike", "spike"]
-    assert [(p["player_id"], p["abilities"][0]["charges"]) for p in replayed["players"]] == [("kite", 2), ("fern", 1)]
+    assert [(p["player_id"], p["abilities"][0]["charges"]) for p in replayed["players"]] == [
+        ("kite", 2),
+        ("fern", 1),
+        ("kite", 2),
+    ]
 
 
 def test_missing_feed_and_bad_routes(starter, client):
@@ -227,13 +231,14 @@ def test_reversed_kill_removes_death_from_intervening_player_samples(starter):
     assert replay["events"] == []
     kite = [p for p in replay["players"] if p["player_id"] == "kite"]
     assert all(p["alive"] for p in kite)
-    assert [p["position"] for p in kite] == [{"x": 20, "y": 40}, {"x": 20, "y": 41}]
+    assert [p["position"] for p in kite] == [{"x": 20, "y": 40}, {"x": 90, "y": 40}, {"x": 90, "y": 41}]
 
 
-def test_explicit_empty_inventory_clears_prior_charges(starter):
+@pytest.mark.parametrize("source", ["state", "delta"])
+def test_explicit_empty_inventory_clears_prior_charges(starter, source):
     at = "2026-01-01T12:00:16Z"
     replay = insert_round_updates(
-        starter, "player-completed-plantBomb", [observation(at, "player-updated-player", state={"abilities": []})]
+        starter, "player-completed-plantBomb", [observation(at, "player-updated-player", **{source: {"abilities": []}})]
     )
     (sample,) = [p for p in replay["players"] if p["at"] == at]
     assert sample["abilities"] == [] and "abilities" not in sample["missing"]
@@ -260,4 +265,55 @@ def test_undo_cast_rebases_other_charge_changes_without_applying_inverse_twice(s
     )
     assert all(event["kind"] != "cast" for event in replay["events"])
     charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
-    assert charges == [2, 1, 2]
+    assert charges == [2, 2, 1, 2]
+
+
+def test_reversed_cast_keeps_other_observations_in_the_same_frame(starter):
+    root, envelopes = starter
+    i = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    at = envelopes[i]["occurredAt"]
+    cast = envelopes[i]["events"][0]
+    players = cast["seriesState"]["games"][0]["teams"][0]["players"]
+    players[0]["abilities"].append({"id": "dash", "charges": 3})
+    players.append({"id": "wren", "position": {"x": 51, "y": 64}, "abilities": [{"id": "drift", "charges": 2}]})
+    undo = observation(
+        "2026-01-01T12:00:16Z",
+        "player-!used-ability",
+        actor=cast["actor"],
+        target=cast["target"],
+        delta={"abilities": [{"id": "cloudburst", "charges": 1}, {"id": "dash", "charges": -1}]},
+    )
+    undo["events"][0]["seriesStateDelta"]["games"][0]["teams"][0]["players"].append(
+        {"id": "wren", "abilities": [{"id": "drift", "charges": -1}]}
+    )
+    envelopes.insert(i + 1, undo)
+    write_feed(root, envelopes)
+    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    assert all(event["kind"] != "cast" for event in replay["events"])
+    frame = {p["player_id"]: p for p in replay["players"] if p["at"] == at}
+    assert frame["wren"]["position"] == {"x": 51, "y": 64}
+    assert frame["kite"]["position"] == {"x": 24, "y": 45}
+    assert {a["id"]: a["charges"] for a in frame["kite"]["abilities"]} == {"cloudburst": 2, "dash": 3}
+    newer = {p["player_id"]: p for p in replay["players"] if p["at"] == undo["occurredAt"]}
+    assert {a["id"]: a["charges"] for a in newer["kite"]["abilities"]} == {"cloudburst": 2, "dash": 2}
+    assert newer["wren"]["abilities"][0]["charges"] == 1
+
+
+def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
+    _, envelopes = starter
+    cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")
+    del cast["seriesState"]
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "2026-01-01T12:00:16Z",
+                "player-!used-ability",
+                actor=cast["actor"],
+                target=cast["target"],
+                delta={"abilities": [{"id": "cloudburst", "charges": 1}]},
+            )
+        ],
+    )
+    assert [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"] == [2]
