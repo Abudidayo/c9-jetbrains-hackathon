@@ -1,12 +1,13 @@
 import os
 from compression.zstd import ZstdError
-from functools import lru_cache
+from contextlib import nullcontext
+from functools import cache, lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .catalog import DEFAULT_DATA, Entry
+from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .feed import read_game
 from .library import Library, default_library, library_router
 from .models import ErrorResponse, GameDetail, GameList, Timeline
@@ -14,7 +15,11 @@ from .store import DEFAULT_STORE, CoachStore, work_router
 
 
 def create_app(
-    data_dir: Path | None = None, store_dir: Path | None = None, *, library_dir: Path | None = None
+    data_dir: Path | None = None,
+    store_dir: Path | None = None,
+    *,
+    library_dir: Path | None = None,
+    hosted: bool = False,
 ) -> FastAPI:
     app = FastAPI(
         title="Team Scouter local match service",
@@ -23,13 +28,28 @@ def create_app(
         redoc_url=None,
         responses={503: {"model": ErrorResponse, "description": "Local data unavailable"}},
     )
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    allowed_hosts = ["127.0.0.1", "localhost"]
+    if hosted and (render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME")):
+        allowed_hosts.append(render_host)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 
-    library = Library(
-        data_dir or Path(os.environ.get("STL_DATA_DIR", DEFAULT_DATA)).expanduser(),
-        library_dir or Path(os.environ.get("SCOUTER_LIBRARY_DIR") or default_library()).expanduser(),
-    )
-    app.include_router(library_router(library))
+    library = None
+    if not hosted:
+        library = Library(
+            data_dir or Path(os.environ.get("STL_DATA_DIR", DEFAULT_DATA)).expanduser(),
+            library_dir or Path(os.environ.get("SCOUTER_LIBRARY_DIR") or default_library()).expanduser(),
+        )
+        app.include_router(library_router(library))
+    read_lock = library.lock if library is not None else nullcontext()
+
+    @cache
+    def sample_catalog():
+        return catalog(SAMPLE)
+
+    def get_catalog(*, refresh: bool = False):
+        if library is None:
+            return sample_catalog()
+        return library.catalog(refresh=refresh)
 
     @lru_cache(maxsize=1)
     def read_entry(entry: Entry):
@@ -39,15 +59,15 @@ def create_app(
             raise HTTPException(503, "The local match feed could not be read.") from None
 
     def load(game_id: str):
-        with library.lock:
-            entry = library.catalog().entries.get(game_id)
+        with read_lock:
+            entry = get_catalog().entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
             return read_entry(entry)
 
     @app.get("/games", operation_id="listGames")
     def list_games() -> GameList:
-        listing = library.catalog(refresh=True)
+        listing = get_catalog(refresh=True)
         return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
@@ -66,8 +86,8 @@ def create_app(
         return rounds[round_number].timeline(game_id)
 
     store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
-    app.include_router(work_router(store, lambda: library.catalog().entries.keys()))
+    app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
     return app
 
 
-app = create_app()
+app = create_app(hosted=os.environ.get("SCOUTER_HOSTED") == "1")

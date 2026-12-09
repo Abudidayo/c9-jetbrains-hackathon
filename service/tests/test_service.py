@@ -165,6 +165,36 @@ def test_committed_schema_matches_live_api(client):
     assert client.get("/openapi.json").json() == json.loads(schema.read_text())
 
 
+def test_hosted_mode_uses_only_the_bundled_invented_game(starter, tmp_path, monkeypatch):
+    root, _ = starter  # This alternate starter is also invented.
+    added_games = root / "nested-library"
+    monkeypatch.setenv("STL_DATA_DIR", str(root))
+    monkeypatch.setenv("SCOUTER_LIBRARY_DIR", str(added_games))
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "scouter-api.example.com")
+    client = TestClient(
+        create_app(store_dir=tmp_path / "coach-work", hosted=True), base_url="https://scouter-api.example.com"
+    )
+
+    listing = client.get("/games")
+    assert listing.status_code == 200
+    assert listing.json()["unreadable"] == []
+    (game,) = listing.json()["games"]
+    assert (game["id"], game["source"]) == ("practice.1.ascent", "invented")
+    assert client.get(GAME).status_code == 200
+    assert client.get(ROUND + "1").status_code == 200
+    assert client.get("/games", headers={"Host": "other.example"}).status_code == 400
+
+    assert client.put("/work/my-team", json={"team_id": game["teams"][0]["id"]}).status_code == 204
+    assert client.get("/work/my-team").json()["team_id"] == game["teams"][0]["id"]
+
+    pick = {"path": str(root)}
+    assert client.post("/library/check", json=pick).status_code == 404
+    assert client.post("/library/imports", json=pick).status_code == 404
+    assert client.get("/library/imports/invented-job").status_code == 404
+    assert client.delete("/library" + GAME).status_code == 404
+    assert all(not path.startswith("/library/") for path in client.get("/openapi.json").json()["paths"])
+
+
 def insert_round_updates(starter, before, updates, number=1):
     root, envelopes = starter
     index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == before)
