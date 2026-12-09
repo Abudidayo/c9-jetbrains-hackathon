@@ -72,6 +72,23 @@ npm test
 npm run build
 ```
 
+## Hosted site
+
+[render.yaml](../render.yaml) builds the web app and installs the game art on a free Render static site.
+It sends `/api/*` to a free Python web service before falling back to `index.html` for page URLs.
+Both services deploy from `main` after its CI checks pass. On first setup, confirm the `/api/*` rewrite
+destination uses the API service's assigned `onrender.com` hostname. If Render adds a suffix, update
+the rewrite destination in the Blueprint to match. Turn off the Blueprint's Auto Sync and apply
+future Blueprint changes after CI passes, since Blueprint sync can trigger a separate deploy.
+
+`VITE_SCOUTER_DEMO=1` shows and labels the invented game in the production build.
+`VITE_SCOUTER_HOSTED=1` shows the hosted notices and opens Library first. The Python service uses
+`SCOUTER_HOSTED=1` to read only `service/sample` and omit the Library import routes. It binds to
+`SCOUTER_HOST=0.0.0.0` and Render's `PORT`. Coach work stays in the open tab and is discarded on reload
+or close. The hosted API has no coach-work routes. The hosted site has no sign-in (DECISIONS D-030), so the
+web app skips the sign-in screen and the API has no `/auth` routes. The committed OpenAPI schema describes the
+local service, including its Library, coach-work and sign-in routes.
+
 ## Round map
 
 Import `MapView` and the optional `MapLayer` type from `src/map`. Pass `game.map` from `getGame`, the

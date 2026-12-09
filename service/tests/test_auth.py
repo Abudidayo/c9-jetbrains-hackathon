@@ -30,6 +30,18 @@ def local_api(root, provider):
     return TestClient(create_app(SAMPLE, root, auth0=provider), base_url=HOST)
 
 
+def test_hosted_sample_site_needs_no_sign_in(tmp_path):
+    hosted = TestClient(create_app(store_dir=tmp_path, hosted=True, auth0=FakeAuth0()), base_url=HOST)
+
+    assert hosted.get("/games").status_code == 200
+    assert hosted.post("/auth/sign-in", json=DETAILS).status_code == 404
+    assert hosted.get("/auth/session").status_code == 404
+    schema = hosted.get("/openapi.json").json()
+    assert all(not path.startswith("/auth/") for path in schema["paths"])
+    assert all("401" not in op["responses"] for ops in schema["paths"].values() for op in ops.values())
+    assert not (tmp_path / "sessions.json").exists()
+
+
 def test_every_route_is_gated_by_default(tmp_path):
     api = local_api(tmp_path, FakeAuth0())
 

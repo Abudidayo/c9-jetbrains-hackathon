@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: c9-team-scouter-demo
+    runtime: static
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: npm --prefix web ci && npm --prefix web run fetch:assets && npm --prefix web run build
+    staticPublishPath: web/dist
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://c9-team-scouter-demo-api.onrender.com/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - fromGroup: team-scouter-hosted-demo
+      - key: NODE_VERSION
+        value: "24.22.1"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+
+  - type: web
+    name: c9-team-scouter-demo-api
+    runtime: python
+    plan: free
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: >-
+      python -m pip install uv==0.13.7 &&
+      uv sync --locked --no-dev --python "$PYTHON_VERSION" --directory service
+    startCommand: uv run --locked --no-dev --no-sync --directory service python server.py
+    healthCheckPath: /games
+    envVars:
+      - fromGroup: team-scouter-hosted-demo
+      - key: PYTHON_VERSION
+        value: "3.14.9"
+      - key: SCOUTER_HOST
+        value: "0.0.0.0"
+
+envVarGroups:
+  - name: team-scouter-hosted-demo
+    envVars:
+      - key: SCOUTER_HOSTED
+        value: "1"
+      - key: VITE_SCOUTER_HOSTED
+        value: "1"
+      - key: VITE_SCOUTER_DEMO
+        value: "1"

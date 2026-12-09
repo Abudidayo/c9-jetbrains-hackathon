@@ -85,6 +85,6 @@ its open questions on 2026-12-09:
   match data and nothing made from it. Auth0 settings live in a local `.env` file that is never committed.
 - **Judges:** both. Anyone can create an account, and judges also get a ready-made login in the submission notes. That
   login is never written in the repository.
-- **The public version with the invented sample game** opens straight away, without signing in. It has no local data
-  service and nothing to protect.
+- **The public version with the invented sample game** (the hosted site, C9-88) opens straight away, without signing
+  in. Its service reads only the invented sample and keeps no coach work, so it has nothing to protect.
 - **Ways to sign in:** email and password only. No Google sign-in.

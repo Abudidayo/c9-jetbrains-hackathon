@@ -5,7 +5,9 @@ from threading import Barrier
 
 import pytest
 from auth_helpers import signed_in_client
+from fastapi.testclient import TestClient
 
+from scouter.app import create_app
 from scouter.catalog import SAMPLE
 from scouter.store import CoachStore
 
@@ -26,6 +28,34 @@ def client(root):
 
 def document(content, **fields):
     return {"schema_version": 1, "updated_at": "2026-01-01T12:00:00Z", "content": content, **fields}
+
+
+def test_hosted_visitors_cannot_read_or_change_existing_coach_work(tmp_path):
+    root = tmp_path / "invented-coach-work"
+    local = client(root)
+    saved_team = {"team_id": "practice-blue"}
+    assert local.put(TEAM, json=saved_team).status_code == 204
+    saved_documents = {
+        f"{WORK}/{name}": document(content, **({"status": "Done"} if name == "evaluation" else {}))
+        for name, content in EDITS.items()
+    }
+    for path, saved in saved_documents.items():
+        assert local.put(path, json=saved).status_code == 204
+
+    first = TestClient(create_app(store_dir=root, hosted=True), base_url="http://127.0.0.1")
+    second = TestClient(first.app, base_url="http://127.0.0.1")
+    assert first.put(TEAM, json={"team_id": "practice-red"}).status_code == 404
+    for path, saved in saved_documents.items():
+        assert first.put(path, json=saved | {"content": "Another invented edit"}).status_code == 404
+    assert first.delete(WORK).status_code == 404
+    for path in (TEAM, STATUS, *saved_documents):
+        assert second.get(path).status_code == 404
+    assert all(not path.startswith("/work/") for path in first.get("/openapi.json").json()["paths"])
+
+    assert local.get(TEAM).json() == saved_team
+    assert local.get(STATUS).json() == {GAME_ID: "Done"}
+    for path, saved in saved_documents.items():
+        assert local.get(path).json() == saved
 
 
 def test_work_survives_restart_and_overwrite(tmp_path, monkeypatch):

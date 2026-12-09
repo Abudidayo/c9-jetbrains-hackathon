@@ -7,9 +7,10 @@ import { GameReview } from "./review/GameReview";
 
 interface AppProps {
   sampleDataLoaded?: boolean;
+  hosted?: boolean;
 }
 
-function AppShell({ sampleDataLoaded = false }: AppProps) {
+function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const addGame = useMatch("/library/add");
   const gameReview = useMatch("/library/games/:gameId");
   const context = addGame ? "Add a game" : gameReview ? "Game review" : undefined;
@@ -18,6 +19,15 @@ function AppShell({ sampleDataLoaded = false }: AppProps) {
     <>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <Header context={context} sampleDataLoaded={sampleDataLoaded} />
+      {hosted && (
+        <aside aria-label="Demo notices" className="space-y-1 border-b border-border px-gutter py-2 text-sm">
+          <p>Changes you make here are temporary.</p>
+          <p className="text-muted">
+            Team Scouter was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by
+            Riot Games. Riot Games does not endorse or sponsor this project.
+          </p>
+        </aside>
+      )}
       <main id="main-content" tabIndex={-1} className="px-gutter pt-section pb-gutter">
         <Outlet />
       </main>
@@ -42,29 +52,32 @@ function Page({ title, description, children }: PageProps) {
   );
 }
 
-export function App({ sampleDataLoaded = false }: AppProps) {
-  return (
-    <SessionGate>
-      <Routes>
-        <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} />}>
-          <Route index element={<Navigate to="/my-team" replace />} />
-          <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} />} />
-          <Route path="library">
-            <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} />} />
-            <Route
-              path="add"
-              element={<Page title="Add a game" description="Game selection is coming soon." />}
-            />
-            <Route path="games/:gameId" element={<GameReview />} />
-          </Route>
+export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
+  const routes = (
+    <Routes>
+      <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} hosted={hosted} />}>
+        <Route index element={<Navigate to={hosted ? "/library" : "/my-team"} replace />} />
+        <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} />} />
+        <Route path="library">
+          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} hosted={hosted} />} />
           <Route
-            path="*"
-            element={
-              <Page title="Page not found" description="Choose My team or Library to keep going." />
-            }
+            path="add"
+            element={hosted
+              ? <Navigate to="/library" replace />
+              : <Page title="Add a game" description="Game selection is coming soon." />}
           />
+          <Route path="games/:gameId" element={<GameReview />} />
         </Route>
-      </Routes>
-    </SessionGate>
+        <Route
+          path="*"
+          element={
+            <Page title="Page not found" description="Choose My team or Library to keep going." />
+          }
+        />
+      </Route>
+    </Routes>
   );
+
+  // The hosted sample site opens straight away, without signing in (DECISIONS D-030).
+  return hosted ? routes : <SessionGate>{routes}</SessionGate>;
 }

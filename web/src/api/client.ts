@@ -8,6 +8,24 @@ type SuccessBody<Responses> = {
     : never;
 }[keyof Responses];
 
+type MyTeam = components["schemas"]["MyTeam"];
+type WorkReads = {
+  evaluation: "getEvaluation";
+  drawings: "getDrawings";
+  questions: "getQuestions";
+};
+type WorkKind = keyof WorkReads;
+type WorkDocument<Kind extends WorkKind> = SuccessBody<operations[WorkReads[Kind]]["responses"]>;
+type EvaluationStatuses = SuccessBody<operations["listEvaluationStatuses"]["responses"]>;
+
+// A fresh document gets fresh memory, including on reload or in a duplicated tab.
+let tabTeam: MyTeam | undefined;
+const tabDocuments: { [Kind in WorkKind]: Map<string, WorkDocument<Kind>> } = {
+  evaluation: new Map(),
+  drawings: new Map(),
+  questions: new Map(),
+};
+
 const serviceUnavailable = "Could not reach the local match service. Check that it is running.";
 
 export const signedOutEvent = "scouter:signed-out";
@@ -73,24 +91,68 @@ export function getRound(
   return request<"getRoundTimeline">(`/games/${encodeURIComponent(gameId)}/rounds/${roundNumber}`, { signal });
 }
 
-export function getMyTeam(signal?: AbortSignal) {
+function usesTabWork() {
+  return import.meta.env.VITE_SCOUTER_HOSTED === "1";
+}
+
+function readTabWork<T>(document: T | undefined, signal?: AbortSignal): T {
+  signal?.throwIfAborted();
+  if (document === undefined) throw new ApiError("No saved work here yet.", 404);
+  return structuredClone(document);
+}
+
+function jsonPut(document: unknown, signal?: AbortSignal): RequestInit {
+  return {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(document),
+    signal,
+  };
+}
+
+export async function getMyTeam(signal?: AbortSignal) {
+  if (usesTabWork()) return readTabWork(tabTeam, signal);
   return request<"getMyTeam">("/work/my-team", { signal });
 }
 
-export function listEvaluationStatuses(signal?: AbortSignal) {
+export async function listEvaluationStatuses(signal?: AbortSignal): Promise<EvaluationStatuses> {
+  if (usesTabWork()) {
+    signal?.throwIfAborted();
+    return Object.fromEntries(Array.from(tabDocuments.evaluation, ([gameId, { status }]) => [gameId, status]));
+  }
   return request<"listEvaluationStatuses">("/work/evaluation-statuses", { signal });
 }
 
-export function saveMyTeam(
+export async function saveMyTeam(
   team: operations["saveMyTeam"]["requestBody"]["content"]["application/json"],
   signal?: AbortSignal,
 ) {
-  return request<"saveMyTeam">("/work/my-team", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(team),
-    signal,
-  });
+  if (usesTabWork()) {
+    signal?.throwIfAborted();
+    tabTeam = structuredClone(team);
+    return;
+  }
+  return request<"saveMyTeam">("/work/my-team", jsonPut(team, signal));
+}
+
+function gameWorkPath(gameId: string, kind: WorkKind) {
+  return `/work/games/${encodeURIComponent(gameId)}/${kind}`;
+}
+
+export async function getGameWork<Kind extends WorkKind>(gameId: string, kind: Kind, signal?: AbortSignal) {
+  if (usesTabWork()) return readTabWork(tabDocuments[kind].get(gameId), signal);
+  return request<WorkReads[Kind]>(gameWorkPath(gameId, kind), { signal });
+}
+
+export async function saveGameWork<Kind extends WorkKind>(
+  gameId: string, kind: Kind, document: WorkDocument<Kind>, signal?: AbortSignal,
+) {
+  if (usesTabWork()) {
+    signal?.throwIfAborted();
+    tabDocuments[kind].set(gameId, structuredClone(document));
+    return;
+  }
+  return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(gameWorkPath(gameId, kind), jsonPut(document, signal));
 }
 
 type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =

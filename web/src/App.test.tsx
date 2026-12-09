@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { saveGameWork, saveMyTeam } from "./api/client";
 import type { components } from "./api/schema";
 import { App } from "./App";
 import { inventedGame as apiInventedGame, inventedGameList } from "./api/fixtures";
@@ -61,19 +62,76 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
-async function openApp(path = "/", sampleDataLoaded = false) {
+async function openApp(path = "/", sampleDataLoaded = false, hosted = false) {
+  if (hosted) vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
   const user = userEvent.setup();
   render(
     <MemoryRouter initialEntries={[path]}>
-      <App sampleDataLoaded={sampleDataLoaded} />
+      <App sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
     </MemoryRouter>,
   );
   await screen.findByRole("banner");
   return user;
 }
+
+it("opens the invented game list with both notices on the hosted site", async () => {
+  respondWithGames([inventedGame]);
+  const user = await openApp("/", true, true);
+
+  expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
+  expect(screen.getByText("Sample data, invented results")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Add a game/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+
+  const notices = within(screen.getByRole("complementary", { name: "Demo notices" }));
+  expect(notices.getByText("Changes you make here are temporary.")).toBeVisible();
+  expect(notices.getByText(
+    /Team Scouter was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games\. Riot Games does not endorse or sponsor this project\./,
+  )).toBeVisible();
+
+  await user.click(screen.getByRole("link", { name: /Practice Red/ }));
+  expect(screen.getByRole("complementary", { name: "Demo notices" })).toBeVisible();
+});
+
+it("keeps the hosted notices out of the local invented demo", async () => {
+  respondWithGames([inventedGame]);
+  await openApp("/library", true);
+
+  expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
+  expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Add a game/ })).toBeVisible();
+});
+
+it("shows the hosted tab's work while moving between Library and My team without using the work API", async () => {
+  respondWithGames([inventedGame]);
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  await saveMyTeam({ team_id: "invented-blue" });
+  await saveGameWork(inventedGame.id, "evaluation", {
+    schema_version: 1,
+    updated_at: "2026-01-01T12:00:00Z",
+    content: ["Invented practice review"],
+    status: "Done",
+  });
+  const user = await openApp("/", true, true);
+
+  expect(await screen.findByText("Done")).toBeVisible();
+  await user.click(screen.getByRole("link", { name: "My team" }));
+  expect(await screen.findByText("Done")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(fetchApi.mock.calls.map(([path]) => path)).toEqual(["/api/games", "/api/games"]);
+});
+
+it("returns to Library when a visitor opens the hosted add-game URL", async () => {
+  await openApp("/library/add", true, true);
+
+  expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
+  expect(await screen.findByText("Your library is empty.")).toBeVisible();
+});
 
 it("opens My team by default and moves between both pages by mouse", async () => {
   const user = await openApp();
@@ -81,6 +139,7 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   const library = screen.getByRole("link", { name: "Library" });
 
   expect(await screen.findByRole("heading", { name: "My team" })).toBeInTheDocument();
+  expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
   expect(await screen.findByText("No team chosen yet.")).toBeVisible();
   expect(fetchApi.mock.calls.map(([path]) => path)).toEqual(["/api/auth/session", "/api/work/my-team"]);
   expect(team).toHaveAttribute("aria-current", "page");

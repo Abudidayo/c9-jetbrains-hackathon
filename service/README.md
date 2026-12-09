@@ -31,6 +31,8 @@ session before reading games or coach work, including in demo mode. It sends the
 SameSite=Strict `scouter_session` cookie for 30 days. Session hashes, expiry times and coach identities live
 in `sessions.json` under `SCOUTER_STORE_DIR` (default `data/coach-work/`). Sign out removes just that session.
 Tests inject a fake Auth0 provider and sign their test clients in through the same local route.
+With `SCOUTER_HOSTED=1` the service reads only the invented sample, keeps no coach work and has no sign-in
+(DECISIONS D-030).
 
 ## Add a game
 

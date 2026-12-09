@@ -9,6 +9,7 @@ from the repo root when the models change. The schema export reads no match data
 Every route outside the public sign-in, create-account, forgot-password and session-check routes requires a valid
 local session. Without it the service returns HTTP 401 with `{"detail":"Sign in to use Team Scouter."}`, including
 for game, Library, saved-work and OpenAPI requests. The Vite proxy adds the `/api` prefix on the browser side.
+The hosted sample site (`SCOUTER_HOSTED=1`) has no sign-in and no `/auth` routes (DECISIONS D-030).
 
 | Request | Body | Success |
 |---|---|---|
