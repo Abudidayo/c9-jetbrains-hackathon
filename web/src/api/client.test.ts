@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
-import { ApiError, getGame, getMyTeam, getRound, listGames, saveMyTeam } from "./client";
+import { ApiError, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam } from "./client";
 import { inventedGame, inventedGameList } from "./fixtures";
 import type { components } from "./schema";
 
@@ -10,7 +10,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 it("loads the game list through the relative API prefix", async () => {
   fetchMock.mockResolvedValue(Response.json(inventedGameList));
@@ -119,4 +123,55 @@ it("loads the invented team selection from a 200 JSON response", async () => {
   expectTypeOf(loaded).toEqualTypeOf<Promise<components["schemas"]["MyTeam"]>>();
   await expect(loaded).resolves.toEqual(team);
   expect(fetchMock).toHaveBeenCalledWith("/api/work/my-team", { signal: undefined });
+});
+
+it("reads and writes game work through the local API", async () => {
+  const evaluation = {
+    schema_version: 1,
+    updated_at: "2026-01-01T12:00:00Z",
+    content: ["Invented review"],
+    status: "Done" as const,
+  };
+  const path = "/api/work/games/invented%3Apractice%23one/evaluation";
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(Response.json(evaluation));
+  await expect(saveGameWork(inventedGame.id, "evaluation", evaluation)).resolves.toBeUndefined();
+  await expect(getGameWork(inventedGame.id, "evaluation")).resolves.toEqual(evaluation);
+  expect(fetchMock).toHaveBeenNthCalledWith(1, path, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(evaluation), signal: undefined,
+  });
+  expect(fetchMock).toHaveBeenNthCalledWith(2, path, { signal: undefined });
+});
+
+it("keeps hosted work in the current tab without using the work API or browser storage", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  vi.resetModules();
+  const firstTab = await import("./client");
+  const team = { team_id: "invented-practice-team" };
+  const work = { schema_version: 1, updated_at: "2026-01-01T12:00:00Z" };
+  const evaluation = { ...work, content: ["Invented review"], status: "Done" as const };
+  const drawings = { ...work, content: ["Invented drawing"] };
+  const questions = { ...work, content: ["What happened in the invented round?"] };
+  const browserStorage = vi.spyOn(Storage.prototype, "setItem");
+  await expect(firstTab.getMyTeam()).rejects.toMatchObject({ status: 404 });
+  await expect(firstTab.saveMyTeam(team)).resolves.toBeUndefined();
+  await firstTab.saveGameWork(inventedGame.id, "evaluation", evaluation);
+  await firstTab.saveGameWork(inventedGame.id, "drawings", drawings);
+  await firstTab.saveGameWork(inventedGame.id, "questions", questions);
+
+  vi.resetModules();
+  const newTab = await import("./client");
+  await expect(newTab.getMyTeam()).rejects.toMatchObject({ status: 404 });
+  await expect(newTab.listEvaluationStatuses()).resolves.toEqual({});
+  for (const kind of ["evaluation", "drawings", "questions"] as const) {
+    await expect(newTab.getGameWork(inventedGame.id, kind)).rejects.toMatchObject({ status: 404 });
+  }
+  await newTab.saveMyTeam({ team_id: "another-invented-team" });
+  await newTab.saveGameWork(inventedGame.id, "evaluation", { ...evaluation, status: "In progress" });
+  await expect(firstTab.getMyTeam()).resolves.toEqual(team);
+  await expect(firstTab.listEvaluationStatuses()).resolves.toEqual({ [inventedGame.id]: "Done" });
+  await expect(firstTab.getGameWork(inventedGame.id, "evaluation")).resolves.toEqual(evaluation);
+  await expect(firstTab.getGameWork(inventedGame.id, "drawings")).resolves.toEqual(drawings);
+  await expect(firstTab.getGameWork(inventedGame.id, "questions")).resolves.toEqual(questions);
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(browserStorage).not.toHaveBeenCalled();
 });

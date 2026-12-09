@@ -7,12 +7,13 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import "./theme.css";
 
-const sampleDataLoaded = import.meta.env.DEV && import.meta.env.VITE_SCOUTER_DEMO === "1";
+const sampleDataLoaded = import.meta.env.VITE_SCOUTER_DEMO === "1";
+const hosted = import.meta.env.VITE_SCOUTER_HOSTED === "1";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
-      <App sampleDataLoaded={sampleDataLoaded} />
+      <App sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
     </BrowserRouter>
   </StrictMode>,
 );
