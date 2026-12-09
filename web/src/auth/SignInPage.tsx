@@ -15,14 +15,15 @@ function subscribeOnline(update: () => void) {
   };
 }
 
-export function SignInPage({ initialError }: { initialError: string }) {
+// serviceError: why the session check could not reach the local service; SessionGate clears it once it answers.
+export function SignInPage({ serviceError }: { serviceError: string }) {
   const { setCoach } = useSession();
   const [creating, setCreating] = useState(false);
   const [team, setTeam] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<"submit" | "reset" | null>(null);
-  const [message, setMessage] = useState(initialError);
+  const [message, setMessage] = useState("");
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
 
   function switchTab(create: boolean) {
@@ -65,7 +66,7 @@ export function SignInPage({ initialError }: { initialError: string }) {
   }
 
   const action = creating ? "Create account" : "Sign in";
-  const notice = online ? message : offlineMessage;
+  const notice = serviceError || (online ? message : offlineMessage);
   return (
     <main className="sign-in">
       <title>{action} | Team Scouter</title>

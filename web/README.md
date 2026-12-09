@@ -20,7 +20,8 @@ Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127
 [service README](../service/README.md) for local data setup.
 
 Follow [Sign in setup](../README.md#sign-in-setup) to configure Auth0 on the service. Opening any page first checks
-`GET /api/auth/session`. The browser sends an HttpOnly `scouter_session` cookie to the local service, which keeps
+`GET /api/auth/session`. If the local service cannot be reached, the sign-in screen says so and checks again every
+3 seconds, so a coach with a valid session gets in once the service starts, even offline. The browser sends an HttpOnly `scouter_session` cookie to the local service, which keeps
 session hashes in `sessions.json` under its coach store. Web tests mock the local API's session and sign-in responses.
 
 To run the invented demo, start the service with `STL_DATA_DIR="$PWD/service/sample"` and set

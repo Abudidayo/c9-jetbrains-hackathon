@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { recheckAfter } from "./SessionGate";
 
 const coach = { name: "Invented Coach", email: "coach@example.test" };
 const denied = () => Response.json({ detail: "Sign in to use Team Scouter." }, { status: 401 });
@@ -25,6 +26,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -127,6 +129,41 @@ it("explains when the local service itself cannot be reached", async () => {
   fetchApi.mockRejectedValueOnce(new TypeError("connection refused"));
   openApp("/library");
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");
+});
+
+it("lets an offline coach with a valid session in once the local service starts", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  fetchApi
+    .mockRejectedValueOnce(new TypeError("connection refused"))
+    .mockRejectedValueOnce(new TypeError("connection refused"))
+    .mockResolvedValueOnce(Response.json(coach));
+  openApp("/my-team");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");
+  expect(screen.getByTestId("path")).toHaveTextContent("/my-team");
+  await act(() => vi.advanceTimersByTimeAsync(recheckAfter));
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not reach the local match service.");
+  await act(() => vi.advanceTimersByTimeAsync(recheckAfter));
+
+  expect(await screen.findByRole("heading", { name: "My team" })).toBeVisible();
+  expect(screen.getByText(coach.name)).toBeVisible();
+  expect(screen.getByTestId("path")).toHaveTextContent("/my-team");
+  await act(() => vi.advanceTimersByTimeAsync(recheckAfter * 2));
+  expect(fetchApi.mock.calls.filter(([url]) => url === "/api/auth/session")).toHaveLength(3);
+});
+
+it("shows sign-in without the service message once the service answers that the coach is signed out", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  fetchApi.mockRejectedValueOnce(new TypeError("connection refused"));
+  openApp("/library");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");
+  await act(() => vi.advanceTimersByTimeAsync(recheckAfter));
+
+  expect(screen.getByTestId("path")).toHaveTextContent("/sign-in");
+  expect(screen.getByRole("heading", { name: "Review any pro game." })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("asks for the email before submitting a password reset", async () => {
