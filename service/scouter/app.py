@@ -85,8 +85,9 @@ def create_app(
             raise HTTPException(404, "Round not found.")
         return rounds[round_number].timeline(game_id)
 
-    store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
-    app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
+    if not hosted:
+        store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
+        app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
     return app
 
 

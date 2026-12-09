@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { saveGameWork, saveMyTeam } from "./api/client";
 import type { components } from "./api/schema";
 import { App } from "./App";
 import { inventedGame as apiInventedGame, inventedGameList } from "./api/fixtures";
@@ -60,10 +61,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
 function openApp(path = "/", sampleDataLoaded = false, hosted = false) {
+  if (hosted) vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
   const user = userEvent.setup();
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -99,6 +102,25 @@ it("keeps the hosted notices out of the local invented demo", async () => {
   expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
   expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Add a game/ })).toBeVisible();
+});
+
+it("shows the hosted tab's work while moving between Library and My team without using the work API", async () => {
+  respondWithGames([inventedGame]);
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  await saveMyTeam({ team_id: "invented-blue" });
+  await saveGameWork(inventedGame.id, "evaluation", {
+    schema_version: 1,
+    updated_at: "2026-01-01T12:00:00Z",
+    content: ["Invented practice review"],
+    status: "Done",
+  });
+  const user = openApp("/", true, true);
+
+  expect(await screen.findByText("Done")).toBeVisible();
+  await user.click(screen.getByRole("link", { name: "My team" }));
+  expect(await screen.findByText("Done")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(fetchApi.mock.calls.map(([path]) => path)).toEqual(["/api/games", "/api/games"]);
 });
 
 it("returns to Library when a visitor opens the hosted add-game URL", async () => {

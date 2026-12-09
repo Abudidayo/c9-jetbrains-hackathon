@@ -184,9 +184,6 @@ def test_hosted_mode_uses_only_the_bundled_invented_game(starter, tmp_path, monk
     assert client.get(ROUND + "1").status_code == 200
     assert client.get("/games", headers={"Host": "other.example"}).status_code == 400
 
-    assert client.put("/work/my-team", json={"team_id": game["teams"][0]["id"]}).status_code == 204
-    assert client.get("/work/my-team").json()["team_id"] == game["teams"][0]["id"]
-
     pick = {"path": str(root)}
     assert client.post("/library/check", json=pick).status_code == 404
     assert client.post("/library/imports", json=pick).status_code == 404

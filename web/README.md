@@ -79,8 +79,9 @@ future Blueprint changes after CI passes, since Blueprint sync can trigger a sep
 `VITE_SCOUTER_DEMO=1` shows and labels the invented game in the production build.
 `VITE_SCOUTER_HOSTED=1` shows the hosted notices and opens Library first. The Python service uses
 `SCOUTER_HOSTED=1` to read only `service/sample` and omit the Library import routes. It binds to
-`SCOUTER_HOST=0.0.0.0` and Render's `PORT`. Coach work lives on Render's temporary disk. The committed
-OpenAPI schema describes the local service, including its Library routes.
+`SCOUTER_HOST=0.0.0.0` and Render's `PORT`. Coach work stays in the open tab and is discarded on reload
+or close. The hosted API has no coach-work routes. The committed OpenAPI schema describes the local
+service, including its Library and coach-work routes.
 
 ## Round map
 
