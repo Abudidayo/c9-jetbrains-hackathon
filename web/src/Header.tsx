@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { signOut } from "./api/client";
+import { useSession } from "./auth/session";
 import { Link, NavLink, useMatch } from "react-router-dom";
 
 interface HeaderProps {
@@ -7,6 +10,22 @@ interface HeaderProps {
 
 export function Header({ context, sampleDataLoaded }: HeaderProps) {
   const libraryPage = useMatch("/library");
+
+  const { coach, setCoach } = useSession();
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function leave() {
+    setLeaving(true);
+    setError("");
+    try {
+      await signOut();
+      setCoach(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not sign out. Try again.");
+      setLeaving(false);
+    }
+  }
 
   return (
     <header className="app-header">
@@ -53,9 +72,12 @@ export function Header({ context, sampleDataLoaded }: HeaderProps) {
         </NavLink>
       </nav>
 
-      {sampleDataLoaded && (
-        <p className="app-sample-note">Sample data, invented results</p>
-      )}
+      <div className="app-account">
+        {sampleDataLoaded && <p className="app-sample-note">Sample data, invented results</p>}
+        <span className="app-coach" title={coach?.name}>{coach?.name}</span>
+        <button type="button" disabled={leaving} onClick={leave}>{leaving ? "Signing out..." : "Sign out"}</button>
+      </div>
+      {error && <p className="app-account-error" role="alert">{error}</p>}
     </header>
   );
 }

@@ -9,9 +9,8 @@ from threading import Event
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
+from auth_helpers import signed_in_client
 
-from scouter.app import create_app
 from scouter.catalog import SAMPLE
 from scouter.library import Candidate, default_library, folder_name
 
@@ -30,7 +29,7 @@ def pick(tmp_path):
 
 @pytest.fixture
 def client(tmp_path):
-    return TestClient(create_app(SAMPLE, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    return signed_in_client(SAMPLE, library_dir=tmp_path / "added-games")
 
 
 def start(client, path, **selection):
@@ -57,7 +56,7 @@ def test_add_reopen_remove_and_readd(client, pick, tmp_path):
     assert len(list((tmp_path / "added-games").iterdir())) == 1
 
     feed.rename(pick / "moved")
-    restarted = TestClient(create_app(SAMPLE, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    restarted = signed_in_client(SAMPLE, library_dir=tmp_path / "added-games")
     assert {g["id"]: g["added"] for g in restarted.get("/games").json()["games"]} == {ORIGINAL: False, ADDED: True}
     detail = restarted.get("/games/" + ADDED).json()
     assert detail["game"]["added"] and len(detail["rounds"]) == 2
@@ -148,7 +147,7 @@ def test_overlapping_roots_never_write(pick, tmp_path):
     # The original is a disposable copy of the invented game.
     original = shutil.copytree(SAMPLE, tmp_path / "original")
     added = original / "added-games"
-    client = TestClient(create_app(original, library_dir=added), base_url="http://127.0.0.1")
+    client = signed_in_client(original, library_dir=added)
     assert start(client, pick)["status"] == "failed"
     assert not added.exists()
 
@@ -238,7 +237,7 @@ def test_add_compressed_feed_without_supplement(client, pick, tmp_path):
     assert client.get(f"/games/{ADDED}/rounds/1").json()["events"][0]["position_source"] == "feed"
 
     # If the original collection later includes the same game, the original card wins.
-    restarted = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    restarted = signed_in_client(pick, library_dir=tmp_path / "added-games")
     assert [(game["id"], game["added"]) for game in restarted.get("/games").json()["games"]] == [(ADDED, False)]
     assert restarted.delete("/library/games/" + ADDED).status_code == 409
     assert compressed.exists()
@@ -254,7 +253,7 @@ def test_default_library_is_in_user_data_outside_repo(tmp_path, monkeypatch, pic
     # Fail before importing if a regression would put the copy in the real checkout.
     assert default_library() == destination
     assert not destination.resolve().is_relative_to(SAMPLE.parents[1])
-    client = TestClient(create_app(SAMPLE), base_url="http://127.0.0.1")
+    client = signed_in_client(SAMPLE)
     assert start(client, pick)["status"] == "done"
     assert len(list(destination.iterdir())) == 1
 
@@ -268,7 +267,7 @@ def test_refuse_library_in_repo(monkeypatch, pick, tmp_path, via_symlink):
         repo = alias
     destination = repo / "data" / tmp_path.name
     monkeypatch.setenv("SCOUTER_LIBRARY_DIR", str(destination))
-    client = TestClient(create_app(SAMPLE), base_url="http://127.0.0.1")
+    client = signed_in_client(SAMPLE)
     response = client.get("/games")
     assert response.status_code == 503 and "outside" in response.json()["detail"]
     job = start(client, pick)
@@ -288,8 +287,7 @@ def test_reject_final_score_with_wins_assigned_to_wrong_team(client, pick, tmp_p
 
 
 def test_added_game_keeps_its_saved_evaluation_after_removal(pick, tmp_path):
-    app = create_app(SAMPLE, tmp_path / "coach-work", library_dir=tmp_path / "library")
-    client = TestClient(app, base_url="http://127.0.0.1")
+    client = signed_in_client(SAMPLE, tmp_path / "coach-work", library_dir=tmp_path / "library")
     assert start(client, pick)["status"] == "done"
     statuses = "/work/evaluation-statuses"
     evaluation = f"/work/games/{ADDED}/evaluation"
@@ -310,7 +308,7 @@ def test_list_reports_an_unreadable_original_alongside_the_readable_game(pick, t
     malformed = valid.replace(",ascent,", ",other,").replace("Cloud9,1,", "Cloud9,unknown,")
     games.write_text(f"{header}\n{malformed}\n{valid}\n")
 
-    client = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
     response = client.get("/games")
     assert response.status_code == 200
     listing = response.json()
@@ -325,7 +323,7 @@ def test_list_reports_an_unreadable_original_alongside_the_readable_game(pick, t
 def test_list_reports_games_without_a_usable_id(pick, tmp_path):
     games = pick / "meta/games.csv"
     games.write_text(games.read_text().replace(",ascent,1,", ",,1,"))
-    client = TestClient(create_app(pick, library_dir=tmp_path / "added-games"), base_url="http://127.0.0.1")
+    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
 
     response = client.get("/games")
     assert response.status_code == 200
@@ -354,7 +352,7 @@ def test_remove_unreadable_added_game_and_reimport(client, pick, tmp_path, damag
     (problem,) = listing["unreadable"]
     assert problem["id"] == ADDED and problem["added"] and problem["reason"]
 
-    restarted = TestClient(create_app(SAMPLE, library_dir=folder.parent), base_url="http://127.0.0.1")
+    restarted = signed_in_client(SAMPLE, library_dir=folder.parent)
     assert restarted.delete("/library/games/" + ADDED).status_code == 204
     assert not folder.exists()
     assert restarted.get("/games").json()["unreadable"] == []
@@ -367,7 +365,7 @@ def test_remove_refuses_link_to_external_game(tmp_path, pick):
     library.mkdir()
     link = library / folder_name(ADDED)
     link.symlink_to(pick, target_is_directory=True)
-    client = TestClient(create_app(SAMPLE, library_dir=library), base_url="http://127.0.0.1")
+    client = signed_in_client(SAMPLE, library_dir=library)
     assert client.delete("/library/games/" + ADDED).status_code == 404
     assert link.is_symlink() and (pick / "meta/games.csv").is_file()
 
@@ -377,7 +375,7 @@ def test_unreadable_original_keeps_precedence_over_stored_copy(client, pick, tmp
     games = pick / "meta/games.csv"
     games.write_text(games.read_text().replace("Cloud9,1,", "Cloud9,unknown,"))
     directory = tmp_path / "added-games"
-    restarted = TestClient(create_app(pick, library_dir=directory), base_url="http://127.0.0.1")
+    restarted = signed_in_client(pick, library_dir=directory)
     listing = restarted.get("/games").json()
     assert listing["games"] == []
     (problem,) = listing["unreadable"]
@@ -388,7 +386,7 @@ def test_unreadable_original_keeps_precedence_over_stored_copy(client, pick, tmp
 
 def test_refuse_removal_when_storage_redirects_after_startup(tmp_path, pick):
     directory = tmp_path / "library"
-    client = TestClient(create_app(SAMPLE, library_dir=directory), base_url="http://127.0.0.1")
+    client = signed_in_client(SAMPLE, library_dir=directory)
     assert start(client, pick)["status"] == "done"
     external = directory.rename(tmp_path / "moved")
     directory.symlink_to(external, target_is_directory=True)

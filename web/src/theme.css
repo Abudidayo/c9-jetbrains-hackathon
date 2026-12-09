@@ -169,6 +169,37 @@ body {
   outline-offset: -4px;
 }
 
+.app-account {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.app-coach {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-account button {
+  color: var(--color-accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.app-account button:hover {
+  text-decoration: underline;
+}
+
+.app-account-error {
+  grid-column: 1 / -1;
+  padding-block: 6px;
+}
+
 .app-sample-note {
   display: flex;
   align-items: center;
@@ -240,7 +271,7 @@ body {
     padding-inline: 12px;
   }
 
-  .app-sample-note {
+  .app-account {
     grid-column: 1 / -1;
     justify-self: stretch;
     justify-content: flex-end;

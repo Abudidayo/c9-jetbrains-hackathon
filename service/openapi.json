@@ -114,6 +114,69 @@
         "title": "Cast",
         "type": "object"
       },
+      "Coach": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ],
+        "title": "Coach",
+        "type": "object"
+      },
+      "CreateAccount": {
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "minLength": 8,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "team": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Team",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "team"
+        ],
+        "title": "CreateAccount",
+        "type": "object"
+      },
+      "EmailInput": {
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "EmailInput",
+        "type": "object"
+      },
       "ErrorResponse": {
         "properties": {
           "detail": {
@@ -505,6 +568,19 @@
         "title": "MyTeam",
         "type": "object"
       },
+      "Notice": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "Notice",
+        "type": "object"
+      },
       "PlayerSample": {
         "properties": {
           "abilities": {
@@ -780,6 +856,29 @@
         "title": "RoundTeam",
         "type": "object"
       },
+      "SignIn": {
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "SignIn",
+        "type": "object"
+      },
       "Spike": {
         "properties": {
           "action": {
@@ -1046,6 +1145,304 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/auth/create-account": {
+      "post": {
+        "operationId": "createAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coach"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Create Account",
+        "tags": [
+          "Sign in"
+        ]
+      }
+    },
+    "/auth/forgot-password": {
+      "post": {
+        "operationId": "forgotPassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Forgot Password",
+        "tags": [
+          "Sign in"
+        ]
+      }
+    },
+    "/auth/session": {
+      "get": {
+        "operationId": "getSession",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coach"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Current Session",
+        "tags": [
+          "Sign in"
+        ]
+      }
+    },
+    "/auth/sign-in": {
+      "post": {
+        "operationId": "signIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coach"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Sign In",
+        "tags": [
+          "Sign in"
+        ]
+      }
+    },
+    "/auth/sign-out": {
+      "post": {
+        "operationId": "signOut",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Sign Out",
+        "tags": [
+          "Sign in"
+        ]
+      }
+    },
     "/games": {
       "get": {
         "operationId": "listGames",
@@ -1060,6 +1457,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -1068,7 +1475,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "List Games"
@@ -1099,6 +1506,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1127,7 +1544,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Get Game"
@@ -1167,6 +1584,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1195,7 +1622,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Round Over Time"
@@ -1225,6 +1652,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1243,7 +1680,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Check Game",
@@ -1269,6 +1706,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
           },
           "404": {
             "content": {
@@ -1308,7 +1755,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Remove Game",
@@ -1341,6 +1788,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1359,7 +1816,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Start",
@@ -1393,6 +1850,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1421,7 +1888,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Progress",
@@ -1448,6 +1915,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -1456,7 +1933,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Evaluation Statuses",
@@ -1483,6 +1960,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1501,7 +1988,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Remove Game Work",
@@ -1535,6 +2022,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1563,7 +2060,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Get Drawings",
@@ -1598,6 +2095,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1616,7 +2123,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Save Drawings",
@@ -1650,6 +2157,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1678,7 +2195,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Get Evaluation",
@@ -1713,6 +2230,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1731,7 +2258,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Save Evaluation",
@@ -1765,6 +2292,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1793,7 +2330,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Get Questions",
@@ -1828,6 +2365,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1846,7 +2393,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Save Questions",
@@ -1869,6 +2416,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -1887,7 +2444,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Get My Team",
@@ -1911,6 +2468,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1929,7 +2496,7 @@
                 }
               }
             },
-            "description": "Local data unavailable"
+            "description": "Service unavailable"
           }
         },
         "summary": "Save My Team",

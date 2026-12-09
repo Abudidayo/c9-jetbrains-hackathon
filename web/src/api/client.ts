@@ -10,6 +10,8 @@ type SuccessBody<Responses> = {
 
 const serviceUnavailable = "Could not reach the local match service. Check that it is running.";
 
+export const signedOutEvent = "scouter:signed-out";
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number | null = null) {
     super(message);
@@ -35,6 +37,8 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
     throw new ApiError(serviceUnavailable, response.status);
   }
   if (!response.ok) {
+    signal?.throwIfAborted();
+    if (response.status === 401) window.dispatchEvent(new Event(signedOutEvent));
     const error: components["schemas"]["ErrorResponse"] | null = await response.json().catch(() => null);
     signal?.throwIfAborted();
     const message = typeof error?.detail === "string"
@@ -87,4 +91,31 @@ export function saveMyTeam(
     body: JSON.stringify(team),
     signal,
   });
+}
+
+type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =
+  operations[Operation]["requestBody"]["content"]["application/json"];
+
+function postJson(body: unknown): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+export function getSession(signal?: AbortSignal) {
+  return request<"getSession">("/auth/session", { signal });
+}
+
+export function signIn(details: AuthBody<"signIn">) {
+  return request<"signIn">("/auth/sign-in", postJson(details));
+}
+
+export function createAccount(details: AuthBody<"createAccount">) {
+  return request<"createAccount">("/auth/create-account", postJson(details));
+}
+
+export function forgotPassword(details: AuthBody<"forgotPassword">) {
+  return request<"forgotPassword">("/auth/forgot-password", postJson(details));
+}
+
+export function signOut() {
+  return request<"signOut">("/auth/sign-out", { method: "POST" });
 }

@@ -4,6 +4,27 @@ The service listens on `127.0.0.1:8000`. Match routes are read-only. The Pydanti
 TypeScript from [the exported OpenAPI schema](../service/openapi.json). Run `uv run --directory service python export_openapi.py`
 from the repo root when the models change. The schema export reads no match data.
 
+## Sign in
+
+Every route outside the public sign-in, create-account, forgot-password and session-check routes requires a valid
+local session. Without it the service returns HTTP 401 with `{"detail":"Sign in to use Team Scouter."}`, including
+for game, Library, saved-work and OpenAPI requests. The Vite proxy adds the `/api` prefix on the browser side.
+
+| Request | Body | Success |
+|---|---|---|
+| `POST /auth/sign-in` | `email`, `password` | 200 with `name` and `email`. Sets the session cookie. |
+| `POST /auth/create-account` | `email`, `password` (at least 8 characters), `team` (1-80 characters) | 200 with the signed-in coach and session cookie. |
+| `POST /auth/forgot-password` | `email` | 200 with a `message` that says to check for a reset link if an account exists. |
+| `GET /auth/session` | None | 200 with `name` and `email`, or 401 when signed out. |
+| `POST /auth/sign-out` | None | 204. Deletes the local session and clears its cookie. |
+
+Sign-in errors carry a plain `detail` string. Wrong credentials return 401, too many attempts return 429,
+invalid fields return 422, and unavailable sign-in or missing settings return 503. The browser's
+`scouter_session` cookie is HttpOnly, SameSite=Strict, valid on `/` for 30 days over local HTTP.
+Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the service retrieves the coach's profile.
+
+## Match routes
+
 | Request | Response | Scope |
 |---|---|---|
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |

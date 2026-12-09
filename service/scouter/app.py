@@ -6,6 +6,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .auth import SIGN_IN_REQUIRED, install_auth
+from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, Entry
 from .feed import read_game
 from .library import Library, default_library, library_router
@@ -14,15 +16,24 @@ from .store import DEFAULT_STORE, CoachStore, work_router
 
 
 def create_app(
-    data_dir: Path | None = None, store_dir: Path | None = None, *, library_dir: Path | None = None
+    data_dir: Path | None = None,
+    store_dir: Path | None = None,
+    *,
+    library_dir: Path | None = None,
+    auth0: Auth0 | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="Team Scouter local match service",
         version="0.1.0",
         docs_url=None,
         redoc_url=None,
-        responses={503: {"model": ErrorResponse, "description": "Local data unavailable"}},
+        responses={
+            401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED},
+            503: {"model": ErrorResponse, "description": "Service unavailable"},
+        },
     )
+    store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
+    install_auth(app, auth0 or Auth0.from_environment(), store)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     library = Library(
@@ -65,7 +76,6 @@ def create_app(
             raise HTTPException(404, "Round not found.")
         return rounds[round_number].timeline(game_id)
 
-    store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
     app.include_router(work_router(store, lambda: library.catalog().entries.keys()))
     return app
 

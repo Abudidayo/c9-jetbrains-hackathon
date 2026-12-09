@@ -6,19 +6,17 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
+from auth_helpers import signed_in_client
 
-from scouter.app import create_app
 from scouter.catalog import SAMPLE
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
-HOST = "http://127.0.0.1"
 
 
 @pytest.fixture
 def client(tmp_path):
-    return TestClient(create_app(tmp_path / "no-local-data"), base_url=HOST)
+    return signed_in_client(tmp_path / "no-local-data")
 
 
 def test_game_list_uses_invented_sample_without_data(client):
@@ -103,7 +101,7 @@ def test_missing_facts_are_explained_and_zero_charges_survive(starter, monkeypat
             event["actor"]["state"] = {}
     write_feed(root, events)
     monkeypatch.setenv("STL_DATA_DIR", str(root))
-    client = TestClient(create_app(), base_url=HOST)
+    client = signed_in_client()
     first = client.get(GAME).json()["rounds"][0]
     assert first["teams"][0]["credits"] is None and first["teams"][0]["missing"]["credits"]
     cast = client.get(ROUND + "1").json()["events"][0]
@@ -134,7 +132,7 @@ def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starte
         writer = csv.DictWriter(stream, fieldnames=game.keys())
         writer.writerow(dict(game, session=2))
         writer.writerow(dict(game, session=3, session_valid="false"))
-    client = TestClient(create_app(root), base_url=HOST)
+    client = signed_in_client(root)
     assert len(client.get("/games").json()["games"]) == 2
     assert client.get(ROUND + "1").json()["events"][0]["kind"] == "cast"
     replayed = client.get("/games/practice.2.ascent/rounds/1").json()
@@ -148,7 +146,7 @@ def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starte
 
 def test_missing_feed_and_bad_routes(starter, client):
     root, _ = starter
-    incomplete = TestClient(create_app(root), base_url=HOST)
+    incomplete = signed_in_client(root)
     assert incomplete.get("/games").status_code == 200
     assert incomplete.get(GAME).status_code == 503
     (root / "val/replay.jsonl.zst").write_bytes(b"Invented broken feed")
@@ -170,7 +168,7 @@ def insert_round_updates(starter, before, updates, number=1):
     index = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == before)
     envelopes[index:index] = updates
     write_feed(root, envelopes)
-    response = TestClient(create_app(root), base_url=HOST).get(ROUND + str(number))
+    response = signed_in_client(root).get(ROUND + str(number))
     assert response.status_code == 200
     return response.json()
 
@@ -286,7 +284,7 @@ def test_reversed_kill_removes_death_from_intervening_player_samples(starter):
         observation(reverse, "player-!killed-player", actor=kill["actor"], target=kill["target"]),
     ]
     write_feed(root, envelopes)
-    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "2").json()
+    replay = signed_in_client(root).get(ROUND + "2").json()
     assert replay["events"] == []
     kite = [p for p in replay["players"] if p["player_id"] == "kite"]
     assert all(p["alive"] for p in kite)
@@ -313,7 +311,7 @@ def test_reversed_kill_without_player_patch(starter, second_kill):
     envelopes[index + 1 : index + 1] = updates
     write_feed(root, envelopes)
 
-    response = TestClient(create_app(root), base_url=HOST).get(ROUND + "2")
+    response = signed_in_client(root).get(ROUND + "2")
     assert response.status_code == 200
     timeline = response.json()
     assert [event["killer_id"] for event in timeline["events"]] == (["wren"] if second_kill else [])
@@ -380,7 +378,7 @@ def test_reversed_cast_keeps_other_observations_in_the_same_frame(starter):
     )
     envelopes.insert(i + 1, undo)
     write_feed(root, envelopes)
-    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    replay = signed_in_client(root).get(ROUND + "1").json()
     assert all(event["kind"] != "cast" for event in replay["events"])
     frame = {p["player_id"]: p for p in replay["players"] if p["at"] == at}
     assert frame["wren"]["position"] == {"x": 51, "y": 64}
@@ -509,7 +507,7 @@ def test_cast_reversal_preserves_independent_charge_at_original_time(starter, re
         )
     envelopes[start : start + 1] = frames
     write_feed(root, envelopes)
-    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    replay = signed_in_client(root).get(ROUND + "1").json()
     assert all(event["kind"] != "cast" for event in replay["events"])
     samples = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == actor["id"]]
     assert samples[1:] == [(frames[i]["occurredAt"], initial + (i + 1) * independent) for i in range(cast_count)]
@@ -536,6 +534,6 @@ def test_cast_and_undo_net_readings_keep_unmatched_spend_in_cast_frame(starter):
         ),
     )
     write_feed(root, envelopes)
-    replay = TestClient(create_app(root), base_url=HOST).get(ROUND + "1").json()
+    replay = signed_in_client(root).get(ROUND + "1").json()
     samples = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == "kite"]
     assert samples[1:] == [(at, 1)]

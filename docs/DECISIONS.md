@@ -71,3 +71,20 @@ Setup downloads the complete public VALORANT map and agent catalog into a git-ig
 A request for a particular map or portrait during review would reveal information about the coach's games.
 Every screen loads game art locally. Missing art uses a placeholder and a plain-language message. The web README and
 developer console give the install command.
+
+## D-030 Sign in with Auth0 - Accepted
+
+Abudi decided on 2026-12-07 that the app has a sign-in screen using Auth0 (C9-80). Jessica, as owner of C9-80, settled
+its open questions on 2026-12-09:
+
+- **How it works:** the coach types their email and password on our own sign-in screen, as drawn on the prototype's
+  Sign in board. The local data service sends them to Auth0 and, once Auth0 accepts them, keeps its own session on the
+  coach's machine. The browser never talks to Auth0. The Auth0 application is a Native app with no client secret, so a
+  packaged copy needs no secret either. After signing in, the app works without the internet.
+- **What Auth0 sees:** only who is signing in: email, password and the team name typed when creating an account. No
+  match data and nothing made from it. Auth0 settings live in a local `.env` file that is never committed.
+- **Judges:** both. Anyone can create an account, and judges also get a ready-made login in the submission notes. That
+  login is never written in the repository.
+- **The public version with the invented sample game** opens straight away, without signing in. It has no local data
+  service and nothing to protect.
+- **Ways to sign in:** email and password only. No Google sign-in.

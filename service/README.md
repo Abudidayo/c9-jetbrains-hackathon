@@ -6,8 +6,8 @@ From the repository root, start the local FastAPI service with uv:
 uv run --locked --directory service python server.py
 ```
 
-uv installs the locked dependencies and selects Python 3.14. The service binds to `127.0.0.1:8000`. Open
-`http://127.0.0.1:8000/games` for the game list. Use the returned game ID to open its rounds and a round timeline.
+uv installs the locked dependencies and selects Python 3.14. The service binds to `127.0.0.1:8000`. Sign in through the web app to read
+`GET /games`. Use the returned game ID to open its rounds and a round timeline.
 The [API contract](../docs/API_CONTRACT.md) describes the responses. A local web development server can proxy these
 routes to the service on the same machine.
 
@@ -23,6 +23,14 @@ or share payloads from a licensed starter clone.
 
 The coach's team, map work, evaluations and questions are saved under `data/coach-work/` at the repo root.
 Set `SCOUTER_STORE_DIR` to change this location. See the [coach work endpoints](../docs/API_CONTRACT.md#coach-work).
+
+## Sign in
+
+Follow [Sign in setup](../README.md#sign-in-setup) before starting the service. The service checks the local
+session before reading games or coach work, including in demo mode. It sends the browser an HttpOnly,
+SameSite=Strict `scouter_session` cookie for 30 days. Session hashes, expiry times and coach identities live
+in `sessions.json` under `SCOUTER_STORE_DIR` (default `data/coach-work/`). Sign out removes just that session.
+Tests inject a fake Auth0 provider and sign their test clients in through the same local route.
 
 ## Add a game
 
