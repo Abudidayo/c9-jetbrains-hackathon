@@ -12,6 +12,8 @@ Game import            brings one game in and stores it under data/ (git-ignored
         v
 Local data service     read-only, 127.0.0.1 only: games, rounds, players, events over time
         |
+        +--> Sign in         Auth0 checks credentials. The service checks a local session on each protected request.
+        |
         +--> Numbers          duels, economy, ability use, positions - one tested place for every count
         |        |
         |        +--> Little homie harness    tools that find and count, a local model, a checker
@@ -29,6 +31,7 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
 |---|---|---|
 | Game import | Reads a game the coach picks and stores it locally in the form the data service reads | Foundation |
 | Local data service | Answers every screen's questions about a game. Read-only, loopback only | Foundation |
+| Sign in | Auth0 handles email, password and team name through the local service. The service stores local sessions with coach work. | Sign in |
 | Saved work | Keeps what the coach makes, separate from the match data | Foundation |
 | App shell, game card, review frame, map view | The shared interface parts every screen is built from | Foundation |
 | Numbers | Works out every count the app shows. Screens and little homie both read from here | Stats, Utility, Heatmap |

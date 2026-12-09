@@ -43,11 +43,32 @@ With uv installed, start the service from the repository root:
 uv run --locked --directory service python server.py
 ```
 
-Open `http://127.0.0.1:8000/games` to see the game list. With no local dataset, the service shows an invented
+Open the web app and sign in to see the game list. With no local dataset, the service shows an invented
 practice game. See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
 
 Working with real match data needs the licensed GRID starter repository cloned **next to** this repo
 (`../stl-hackathon-2026-grid-starter`, or set `STL_DATA_DIR`). See `docs/DATA_LICENSING.md` and `docs/TESTING.md`.
+
+## Sign in setup
+
+1. Create an Auth0 tenant. In **Applications > Applications**, create a **Native** application.
+   This public client uses the Domain and Client ID. No client secret is used.
+2. Open the application's **Settings > Advanced Settings > Grant Types**. Enable **Password** and save.
+3. In the application's **URLs** tab, add `http://localhost:5173` and `http://127.0.0.1:5173` to **Allowed Callback
+   URLs** and **Allowed Logout URLs**, then save. In its **Connections** tab, keep only
+   **Username-Password-Authentication** turned on (email and password only, DECISIONS D-030).
+4. In **Authentication > Database**, open **Username-Password-Authentication**. Leave **Disable Sign Ups** off.
+   Under **Authentication Methods > Password > Configure**, set the minimum length to **8** and save.
+   [Auth0 password settings](https://auth0.com/docs/authenticate/database-connections/password-options)
+5. From the repository root, run `cp .env.example .env`. Set `AUTH0_DOMAIN` to the application's Domain (hostname
+   only) and `AUTH0_CLIENT_ID` to its Client ID. Leave `AUTH0_CONNECTION` empty for the default database connection.
+   Environment variables take precedence over the file. Restart the local service after changing either.
+6. Open `http://localhost:5173` with Vite and the service running. Choose **Create account** the first time.
+   After signing in, the coach lands on **My team**.
+
+The local service sends Auth0 only the coach's email, password and, when creating an account, team name as
+personal data. Match data and saved work stay on the machine. Signing in needs internet access. An existing local
+session works offline for up to 30 days and can be signed out offline.
 
 ## Data
 

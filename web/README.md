@@ -8,7 +8,7 @@ npm --prefix web run fetch:assets
 npm --prefix web run dev
 ```
 
-Open the URL printed by Vite. The shell runs on its own.
+Open the URL printed by Vite. Sign in requires the local service.
 
 To run with the local match API, start the service from the repository root in a separate terminal.
 
@@ -19,6 +19,11 @@ uv run --locked --directory service python server.py
 Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127.0.0.1:8000`. See the
 [service README](../service/README.md) for local data setup.
 
+Follow [Sign in setup](../README.md#sign-in-setup) to configure Auth0 on the service. Opening any page first checks
+`GET /api/auth/session`. If the local service cannot be reached, the sign-in screen says so and checks again every
+3 seconds, so a coach with a valid session gets in once the service starts, even offline. The browser sends an HttpOnly `scouter_session` cookie to the local service, which keeps
+session hashes in `sessions.json` under its coach store. Web tests mock the local API's session and sign-in responses.
+
 To run the invented demo, start the service with `STL_DATA_DIR="$PWD/service/sample"` and set
 `SCOUTER_LIBRARY_DIR` and `SCOUTER_STORE_DIR` to separate temporary folders.
 Start Vite with `VITE_SCOUTER_DEMO=1 npm --prefix web run dev`.
@@ -26,6 +31,7 @@ The demo displays only invented games from the service and labels them in the he
 
 | Page | URL |
 |---|---|
+| Sign in or create an account | `/sign-in` |
 | My team | `/my-team` (also the home page) |
 | Library | `/library` |
 | Add a game | `/library/add` |
@@ -80,8 +86,9 @@ future Blueprint changes after CI passes, since Blueprint sync can trigger a sep
 `VITE_SCOUTER_HOSTED=1` shows the hosted notices and opens Library first. The Python service uses
 `SCOUTER_HOSTED=1` to read only `service/sample` and omit the Library import routes. It binds to
 `SCOUTER_HOST=0.0.0.0` and Render's `PORT`. Coach work stays in the open tab and is discarded on reload
-or close. The hosted API has no coach-work routes. The committed OpenAPI schema describes the local
-service, including its Library and coach-work routes.
+or close. The hosted API has no coach-work routes. The hosted site has no sign-in (DECISIONS D-030), so the
+web app skips the sign-in screen and the API has no `/auth` routes. The committed OpenAPI schema describes the
+local service, including its Library, coach-work and sign-in routes.
 
 ## Round map
 

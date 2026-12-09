@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
 import { LibraryPage, MyTeamPage } from "./games/GamePages";
+import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
 import { GameReview } from "./review/GameReview";
 
@@ -52,7 +53,7 @@ function Page({ title, description, children }: PageProps) {
 }
 
 export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
-  return (
+  const routes = (
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} hosted={hosted} />}>
         <Route index element={<Navigate to={hosted ? "/library" : "/my-team"} replace />} />
@@ -76,4 +77,7 @@ export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
       </Route>
     </Routes>
   );
+
+  // The hosted sample site opens straight away, without signing in (DECISIONS D-030).
+  return hosted ? routes : <SessionGate>{routes}</SessionGate>;
 }

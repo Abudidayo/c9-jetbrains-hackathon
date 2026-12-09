@@ -42,6 +42,7 @@ function respondWithGames(games: Game[], unreadable: GameList["unreadable"] = []
 
 beforeEach(() => {
   replies.clear();
+  respond("/auth/session", { name: "Practice Coach", email: "coach@example.test" });
   respondWithGames([]);
   respond(reviewPath, {
     game: inventedGame,
@@ -65,7 +66,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openApp(path = "/", sampleDataLoaded = false, hosted = false) {
+async function openApp(path = "/", sampleDataLoaded = false, hosted = false) {
   if (hosted) vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
   const user = userEvent.setup();
   render(
@@ -73,17 +74,19 @@ function openApp(path = "/", sampleDataLoaded = false, hosted = false) {
       <App sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
     </MemoryRouter>,
   );
+  await screen.findByRole("banner");
   return user;
 }
 
 it("opens the invented game list with both notices on the hosted site", async () => {
   respondWithGames([inventedGame]);
-  const user = openApp("/", true, true);
+  const user = await openApp("/", true, true);
 
   expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
   expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
   expect(screen.getByText("Sample data, invented results")).toBeVisible();
   expect(screen.queryByRole("link", { name: /Add a game/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
 
   const notices = within(screen.getByRole("complementary", { name: "Demo notices" }));
   expect(notices.getByText("Changes you make here are temporary.")).toBeVisible();
@@ -97,7 +100,7 @@ it("opens the invented game list with both notices on the hosted site", async ()
 
 it("keeps the hosted notices out of the local invented demo", async () => {
   respondWithGames([inventedGame]);
-  openApp("/library", true);
+  await openApp("/library", true);
 
   expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
   expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
@@ -114,7 +117,7 @@ it("shows the hosted tab's work while moving between Library and My team without
     content: ["Invented practice review"],
     status: "Done",
   });
-  const user = openApp("/", true, true);
+  const user = await openApp("/", true, true);
 
   expect(await screen.findByText("Done")).toBeVisible();
   await user.click(screen.getByRole("link", { name: "My team" }));
@@ -124,21 +127,21 @@ it("shows the hosted tab's work while moving between Library and My team without
 });
 
 it("returns to Library when a visitor opens the hosted add-game URL", async () => {
-  openApp("/library/add", true, true);
+  await openApp("/library/add", true, true);
 
   expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
   expect(await screen.findByText("Your library is empty.")).toBeVisible();
 });
 
 it("opens My team by default and moves between both pages by mouse", async () => {
-  const user = openApp();
+  const user = await openApp();
   const team = screen.getByRole("link", { name: "My team" });
   const library = screen.getByRole("link", { name: "Library" });
 
-  expect(screen.getByRole("heading", { name: "My team" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "My team" })).toBeInTheDocument();
   expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
   expect(await screen.findByText("No team chosen yet.")).toBeVisible();
-  expect(fetchApi.mock.calls.map(([path]) => path)).toEqual(["/api/work/my-team"]);
+  expect(fetchApi.mock.calls.map(([path]) => path)).toEqual(["/api/auth/session", "/api/work/my-team"]);
   expect(team).toHaveAttribute("aria-current", "page");
 
   await user.click(library);
@@ -154,7 +157,7 @@ it("opens My team by default and moves between both pages by mouse", async () =>
 });
 
 it("tabs to both navigation links and opens them with Enter", async () => {
-  const user = openApp("/my-team");
+  const user = await openApp("/my-team");
   const team = screen.getByRole("link", { name: "My team" });
   const library = screen.getByRole("link", { name: "Library" });
 
@@ -184,7 +187,7 @@ it("loads a game card and opens its review with Enter", async () => {
     finishRequest = resolve;
   });
   replies.set("/api/games", () => games);
-  const user = openApp("/library", true);
+  const user = await openApp("/library", true);
 
   expect(screen.getByRole("status")).toHaveTextContent("Loading games");
   expect(fetchApi).toHaveBeenCalledWith("/api/games", { signal: expect.any(AbortSignal) });
@@ -202,7 +205,7 @@ it("loads a game card and opens its review with Enter", async () => {
   expect(content.getByText("Not started")).toBeVisible();
   expect(content.queryByRole("button")).not.toBeInTheDocument();
 
-  for (let step = 0; step < 6; step += 1) {
+  for (let step = 0; step < 7; step += 1) {
     await user.tab();
   }
   expect(card).toHaveFocus();
@@ -212,7 +215,7 @@ it("loads a game card and opens its review with Enter", async () => {
 
 it("opens the selected game's review frame on Replay when a Library card is clicked", async () => {
   respondWithGames([inventedGame]);
-  const user = openApp("/library", true);
+  const user = await openApp("/library", true);
 
   await user.click(await screen.findByRole("link", { name: /Long Practice Team/ }));
 
@@ -227,7 +230,7 @@ it("uses the installed card artwork and falls back when the picture fails", asyn
   const path = "/assets/invented-ascent-card.png";
   vi.mocked(mapImageUrl).mockReturnValue(path);
   respondWithGames([inventedGame]);
-  openApp("/library", true);
+  await openApp("/library", true);
 
   const card = await screen.findByRole("link", { name: /Long Practice Team/ });
   const content = within(card);
@@ -244,7 +247,7 @@ it("shows readable cards alongside a disclosure of the unreadable games", async 
     ...inventedGameList.unreadable,
     { added: true, id: null, reason: "No game number was recorded.", missing: { id: "Unknown" } },
   ]);
-  const user = openApp("/library");
+  const user = await openApp("/library");
 
   expect(await screen.findByRole("link", { name: /Long Practice Team/ })).toBeVisible();
   const summary = screen.getByText("2 games couldn't be read");
@@ -260,7 +263,7 @@ it("shows readable cards alongside a disclosure of the unreadable games", async 
 
 it("shows the unreadable count when there are no readable games", async () => {
   respondWithGames([], inventedGameList.unreadable);
-  openApp("/library");
+  await openApp("/library");
 
   expect(await screen.findByText("1 game couldn't be read")).toBeVisible();
   expect(screen.queryByText("Your library is empty.")).not.toBeInTheDocument();
@@ -275,7 +278,7 @@ it("shows missing information as missing", async () => {
     teams: [],
     missing: { event: "Unknown", stage: "Unknown", started_at: "Unknown", teams: "Unknown" },
   }]);
-  openApp("/library", true);
+  await openApp("/library", true);
 
   const card = await screen.findByRole("link", { name: /Unknown team/ });
   const content = within(card);
@@ -289,7 +292,7 @@ it.each([
   ["Lower Bracket Semi-finals", "Semifinals"],
 ])("shows the short label and exposes the full stage for %s", async (recorded, short) => {
   respondWithGames([{ ...inventedGame, stage: recorded }]);
-  openApp("/library", true);
+  await openApp("/library", true);
 
   const card = await screen.findByRole("link", { name: /Long Practice Team/ });
   const stage = within(card).getByRole("group", { name: `Stage: ${recorded}` });
@@ -300,7 +303,7 @@ it.each([
 
 it("preserves a recorded stage outside the usual labels", async () => {
   respondWithGames([{ ...inventedGame, stage: "Final" }]);
-  openApp("/library", true);
+  await openApp("/library", true);
 
   expect(await screen.findByText("Final")).toBeVisible();
   expect(screen.queryByText("Stage unavailable")).not.toBeInTheDocument();
@@ -308,7 +311,7 @@ it("preserves a recorded stage outside the usual labels", async () => {
 
 it("leaves the normal Library empty when the API only returns an invented game", async () => {
   respondWithGames([inventedGame]);
-  openApp("/library");
+  await openApp("/library");
 
   expect(await screen.findByText("Your library is empty.")).toBeVisible();
   expect(screen.queryByText("Ascent")).not.toBeInTheDocument();
@@ -316,7 +319,7 @@ it("leaves the normal Library empty when the API only returns an invented game",
 
 it("labels the demo and shows only invented games in it", async () => {
   respondWithGames([inventedGame, { ...inventedGame, id: "invented-local-test", source: "local", map: "Haven" }]);
-  openApp("/library", true);
+  await openApp("/library", true);
 
   expect(await screen.findByText("Ascent")).toBeVisible();
   expect(screen.getByText("Sample data, invented results")).toBeVisible();
@@ -332,7 +335,7 @@ it("uses the same card and saved status on each page, filtering My team by team 
   respondWithGames([inventedGame, anotherGame]);
   respond("/work/my-team", { team_id: "invented-blue" });
   respond("/work/evaluation-statuses", { [inventedGame.id]: "Done", [anotherGame.id]: "In progress" });
-  const user = openApp("/my-team", true);
+  const user = await openApp("/my-team", true);
 
   const myTeamCard = await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ });
   expect(screen.queryByText("Practice Green")).not.toBeInTheDocument();
@@ -352,7 +355,7 @@ it("uses the same card and saved status on each page, filtering My team by team 
 it("keeps the Library card when the status request fails", async () => {
   respondWithGames([{ ...inventedGame, source: "local" }]);
   respond("/work/evaluation-statuses", { detail: "The saved work could not be read." }, 503);
-  openApp("/library");
+  await openApp("/library");
 
   const card = await screen.findByRole("link", { name: /Long Practice Team/ });
   expect(within(card).getByText("Status unavailable")).toBeVisible();
@@ -360,7 +363,7 @@ it("keeps the Library card when the status request fails", async () => {
 });
 
 it("opens Add a game from Library and keeps Library selected", async () => {
-  const user = openApp("/library");
+  const user = await openApp("/library");
 
   await user.click(screen.getByRole("link", { name: /Add a game/ }));
 
@@ -369,7 +372,7 @@ it("opens Add a game from Library and keeps Library selected", async () => {
 });
 
 it("opens a game card's review URL on Replay and keeps Library selected", async () => {
-  openApp(`/library${reviewPath}`);
+  await openApp(`/library${reviewPath}`);
 
   expect(await screen.findByRole("tab", { name: "Replay", selected: true })).toBeVisible();
   expect(fetchApi).toHaveBeenCalledWith(`/api${reviewPath}`, {
@@ -380,7 +383,7 @@ it("opens a game card's review URL on Replay and keeps Library selected", async 
 });
 
 it.each([false, true])("shows the sample data note when sampleDataLoaded is %s", async (loaded) => {
-  openApp("/my-team", loaded);
+  await openApp("/my-team", loaded);
   await screen.findByText("No team chosen yet.");
   const note = screen.queryByText("Sample data, invented results");
 

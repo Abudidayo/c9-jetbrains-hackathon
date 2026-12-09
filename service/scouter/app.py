@@ -7,6 +7,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .auth import SIGN_IN_REQUIRED, install_auth
+from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .feed import read_game
 from .library import Library, default_library, library_router
@@ -20,14 +22,24 @@ def create_app(
     *,
     library_dir: Path | None = None,
     hosted: bool = False,
+    auth0: Auth0 | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="Team Scouter local match service",
         version="0.1.0",
         docs_url=None,
         redoc_url=None,
-        responses={503: {"model": ErrorResponse, "description": "Local data unavailable"}},
+        responses={
+            **({} if hosted else {401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED}}),
+            503: {"model": ErrorResponse, "description": "Service unavailable"},
+        },
     )
+    # The hosted sample site reads only the invented sample and keeps no coach work, so it has no sign-in
+    # (DECISIONS D-030). Sign-in is installed before TrustedHost so the host check stays outermost.
+    store = None
+    if not hosted:
+        store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
+        install_auth(app, auth0 or Auth0.from_environment(), store)
     allowed_hosts = ["127.0.0.1", "localhost"]
     if hosted and (render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME")):
         allowed_hosts.append(render_host)
@@ -85,8 +97,7 @@ def create_app(
             raise HTTPException(404, "Round not found.")
         return rounds[round_number].timeline(game_id)
 
-    if not hosted:
-        store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
+    if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
     return app
 

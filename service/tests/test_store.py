@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
+from auth_helpers import signed_in_client
 from fastapi.testclient import TestClient
 
 from scouter.app import create_app
@@ -22,7 +23,7 @@ EDITS = {
 
 
 def client(root):
-    return TestClient(create_app(SAMPLE, root), base_url="http://127.0.0.1")
+    return signed_in_client(SAMPLE, root)
 
 
 def document(content, **fields):
@@ -150,7 +151,7 @@ def test_failed_replacement_preserves_previous_save_and_cleans_temp_file(tmp_pat
     monkeypatch.setattr("scouter.store.os.replace", fail_replace)
     assert api.put(TEAM, json={"team_id": "practice-red"}).status_code == 503
     assert api.get(TEAM).json() == {"team_id": "practice-blue"}
-    assert [path.name for path in tmp_path.iterdir()] == ["my-team.json"]
+    assert {path.name for path in tmp_path.iterdir()} == {"my-team.json", "sessions.json"}
 
 
 def test_concurrent_independent_writers_and_reader_see_whole_documents(tmp_path):
