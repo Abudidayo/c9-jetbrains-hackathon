@@ -54,14 +54,33 @@ export function labelBox(drawing: Drawing & { label: string }, anchor: GamePoint
   return { x, y, width, height, right };
 }
 
+// The label box leaves room so text never clips. Only the plate inside it is visible: the text on
+// its background, centred on the marker's side (draw.css .draw-map-label). The width per character
+// is a generous average for the label font.
+const plateCharWidth = .7;
+const plateLineHeight = 1.15;
+const platePadding = { x: 8, y: 4 };
+
+export function labelPlate(drawing: Drawing & { label: string }, anchor: GamePoint, unit: number) {
+  const box = labelBox(drawing, anchor, unit);
+  const font = drawingFontSize(drawing);
+  const room = Math.max(1, box.width / unit - platePadding.x);
+  const text = drawing.label.length * font * plateCharWidth;
+  const lines = Math.max(1, Math.ceil(text / room));
+  const width = Math.min(box.width, (Math.min(text, room) + platePadding.x) * unit);
+  const height = Math.min(box.height, (lines * font * plateLineHeight + platePadding.y) * unit);
+  return { x: box.right ? box.x : box.x + box.width - width, y: box.y + (box.height - height) / 2, width, height };
+}
+
 export function hitsDrawing(drawing: Drawing, points: GamePoint[], point: GamePoint, unit: number) {
   const [from, to] = points;
   const tolerance = 7 * unit + sizes[drawing.size] / 2;
   if (isLabel(drawing)) {
-    const box = labelBox(drawing, from, unit);
-    const labelHit = point.x >= box.x && point.x <= box.x + box.width
-      && point.y >= box.y && point.y <= box.y + box.height;
-    return labelHit || distance(from, point) <= (markerRadius + 4) * unit;
+    // Only what the coach can see counts: the label plate and, for a marker, its icon.
+    const plate = labelPlate(drawing, from, unit);
+    const labelHit = point.x >= plate.x && point.x <= plate.x + plate.width
+      && point.y >= plate.y && point.y <= plate.y + plate.height;
+    return labelHit || (drawing.kind !== "Text" && distance(from, point) <= (markerRadius + 4) * unit);
   }
   if (drawing.kind === "Circle") return Math.abs(distance(point, from) - distance(from, to)) <= tolerance;
   const path = outline(drawing, points);

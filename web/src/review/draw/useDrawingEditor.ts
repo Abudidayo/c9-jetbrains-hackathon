@@ -21,15 +21,24 @@ async function loadDrawings(gameId: string, signal: AbortSignal) {
   }
 }
 
+// Each save replaces the whole document, so saves run one after another. A save still waiting
+// or running is lost if the page closes, so the browser asks first until every save is done.
+function confirmLeave(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true; // Older browsers only ask when this is set.
+}
+
 function queueSave(gameId: string, drawings: Drawing[]) {
   const document = { schema_version: drawingVersion, updated_at: new Date().toISOString(), content: drawings };
   const previous = pendingSaves.get(gameId) ?? Promise.resolve();
   const request = previous.then(() => saveGameWork(gameId, "drawings", document));
   // A later full replacement can succeed even if this request fails.
   const settled = request.catch(() => undefined);
+  if (!pendingSaves.size) window.addEventListener("beforeunload", confirmLeave);
   pendingSaves.set(gameId, settled);
   void settled.then(() => {
     if (pendingSaves.get(gameId) === settled) pendingSaves.delete(gameId);
+    if (!pendingSaves.size) window.removeEventListener("beforeunload", confirmLeave);
   });
   return request;
 }

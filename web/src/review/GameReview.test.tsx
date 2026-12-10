@@ -396,6 +396,26 @@ it("moves a mark, erases with a mouse swipe, and supports Undo, Redo and Clear",
   expect(layer.querySelector('[data-drawing="Line"]')).toHaveAttribute("points", moved);
 });
 
+it("erases the line, not a marker, when the click is only near the marker's label", async () => {
+  const { choose, layer, surface } = await openEditor();
+  // The surface maps 400 screen pixels onto 1024 map units, starting at (20, 10).
+  const at = (x: number, y: number): [number, number] => [20 + x * 400 / 1024, 10 + y * 400 / 1024];
+  await choose("Line");
+  drag(surface, at(266, 492), at(456, 492));
+  await choose("Star");
+  drag(surface, at(256, 512));
+  expect(layer.querySelector('[data-drawing="Star"]')).toHaveTextContent("Star");
+
+  // 30 units right of the Star and 20 above it: on the line, inside the label's box, outside its plate.
+  await choose("Eraser");
+  drag(surface, at(286, 492));
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  drag(surface, at(290, 512));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
 it("uses shortcuts inside Replay and lets the coach type them as map text", async () => {
   const { choose, tools, surface, layer, user } = await openEditor();
   await choose("Move");
@@ -540,6 +560,33 @@ it("saves successive changes in order and restores the finished document when th
   expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "PUT", "PUT", "GET"]);
   expect(lastSave(store)).toMatchObject({ schema_version: 1, updated_at: expect.stringMatching(/Z$/) });
   expect(lastSave(store)?.content).toHaveLength(2);
+});
+
+it("asks before the page closes while a drawing is still waiting to be saved", async () => {
+  const store = drawingStore();
+  let complete: (() => void) | undefined;
+  const work = vi.fn((options?: RequestInit) => {
+    if (options?.method !== "PUT" || complete) return store(options);
+    return new Promise<Response>(resolve => {
+      complete = () => resolve(store(options));
+    });
+  });
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const { choose, surface } = await openEditor(work);
+  expect(leave()).toBe(false);
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  await waitFor(() => expect(complete).toBeTypeOf("function"));
+  drag(surface, [220, 210]);
+  expect(leave()).toBe(true);
+
+  complete?.();
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(2));
+  await waitFor(() => expect(leave()).toBe(false));
 });
 
 it("blocks writes after a failed load and restores saved work after a retry", async () => {
