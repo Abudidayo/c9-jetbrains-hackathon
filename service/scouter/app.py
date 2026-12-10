@@ -68,7 +68,7 @@ def create_app(
         try:
             return read_game(entry)
         except OSError, EOFError, KeyError, ValueError, ZstdError:
-            raise HTTPException(503, "The local match feed could not be read.") from None
+            raise HTTPException(503, "The game's round records could not be read.") from None
 
     def load(game_id: str):
         with read_lock:

@@ -92,7 +92,7 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
         except InvalidScore:
             yield UnreadableGame(id=indexed_id, reason="The recorded final score could not be read.")
         except ValueError, TypeError, KeyError, OSError:
-            yield UnreadableGame(id=indexed_id, reason="The game details could not be read from the index.")
+            yield UnreadableGame(id=indexed_id, reason="The game details could not be read from its files.")
         else:
             yield row, info, entry
 

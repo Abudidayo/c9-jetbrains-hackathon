@@ -54,18 +54,17 @@ function Page({ title, description, children }: PageProps) {
 }
 
 export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
+  const canAddGames = !hosted && !sampleDataLoaded;
   const routes = (
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} hosted={hosted} />}>
         <Route index element={<Navigate to={hosted ? "/library" : "/my-team"} replace />} />
         <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} />} />
         <Route path="library">
-          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} hosted={hosted} />} />
+          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
           <Route
             path="add"
-            element={hosted
-              ? <Navigate to="/library" replace />
-              : <AddGamePage />}
+            element={canAddGames ? <AddGamePage /> : <Navigate to="/library" replace />}
           />
           <Route path="games/:gameId" element={<GameReview />} />
         </Route>

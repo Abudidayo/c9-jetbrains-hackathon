@@ -5,7 +5,7 @@ import { GameCard } from "./GameCard";
 
 interface GamePageProps {
   sampleDataLoaded: boolean;
-  hosted?: boolean;
+  canAddGames?: boolean;
 }
 
 interface GameListProps extends GamePageProps {
@@ -13,7 +13,7 @@ interface GameListProps extends GamePageProps {
   coachTeamId: string | null;
 }
 
-function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
+function GameList({ library, coachTeamId, sampleDataLoaded, canAddGames }: GameListProps) {
   const { data, loading: loadingGames, error } = useApi(listGames);
   const evaluations = useApi(listEvaluationStatuses);
   const source = sampleDataLoaded ? "invented" : "local";
@@ -38,7 +38,7 @@ function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListPr
         </details>
       )}
       <ul className="game-grid" aria-label="Games" role="list">
-        {library && !hosted && (
+        {canAddGames && (
           <li>
             <Link to="add" className="add-game-link">
               <span className="add-game-icon" aria-hidden="true">+</span>
@@ -76,7 +76,7 @@ function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListPr
   );
 }
 
-function GamesPage({ library, sampleDataLoaded, hosted }: GamePageProps & { library: boolean }) {
+function GamesPage({ library, sampleDataLoaded, canAddGames }: GamePageProps & { library: boolean }) {
   const team = useApi(getMyTeam);
   const coachTeamId = team.data?.team_id ?? null;
   const noSavedTeam = team.error instanceof ApiError && team.error.status === 404;
@@ -86,7 +86,7 @@ function GamesPage({ library, sampleDataLoaded, hosted }: GamePageProps & { libr
     <>
       <title>{`${title} | Team Scouter`}</title>
       <h1 className="page-title">{title}</h1>
-      {library && !hosted && (
+      {canAddGames && (
         <p className="mt-2 text-muted">Every game you have added. Open one to review it, or add a new one.</p>
       )}
       {team.error && !noSavedTeam && (
@@ -95,7 +95,7 @@ function GamesPage({ library, sampleDataLoaded, hosted }: GamePageProps & { libr
       {!library && team.loading && <p className="mt-2 text-muted" role="status">Loading your team</p>}
       {!library && noSavedTeam && <p className="mt-2 text-muted">No team chosen yet.</p>}
       {(library || coachTeamId) && (
-        <GameList library={library} coachTeamId={coachTeamId} sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
+        <GameList library={library} coachTeamId={coachTeamId} sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />
       )}
     </>
   );

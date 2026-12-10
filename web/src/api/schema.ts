@@ -445,6 +445,8 @@ export interface components {
             game?: components["schemas"]["Game"] | null;
             /** Game Id */
             game_id?: string | null;
+            /** Library Copy Problem */
+            library_copy_problem?: string | null;
             /** Message */
             message: string;
             /** Readable */
@@ -519,6 +521,8 @@ export interface components {
             /** Already In Library */
             already_in_library: boolean;
             game: components["schemas"]["Game"];
+            /** Library Copy Problem */
+            library_copy_problem?: string | null;
         };
         /** MyTeam */
         MyTeam: {

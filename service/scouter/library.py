@@ -11,6 +11,7 @@ from compression.zstd import ZstdError
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
+from stat import S_ISDIR, S_ISREG
 from tempfile import TemporaryDirectory
 from threading import RLock
 from typing import Literal
@@ -59,11 +60,13 @@ class GamePick(BaseModel):
 class LibraryChoice(BaseModel):
     game: Game
     already_in_library: bool
+    library_copy_problem: str | None = None
 
 
 class GameCheck(BaseModel):
     readable: bool
     already_in_library: bool
+    library_copy_problem: str | None = None
     game_id: str | None = None
     game: Game | None = None
     choices: list[LibraryChoice] = Field(default_factory=list)
@@ -82,11 +85,21 @@ class PickError(Exception):
 
 
 NO_GAMES = "No games found here. Check the path and try again."
+FOLDER_UNREADABLE = "This folder could not be read. Check that Team Scouter is allowed to open it, then try again."
+
+
+def path_mode(path: Path) -> int:
+    try:
+        return path.stat().st_mode
+    except FileNotFoundError, NotADirectoryError:
+        return 0
+    except OSError:
+        raise PickError(FOLDER_UNREADABLE) from None
 
 
 def local_file(root: Path, path: Path) -> Path:
     resolved = path.resolve()
-    if not resolved.is_relative_to(root) or not resolved.is_file():
+    if not resolved.is_relative_to(root) or not S_ISREG(path_mode(resolved)):
         raise PickError("A file listed for this game is missing from its folder.")
     return resolved
 
@@ -124,15 +137,20 @@ class Candidate:
 
 
 def candidates(pick: GamePick) -> list[Candidate]:
-    path = Path(pick.path).expanduser().resolve()
-    if not path.exists():
+    picked = Path(pick.path).expanduser()
+    mode = path_mode(picked)
+    if not mode:
         raise PickError("The selected file or folder could not be found.")
-    if path.is_dir():
+    try:
+        path = picked.resolve()
+    except OSError:
+        raise PickError(FOLDER_UNREADABLE) from None
+    if S_ISDIR(mode):
         root = path
     else:
-        root = next((p for p in path.parents if (p / "meta/games.csv").is_file()), path.parent)
+        root = next((p for p in path.parents if S_ISREG(path_mode(p / "meta/games.csv"))), path.parent)
     # Without a games index there is nothing here to add.
-    if not (root / "meta/games.csv").exists():
+    if not path_mode(root / "meta/games.csv"):
         raise PickError(NO_GAMES)
     for name in ("meta/games.csv", "val/series.csv"):
         local_file(root, root / name)
@@ -202,6 +220,19 @@ def read_added_game(folder: Path) -> Entry | UnreadableGame:
     return UnreadableGame(id=None, added=True, reason=reason)
 
 
+def library_choice(listing: Catalog, game: Game) -> LibraryChoice:
+    entry = listing.entries.get(game.id)
+    problem = None
+    if entry is None:
+        problem = next((item.reason for item in listing.unreadable if item.id == game.id), None)
+    elif not entry.feed.is_file():
+        # Only that the file is there: reading every round of each copy would make a check slow.
+        problem = "The game's round records could not be read."
+    return LibraryChoice(
+        game=game, already_in_library=entry is not None or problem is not None, library_copy_problem=problem
+    )
+
+
 class Library:
     def __init__(self, original: Path, directory: Path):
         self.original = original.resolve()
@@ -255,38 +286,49 @@ class Library:
     def check(self, pick: GamePick, *, read_replay: bool) -> tuple[GameCheck, Candidate | None]:
         game = None
         duplicate = False
+        copy_problem = None
         try:
             matches = candidates(pick)
-            listing = self.catalog()
+            listing = self.catalog(refresh=read_replay)
             if len(matches) > 1:
                 return GameCheck(
                     readable=False,
                     already_in_library=False,
-                    choices=[
-                        LibraryChoice(game=m.entry.game, already_in_library=listing.contains(m.entry.game.id))
-                        for m in matches
-                    ],
+                    choices=[library_choice(listing, match.entry.game) for match in matches],
                     message="Choose one game from this selection.",
                 ), None
             candidate = matches[0]
             game = candidate.entry.game
-            duplicate = listing.contains(game.id)
+            choice = library_choice(listing, game)
+            duplicate = choice.already_in_library
+            copy_problem = choice.library_copy_problem
             candidate.check_files()
             if read_replay or duplicate:
                 validate_replay(candidate.entry)
             return GameCheck(
                 readable=True,
                 already_in_library=duplicate,
+                library_copy_problem=copy_problem,
                 game_id=game.id,
                 game=game,
                 message="This game is already in the Library." if duplicate else "This game is ready to add.",
             ), candidate
         except PickError as exc:
             reason = str(exc)
+        except PermissionError:
+            reason = FOLDER_UNREADABLE
         except READ_ERRORS:
-            reason = "The game files could not be read. Choose an indexed game folder or its game file."
+            reason = (
+                "The game files could not be read. "
+                "Pick the folder the game came in, as it came, or the game file inside it."
+            )
         return GameCheck(
-            readable=False, already_in_library=duplicate, game_id=game.id if game else None, game=game, message=reason
+            readable=False,
+            already_in_library=duplicate,
+            library_copy_problem=copy_problem,
+            game_id=game.id if game else None,
+            game=game,
+            message=reason,
         ), None
 
     def copy(self, candidate: Candidate):

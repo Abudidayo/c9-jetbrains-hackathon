@@ -167,6 +167,24 @@ it("keeps an unreadable game's card and shows its service reason", async () => {
   expect(requestsFor("/library/imports")).toHaveLength(0);
 });
 
+it.each([false, true])("shows an unreadable Library copy without a review link (multiple: %s)", async (multiple) => {
+  const problem = "The stored game details could not be read.";
+  const existing = { game, already_in_library: true, library_copy_problem: problem };
+  checked(multiple
+    ? {
+        game: null,
+        game_id: null,
+        choices: [existing, { game: existingGame, already_in_library: false }],
+      }
+    : existing);
+
+  await findGames();
+  const [card] = within(await screen.findByRole("list", { name: "Games found" })).getAllByRole("listitem");
+  expect(within(card).getByText(`In your Library, but its copy can't be opened. ${problem}`)).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Added" })).toBeDisabled();
+  expect(within(card).queryByRole("link")).toBeNull();
+});
+
 it.each(["Open game", "Go to Library"])("shows checking, copying and success, then follows %s", async (action) => {
   respond(jobPath, job("copying"));
   respond(reviewPath, {
@@ -210,12 +228,51 @@ it("shows the job failure and starts a new job on Try again", async () => {
   expect(requestsFor("/library/imports")).toHaveLength(2);
 });
 
-it("offers to retry the add when the service no longer has the job", async () => {
+it("offers to retry the add when the job and Library copy are both missing", async () => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
   const user = await findGames();
   await user.click(await screen.findByRole("button", { name: "Add to Library" }));
-  expect(await screen.findByText("The add stopped because the local match service restarted.")).toBeVisible();
+  expect(await screen.findByText(
+    "The add stopped because the local match service restarted. Your Library has not changed.",
+  )).toBeVisible();
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+  expect(requestsFor("/library/check")).toHaveLength(2);
+});
+
+it("shows success when the service lost the job after saving the copy", async () => {
+  respond(jobPath, { detail: "This add request could not be found." }, 404);
+  const user = await findGames();
+  const add = await screen.findByRole("button", { name: "Add to Library" });
+  checked({ already_in_library: true });
+  await user.click(add);
+
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open game" })).toHaveAttribute("href", `/library${reviewPath}`);
+  expect(screen.getByRole("link", { name: "Go to Library" })).toHaveAttribute("href", "/library");
+  expect(requestsFor("/library/check").map((request) => JSON.parse(String(request?.body)))).toEqual([
+    { path: selectedPath },
+    { path: selectedPath, game_id: game.id },
+  ]);
+});
+
+it("retries the selection check when progress and the first recheck are unavailable", async () => {
+  respond(jobPath, { detail: "This add request could not be found." }, 404);
+  const user = await findGames();
+  const add = await screen.findByRole("button", { name: "Add to Library" });
+  respond("/library/check", { detail: "Temporarily unavailable." }, 503);
+  await user.click(add);
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.getByText("Could not check progress.")).toBeVisible();
+  checked({ already_in_library: true });
+  await user.click(retry);
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/check").slice(1).map((request) => JSON.parse(String(request?.body)))).toEqual([
+    { path: selectedPath, game_id: game.id },
+    { path: selectedPath, game_id: game.id },
+  ]);
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+  expect(requestsFor(jobPath)).toHaveLength(1);
 });
 
 it("checks the existing job again after a temporary progress error", async () => {

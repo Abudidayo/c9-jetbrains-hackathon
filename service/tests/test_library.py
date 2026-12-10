@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sys
 from compression import zstd
@@ -50,12 +51,14 @@ def test_check_returns_the_single_game_card_before_and_after_add(client, pick):
     result = check(client, pick)
     assert result["readable"] and not result["already_in_library"]
     assert result["game"]["id"] == result["game_id"] == ADDED
+    assert result["library_copy_problem"] is None
     assert result["choices"] == []
 
     assert start(client, pick)["status"] == "done"
     duplicate = check(client, pick)
     added = client.get("/games/" + ADDED).json()["game"]
     assert duplicate["already_in_library"]
+    assert duplicate["library_copy_problem"] is None
     assert duplicate["game"] == result["game"] == {**added, "added": False}
 
 
@@ -164,6 +167,7 @@ def test_a_place_without_games_says_so(client, pick, tmp_path):
         assert check(client, path) == {
             "readable": False,
             "already_in_library": False,
+            "library_copy_problem": None,
             "game_id": None,
             "game": None,
             "choices": [],
@@ -171,6 +175,32 @@ def test_a_place_without_games_says_so(client, pick, tmp_path):
         }
     (pick / "val/series.csv").unlink()
     assert check(client, pick)["message"] == "A file listed for this game is missing from its folder."
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX user permissions.")
+@pytest.mark.parametrize("selection", [".", "val/practice.json", "meta/games.csv"])
+def test_inaccessible_game_folder_reports_permission_problem(client, pick, selection):
+    meta = pick / "meta"
+    meta.chmod(0)
+    try:
+        result = check(client, pick / selection)
+        assert not result["readable"]
+        assert result["message"] == (
+            "This folder could not be read. Check that Team Scouter is allowed to open it, then try again."
+        )
+    finally:
+        meta.chmod(0o700)
+
+
+def test_missing_series_id_column_gives_plain_instructions(client, pick):
+    series = pick / "val/series.csv"
+    series.write_text(series.read_text().replace("series_id,", "unused_id,", 1))
+
+    result = check(client, pick)
+    assert not result["readable"]
+    assert result["message"] == (
+        "The game files could not be read. Pick the folder the game came in, as it came, or the game file inside it."
+    )
 
 
 def test_file_must_stay_in_selected_folder(client, pick, tmp_path):
@@ -372,6 +402,35 @@ def test_list_reports_games_without_a_usable_id(pick, tmp_path):
     (unreadable,) = listing["unreadable"]
     assert unreadable["id"] is None
     assert unreadable["missing"]["id"] and unreadable["reason"]
+
+
+@pytest.mark.parametrize(
+    ("damaged_file", "status", "reason"),
+    [
+        ("meta/games.csv", 404, "The stored game details could not be read."),
+        ("val/feed.json", 503, "The game's round records could not be read."),
+    ],
+)
+def test_check_reports_unreadable_library_copy(client, pick, tmp_path, damaged_file, status, reason):
+    assert start(client, pick)["status"] == "done"
+    assert client.get("/games/" + ADDED).status_code == 200
+    library = tmp_path / "added-games"
+    (library / folder_name(ADDED) / damaged_file).unlink()
+
+    result = check(client, pick)
+    assert result["readable"] and result["already_in_library"]
+    assert result["library_copy_problem"] == reason
+    assert client.get("/games/" + ADDED).status_code == status
+    assert start(client, pick)["status"] == "done"
+    assert len(list(library.iterdir())) == 1
+
+    games = pick / "meta/games.csv"
+    row = games.read_text().splitlines()[1]
+    with games.open("a") as stream:
+        stream.write(row.replace(",ascent,", ",other,") + "\n")
+    existing, other = check(client, pick)["choices"]
+    assert existing["already_in_library"] and existing["library_copy_problem"] == reason
+    assert not other["already_in_library"] and other["library_copy_problem"] is None
 
 
 @pytest.mark.parametrize("damage", ["score", "legacy-score", "missing-index"])

@@ -139,7 +139,9 @@ fail validation. The field is null when a single game card could not be identifi
 or with no game matching the selection, returns the message "No games found here. Check the path and try again."
 The service skips unreadable index rows when finding choices. A malformed row for another game does not block
 checking or importing the selected game. When the selection covers several games, each item in `choices` contains
-a game card and its `already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
+a game card and its `already_in_library` flag. The top-level result and each choice include
+`library_copy_problem`, the reason an existing Library copy cannot be opened. This field is `null` when the
+copy opens or the game is absent. Repeat the check with the chosen card's ID. A complete game
 has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
 with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
@@ -147,7 +149,8 @@ checks apply even when both scores are blank.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
-`message`. Job IDs last until the local service restarts. An unknown job returns 404.
+`message`. Job IDs last until the local service restarts. An unknown job returns 404. Recheck the selected
+path and game ID to see whether the copy was saved.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
 replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application

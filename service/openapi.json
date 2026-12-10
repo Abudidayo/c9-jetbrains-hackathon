@@ -360,6 +360,17 @@
             ],
             "title": "Game Id"
           },
+          "library_copy_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Copy Problem"
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -555,6 +566,17 @@
           },
           "game": {
             "$ref": "#/components/schemas/Game"
+          },
+          "library_copy_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Copy Problem"
           }
         },
         "required": [
