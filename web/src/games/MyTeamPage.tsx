@@ -5,7 +5,8 @@ import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentPortraitUrl } from "../map";
-import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, type LibraryTeam } from "./TeamGames";
+import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
+import { labelText, numberedLabels } from "./teamLabels";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -110,7 +111,15 @@ function TeamHeader({ team, coach, overview, children }: {
                     : `${recent.shown_games} of ${gameCount(recent.total_games)}`}
                 </p>
               </>
-            ) : <p className="text-muted">{recent?.missing.games}</p>}
+            ) : (
+              <p className="text-muted">
+                {recent && recent.undated_games > 0
+                  ? recent.undated_games === 1
+                    ? "1 game, without a date, so it is left out"
+                    : `${recent.undated_games} games, none with a date, so all ${recent.undated_games} are left out`
+                  : recent?.missing.games}
+              </p>
+            )}
           </div>
         </>
       )}
@@ -236,6 +245,8 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
     id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
   });
   const others = teams.filter((team) => team.id !== coachTeamId);
+  const labels = numberedLabels(teams, (team) => team.id, (team) => ({ name: team.name || "Unknown team" }));
+  const labelOf = (team: LibraryTeam) => labels.get(team.id) ?? { name: team.name || "Unknown team" };
   const isLoading = directory.loading || savedTeam.loading;
   const loadError = directory.error ?? savedTeam.error;
 
@@ -257,7 +268,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
                     <li key={team.id}>
                       <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(team)}>
                         <TeamInitials team={team} />
-                        {team.name || "Unknown team"}
+                        <TeamName label={labelOf(team)} />
                       </button>
                     </li>
                   ))}
@@ -278,11 +289,11 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
                 aria-pressed={current.id === coachTeamId} onClick={() => setPreview(undefined)}
               >
                 {coachTeam && <TeamInitials team={coachTeam} />}
-                {coachTeam ? (coachTeam.name || "Unknown team") : "My team"}
+                {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
               </button>
               {others.length > 0 && (
                 <TeamDisclosure
-                  label={preview ? `Other teams · ${preview.name || "Unknown team"}` : "Other teams"}
+                  label={preview ? `Other teams · ${labelText(labelOf(preview))}` : "Other teams"}
                   className="my-team-other"
                   active={Boolean(preview)}
                   disabled={saving}
@@ -298,7 +309,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
                               setPreview(team);
                             }}>
                               <TeamInitials team={team} />
-                              {team.name || "Unknown team"}
+                              <TeamName label={labelOf(team)} />
                             </button>
                           </li>
                         ))}

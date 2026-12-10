@@ -4,11 +4,17 @@ import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../ap
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
+import { labelText, numberedLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
 type Order = NonNullable<TeamGameQuery["order"]>;
 type Result = NonNullable<TeamGameQuery["result"]>;
+
+export function TeamName({ label }: { label: TeamLabel }) {
+  return <>{label.name}{label.note && <small className="text-muted"> ({label.note})</small>}</>;
+}
+
 export function TeamInitials({ team }: { team: LibraryTeam }) {
   const words = team.name?.match(/[\p{L}\p{N}]+/gu) ?? [];
   const initials = words.slice(0, 2).map((word) => Array.from(word)[0]).join("");
@@ -113,26 +119,10 @@ function nameOnly(team: Opponent, opponents: Opponent[]) {
   return !team.id && opponents.some((other) => other.id && other.name === team.name);
 }
 
-type OpponentLabel = { name: string; note?: string };
-
-function labelText({ name, note }: OpponentLabel) {
-  return note ? `${name} (${note})` : name;
-}
-
-// Opponents that would still read the same, such as two teams with no recorded name, are numbered
-// in list order, so each choice can be told apart from the others.
 function opponentLabels(opponents: Opponent[]) {
-  const labels = opponents.map((team): OpponentLabel => ({
+  return numberedLabels(opponents, opponentKey, (team) => ({
     name: team.name || "Unknown team",
     note: nameOnly(team, opponents) ? "name only" : undefined,
-  }));
-  const texts = labels.map(labelText);
-  return new Map(opponents.map((team, index) => {
-    const label = labels[index];
-    const text = texts[index];
-    if (texts.indexOf(text) === texts.lastIndexOf(text)) return [opponentKey(team), label];
-    const number = String(texts.slice(0, index + 1).filter((other) => other === text).length);
-    return [opponentKey(team), { ...label, note: label.note ? `${label.note}, ${number}` : number }];
   }));
 }
 
@@ -232,10 +222,7 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
                           onClick={() => setOpponent(key === opponent ? undefined : key)}
                         >
                           <TeamInitials team={team} />
-                          <span>
-                            {label?.name}
-                            {label?.note && <small className="text-muted"> ({label.note})</small>}
-                          </span>
+                          <span>{label && <TeamName label={label} />}</span>
                           <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
                         </button>
                       );

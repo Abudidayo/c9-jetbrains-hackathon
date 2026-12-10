@@ -514,6 +514,44 @@ it("browses another team and makes it the saved team from the screen", async () 
   expect(within(games).getByText(red.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
 });
 
+it("numbers teams that would otherwise read the same in the team picker and Other teams", async () => {
+  const unnamed = (id: string): LibraryTeam => ({ id, name: null, missing: { name: "Team name not recorded." } });
+  const [first, second] = [unnamed("invented-unnamed-a"), unnamed("invented-unnamed-b")];
+  respondWithTeams([first, second, red]);
+  respondWithTeam(teamOverview(second, [blueGame]));
+  const fallback = fetchApi.getMockImplementation();
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path === "/api/work/my-team" && options?.method === "PUT") {
+      expect(JSON.parse(String(options.body))).toEqual({ team_id: second.id });
+      respond("/work/my-team", { team_id: second.id });
+      return new Response(null, { status: 204 });
+    }
+    return fallback!(path, options);
+  });
+
+  const user = await openApp("/", true);
+  expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Unknown team\s*\(1\)$/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(2\)$/ }));
+  expect(await screen.findByRole("button", { name: /^Unknown team\s*\(2\)$/, pressed: true })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Other teams" }));
+  expect(screen.getByRole("button", { name: /^Unknown team\s*\(1\)$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: red.name! })).toBeVisible();
+});
+
+it("says every game is left out of the last 10 when none has a date", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  overview.recent = {
+    games: null, shown_games: 0, dated_games: 0, undated_games: 3, total_games: 3, missing: { games: "No dates." },
+  };
+  respondWithTeam(overview);
+
+  await openApp("/", true);
+  expect(await screen.findByText("3 games, none with a date, so all 3 are left out")).toBeVisible();
+});
+
 it("points to Add a game with an empty Library, including when a saved team has no games", async () => {
   const user = await openApp("/");
   expect(await screen.findByText("No teams in your Library yet.")).toBeVisible();
