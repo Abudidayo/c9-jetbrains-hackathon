@@ -857,9 +857,14 @@ it("does not let Undo bring back a Star another tab erased first, when this tab 
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
-// The service saves the drawings, but the answer to the next save never reaches the browser. With
-// `stopped`, the read that follows fails too, as if the service stopped right after saving.
-function losingAnswers(store = drawingStore()) {
+const noAnswer = (): Response => {
+  throw new TypeError("Failed to fetch");
+};
+
+// The service saves the drawings, but the answer to the next save never reaches the browser: the browser
+// gets `lostAnswer` instead. With `stopped`, the read that follows fails too, as if the service stopped
+// right after saving.
+function losingAnswers(store = drawingStore(), lostAnswer = noAnswer) {
   let lose = false;
   let stopAfter = false;
   let failRead = false;
@@ -872,13 +877,18 @@ function losingAnswers(store = drawingStore()) {
     if (!lose || options?.method !== "PUT") return response;
     lose = false;
     failRead = stopAfter;
-    throw new TypeError("Failed to fetch");
+    return lostAnswer();
   });
   return { work, loseNextAnswer: (stopped = false) => { lose = true; stopAfter = stopped; } };
 }
 
-it("counts a save as saved when its answer was lost but the saved drawings show it, so Undo removes the Star", async () => {
-  const { work, loseNextAnswer } = losingAnswers();
+it.each([
+  { kind: "no answer", lostAnswer: noAnswer },
+  // The development server's proxy answers this way when it loses the connection to the service.
+  { kind: "a proxy error answer", lostAnswer: () => new Response(null, { status: 502 }) },
+  { kind: "a plain-text server error", lostAnswer: () => new Response("Internal Server Error", { status: 500 }) },
+])("counts a save as saved after $kind when the saved drawings show it, so Undo removes the Star", async ({ lostAnswer }) => {
+  const { work, loseNextAnswer } = losingAnswers(undefined, lostAnswer);
   const { choose, layer, surface, user } = await openEditor(work);
   loseNextAnswer();
   await choose("Star");
