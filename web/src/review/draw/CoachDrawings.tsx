@@ -58,7 +58,11 @@ type Gesture = {
   start: GamePoint;
   last: GamePoint;
   tool: Tool;
-} & ({ kind: "edit"; index: number } | { kind: "erase"; remaining: Drawing[] } | { kind: "add"; drawing: Drawing });
+} & (
+  | { kind: "edit"; index: number }
+  | { kind: "erase"; erased: Set<number>; plates: Map<Drawing, Box | undefined> }
+  | { kind: "add"; drawing: Drawing }
+);
 
 type DrawingSurfaceProps = {
   editor: DrawingEditor;
@@ -110,14 +114,17 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     };
   }
 
+  function measuredPlate(drawing: Drawing) {
+    return isLabel(drawing) ? drawnPlate(drawing) : undefined;
+  }
+
   // The nearest drawing in reach; on a tie, the newest, which is drawn on top.
-  function hit(list: Drawing[], point: GamePoint) {
+  function hit(list: Drawing[], point: GamePoint, plateOf = measuredPlate) {
     let nearest = -1;
     let best = Infinity;
     for (let index = list.length - 1; index >= 0; index--) {
       const drawing = list[index];
-      const plate = isLabel(drawing) ? drawnPlate(drawing) : undefined;
-      const gap = pickDistance(drawing, drawing.points.map(project), point, unit, plate);
+      const gap = pickDistance(drawing, drawing.points.map(project), point, unit, plateOf(drawing));
       if (gap < best) {
         best = gap;
         nearest = index;
@@ -126,9 +133,19 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     return nearest;
   }
 
-  function erase(list: Drawing[], point: GamePoint) {
-    const index = hit(list, point);
-    return index < 0 ? list : list.filter((_, item) => item !== index);
+  // The eraser takes the nearest drawing at each point of a swipe. Drawings it already took still
+  // count as nearest, so a swipe along one line never takes the line beside it. Labels keep the size
+  // they were drawn at when the swipe began, since an erased label is no longer drawn to measure.
+  function erase(active: Gesture & { kind: "erase" }, point: GamePoint) {
+    const index = hit(active.before, point, drawing => active.plates.get(drawing));
+    if (index >= 0) active.erased.add(index);
+    return active.before.filter((_, item) => !active.erased.has(item));
+  }
+
+  // A marker's whole icon stays on the map.
+  function onMap(point: GamePoint) {
+    const edge = markerRadius * unit;
+    return { x: Math.max(edge, Math.min(MAP_SIZE - edge, point.x)), y: Math.max(edge, Math.min(MAP_SIZE - edge, point.y)) };
   }
 
   function pointerDown(event: PointerEvent<SVGGElement>) {
@@ -147,12 +164,13 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
       editor.setTextPoint(point);
       return;
     } else if (tool === "Eraser") {
-      const remaining = erase(drawings, start);
-      next = { ...base, kind: "erase", remaining };
-      setPreview({ before: drawings, tool, drawings: remaining });
+      const plates = new Map(drawings.map(drawing => [drawing, measuredPlate(drawing)]));
+      const erasing = { ...base, kind: "erase" as const, erased: new Set<number>(), plates };
+      setPreview({ before: drawings, tool, drawings: erase(erasing, start) });
+      next = erasing;
     } else {
       const drawing: Drawing = isMarker(tool)
-        ? { kind: tool, colour, size, points: [point], label: markerLabel.trim() || tool }
+        ? { kind: tool, colour, size, points: [unproject(onMap(start))], label: markerLabel.trim() || tool }
         : { kind: tool, colour, size, points: tool === "Pen" ? [point] : [point, point] };
       next = { ...base, kind: "add", drawing };
       setPreview({ before: drawings, tool, drawings: [...drawings, drawing] });
@@ -167,28 +185,33 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     if (active.kind === "erase") {
       // Sample between events so a quick swipe still reaches drawings it passes over.
       const steps = Math.min(512, Math.ceil(distance(active.last, next) / (5 * unit)));
+      let remaining = active.before.filter((_, item) => !active.erased.has(item));
       for (let step = 1; step <= steps; step++) {
         const fraction = step / steps;
-        active.remaining = erase(active.remaining, {
+        remaining = erase(active, {
           x: active.last.x + (next.x - active.last.x) * fraction,
           y: active.last.y + (next.y - active.last.y) * fraction,
         });
       }
       active.last = next;
-      return active.remaining;
+      return remaining;
     }
     if (active.kind === "edit") {
       if (distance(next, active.start) === 0) return active.before;
-      // The drag stops at the edge of the map, so every point of the drawing stays on it, even when
-      // it is held by a label that sits away from its marker.
-      const placed = active.before[active.index].points.map(project);
+      // The drag stops at the edge of the map, so what the coach sees stays on it, even when the
+      // drawing is held by a label away from its marker: every point of a line or shape, a text's
+      // anchor and a marker's whole icon. A Vision marker's aim only turns its icon, so it can't hold
+      // the marker back.
+      const drawing = active.before[active.index];
+      const placed = (isLabel(drawing) ? drawing.points.slice(0, 1) : drawing.points).map(project);
+      const edge = isLabel(drawing) && drawing.kind !== "Text" ? markerRadius * unit : 0;
       const xs = placed.map(point => point.x);
       const ys = placed.map(point => point.y);
       const along = (change: number, low: number, high: number) => Math.max(Math.min(0, -low), Math.min(Math.max(0, MAP_SIZE - high), change));
       const start = unproject(active.start);
       const end = unproject({
-        x: active.start.x + along(next.x - active.start.x, Math.min(...xs), Math.max(...xs)),
-        y: active.start.y + along(next.y - active.start.y, Math.min(...ys), Math.max(...ys)),
+        x: active.start.x + along(next.x - active.start.x, Math.min(...xs) - edge, Math.max(...xs) + edge),
+        y: active.start.y + along(next.y - active.start.y, Math.min(...ys) - edge, Math.max(...ys) + edge),
       });
       return active.before.map((drawing, index): Drawing => {
         if (index !== active.index) return drawing;

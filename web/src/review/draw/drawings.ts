@@ -61,6 +61,45 @@ function isDrawing(value: unknown): value is Drawing {
   }
 }
 
+function drawingKey(drawing: Drawing) {
+  return JSON.stringify([drawing.kind, drawing.colour, drawing.size, drawing.points.map(({ x, y }) => [x, y]),
+    isLabel(drawing) ? drawing.label : null]);
+}
+
+function countDrawings(list: Drawing[]) {
+  const counts = new Map<string, number>();
+  for (const drawing of list) counts.set(drawingKey(drawing), (counts.get(drawingKey(drawing)) ?? 0) + 1);
+  return counts;
+}
+
+// This tab's drawings plus what another tab or window saved since `synced`, the saved copy this tab
+// last matched: drawings added there are kept and drawings removed there stay removed. Drawings are
+// compared by what they are. When nothing changed elsewhere, `mine` comes back as it is.
+export function keepOthers(synced: Drawing[], mine: Drawing[], saved: Drawing[]): Drawing[] {
+  const before = countDrawings(synced);
+  const now = countDrawings(saved);
+  const removed = new Map<string, number>();
+  for (const [key, count] of before) {
+    const gone = count - (now.get(key) ?? 0);
+    if (gone > 0) removed.set(key, gone);
+  }
+  const seen = new Map<string, number>();
+  const added = saved.filter(drawing => {
+    const key = drawingKey(drawing);
+    const nth = (seen.get(key) ?? 0) + 1;
+    seen.set(key, nth);
+    return nth > (before.get(key) ?? 0);
+  });
+  if (!removed.size && !added.length) return mine;
+  const kept = mine.filter(drawing => {
+    const key = drawingKey(drawing);
+    const gone = removed.get(key) ?? 0;
+    if (gone) removed.set(key, gone - 1);
+    return !gone;
+  });
+  return [...kept, ...added];
+}
+
 export function readDrawings(document: unknown): Drawing[] {
   if (typeof document !== "object" || document === null
     || !("schema_version" in document) || document.schema_version !== drawingVersion
