@@ -153,6 +153,10 @@ def count_duels(games: Iterable[GameEvidence], player_ids: frozenset[str] = froz
                 merged.rounds.update(evidence.rounds)
                 merged.fights.extend(evidence.fights)
 
+    if len(player_ids) == 2:
+        # The coach asked about this exact pair. Missing evidence is reported as missing, never dropped.
+        pairs.setdefault(tuple(sorted(player_ids)), PairEvidence())
+
     return DuelStats(
         rosters=rosters,
         pairs=[pairs[ids].result(ids) for ids in sorted(pairs)],

@@ -107,10 +107,12 @@ have one unambiguous team for the game. Teamkills, self-kills, reversed kills an
 - `excluded_kills` lists corrected Replay kills whose opposing teams could not be verified. Each entry has the same
   fields as a fight plus `reason`. `ambiguous_team` means at least one player had conflicting team observations.
   `unknown_team` means at least one player had no known team in the game. A round can still contain usable evidence
-  for other pairs.
+  for other pairs. Teamkills and self-kills are not fights and are not listed here, because their teams are known.
 
 The multi-game route requires at least one `game_id`. Repeated game IDs are counted once, in first-requested order.
-One optional `player_id` selects pairs containing that player. Two distinct IDs select the pair containing both.
+One optional `player_id` selects pairs containing that player. Two distinct IDs always return the pair containing
+both: when no selected game confirms them as opponents, the pair has null counts, `no_evidence` and no counted
+rounds, and any kill that could not be assigned stays in `excluded_kills`.
 A duplicate player ID returns 422. Filters apply to `pairs`. Matching player IDs are combined across games, with
 names, teams and agents recorded per game. An unknown game returns 404. An unreadable feed or invalid player
 observation returns 503.
