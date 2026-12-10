@@ -7,12 +7,12 @@ import { indexRound } from "./frame";
 import type { Timeline } from "./frame";
 import type { Side } from "./orientation";
 import { MAP_SIZE, mapProjection } from "./projection";
-import type { GamePoint } from "./types";
+import type { MapProjection } from "./projection";
 import { useMapImage } from "./useMapImage";
 import "./map.css";
 
 type Player = NonNullable<Timeline["players"]>[number];
-export type MapLayer = (view: { project: (point: GamePoint) => { x: number; y: number } }) => ReactNode;
+export type MapLayer = (view: MapProjection) => ReactNode;
 
 export interface MapViewProps {
   mapName: string | null;

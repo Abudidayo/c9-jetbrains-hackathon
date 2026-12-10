@@ -12,7 +12,7 @@ import { mapImageUrl } from "./map";
 type Game = components["schemas"]["Game"];
 type GameList = components["schemas"]["GameList"];
 
-vi.mock("./map", () => ({ mapImageUrl: vi.fn() }));
+vi.mock(import("./map"), async (importOriginal) => ({ ...await importOriginal(), mapImageUrl: vi.fn() }));
 
 // Invented game, teams and result. The map name is public.
 const inventedGame: Game = {
@@ -51,6 +51,7 @@ beforeEach(() => {
   } satisfies components["schemas"]["GameDetail"]);
   respond("/work/my-team", { detail: "No saved work here yet." }, 404);
   respond("/work/evaluation-statuses", {});
+  respond(`/work${reviewPath}/drawings`, { detail: "No saved work here yet." }, 404);
   vi.mocked(mapImageUrl).mockReset();
   fetchApi.mockReset().mockImplementation(async (path) => {
     const reply = replies.get(String(path));
