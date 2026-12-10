@@ -1210,40 +1210,80 @@ it("does not let Undo bring back a Star another tab erased first, when this tab 
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
-// The service saves the drawings, but the answer to the next save never reaches the browser.
-function losingAnswers(store = drawingStore()) {
+const noAnswer = (): Response => {
+  throw new TypeError("Failed to fetch");
+};
+
+// The service saves the drawings, but the answer to the next save never reaches the browser: the browser
+// gets `lostAnswer` instead. With `stopped`, the read that follows fails too, as if the service stopped
+// right after saving.
+function losingAnswers(store = drawingStore(), lostAnswer = noAnswer) {
   let lose = false;
+  let stopAfter = false;
+  let failRead = false;
   const work = vi.fn<DrawingRequest>(async options => {
+    if (failRead && options?.method !== "PUT") {
+      failRead = false;
+      throw new TypeError("Failed to fetch");
+    }
     const response = await store(options);
     if (!lose || options?.method !== "PUT") return response;
     lose = false;
-    throw new TypeError("Failed to fetch");
+    failRead = stopAfter;
+    return lostAnswer();
   });
-  return { work, loseNextAnswer: () => { lose = true; } };
+  return { work, loseNextAnswer: (stopped = false) => { lose = true; stopAfter = stopped; } };
 }
 
-it("keeps a Star removed by Undo after the answer to its save was lost", async () => {
-  const { work, loseNextAnswer } = losingAnswers();
+it.each([
+  { kind: "no answer", lostAnswer: noAnswer },
+  // The development server's proxy answers this way when it loses the connection to the service.
+  { kind: "a proxy error answer", lostAnswer: () => new Response(null, { status: 502 }) },
+  { kind: "a plain-text server error", lostAnswer: () => new Response("Internal Server Error", { status: 500 }) },
+])("counts a save as saved after $kind when the saved drawings show it, so Undo removes the Star", async ({ lostAnswer }) => {
+  const { work, loseNextAnswer } = losingAnswers(undefined, lostAnswer);
   const { choose, layer, surface, user } = await openEditor(work);
   loseNextAnswer();
   await choose("Star");
   drag(surface, [120, 210]);
+  // The read after the lost answer finds the Star, so the save needs no retry and shows no error.
+  await waitFor(() => expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET", "PUT", "GET"]));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
+it("removes with Undo a Star whose save went unanswered as the service stopped, even after another tab moved it", async () => {
+  const store = drawingStore();
+  const { work, loseNextAnswer } = losingAnswers(store);
+  const { choose, layer, surface, user } = await openEditor(work);
+  loseNextAnswer(true);
+  await choose("Star");
+  drag(surface, [120, 210]);
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");
 
+  // Another tab moves the Star that this tab's unanswered save put there.
+  const saved = lastSave(work)!;
+  const [star] = JSON.parse(JSON.stringify(saved.content)) as { points: { x: number; y: number }[] }[];
+  const moved = { ...star, points: [{ x: star.points[0].x + 10, y: star.points[0].y }] };
+  store({ method: "PUT", body: JSON.stringify({ ...saved, content: [moved] }) });
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-it("lets Undo bring back a Star whose erase was saved but not answered", async () => {
+it("lets Undo bring back a Star whose erase went unanswered as the service stopped", async () => {
   const { work, loseNextAnswer } = losingAnswers();
   const { choose, layer, surface, user } = await openEditor(work);
   await choose("Star");
   drag(surface, [120, 210]);
   await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
   const placed = lastSave(work)!.content;
-  loseNextAnswer();
+  loseNextAnswer(true);
   await choose("Eraser");
   drag(surface, [120, 210]);
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");

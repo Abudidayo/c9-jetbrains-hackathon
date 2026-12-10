@@ -110,22 +110,34 @@ function sameCopy(a: Drawing | undefined, b: Drawing | undefined) {
   return a && b ? sameDrawing(a, b) : !a && !b;
 }
 
-// A save whose answer never arrived may still have been written. Where the saved drawings now hold
-// exactly what such a save changed, that change counts as this tab's own, as if the save had answered,
-// so Undo and later edits are not taken for another tab's change. This tab can't tell its own
-// unanswered erase from another tab erasing the same drawing, so it counts that erase as its own too.
+// A save whose answer never arrived may still have been written. Where the saved drawings show it was,
+// its changes count as this tab's own, as if it had answered, so Undo and later edits are not taken for
+// another tab's change. A drawing the save added can only be in the saved drawings if the save was
+// written, even when another tab has changed it since. A change or an erase counts where the saved
+// drawings hold exactly what the save sent: this tab can't tell its own unanswered erase from another
+// tab erasing the same drawing, so it counts that erase as its own too.
 export function withUnansweredSaves(base: Drawing[], unanswered: UnansweredSave[], theirs: Drawing[]): Drawing[] {
   const saved = new Map(theirs.map(drawing => [drawing.id, drawing]));
-  const ours = new Set<string>();
+  const written = new Map<string, Drawing | undefined>();
   for (const save of unanswered) {
     const before = new Map(save.theirs.map(drawing => [drawing.id, drawing]));
     const sent = new Map(save.content.map(drawing => [drawing.id, drawing]));
     for (const id of new Set([...before.keys(), ...sent.keys()])) {
-      if (!sameCopy(sent.get(id), before.get(id)) && sameCopy(sent.get(id), saved.get(id))) ours.add(id);
+      const copy = sent.get(id);
+      if (sameCopy(copy, before.get(id))) continue;
+      const added = copy !== undefined && !before.has(id) && saved.has(id);
+      if (added || sameCopy(copy, saved.get(id))) written.set(id, copy);
     }
   }
-  if (!ours.size) return base;
-  return [...base.filter(drawing => !ours.has(drawing.id)), ...theirs.filter(drawing => ours.has(drawing.id))];
+  if (!written.size) return base;
+  const settled = base.flatMap(drawing => {
+    if (!written.has(drawing.id)) return [drawing];
+    const copy = written.get(drawing.id);
+    return copy ? [copy] : [];
+  });
+  const known = new Set(base.map(drawing => drawing.id));
+  for (const [id, copy] of written) if (copy && !known.has(id)) settled.push(copy);
+  return settled;
 }
 
 export function readDrawings(document: unknown): Drawing[] {

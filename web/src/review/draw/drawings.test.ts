@@ -42,6 +42,13 @@ it("counts what an unanswered save wrote as this tab's own", () => {
   expect(withUnansweredSaves([star(1)], [{ theirs: [star(1)], content: [drawn] }], [drawn])).toEqual([drawn]);
 });
 
+it("counts a drawing an unanswered save added as this tab's own, even after another tab moved it", () => {
+  const settled = withUnansweredSaves([], [{ theirs: [], content: [star(1)] }], [star(2)]);
+  expect(settled).toEqual([star(1)]);
+  // Undo of the add then removes it, as it would after a save that answered.
+  expect(mergeDrawings(settled, [], [star(2)])).toEqual([]);
+});
+
 it("keeps the drawings this tab last read when an unanswered save was not written", () => {
   const base = [star(1)];
   expect(withUnansweredSaves(base, [{ theirs: [star(1)], content: [line("drawn", 5)] }], [star(1)])).toBe(base);
