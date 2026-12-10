@@ -6,7 +6,7 @@ import pytest
 from auth_helpers import signed_in_client
 
 from scouter.catalog import SAMPLE
-from scouter.economy import FULL_BUY_FROM, HALF_BUY_FROM, buy_kind, economy
+from scouter.economy import buy_kind, economy
 from scouter.models import GameDetail
 
 ECONOMY = "/games/practice.1.ascent/stats/economy"
@@ -91,7 +91,7 @@ def test_second_half_pistol_round_is_round_thirteen_only(tmp_path, monkeypatch):
 
 
 def test_pistol_round_is_named_by_its_number_whatever_the_loadout():
-    assert [buy_kind(1, None), buy_kind(13, None), buy_kind(1, 20_000), buy_kind(13, FULL_BUY_FROM)] == ["pistol"] * 4
+    assert [buy_kind(1, None), buy_kind(13, None), buy_kind(1, 20_000), buy_kind(13, 17_500)] == ["pistol"] * 4
 
 
 def test_pistol_round_without_a_loadout_value_is_still_a_pistol_round(tmp_path, monkeypatch):
@@ -106,25 +106,23 @@ def test_eco_round(client):
 
 
 def test_half_buy_round(tmp_path, monkeypatch):
-    client = feed_with(tmp_path, monkeypatch, loadout=HALF_BUY_FROM)
+    client = feed_with(tmp_path, monkeypatch, loadout=10_000)
     assert rows(client.get(ECONOMY, params={"kind": "half buy"})) == [
-        (2, "blue", HALF_BUY_FROM, "half buy"),
-        (2, "red", HALF_BUY_FROM, "half buy"),
+        (2, "blue", 10_000, "half buy"),
+        (2, "red", 10_000, "half buy"),
     ]
 
 
 def test_full_buy_round(tmp_path, monkeypatch):
-    client = feed_with(tmp_path, monkeypatch, loadout=FULL_BUY_FROM)
+    client = feed_with(tmp_path, monkeypatch, loadout=17_500)
     assert rows(client.get(ECONOMY, params={"kind": "full buy"})) == [
-        (2, "blue", FULL_BUY_FROM, "full buy"),
-        (2, "red", FULL_BUY_FROM, "full buy"),
+        (2, "blue", 17_500, "full buy"),
+        (2, "red", 17_500, "full buy"),
     ]
 
 
 def test_the_edges_of_each_kind():
-    assert [
-        buy_kind(2, value) for value in (0, HALF_BUY_FROM - 1, HALF_BUY_FROM, FULL_BUY_FROM - 1, FULL_BUY_FROM)
-    ] == [
+    assert [buy_kind(2, value) for value in (0, 9_999, 10_000, 17_499, 17_500)] == [
         "eco",
         "eco",
         "half buy",
@@ -170,7 +168,7 @@ def test_game_without_round_records_has_missing_buys_not_an_empty_list(client):
 def test_states_the_rule_and_what_was_counted_and_never_names_a_winner(client):
     body = client.get(ECONOMY).json()
     assert body["rule"]["pistol_rounds"] == [1, 13]
-    assert (body["rule"]["full_buy_from"], body["rule"]["half_buy_from"]) == (FULL_BUY_FROM, HALF_BUY_FROM)
+    assert (body["rule"]["full_buy_from"], body["rule"]["half_buy_from"]) == (17_500, 10_000)
     assert "end of the buy phase" in body["counted_over"]
     assert all("winner_team_id" not in buy for buy in body["buys"])
     text = json.dumps(body)

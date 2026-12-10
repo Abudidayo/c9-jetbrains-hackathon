@@ -23,6 +23,8 @@ RULE = BuyRule(
 def buy_kind(round_number: int, loadout_value: int | None) -> BuyKind | None:
     """Name the kind of round, or None when the loadout value that decides it was not recorded."""
     if round_number in PISTOL_ROUNDS:
+        # The round number alone makes a pistol round, even when the loadout value is missing (D-032, agreed with
+        # the team). The missing value is still reported as missing on the entry.
         return "pistol"
     if loadout_value is None:
         return None
