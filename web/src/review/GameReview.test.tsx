@@ -816,6 +816,47 @@ it("keeps a Star erased in another tab erased when Undo runs before this tab rel
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
+it("lets Undo bring back a Star this tab erased, even after another tab erased the same Star again", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!.content;
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+
+  // Another tab that has not reloaded erases the same Star. It was already gone from the saved
+  // drawings, so that removes nothing, and this tab can still undo its own erase.
+  store({ method: "PUT", body: JSON.stringify({ ...lastSave(work), content: [] }) });
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual(placed));
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+});
+
+it("does not let Undo bring back a Star another tab erased first, when this tab erased it too", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+
+  // Another tab erases the Star first, so this tab's own erase removes nothing from the saved drawings.
+  store({ method: "PUT", body: JSON.stringify({ ...lastSave(work), content: [] }) });
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  const saves = work.mock.calls.filter(([options]) => options?.method === "PUT").length;
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT").length).toBeGreaterThan(saves));
+  expect(lastSave(work)?.content).toEqual([]);
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
 it("erases a line beside a narrow label, using the label as the browser drew it", async () => {
   const resize = observeResize();
   const { choose, layer, surface, user } = await openEditor();
