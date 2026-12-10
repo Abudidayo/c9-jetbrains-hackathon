@@ -74,6 +74,11 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
     setTab("Replay");
   }
 
+  // The one way to choose a round: the round bar and the Economy chart both use it.
+  function selectRound(roundNumber: number) {
+    setPosition({ roundNumber, seconds: 0 });
+  }
+
   // The button that was pressed is gone. Land on the Replay tab, so the next Tab key reaches the map.
   useEffect(() => {
     if (tab !== "Replay" || !focusReplayTab.current) return;
@@ -89,7 +94,8 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
         <aside className="review-tools" aria-label="Tools"><h2>Tools</h2></aside>
         {tab === "Stats" ? (
           <StatsPanel gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
-            opponentTeam={opponentTeam} watch={watch} state={stats} />
+            opponentTeam={opponentTeam} selectedRound={position.roundNumber} selectRound={selectRound}
+            watch={watch} state={stats} />
         ) : tab === "Replay" ? (
           <section className="review-map" aria-label="Replay map">
             {round
@@ -104,7 +110,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds}
-        selectRound={(roundNumber) => setPosition({ roundNumber, seconds: 0 })}
+        selectRound={selectRound}
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
     </div>
   );

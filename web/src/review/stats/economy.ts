@@ -1,7 +1,8 @@
-import type { components } from "../api/schema";
+import type { components } from "../../api/schema";
 
 export type BuyKind = components["schemas"]["BuyKind"];
 export type TeamBuy = components["schemas"]["TeamBuy"];
+export type EconomyRule = components["schemas"]["Economy"]["rule"];
 
 // The chart always shows 0 to 28,000. A game that went higher stretches the top, so no value is cut off.
 export const CHART_TOP = 28_000;
@@ -44,4 +45,19 @@ export function runs<T>(items: readonly T[], isRecorded: (item: T) => boolean): 
 
 export function sideName(side: string | null) {
   return side ? side.charAt(0).toUpperCase() + side.slice(1) : null;
+}
+
+/** Every round from 1 to the highest one named, so a round nobody recorded keeps its own empty column. */
+export function roundAxis(...roundLists: readonly (readonly number[])[]) {
+  const highest = Math.max(0, ...roundLists.flat());
+  return Array.from({ length: highest }, (_, index) => index + 1);
+}
+
+/** The three levels, named and bounded by the rule the service sent. Pistol rounds are marked on the points instead. */
+export function buyBands(rule: EconomyRule, top: number) {
+  return [
+    { id: "full", name: "Full buy", from: rule.full_buy_from, to: top },
+    { id: "half", name: "Half buy", from: rule.half_buy_from, to: rule.full_buy_from },
+    { id: "eco", name: "Eco", from: 0, to: rule.half_buy_from },
+  ] as const;
 }

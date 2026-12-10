@@ -1,0 +1,311 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { inventedGame } from "../../api/fixtures";
+import type { components } from "../../api/schema";
+import { EconomyView } from "./EconomyView";
+import { chartTop, roundAxis, runs } from "./economy";
+import type { StatsViewProps } from "./useStatsState";
+
+type Economy = components["schemas"]["Economy"];
+type TeamBuy = components["schemas"]["TeamBuy"];
+
+// Invented teams and numbers. The chart reads `kind` and `rule` from the response, so these carry their own.
+const north = { id: "a", name: "North", rounds_won: 13, missing: {} };
+const south = { id: "b", name: "South", rounds_won: 4, missing: {} };
+
+function buy(round: number, team: "a" | "b", loadout: number | null, kind: TeamBuy["kind"], extra: Partial<TeamBuy> = {}) {
+  return {
+    round_number: round, team_id: team, side: team === "a" ? "attack" : "defense",
+    credits: 3200, loadout_value: loadout, kind,
+    missing: loadout === null ? { loadout_value: "No loadout value was recorded for this round." } : {},
+    ...extra,
+  } satisfies TeamBuy;
+}
+
+function economy(buys: TeamBuy[] | null, extra: Partial<Economy> = {}): Economy {
+  return {
+    game_id: inventedGame.id,
+    counted_over: "each team's total at the end of the buy phase, one entry per team per round",
+    rule: { pistol_rounds: [1, 13], full_buy_from: 17500, half_buy_from: 10000, summary: "Invented rule summary." },
+    kinds: ["pistol", "full buy", "half buy", "eco"],
+    team_ids: ["a", "b"],
+    buys,
+    missing: buys === null ? { buys: "No round records were available for this game." } : {},
+    ...extra,
+  };
+}
+
+const buys = [
+  buy(1, "a", 3900, "pistol"), buy(1, "b", 4000, "pistol"),
+  buy(2, "a", 21000, "full buy"), buy(2, "b", 9000, "eco"),
+  buy(3, "a", 12000, "half buy"), buy(3, "b", null, null),
+  buy(4, "a", 25500, "full buy"), buy(4, "b", 18000, "full buy"),
+];
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+interface Options {
+  /** What the coach's team is. The opponent is the other one. */
+  coach?: typeof north;
+  opponent?: typeof north;
+  selectedRound?: number;
+  /** Rounds the round bar lists. */
+  roundNumbers?: number[];
+}
+
+function open(response: Economy | Error | "loading", options: Options = {}) {
+  const { coach = north, opponent = south, selectedRound, roundNumbers = [1, 2, 3, 4] } = options;
+  const selectRound = vi.fn();
+  const result = response === "loading" ? { loading: true, error: null, data: null }
+    : response instanceof Error ? { loading: false, error: response, data: null }
+    : { loading: false, error: null, data: response };
+  const props = {
+    gameId: inventedGame.id,
+    rounds: roundNumbers.map((number) => ({
+      number, started_at: null, ended_at: null, winner_team_id: null, end_reason: null, teams: [], missing: {},
+    })),
+    coachTeam: coach, opponentTeam: opponent, selectedRound, selectRound, watch: vi.fn(),
+    state: {
+      view: "Economy", setView: vi.fn(), openPair: undefined, setOpenPair: vi.fn(),
+      duels: { loading: true, error: null, data: null }, economy: result,
+    },
+  } as unknown as StatsViewProps;
+  render(<EconomyView {...props} />);
+  return { selectRound, user: userEvent.setup() };
+}
+
+const chart = () => screen.getByRole("group", { name: "Choose a round on the chart" });
+const round = (number: number) => within(chart()).getByLabelText(new RegExp(`^Round ${number}\\.`));
+
+it("shows what the numbers were counted over and the rule in plain words", () => {
+  open(economy(buys));
+  expect(screen.getByText(/Counted over: each team's total at the end of the buy phase/)).toBeVisible();
+  const rule = screen.getByText("How each round is named").closest("details")!;
+  expect(within(rule).getByText("Invented rule summary.")).toBeInTheDocument();
+});
+
+it("has no heading of its own, because the Stats switch names the view", () => {
+  open(economy(buys), { selectedRound: 2 });
+  expect(screen.queryByRole("heading", { name: "Economy" })).not.toBeInTheDocument();
+});
+
+it("shows a loading note and the service message when the economy cannot be loaded", () => {
+  open("loading");
+  expect(screen.getByRole("status")).toHaveTextContent("Loading economy...");
+  cleanup();
+  open(new Error("The match feed could not be read."));
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not load the economy. The match feed could not be read.");
+});
+
+it("names each round's kind from the response, not from the value", () => {
+  // 21,000 would be a full buy by today's rule. The response says half buy, so the view repeats that.
+  open(economy([buy(2, "a", 21000, "half buy"), buy(2, "b", 9000, "full buy")]), { roundNumbers: [1, 2] });
+  expect(round(2)).toHaveAccessibleName("Round 2. North: 21,000, half buy. South: 9,000, full buy.");
+});
+
+it("gives every round a button that chooses that round", async () => {
+  const { selectRound, user } = open(economy(buys), { selectedRound: 2 });
+  const rounds = within(chart()).getAllByRole("button");
+  expect(rounds).toHaveLength(4);
+  expect(rounds[1]).toHaveAttribute("aria-pressed", "true");
+  expect(rounds[0]).toHaveAttribute("aria-pressed", "false");
+  await user.click(rounds[2]);
+  expect(selectRound).toHaveBeenCalledWith(3);
+});
+
+it("keeps an empty column for a round with no entries and never joins the line across it", () => {
+  open(economy([
+    buy(1, "a", 20000, "full buy"), buy(1, "b", 19000, "full buy"),
+    buy(2, "a", 20000, "full buy"), buy(2, "b", 19000, "full buy"),
+    buy(4, "a", 20000, "full buy"), buy(4, "b", 19000, "full buy"),
+    buy(5, "a", 20000, "full buy"), buy(5, "b", 19000, "full buy"),
+  ]), { roundNumbers: [1, 2, 3, 4, 5] });
+  expect(within(chart()).getAllByRole("button")).toHaveLength(5);
+  const gap = round(3);
+  expect(gap).toHaveAccessibleName("Round 3. Not recorded.");
+  expect(gap.querySelector(".economy-gap")).toHaveTextContent("Not recorded");
+  expect(gap.querySelector(".economy-point")).toBeNull();
+  // Two lines per team: rounds 1 to 2 and rounds 4 to 5.
+  expect(document.querySelectorAll('.economy-line[data-team="coach"]')).toHaveLength(2);
+  expect(document.querySelectorAll('.economy-line[data-team="opponent"]')).toHaveLength(2);
+  // Round 4 is the fourth column of five, so its point sits 70% along, not 50%.
+  const points = [...document.querySelectorAll('.economy-line[data-team="coach"]')].map((line) => line.getAttribute("points"));
+  expect(points).toEqual([expect.stringMatching(/^10,/), expect.stringMatching(/^70,/)]);
+});
+
+it("keeps a column for rounds before the first one recorded and after the last the round bar lists", () => {
+  open(economy([buy(3, "a", 12000, "half buy"), buy(3, "b", 9000, "eco")]), { roundNumbers: [1, 2, 3, 4] });
+  expect(within(chart()).getAllByRole("button")).toHaveLength(4);
+  expect(round(1)).toHaveAccessibleName("Round 1. Not recorded.");
+  expect(round(4)).toHaveAccessibleName("Round 4. Not recorded.");
+});
+
+it("does not offer a round that nobody recorded and the round bar does not list", () => {
+  open(economy([buy(1, "a", 12000, "half buy"), buy(1, "b", 9000, "eco"), buy(3, "a", 12000, "half buy")]), { roundNumbers: [1, 3] });
+  expect(within(chart()).getAllByRole("button")).toHaveLength(2);
+  expect(within(chart()).getByRole("img", { name: "Round 2. Not recorded." })).toBeInTheDocument();
+});
+
+it("shows a missing value as not recorded and breaks the line instead of dropping to zero", () => {
+  open(economy([
+    ...buys,
+    buy(5, "a", 20000, "full buy"), buy(5, "b", 19000, "full buy"),
+    buy(6, "a", 20000, "full buy"), buy(6, "b", 19000, "full buy"),
+  ]), { roundNumbers: [1, 2, 3, 4, 5, 6] });
+  expect(round(3)).toHaveAccessibleName("Round 3. North: 12,000, half buy. South: not recorded.");
+  expect(round(3).querySelectorAll(".economy-point")).toHaveLength(1);
+  expect(document.querySelectorAll('.economy-line[data-team="opponent"]')).toHaveLength(2);
+  expect(document.querySelector('.economy-line[data-team="coach"]')).toBeInTheDocument();
+});
+
+it("puts each point at its value's height on a chart that runs from 0 to 28,000", () => {
+  open(economy([buy(1, "a", 7000, "eco"), buy(1, "b", 14000, "half buy")]), { roundNumbers: [1] });
+  const height = (team: string) => round(1).querySelector(`.economy-point[data-team="${team}"]`)!.getAttribute("style");
+  expect(height("coach")).toContain("--at: 0.25");
+  expect(height("opponent")).toContain("--at: 0.5");
+});
+
+it("takes the Pistol tag from each entry's kind, not from the rule's round numbers", () => {
+  open(economy([
+    buy(1, "a", 3900, "pistol"), buy(1, "b", 4000, "pistol"),
+    // Round 13 is in the rule's list, but this response did not name it a pistol round.
+    buy(12, "a", 21000, "full buy"), buy(12, "b", 9000, "eco"),
+    buy(13, "a", 21000, "full buy"), buy(13, "b", 9000, "eco"),
+    buy(14, "a", 3000, "pistol"), buy(14, "b", null, "pistol"),
+  ]), { roundNumbers: [1, 12, 13, 14] });
+  expect(within(round(1)).getByText("Pistol")).toBeInTheDocument();
+  expect(within(round(13)).queryByText("Pistol")).not.toBeInTheDocument();
+  expect(within(round(14)).getByText("Pistol")).toBeInTheDocument();
+  expect(within(round(12)).queryByText("Pistol")).not.toBeInTheDocument();
+});
+
+it("draws a pistol point hollow, so a pistol round at 4,000 is not read as an eco", () => {
+  open(economy([buy(1, "a", 4000, "pistol"), buy(1, "b", 4000, "eco"), buy(2, "a", 4000, "eco")]), { roundNumbers: [1, 2] });
+  const [first, second] = [...document.querySelectorAll(".economy-round")];
+  expect(first.querySelector('.economy-point[data-team="coach"]')).toHaveAttribute("data-pistol");
+  expect(first.querySelector('.economy-point[data-team="opponent"]')).not.toHaveAttribute("data-pistol");
+  expect(second.querySelector(".economy-point")).not.toHaveAttribute("data-pistol");
+  expect(screen.getByText(/Hollow point: a pistol round/)).toBeInTheDocument();
+});
+
+it("says a pistol round's value was not recorded, and tags it, without drawing a point", () => {
+  open(economy([buy(1, "a", null, "pistol"), buy(1, "b", 4000, "pistol")]), { roundNumbers: [1] });
+  expect(round(1)).toHaveAccessibleName("Round 1. North: pistol round, value not recorded. South: 4,000, pistol round.");
+  expect(within(round(1)).getByText("Pistol")).toBeInTheDocument();
+  expect(round(1).querySelectorAll(".economy-point")).toHaveLength(1);
+});
+
+it("draws the half-time line before the second pistol round, and not when that round is not on the chart", () => {
+  const second = [buy(12, "a", 21000, "full buy"), buy(13, "a", 3900, "pistol")];
+  open(economy(second), { roundNumbers: [12, 13] });
+  const halfTime = document.querySelectorAll(".economy-half");
+  expect(halfTime).toHaveLength(1);
+  // Thirteen columns, the line between the twelfth and the thirteenth.
+  expect(Number(halfTime[0].getAttribute("x1"))).toBeCloseTo((12 / 13) * 100);
+  cleanup();
+  open(economy(buys));
+  expect(document.querySelector(".economy-half")).toBeNull();
+});
+
+it("names the three levels and their edges on the axis from the rule the service sent", () => {
+  open(economy(buys, {
+    rule: { pistol_rounds: [1, 13], full_buy_from: 20000, half_buy_from: 12000, summary: "Invented." },
+  }));
+  const axis = document.querySelector(".economy-axis")!;
+  expect(within(axis as HTMLElement).getAllByText(/^(Full buy|Half buy|Eco)$/).map((name) => name.textContent)).toEqual(["Full buy", "Half buy", "Eco"]);
+  expect([...axis.querySelectorAll(".economy-edge")].map((edge) => edge.textContent)).toEqual(["0", "12,000", "20,000", "28,000"]);
+  // Each level has its own shading.
+  expect([...document.querySelectorAll(".economy-band")].map((band) => band.getAttribute("data-band"))).toEqual(["full", "half", "eco"]);
+});
+
+it("keeps the labels outside the part of the chart that scrolls", () => {
+  open(economy(buys));
+  expect(document.querySelector(".economy-scroll")).not.toContainElement(document.querySelector(".economy-axis"));
+  expect(document.querySelector(".economy-scroll")).toContainElement(chart());
+});
+
+it("gives each team a block for the chosen round with team totals and says player buys are not recorded", () => {
+  open(economy(buys), { selectedRound: 3 });
+  const northBlock = screen.getByRole("region", { name: "North bought, round 3" });
+  expect(within(northBlock).getByText("Half buy")).toBeVisible();
+  expect(within(northBlock).getByText("12,000")).toBeVisible();
+  expect(within(northBlock).getByText("3,200")).toBeVisible();
+  expect(within(northBlock).getByText("Attack")).toBeVisible();
+  expect(within(northBlock).getByText("Player buys not recorded.")).toBeVisible();
+
+  const southBlock = screen.getByRole("region", { name: "South bought, round 3" });
+  expect(within(southBlock).getByText("Not named")).toBeVisible();
+  expect(within(southBlock).getAllByText("Not recorded")[0]).toBeVisible();
+  expect(within(southBlock).getByText("No loadout value was recorded for this round.")).toBeVisible();
+  expect(within(southBlock).queryByText("0")).not.toBeInTheDocument();
+});
+
+it("asks the coach to choose a round only when no round is chosen", () => {
+  open(economy(buys));
+  expect(screen.getByText("Choose a round on the chart to see what each team bought.")).toBeVisible();
+  expect(screen.queryByRole("region", { name: /bought/ })).not.toBeInTheDocument();
+});
+
+it("says nothing was recorded when the chosen round has no entries", () => {
+  open(economy([buy(1, "a", 3900, "pistol"), buy(1, "b", 4000, "pistol"), buy(3, "a", 12000, "half buy")]), { selectedRound: 2, roundNumbers: [1, 2, 3] });
+  expect(screen.getByText("Nothing was recorded for round 2.")).toBeVisible();
+  expect(screen.queryByText(/Choose a round on the chart/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /bought/ })).not.toBeInTheDocument();
+  expect(within(chart()).getByRole("button", { name: "Round 2. Not recorded." })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("says nothing was recorded for a chosen round that is past the last one", () => {
+  open(economy(buys), { selectedRound: 9 });
+  expect(screen.getByText("Nothing was recorded for round 9.")).toBeVisible();
+});
+
+it("colours the coach's team blue and the other team red, and shows each one's line and point in the key", () => {
+  open(economy(buys), { coach: south, opponent: north });
+  const key = screen.getByRole("list", { name: "Team colours" });
+  const southItem = within(key).getByText("South").closest("li")!;
+  const northItem = within(key).getByText("North").closest("li")!;
+  expect(within(key).getByText("South").closest("[data-team]")).toHaveAttribute("data-team", "coach");
+  expect(within(key).getByText("North").closest("[data-team]")).toHaveAttribute("data-team", "opponent");
+  expect(southItem.querySelector("svg")).toHaveAttribute("data-shape", "circle");
+  expect(southItem.querySelector("svg line")).toBeInTheDocument();
+  expect(southItem.querySelector("svg circle")).toBeInTheDocument();
+  expect(northItem.querySelector("svg")).toHaveAttribute("data-shape", "diamond");
+  expect(northItem.querySelector("svg line")).toBeInTheDocument();
+  expect(northItem.querySelector("svg rect")).toBeInTheDocument();
+  expect(document.querySelectorAll('.economy-point[data-team="coach"]').length).toBeGreaterThan(0);
+});
+
+it("never shows who won a round, and gives the round numbers no won or lost styling", () => {
+  open(economy(buys), { selectedRound: 2 });
+  expect(screen.queryByText(/won|winner|lost|win rate/i)).not.toBeInTheDocument();
+  const numbers = [...document.querySelectorAll(".economy-round-number")];
+  expect(numbers.map((number) => number.textContent)).toEqual(["1", "2", "3", "4"]);
+  for (const number of numbers) expect(number.closest("[data-team]")).toBeNull();
+});
+
+it("shows why a game without round records has no chart", () => {
+  open(economy(null));
+  expect(screen.getByText("No round records were available for this game.")).toBeVisible();
+  expect(screen.queryByRole("group", { name: "Choose a round on the chart" })).not.toBeInTheDocument();
+});
+
+it("keeps the chart from 0 to 28,000 and stretches it for a higher value", () => {
+  expect(chartTop([0, 27999, null])).toBe(28000);
+  expect(chartTop([null, null])).toBe(28000);
+  expect(chartTop([30500, 2000])).toBe(32000);
+});
+
+it("splits a line at every value that was not recorded", () => {
+  const values = [1, 2, null, 4, null, null, 7, 8];
+  expect(runs(values, (value) => value !== null)).toEqual([[1, 2], [4], [7, 8]]);
+});
+
+it("runs the round axis from 1 to the highest round named anywhere", () => {
+  expect(roundAxis([2, 5], [1, 2, 3])).toEqual([1, 2, 3, 4, 5]);
+  expect(roundAxis([], [])).toEqual([]);
+});

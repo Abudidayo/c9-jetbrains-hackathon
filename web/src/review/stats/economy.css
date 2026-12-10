@@ -1,6 +1,11 @@
 .economy-view {
   --plot-h: 176px;
   --axis-h: 26px;
+  --edge: 104px;
+  --round-w: 16px; /* A regulation game plus overtime fits the desktop pane without scrolling. */
+  --band-full: #5bd69a;
+  --band-half: #8d989f;
+  --band-eco: #e9c46a;
   min-width: 0;
 }
 
@@ -9,14 +14,8 @@
 .economy-view [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
 .economy-view .review-team[data-team] { color: var(--team-colour); }
 
-.economy-view h3 {
-  margin: 0;
-  font: 600 22px/1.2 var(--font-display);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
-
 .economy-sub, .economy-hint { margin: 2px 0 12px; color: var(--color-muted); font-size: 13px; }
+.economy-hint { margin-top: 8px; }
 
 .economy-legend {
   display: flex;
@@ -25,38 +24,52 @@
   gap: 4px 16px;
   font-weight: 600;
 }
-.economy-legend-note { margin-left: auto; color: var(--color-muted); font-size: 13px; font-weight: 400; }
+.economy-legend li { display: flex; align-items: center; gap: 8px; }
+.economy-legend-note { color: var(--color-muted); font-size: 13px; font-weight: 400; }
+.economy-legend-note:first-of-type { margin-left: auto; }
+.economy-key-sample line { stroke: var(--team-colour); stroke-width: 2.5; }
+.economy-key-sample circle, .economy-key-sample rect { fill: var(--team-colour); }
+.economy-key-pistol {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--color-ink);
+  border-radius: 50%;
+  background: var(--color-canvas);
+}
 
-.economy-scroll { padding-top: 10px; overflow-x: auto; }
+/* The labels stay put on the left. Only the rounds scroll. */
 .economy-chart {
   display: grid;
-  grid-template-columns: 48px minmax(calc(var(--rounds) * 18px), 1fr);
+  grid-template-columns: var(--edge) minmax(0, 1fr);
+  align-items: start;
+  margin-top: 6px;
+}
+.economy-axis {
+  position: relative;
+  height: calc(10px + var(--plot-h) + var(--axis-h));
+}
+.economy-scroll { padding-top: 10px; overflow-x: auto; overflow-y: hidden; }
+.economy-plot {
+  position: relative;
+  min-width: calc(var(--rounds) * var(--round-w));
   height: calc(var(--plot-h) + var(--axis-h));
 }
 
-.economy-axis, .economy-plot { position: relative; }
 .economy-axis span {
   position: absolute;
-  display: grid;
+  bottom: calc(var(--axis-h) + var(--plot-h) * var(--at));
+  transform: translateY(50%);
   color: var(--color-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.2;
   white-space: nowrap;
-  bottom: calc(var(--axis-h) + var(--plot-h) * var(--at));
 }
-.economy-axis span { right: 8px; transform: translateY(50%); }
-.economy-zones {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  margin-top: 10px;
-  color: var(--color-ink);
-  font-size: 12.5px;
-}
-.economy-zones li { display: flex; align-items: center; gap: 6px; }
-.economy-zones i { width: 14px; height: 10px; background: color-mix(in srgb, var(--color-ink) 3%, transparent); outline: 1px solid var(--color-border-strong); }
-.economy-zones li[data-odd] i { background: color-mix(in srgb, var(--color-ink) 7%, transparent); }
-.economy-zones small { color: var(--color-muted); font-size: 12px; }
+.economy-edge { right: 8px; font-variant-numeric: tabular-nums; }
+.economy-band-name { display: flex; left: 0; align-items: center; gap: 6px; color: var(--color-ink) !important; }
+.economy-band-name i { width: 10px; height: 10px; background: var(--band); opacity: .75; }
+.economy-band-name[data-band="full"], .economy-band[data-band="full"] { --band: var(--band-full); }
+.economy-band-name[data-band="half"], .economy-band[data-band="half"] { --band: var(--band-half); }
+.economy-band-name[data-band="eco"], .economy-band[data-band="eco"] { --band: var(--band-eco); }
 
 .economy-lines {
   position: absolute;
@@ -65,15 +78,13 @@
   height: var(--plot-h);
   overflow: visible;
 }
-.economy-band { fill: var(--color-ink); fill-opacity: .03; }
-.economy-band[data-odd] { fill-opacity: .07; }
-.economy-grid, .economy-threshold, .economy-half {
+.economy-band { fill: var(--band); fill-opacity: .12; }
+.economy-threshold, .economy-half {
   stroke: var(--color-border-strong);
   stroke-width: 1;
+  stroke-dasharray: 3 4;
   vector-effect: non-scaling-stroke;
 }
-.economy-grid { stroke: var(--color-border); }
-.economy-threshold, .economy-half { stroke-dasharray: 3 4; }
 .economy-line {
   fill: none;
   stroke: var(--team-colour);
@@ -92,13 +103,14 @@
 .economy-round {
   position: relative;
   display: flex;
-  flex: 1 1 0;
+  flex: 1 1 var(--round-w);
   flex-direction: column;
-  min-width: 0;
+  min-width: var(--round-w);
   padding: 0;
   color: var(--color-muted);
   cursor: pointer;
 }
+.economy-round[data-inert] { cursor: default; }
 .economy-round:hover { background: color-mix(in srgb, var(--color-ink) 6%, transparent); }
 .economy-round[aria-pressed="true"] {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
@@ -116,7 +128,11 @@
 }
 .economy-round[aria-pressed="true"] .economy-round-number { font-weight: 700; }
 
-.economy-pistol {
+/* A round with no entries: an empty hatched column, so the line visibly stops. */
+.economy-round[data-gap] .economy-round-plot {
+  background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--color-ink) 7%, transparent) 5px 6px);
+}
+.economy-pistol, .economy-gap {
   position: absolute;
   top: 3px;
   left: 50%;
@@ -127,6 +143,7 @@
   transform: translateX(-50%);
   writing-mode: vertical-rl;
 }
+.economy-gap { font-weight: 500; letter-spacing: .06em; }
 
 .economy-point {
   position: absolute;
@@ -141,6 +158,8 @@
 /* Colour is not the only mark: the coach's team is round, the opponent a diamond. */
 .economy-point[data-team="coach"] { z-index: 1; border-radius: 50%; }
 .economy-point[data-team="opponent"] { width: 11px; height: 11px; transform: translate(-50%, 50%) rotate(45deg); }
+/* A pistol round is hollow, so 4,000 on a pistol round does not read as an eco. */
+.economy-point[data-pistol] { box-sizing: border-box; border: 2.5px solid var(--team-colour); background: var(--color-canvas); }
 
 .economy-tip {
   position: absolute;
