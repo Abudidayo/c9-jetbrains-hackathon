@@ -97,7 +97,10 @@ function teamOverview(team: LibraryTeam, games: TeamGames["games"] = []): TeamOv
       scored_games: games.length,
       missing: hasGames ? {} : { wins: "No scores.", losses: "No scores.", draws: "No scores." },
     },
-    recent: { games: null, shown_games: 0, dated_games: 0, missing: { games: "No dates." } },
+    recent: {
+      games: null, shown_games: 0, dated_games: 0, undated_games: games.length, total_games: games.length,
+      missing: { games: "No dates." },
+    },
     players: hasGames ? [{
       id: "invented-player", name: "Practice Player", main_agent: "Jett",
       agents: [{ agent: "Jett", games: 1 }], games_with_agent: 1, observed_games: 1,
@@ -558,6 +561,27 @@ it("applies each Library search and filter on the service and clears them from t
   expectLibraryQuery(defaults);
 });
 
+it("filters the Library by a team recorded by name only", async () => {
+  const nameless: Game = {
+    ...inventedGame, id: "invented-no-id",
+    teams: [inventedGame.teams[0], { ...inventedGame.teams[1], id: "", name: "Invented Nameless" }],
+  };
+  const teams = [{ id: "", name: "Invented Nameless", games: 1, missing: {} }, { ...red, games: 1 }];
+  let nextResult: LibraryGames = { ...libraryResult([inventedGame, nameless]), teams };
+  replies.set(libraryPath, () => Response.json(nextResult));
+  const user = await openApp("/library", true);
+  expect(await screen.findByText("2 games")).toBeVisible();
+
+  nextResult = { ...libraryResult([nameless]), total_games: 2, active_filters: 1, teams };
+  await user.click(screen.getByRole("button", { name: /Sort and filter/ }));
+  const team = within(screen.getByRole("group", { name: "Team" }));
+  await user.click(team.getByRole("button", { name: /Invented Nameless/ }));
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expectLibraryQuery({ source: "invented", search: "", order: "newest", team_name: "Invented Nameless" });
+  expect(team.getByRole("button", { name: /Invented Nameless/ })).toHaveAttribute("aria-pressed", "true");
+  expect(team.getByRole("button", { name: /Practice Red/ })).toHaveAttribute("aria-pressed", "false");
+});
+
 it("searches once typing pauses and keeps the cards on screen while the next result loads", async () => {
   replies.set(libraryPath, () => Response.json(libraryResult([inventedGame])));
   const user = await openApp("/library", true);
@@ -692,6 +716,26 @@ it("points to Add a game with an empty Library, including when a saved team has 
   expect(screen.getByText("Record unavailable")).toBeVisible();
 });
 
+it("filters by an opponent recorded by name only", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  overview.opponents = [{ id: "", name: "Invented Nameless", games: 1, missing: {} }, { ...red, games: 1 }];
+  overview.game_list.total_games = 2;
+  respondWithTeam(overview);
+  respond("/teams/invented-blue/games?source=invented&opponent_name=Invented+Nameless&result=all&order=newest", {
+    games: [blueGame], matching_games: 1, total_games: 2,
+  });
+
+  const user = await openApp("/", true);
+  await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
+  await user.click(screen.getByRole("button", { name: /Invented Nameless/ }));
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Invented Nameless\s*1\s*game/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /Practice Red\s*1\s*game/ })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "Remove Invented Nameless" })).toBeVisible();
+});
+
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red, green]);
@@ -767,6 +811,8 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
     ],
     shown_games: 2,
     dated_games: 2,
+    undated_games: 1,
+    total_games: 3,
     missing: {},
   };
   respond("/work/my-team", { team_id: blue.id });
@@ -790,7 +836,7 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
     `/library/games/${encodeURIComponent(inventedGame.id)}`,
     `/library/games/${encodeURIComponent(lateGame.id)}`,
   ]);
-  expect(screen.getByText("2 of 2 games with a date")).toBeVisible();
+  expect(screen.getByText("2 of 3 games, 1 without a date")).toBeVisible();
   const lateCard = within(screen.getByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
   expect(screen.getByLabelText("draws")).toBeInTheDocument();

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, Catalog, catalog
 from scouter.library import Library
+from scouter.library_games import LibraryQuery, query_library
 from scouter.models import UnreadableGame
 from scouter.store import CoachStore
 
@@ -148,3 +149,22 @@ def test_hosted_library_reads_tab_status_for_this_request_only():
     assert ids(request(api, evaluation="Done")) == []
     assert request(api, evaluation="Not started")["games"][0]["status"] == "Not started"
     assert api.get("/work/evaluation-statuses").status_code == 404
+
+
+def test_a_team_recorded_without_an_id_is_its_own_choice_found_by_its_name():
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    nameless = sample.game.model_copy(update={"id": "no-id", "teams": [blue, red.model_copy(update={"id": ""})]})
+    listing = Catalog({game.id: replace(sample, game=game) for game in (sample.game, nameless)}, [])
+    query = LibraryQuery(source="invented", statuses={})
+
+    result = query_library(listing, query, None)
+    assert [(team.id, team.name, team.games) for team in result.teams] == [
+        (blue.id, blue.name, 2),
+        ("", red.name, 1),
+        (red.id, red.name, 1),
+    ]
+    by_name = query_library(listing, query.model_copy(update={"team_name": red.name}), None)
+    assert ([card.game.id for card in by_name.games], by_name.active_filters) == (["no-id"], 1)
+    by_id = query_library(listing, query.model_copy(update={"team_id": red.id}), None)
+    assert [card.game.id for card in by_id.games] == [PRACTICE_ID]

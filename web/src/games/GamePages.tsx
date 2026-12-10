@@ -4,6 +4,7 @@ import { ApiError, getMyTeam, listLibraryGames, type LibraryQuery } from "../api
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
+import { teamFromKey, teamKey } from "./teamKey";
 import "./my-team.css";
 
 interface GamePageProps {
@@ -113,8 +114,13 @@ function GameList({ coachTeamId, source, hosted }: {
                 teamLabel="Team"
                 allTeamsLabel="All teams"
                 teams={library.teams}
-                selectedTeam={filters.team_id ?? undefined}
-                onTeam={(team_id) => setFilters({ ...filters, team_id })}
+                selectedTeam={filters.team_id != null || filters.team_name != null
+                  ? teamKey({ id: filters.team_id ?? "", name: filters.team_name })
+                  : undefined}
+                onTeam={(key) => {
+                  const chosen = teamFromKey(key);
+                  setFilters({ ...filters, team_id: chosen.id, team_name: chosen.name });
+                }}
                 totalGames={library.total_games}
                 maps={library.maps}
                 map={filters.map_name ?? undefined}
