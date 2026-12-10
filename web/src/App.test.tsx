@@ -131,7 +131,7 @@ it("shows the hosted tab's work while moving between Library and My team without
 it.each([true, false])("returns to Library from the sample add-game URL (hosted: %s)", async (hosted) => {
   await openApp("/library/add", true, hosted);
 
-  expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Library" })).toBeVisible();
   expect(await screen.findByText("Your library is empty.")).toBeVisible();
 });
 

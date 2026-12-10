@@ -59,9 +59,9 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
     if (response.status === 401) window.dispatchEvent(new Event(signedOutEvent));
     const error: components["schemas"]["ErrorResponse"] | null = await response.json().catch(() => null);
     signal?.throwIfAborted();
-    const message = typeof error?.detail === "string"
+    const message = typeof error?.detail === "string" && error.detail.trim()
       ? error.detail
-      : `The match service request failed (HTTP ${response.status}).`;
+      : "The local match service could not answer. Check that it is running, then try again.";
     throw new ApiError(message, response.status);
   }
 

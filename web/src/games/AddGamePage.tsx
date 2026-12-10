@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { addLibraryGame, ApiError, checkLibraryGame, getLibraryImport, getMyTeam, listEvaluationStatuses } from "../api/client";
+import {
+  addLibraryGame, ApiError, checkLibraryGame, getGame, getLibraryImport, getMyTeam, listEvaluationStatuses, listGames,
+} from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
@@ -82,19 +84,41 @@ function failedAdd(reason: string): AddState {
 }
 
 async function recoverAdd(pick: { path: string; game_id: string }, signal: AbortSignal): Promise<AddState> {
-  const result = await checkLibraryGame(pick, signal).catch(() => null);
-  if (result?.game_id !== pick.game_id) {
-    return { phase: "retry-progress", job: null, message: "Could not check progress." };
+  const stopped = "The add stopped because the local match service restarted. Your Library has not changed.";
+  try {
+    try {
+      await getGame(pick.game_id, signal);
+      return { phase: "added", gameId: pick.game_id };
+    } catch (error) {
+      if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 503)) throw error;
+
+      // The review also returns 404 when a saved game's details could not be read.
+      const listing = await listGames(signal);
+      const unreadable = listing.unreadable.find(({ id }) => id === pick.game_id);
+      if (unreadable) return { phase: "existing", copyProblem: unreadable.reason };
+      if (error.status === 503 && listing.games.some(({ id }) => id === pick.game_id)) {
+        return { phase: "existing", copyProblem: error.message };
+      }
+    }
+
+    const result = await checkLibraryGame(pick, signal);
+    if (result.game_id === pick.game_id && result.already_in_library) {
+      return result.library_copy_problem
+        ? { phase: "existing", copyProblem: result.library_copy_problem }
+        : { phase: "added", gameId: pick.game_id };
+    }
+    return {
+      phase: "failed",
+      message: result.readable ? stopped : `${stopped} The original file or folder can't be reached now.`,
+    };
+  } catch (error) {
+    const reason = error instanceof ApiError ? error.message : "Something went wrong.";
+    const message = `Could not check progress. ${reason}`;
+    if (error instanceof ApiError && (error.status === null || error.status === 502)) {
+      return { phase: "retry-progress", job: null, message };
+    }
+    return { phase: "failed", message };
   }
-  if (result.already_in_library) {
-    return result.library_copy_problem
-      ? { phase: "existing", copyProblem: result.library_copy_problem }
-      : { phase: "added", gameId: pick.game_id };
-  }
-  return {
-    phase: "failed",
-    message: "The add stopped because the local match service restarted. Your Library has not changed.",
-  };
 }
 
 export function AddGamePage() {
@@ -234,7 +258,7 @@ export function AddGamePage() {
             <button
               className="add-game-text-link"
               type="button"
-              disabled={busy || hasPendingJob}
+              disabled={busy}
               onClick={() => setStep({ kind: "pick" })}
             >
               Pick another file or folder

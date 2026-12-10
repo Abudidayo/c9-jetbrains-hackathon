@@ -8,8 +8,8 @@ import shutil
 import sys
 from collections import Counter
 from compression.zstd import ZstdError
-from dataclasses import dataclass
-from functools import cached_property
+from dataclasses import dataclass, field
+from functools import cached_property, lru_cache
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
 from tempfile import TemporaryDirectory
@@ -86,6 +86,7 @@ class PickError(Exception):
 
 NO_GAMES = "No games found here. Check the path and try again."
 FOLDER_UNREADABLE = "This folder could not be read. Check that Team Scouter is allowed to open it, then try again."
+ROUNDS_UNREADABLE = "The game's round records could not be read."
 
 
 def path_mode(path: Path) -> int:
@@ -188,7 +189,7 @@ def validate_replay(entry: Entry):
     except InvalidRounds as exc:
         raise PickError(str(exc)) from None
     except READ_ERRORS:
-        raise PickError("The game's round records could not be read.") from None
+        raise PickError(ROUNDS_UNREADABLE) from None
 
 
 def folder_name(game_id: str) -> str:
@@ -220,14 +221,52 @@ def read_added_game(folder: Path) -> Entry | UnreadableGame:
     return UnreadableGame(id=None, added=True, reason=reason)
 
 
+FileVersion = tuple[Path, int, int]
+
+
+def file_version(path: Path) -> FileVersion:
+    resolved = path.resolve()
+    info = resolved.stat()
+    if not S_ISREG(info.st_mode):
+        raise OSError("Expected a regular file")
+    return resolved, info.st_size, info.st_mtime_ns
+
+
+@dataclass(frozen=True)
+class CopyVersion:
+    # A match file can contain several games. Catalog refreshes rebuild the entry objects.
+    game_id: str
+    feed: FileVersion
+    supplement: FileVersion | None
+    entry: Entry = field(compare=False)
+
+
+@lru_cache(maxsize=256)
+def can_read_copy(version: CopyVersion) -> bool:
+    try:
+        read_game(version.entry)
+    except READ_ERRORS:
+        return False
+    return True
+
+
+def copy_problem(entry: Entry) -> str | None:
+    try:
+        feed = file_version(entry.feed)
+        supplement = file_version(entry.supplement) if entry.supplement and entry.supplement.is_file() else None
+        if can_read_copy(CopyVersion(entry.game.id, feed, supplement, entry)):
+            return None
+    except OSError, RuntimeError:
+        pass
+    return ROUNDS_UNREADABLE
+
+
 def library_choice(listing: Catalog, game: Game) -> LibraryChoice:
     entry = listing.entries.get(game.id)
-    problem = None
     if entry is None:
         problem = next((item.reason for item in listing.unreadable if item.id == game.id), None)
-    elif not entry.feed.is_file():
-        # Only that the file is there: reading every round of each copy would make a check slow.
-        problem = "The game's round records could not be read."
+    else:
+        problem = copy_problem(entry)
     return LibraryChoice(
         game=game, already_in_library=entry is not None or problem is not None, library_copy_problem=problem
     )

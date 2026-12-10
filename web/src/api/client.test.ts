@@ -67,7 +67,7 @@ it("gives a readable fallback for a non-JSON HTTP error", async () => {
 
   await expect(listGames()).rejects.toMatchObject({
     name: "ApiError",
-    message: "The match service request failed (HTTP 500).",
+    message: "The local match service could not answer. Check that it is running, then try again.",
     status: 500,
   });
 });

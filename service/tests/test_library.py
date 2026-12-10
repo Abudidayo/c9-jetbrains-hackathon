@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 from auth_helpers import signed_in_client
 
+from scouter import library
 from scouter.catalog import SAMPLE
 from scouter.library import Candidate, default_library, folder_name
 
@@ -431,6 +432,45 @@ def test_check_reports_unreadable_library_copy(client, pick, tmp_path, damaged_f
     existing, other = check(client, pick)["choices"]
     assert existing["already_in_library"] and existing["library_copy_problem"] == reason
     assert not other["already_in_library"] and other["library_copy_problem"] is None
+
+
+def test_check_reports_corrupt_library_round_records(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    saved_feed = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
+    saved_feed.write_text("Corrupt round records.")
+
+    result = check(client, pick)
+    assert result["readable"] and result["already_in_library"]
+    assert result["library_copy_problem"] == "The game's round records could not be read."
+    assert client.get("/games/" + ADDED).status_code == 503
+
+
+def test_check_does_not_read_an_unchanged_library_copy_twice(client, pick, monkeypatch):
+    assert start(client, pick)["status"] == "done"
+    read_game = library.read_game
+    saved_reads = []
+
+    def track_read(entry, **options):
+        if entry.game.added:
+            saved_reads.append(entry.feed)
+        return read_game(entry, **options)
+
+    monkeypatch.setattr(library, "read_game", track_read)
+    assert check(client, pick)["library_copy_problem"] is None
+    assert check(client, pick)["library_copy_problem"] is None
+    assert len(saved_reads) == 1
+
+
+def test_check_reads_changed_library_round_records_again(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    assert check(client, pick)["library_copy_problem"] is None
+
+    saved_feed = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
+    info = saved_feed.stat()
+    saved_feed.write_bytes(b"x" * info.st_size)
+    os.utime(saved_feed, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+
+    assert check(client, pick)["library_copy_problem"] == "The game's round records could not be read."
 
 
 @pytest.mark.parametrize("damage", ["score", "legacy-score", "missing-index"])

@@ -167,6 +167,16 @@ it("keeps an unreadable game's card and shows its service reason", async () => {
   expect(requestsFor("/library/imports")).toHaveLength(0);
 });
 
+it("shows what to do when Find games receives a plain-text error", async () => {
+  replies.set("/api/library/check", () => new Response("Internal Server Error", { status: 500 }));
+  await findGames();
+
+  expect(await screen.findByText(
+    "The local match service could not answer. Check that it is running, then try again.",
+  )).toBeVisible();
+  expect(screen.queryByText(/HTTP/)).toBeNull();
+});
+
 it.each([false, true])("shows an unreadable Library copy without a review link (multiple: %s)", async (multiple) => {
   const problem = "The stored game details could not be read.";
   const existing = { game, already_in_library: true, library_copy_problem: problem };
@@ -230,6 +240,7 @@ it("shows the job failure and starts a new job on Try again", async () => {
 
 it("offers to retry the add when the job and Library copy are both missing", async () => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
+  respond(reviewPath, { detail: "Game not found." }, 404);
   const user = await findGames();
   await user.click(await screen.findByRole("button", { name: "Add to Library" }));
   expect(await screen.findByText(
@@ -239,38 +250,72 @@ it("offers to retry the add when the job and Library copy are both missing", asy
   expect(requestsFor("/library/check")).toHaveLength(2);
 });
 
-it("shows success when the service lost the job after saving the copy", async () => {
+it("opens the saved copy after a restart even when the original path is gone", async () => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
+  respond(reviewPath, { game: importedGame, rounds: null });
   const user = await findGames();
   const add = await screen.findByRole("button", { name: "Add to Library" });
-  checked({ already_in_library: true });
+  checked({ readable: false, game: null, game_id: null, message: "The selected file or folder could not be found." });
   await user.click(add);
 
   expect(await screen.findByText("Added to your Library")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open game" })).toHaveAttribute("href", `/library${reviewPath}`);
   expect(screen.getByRole("link", { name: "Go to Library" })).toHaveAttribute("href", "/library");
-  expect(requestsFor("/library/check").map((request) => JSON.parse(String(request?.body)))).toEqual([
-    { path: selectedPath },
-    { path: selectedPath, game_id: game.id },
-  ]);
+  expect(requestsFor(reviewPath)).toHaveLength(1);
+  expect(requestsFor("/library/check")).toHaveLength(1);
 });
 
-it("retries the selection check when progress and the first recheck are unavailable", async () => {
+it.each([
+  { status: 404, problem: "The stored game details could not be read." },
+  { status: 503, problem: "The game's round records could not be read." },
+])("shows the unreadable saved copy after a restart (review status $status)", async ({ status, problem }) => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
+  respond(reviewPath, { detail: status === 404 ? "Game not found." : problem }, status);
+  respond("/games", status === 404
+    ? { games: [], unreadable: [{ id: game.id, added: true, reason: problem }] }
+    : { games: [importedGame], unreadable: [] });
   const user = await findGames();
   const add = await screen.findByRole("button", { name: "Add to Library" });
-  respond("/library/check", { detail: "Temporarily unavailable." }, 503);
+  checked({ readable: false, game: null, game_id: null });
+  await user.click(add);
+
+  expect(await screen.findByText(`In your Library, but its copy can't be opened. ${problem}`)).toBeVisible();
+  expect(within(screen.getByRole("list", { name: "Games found" })).queryByRole("link")).toBeNull();
+  expect(requestsFor("/library/check")).toHaveLength(1);
+});
+
+it("explains when neither the saved copy nor the original path can be found after a restart", async () => {
+  respond(jobPath, { detail: "This add request could not be found." }, 404);
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  const user = await findGames();
+  const add = await screen.findByRole("button", { name: "Add to Library" });
+  checked({ readable: false, game: null, game_id: null, message: "The selected file or folder could not be found." });
+  await user.click(add);
+
+  expect(await screen.findByText(
+    "The add stopped because the local match service restarted. Your Library has not changed. The original file or folder can't be reached now.",
+  )).toBeVisible();
+  expect(screen.getByRole("button", { name: "Pick another file or folder" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Check progress again" })).toBeNull();
+  expect(requestsFor("/library/check")).toHaveLength(2);
+});
+
+it("offers to check progress again when the service cannot be reached after a restart", async () => {
+  respond(jobPath, { detail: "This add request could not be found." }, 404);
+  respond(reviewPath, null, 502);
+  const user = await findGames();
+  const add = await screen.findByRole("button", { name: "Add to Library" });
+  checked({ readable: false, game: null, game_id: null });
   await user.click(add);
 
   const retry = await screen.findByRole("button", { name: "Check progress again" });
-  expect(screen.getByText("Could not check progress.")).toBeVisible();
-  checked({ already_in_library: true });
+  expect(screen.getByText(/Could not check progress/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Pick another file or folder" })).toBeEnabled();
+  respond(reviewPath, { game: importedGame, rounds: null });
   await user.click(retry);
   expect(await screen.findByText("Added to your Library")).toBeVisible();
-  expect(requestsFor("/library/check").slice(1).map((request) => JSON.parse(String(request?.body)))).toEqual([
-    { path: selectedPath, game_id: game.id },
-    { path: selectedPath, game_id: game.id },
-  ]);
+  expect(requestsFor(reviewPath)).toHaveLength(2);
+  expect(requestsFor("/library/check")).toHaveLength(1);
   expect(requestsFor("/library/imports")).toHaveLength(1);
   expect(requestsFor(jobPath)).toHaveLength(1);
 });
