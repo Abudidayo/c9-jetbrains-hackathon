@@ -42,6 +42,11 @@ function request<Operation extends keyof operations>(
   options: RequestInit,
 ): Promise<SuccessBody<operations[Operation]["responses"]>>;
 async function request(path: string, options: RequestInit): Promise<unknown> {
+  const response = await requestResponse(path, options);
+  return response.status === 204 ? undefined : readJson(response, options.signal);
+}
+
+async function requestResponse(path: string, options: RequestInit) {
   const { signal } = options;
   let response: Response;
   try {
@@ -65,8 +70,10 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
     throw new ApiError(message, response.status);
   }
 
-  if (response.status === 204) return;
+  return response;
+}
 
+async function readJson(response: Response, signal?: AbortSignal | null) {
   try {
     return await response.json();
   } catch {
@@ -153,6 +160,24 @@ export async function saveGameWork<Kind extends WorkKind>(
     return;
   }
   return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(gameWorkPath(gameId, kind), jsonPut(document, signal));
+}
+
+export async function getDrawings(gameId: string, signal?: AbortSignal) {
+  if (usesTabWork()) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
+  const response = await requestResponse(gameWorkPath(gameId, "drawings"), { signal, cache: "no-store" });
+  const etag = response.headers.get("ETag");
+  if (!etag) throw new ApiError("The saved drawings for this game could not be read.", response.status);
+  const document: WorkDocument<"drawings"> = await readJson(response, signal);
+  return { document, etag };
+}
+
+export function saveDrawings(gameId: string, document: WorkDocument<"drawings">, etag: string | null) {
+  if (usesTabWork()) return saveGameWork(gameId, "drawings", document);
+  const options = jsonPut(document);
+  const headers = new Headers(options.headers);
+  if (etag === null) headers.set("If-None-Match", "*");
+  else headers.set("If-Match", etag);
+  return request<"saveDrawings">(gameWorkPath(gameId, "drawings"), { ...options, headers });
 }
 
 type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =

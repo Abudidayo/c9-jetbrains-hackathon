@@ -4,7 +4,7 @@ import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { DrawGlyph } from "./DrawIcon";
-import { distance, drawingFontSize, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
+import { distance, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
 import { colours, isLabel, isMarker, mergeDrawings, sizes } from "./drawings";
 import type { Drawing, Tool } from "./drawings";
@@ -21,8 +21,7 @@ function DrawingMark({ drawing, project, unit, plateRef }: {
   const colour = colours[drawing.colour];
   const stroke = { stroke: colour, strokeWidth: sizes[drawing.size], fill: "none" };
   if (isLabel(drawing)) {
-    const { x, y, width, height, right } = labelBox(drawing, from, unit);
-    const fontSize = drawingFontSize(drawing);
+    const { x, y, width, height, right, fontSize } = labelBox(drawing, from, unit);
     const centre = markerCentre(from, unit);
     return (
       <g data-drawing={drawing.kind} color={colour}>
@@ -203,8 +202,10 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
       const [from, to] = points;
       const marker = isMarker(drawing.kind);
       const anchor = marker ? markerCentre(from, unit) : from;
-      const placed = isLabel(drawing) || drawing.kind === "Circle" ? [anchor] : points;
-      const edge = marker ? markerRadius * unit : drawing.kind === "Circle" ? distance(from, to) : 0;
+      const placed = isLabel(drawing) || drawing.kind === "Circle" ? [anchor] : outline(drawing, points);
+      // A line's width and round ends reach half its width past its points, so that stays on the map too.
+      const edge = marker ? markerRadius * unit : drawing.kind === "Text" ? 0
+        : (drawing.kind === "Circle" ? distance(from, to) : 0) + sizes[drawing.size] / 2;
       const xs = placed.map(point => point.x);
       const ys = placed.map(point => point.y);
       const along = (change: number, low: number, high: number) => Math.max(Math.min(0, -low), Math.min(Math.max(0, MAP_SIZE - high), change));
@@ -227,7 +228,13 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
         active.drawing = { ...drawing, points: [...drawing.points, unproject(next)] };
         active.last = next;
       }
-    } else if ((!isLabel(drawing) || drawing.kind === "Vision") && distance(active.start, next) > 0) {
+    } else if (drawing.kind === "Vision") {
+      const [from] = drawing.points;
+      const centre = project(from);
+      const dx = next.x - active.start.x;
+      const dy = next.y - active.start.y;
+      active.drawing = { ...drawing, points: dx || dy ? [from, unproject({ x: centre.x + dx, y: centre.y + dy })] : [from] };
+    } else if (!isLabel(drawing) && distance(active.start, next) > 0) {
       active.drawing = { ...drawing, points: [drawing.points[0], unproject(next)] };
     } else if (!isLabel(drawing)) {
       active.drawing = { ...drawing, points: [drawing.points[0], drawing.points[0]] };

@@ -1,6 +1,7 @@
 """Coach work scenarios with invented games and invented edits only."""
 
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from threading import Barrier
 
 import pytest
@@ -83,6 +84,33 @@ def test_work_survives_restart_and_overwrite(tmp_path, monkeypatch):
     assert first.get(f"{WORK}/evaluation").json() == final
     assert first.get(STATUS).json() == {GAME_ID: "Done"}
     assert first.get(f"{WORK}/drawings").json() == expected[f"{WORK}/drawings"]
+
+
+def test_drawings_conditionally_replace_the_version_read(tmp_path):
+    api = client(tmp_path)
+    path = f"{WORK}/drawings"
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "drawings.json"
+    first = document(["Invented line"])
+    second = document(["Invented line", "Invented circle"])
+    assert api.put(path, json=first, headers={"If-None-Match": "*"}).status_code == 204
+
+    response = api.get(path)
+    assert response.json() == first
+    tag = response.headers["ETag"]
+    assert tag == f'"{sha256(on_disk.read_bytes()).hexdigest()}"'
+    assert api.put(path, json=second, headers={"If-Match": tag}).status_code == 204
+    current = on_disk.read_bytes()
+    assert api.get(path).headers["ETag"] != tag
+
+    for headers in ({"If-Match": tag}, {"If-None-Match": "*"}):
+        stale = api.put(path, json=first, headers=headers)
+        assert stale.status_code == 412
+        assert stale.json() == {"detail": "The saved drawings changed before this save."}
+        assert on_disk.read_bytes() == current
+    assert api.get(path).json() == second
+
+    assert api.put(path, json=first).status_code == 204
+    assert api.get(path).json() == first
 
 
 def test_remove_only_this_games_work_and_allow_retry(tmp_path):

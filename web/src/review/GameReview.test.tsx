@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 import { getMapByName } from "../map";
-import { mapProjection } from "../map/projection";
+import { MAP_SIZE, mapProjection } from "../map/projection";
 import { GameReview } from "./GameReview";
 
 // Invented, partial practice game with one recorded round on each side of half-time.
@@ -314,12 +314,20 @@ function noDrawings() {
 
 function drawingStore() {
   let saved: WorkDocument | undefined;
+  let version = 0;
   return vi.fn((options?: RequestInit) => {
+    const etag = `"${version}"`;
     if (options?.method === "PUT") {
+      const headers = new Headers(options.headers);
+      const match = headers.get("If-Match");
+      if ((match !== null && (!saved || match !== etag)) || (headers.get("If-None-Match") === "*" && saved)) {
+        return Response.json({ detail: "The saved drawings changed before this save." }, { status: 412 });
+      }
       saved = JSON.parse(String(options.body)) as WorkDocument;
+      version++;
       return new Response(null, { status: 204 });
     }
-    return saved ? Response.json(saved) : noDrawings();
+    return saved ? Response.json(saved, { headers: { ETag: etag } }) : noDrawings();
   });
 }
 
@@ -555,7 +563,42 @@ it("limits the circle's visible outline when it is dragged by its top", async ()
   await choose("Move");
   drag(circle, [220, 130], [390, 130]);
   const moved = layer.querySelector('[data-drawing="Circle"]')!;
-  expect(Number(moved.getAttribute("cx")) + Number(moved.getAttribute("r"))).toBeCloseTo(1024);
+  const halfStroke = Number(moved.getAttribute("stroke-width")) / 2;
+  expect(halfStroke).toBeGreaterThan(0);
+  expect(Number(moved.getAttribute("cx")) + Number(moved.getAttribute("r")) + halfStroke).toBeCloseTo(1024);
+});
+
+it("keeps the whole arrowhead on the map when moving an arrow to the edge", async () => {
+  const { choose, layer, surface } = await openEditor();
+  const outline = () => layer.querySelector('[data-drawing="Arrow"]')!.getAttribute("points")!;
+  await choose("Arrow");
+  drag(surface, [220, 150], [220, 250]);
+  const before = outline();
+
+  await choose("Move");
+  drag(surface, [220, 200], [420, 200]);
+  expect(outline()).not.toBe(before);
+  const points = outline().split(" ").map(point => point.split(",").map(Number));
+  // The line's round ends reach half its width past each point.
+  const halfStroke = Number(layer.querySelector('[data-drawing="Arrow"]')!.getAttribute("stroke-width")) / 2;
+  expect(halfStroke).toBeGreaterThan(0);
+  expect(Math.max(...points.map(([x]) => x)) + halfStroke).toBeCloseTo(MAP_SIZE);
+  for (const coordinate of points.flat()) {
+    expect(coordinate - halfStroke).toBeGreaterThanOrEqual(-1e-9);
+    expect(coordinate + halfStroke).toBeLessThanOrEqual(MAP_SIZE + 1e-9);
+  }
+});
+
+it("aims Vision right when a rightward drag starts next to the left edge", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [22, 210], [30, 210]);
+  const icon = layer.querySelector('[data-drawing="Vision"] [data-marker-icon]')!;
+  expect(Number(icon.getAttribute("transform")?.match(/^translate\(([^ ]+)/)?.[1])).toBeCloseTo(12 * MAP_SIZE / 400);
+  const rotation = Number(icon.firstElementChild?.nextElementSibling?.getAttribute("transform")?.match(/^rotate\(([^)]+)\)$/)?.[1]);
+  expect(rotation).toBeCloseTo(90);
 });
 
 it("moves a Vision marker that is aimed at the edge of the map", async () => {
@@ -594,6 +637,54 @@ it("keeps another tab's drawing on save and can still undo this tab's drawing", 
   await waitFor(() => expect(savedKinds()).toEqual(["Line"]));
 });
 
+it("reads and merges again when another browser saves between the read and write", async () => {
+  const store = drawingStore();
+  let writeElsewhere = false;
+  const work = vi.fn<DrawingRequest>(options => {
+    const response = store(options);
+    if (options?.method !== "PUT" && writeElsewhere) {
+      writeElsewhere = false;
+      store({ method: "PUT", body: JSON.stringify({ schema_version: 2, updated_at: "2030-01-01T12:00:00Z", content: [
+        { id: "other-line", kind: "Line", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] },
+      ] }) });
+    }
+    return response;
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  await choose("Circle");
+  writeElsewhere = true;
+  await act(async () => { drag(surface, [100, 100], [150, 150]); });
+
+  expect(await store().json()).toMatchObject({ content: [{ kind: "Circle" }, { id: "other-line", kind: "Line" }] });
+  expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument();
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET", "PUT", "GET", "PUT"]);
+  expect(new Headers(work.mock.calls[2][0]?.headers).get("If-None-Match")).toBe("*");
+  expect(new Headers(work.mock.calls[4][0]?.headers).get("If-Match")).toBe('"1"');
+});
+
+it("keeps the drawing on screen and offers a retry when the saved version keeps changing", async () => {
+  const store = drawingStore();
+  let changing = true;
+  const work = vi.fn<DrawingRequest>(options => (
+    changing && options?.method === "PUT"
+      ? Response.json({ detail: "The saved drawings changed before this save." }, { status: 412 })
+      : store(options)
+  ));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Circle");
+  drag(surface, [100, 100], [150, 150]);
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The saved drawings for this game kept changing in another browser, so they were not replaced.");
+  expect(layer.querySelector('[data-drawing="Circle"]')).toBeInTheDocument();
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET"))
+    .toEqual(["GET", "GET", "PUT", "GET", "PUT", "GET", "PUT"]);
+
+  changing = false;
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("rebases Undo and Redo when focus reloads another tab's drawing", async () => {
   const store = drawingStore();
   const work = vi.fn<DrawingRequest>(options => store(options));
@@ -618,6 +709,29 @@ it("rebases Undo and Redo when focus reloads another tab's drawing", async () =>
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(savedKinds()).toEqual(["Pen"]));
   expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+it("does not bring back a moved Star erased in another tab when undoing or redoing", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await choose("Move");
+  drag(surface, [120, 210], [160, 210]);
+  drag(surface, [160, 210], [200, 210]);
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  store({ method: "PUT", body: JSON.stringify({ ...lastSave(work), content: [] }) });
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument());
+
+  for (const action of ["Undo", "Redo", "Redo"]) {
+    await user.click(screen.getByRole("button", { name: action }));
+    expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+    await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  }
 });
 
 it("erases a line beside a narrow label, using the label as the browser drew it", async () => {
@@ -764,6 +878,34 @@ it("holds the same world coordinates after resizing, seeking and changing round 
   expect(reopened.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
 });
 
+it("fits an 80-letter Thick note on the map after it shrinks to 200 pixels", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface, user } = await openEditor();
+  resize(400, 400);
+  await choose("Text");
+  await choose("Thick");
+  drag(surface, [220, 210]);
+  const note = "W".repeat(80);
+  fireEvent.change(screen.getByRole("textbox", { name: "Map text" }), { target: { value: note } });
+  await user.keyboard("{Enter}");
+  resize(200, 200);
+
+  const box = layer.querySelector('[data-drawing="Text"] [data-drawing-label]')!;
+  expect(box).toHaveTextContent(note);
+  const [x, y, width, height] = ["x", "y", "width", "height"].map(name => Number(box.getAttribute(name)));
+  const unit = MAP_SIZE / 200;
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(y).toBeGreaterThanOrEqual(0);
+  expect(x + width * unit).toBeLessThanOrEqual(MAP_SIZE);
+  expect(y + height * unit).toBeLessThanOrEqual(MAP_SIZE);
+
+  const fontSize = parseFloat((box.firstElementChild as HTMLElement).style.fontSize);
+  const lettersPerLine = Math.floor((width - 8) / (fontSize * 1.1));
+  const lines = Math.ceil(note.length / lettersPerLine);
+  expect(lines * fontSize * 1.15 + 4).toBeLessThanOrEqual(height);
+  expect(fontSize).toBeLessThan(18);
+});
+
 it("coalesces edits during a save and restores the finished document when the review reopens", async () => {
   const store = drawingStore();
   let complete: (() => void) | undefined;
@@ -855,7 +997,7 @@ it("blocks writes after a failed load and restores saved work after a retry", as
     content: [{ kind: "Pen", colour: "White", size: "Medium", points: [{ x: 100, y: 200 }] }] };
   const work = vi.fn<(options?: RequestInit) => Response>()
     .mockImplementationOnce(() => Response.json({ detail: "Storage unavailable." }, { status: 503 }))
-    .mockImplementation(() => Response.json(stored));
+    .mockImplementation(() => Response.json(stored, { headers: { ETag: '"1"' } }));
   const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load drawings. Storage unavailable.");
   const surface = screen.getByRole("group", { name: "Drawing area" });
@@ -1013,7 +1155,7 @@ it("keeps hosted drawings in the open tab through the existing tab store", async
 });
 
 it("keeps an unrecognized drawing document protected from edits", async () => {
-  const work = vi.fn(() => Response.json({ schema_version: 3, content: [] }));
+  const work = vi.fn(() => Response.json({ schema_version: 3, content: [] }, { headers: { ETag: '"1"' } }));
   openReview(Response.json(detail), undefined, emptyTimeline, work);
   expect(await screen.findByRole("alert")).toHaveTextContent("The saved drawings for this game could not be read.");
   expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();

@@ -94,12 +94,13 @@
   width: 100%;
   height: 100%;
   font: 600 13px/1.15 var(--font-sans);
+  letter-spacing: normal;
 }
 .draw-map-label[data-align="right"] { align-items: flex-end; }
 .draw-map-label span {
   display: block;
   max-width: 100%;
-  padding: 2px 4px;
+  padding: min(2px, 10%) min(4px, 10%);
   border-radius: 3px;
   background: var(--color-canvas);
   overflow-wrap: anywhere;

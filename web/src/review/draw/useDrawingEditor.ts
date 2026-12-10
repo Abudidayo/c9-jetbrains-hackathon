@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
-import { ApiError, getGameWork, saveGameWork } from "../../api/client";
+import { ApiError, getDrawings, saveDrawings } from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
 import { drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings } from "./drawings";
@@ -17,12 +17,14 @@ const failedSaves = new Map<string, string>();
 const failureListeners = new Set<() => void>();
 const rebaseListeners = new Map<string, Set<Rebase>>();
 const historyLimit = 50;
+const saveAttempts = 3;
 
 async function readSaved(gameId: string, signal?: AbortSignal) {
   try {
-    return readDrawings(await getGameWork(gameId, "drawings", signal));
+    const { document, etag } = await getDrawings(gameId, signal);
+    return { drawings: readDrawings(document), etag };
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return [];
+    if (error instanceof ApiError && error.status === 404) return { drawings: [], etag: null };
     throw error;
   }
 }
@@ -36,7 +38,7 @@ async function loadDrawings(gameId: string, signal: AbortSignal) {
   signal.throwIfAborted();
   const state = drawingStates.get(gameId);
   if (state && failedSaves.has(gameId)) return state.latest;
-  const saved = await readSaved(gameId, signal);
+  const { drawings: saved } = await readSaved(gameId, signal);
   signal.throwIfAborted();
   drawingStates.set(gameId, { synced: saved, latest: saved, revision: 0 });
   return saved;
@@ -47,20 +49,29 @@ function rebase(gameId: string, state: DrawingState, base: Drawing[], theirs: Dr
   rebaseListeners.get(gameId)?.forEach(listener => listener(base, theirs));
 }
 
-// The caller holds the tab lock through both requests so it can safely replace the whole document.
+// The caller holds the tab lock through the read and write. The service checks for saves from other browsers.
 async function saveOver(gameId: string, state: DrawingState) {
   const { synced: base, latest: mine } = state;
-  const theirs = await readSaved(gameId).catch((cause: unknown) => {
-    // Without the saved copy this save could replace drawings it never saw, so nothing is written.
-    // A service that can't be reached, or a sign-in that ended, keeps its own message.
-    if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
-    throw new Error("The saved drawings for this game could not be read, so they were not replaced. Your latest changes are not saved yet.", { cause });
-  });
-  const content = mergeDrawings(base, mine, theirs);
-  await saveGameWork(gameId, "drawings", { schema_version: drawingVersion, updated_at: new Date().toISOString(), content });
-  state.synced = content;
-  // Only the other tab's changes belong in every Undo and Redo step.
-  if (content !== mine) rebase(gameId, state, base, theirs);
+  for (let attempt = 0; attempt < saveAttempts; attempt++) {
+    const { drawings: theirs, etag } = await readSaved(gameId).catch((cause: unknown) => {
+      // Without the saved copy this save could replace drawings it never saw, so nothing is written.
+      // A service that can't be reached, or a sign-in that ended, keeps its own message.
+      if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
+      throw new Error("The saved drawings for this game could not be read, so they were not replaced. Your latest changes are not saved yet.", { cause });
+    });
+    const content = mergeDrawings(base, mine, theirs);
+    const document = { schema_version: drawingVersion, updated_at: new Date().toISOString(), content };
+    try {
+      await saveDrawings(gameId, document, etag);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 412) continue;
+      throw error;
+    }
+    state.synced = content;
+    if (content !== mine) rebase(gameId, state, base, theirs);
+    return;
+  }
+  throw new Error("The saved drawings for this game kept changing in another browser, so they were not replaced. Your latest changes are not saved yet.");
 }
 
 // Each save replaces the whole document, so saves run one after another. A drawing still
@@ -150,7 +161,7 @@ export function useDrawingEditor(gameId: string, available: boolean) {
       const controller = new AbortController();
       reload = controller;
       const revision = state.revision;
-      readSaved(gameId, controller.signal).then((saved) => {
+      readSaved(gameId, controller.signal).then(({ drawings: saved }) => {
         if (controller.signal.aborted || state.revision !== revision || sameDrawings(state.synced, saved)) return;
         const base = state.synced;
         state.synced = saved;
@@ -158,9 +169,14 @@ export function useDrawingEditor(gameId: string, available: boolean) {
       }, () => {}); // A failed reload keeps the drawings on screen; a later save reports any problem.
     };
     const applyRebase: Rebase = (base, theirs) => {
+      const savedIds = new Set(theirs.map(drawing => drawing.id));
+      const removed = new Set(base.filter(drawing => !savedIds.has(drawing.id)).map(drawing => drawing.id));
       const merge = (snapshot: Drawing[]) => mergeDrawings(base, snapshot, theirs);
+      const mergeHistory = (snapshot: Drawing[]) => merge(snapshot).filter(drawing => !removed.has(drawing.id));
       setHistory(shown => ({
-        past: shown?.past.map(merge) ?? [], present: merge(shown?.present ?? data), future: shown?.future.map(merge) ?? [],
+        past: shown?.past.map(mergeHistory) ?? [],
+        present: merge(shown?.present ?? data),
+        future: shown?.future.map(mergeHistory) ?? [],
       }));
     };
     const listeners = rebaseListeners.get(gameId) ?? new Set<Rebase>();

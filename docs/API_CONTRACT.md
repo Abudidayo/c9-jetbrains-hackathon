@@ -98,7 +98,13 @@ use another local folder. Use the same folder after a restart. Match routes and 
 Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and
 returns 204 once the service has written a temporary file and renamed it into place. Other features can save
 independently. Send successive edits to the same document in order and wait for each response before sending the
-next one. The last replacement wins. The service does not use the timestamp to resolve competing edits.
+next one. Unconditional saves use the last replacement. The service does not use timestamps to resolve competing edits.
+
+A successful drawings `GET` includes an `ETag` based on the saved file bytes. For a drawings `PUT`, send that tag
+as `If-Match` to replace the version you read, or send `If-None-Match: *` to create the first saved version.
+The service checks the condition before replacing the file. If the condition fails, it returns 412 with a
+`detail` message and leaves the file untouched. Read the current drawings before merging and retrying.
+Drawings saves without either header are still accepted.
 
 A document carries a positive integer `schema_version` chosen by the feature, an `updated_at` timestamp with a
 UTC offset supplied by the client, and an opaque JSON `content` value. An evaluation also requires `status`
