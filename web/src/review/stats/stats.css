@@ -29,14 +29,27 @@
 .stats-panel [data-team="coach"] { color: var(--color-team-coach); }
 .stats-panel [data-team="opponent"] { color: var(--color-team-opponent); }
 
+/* The grid scrolls sideways in this box when the pane is too narrow. The fight list sits outside it. */
+.duels-scroll { max-width: 1100px; overflow-x: auto; }
 .duels-grid {
+  /* The row-name column, one column of at least 104px per opponent (names and "No fights" fit), and the 4px gaps. */
+  --duels-name-width: 112px;
+  --duels-col-min: 104px;
   width: 100%;
-  max-width: 1100px;
+  min-width: calc(var(--duels-name-width) + var(--duels-cols, 1) * var(--duels-col-min) + (var(--duels-cols, 1) + 2) * 4px);
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 4px;
 }
-.duels-grid thead td, .duels-grid tbody th { width: 150px; }
+.duels-grid thead td, .duels-grid tbody th { width: var(--duels-name-width); }
+/* The row names stay in view while the opponents scroll past; the shadow hides the gap to the next column. */
+.duels-grid thead td, .duels-grid tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-canvas);
+  box-shadow: 4px 0 0 var(--color-canvas);
+}
 .duels-grid th { padding: 0 4px; font-weight: 400; }
 .duels-grid thead th { text-align: center; vertical-align: bottom; }
 .duels-grid tbody th { text-align: left; }
@@ -46,6 +59,11 @@
 .duels-grid td { padding: 0; }
 
 .duels-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   width: 100%;
   height: 40px;
   border: 1px solid var(--color-border);
@@ -60,9 +78,12 @@
 .duels-cell[data-lead="opponent"] { color: var(--color-team-opponent); background: color-mix(in srgb, var(--color-team-opponent) 10%, var(--color-header)); }
 .duels-cell[data-lead="even"] { color: var(--color-ink); }
 .duels-cell[data-lead="missing"] { font-size: 13px; font-weight: 400; font-family: var(--font-sans); }
+.duels-cell > * { line-height: 1; }
+/* What this pair was counted over, only when it is not the whole game's scope. */
+.duels-of { color: var(--color-muted); font: 400 12px/1 var(--font-sans); }
 .duels-cell[aria-expanded="true"] { border-color: var(--color-ink); }
 
-.duels-open { max-width: 1100px; margin-top: 20px; }
+.duels-open { max-width: 1100px; margin-top: 20px; container-type: inline-size; }
 .duels-open h3 { margin: 0; font: 600 20px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
 .duels-scope { margin: 2px 0 8px; }
 
@@ -96,7 +117,9 @@
 .duels-watch:hover { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
 .duels-notes { margin: 16px 0 0; padding-left: 18px; }
 
-@media (max-width: 52rem) {
-  .duels { overflow-x: auto; }
-  .duels-grid { min-width: 620px; }
+/* In a narrow pane the kill gets its own line under the round and the Watch button instead of a sliver between them. */
+@container (max-width: 26rem) {
+  .duels-fights li { grid-template-columns: auto 1fr auto; row-gap: 2px; padding: 6px; }
+  .duels-watch { grid-area: 1 / 3; }
+  .duels-kill { grid-area: 2 / 1 / 3 / -1; }
 }

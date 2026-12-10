@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { components } from "../../api/schema";
 import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
 import type { StatsViewProps } from "./useStatsState";
@@ -25,6 +26,15 @@ function cellText(cell: Cell) {
   return cell.reason === "never_met" ? "No fights" : "No data";
 }
 
+/**
+ * What this pair was counted over, when that is not what the whole game was counted over. The game's own scope is in the
+ * caption, so a cell only repeats it when its pair played fewer of the counted rounds together.
+ */
+function ownScope(cell: Cell, gameRounds: number) {
+  if (cell.roundsCounted === gameRounds) return null;
+  return cell.roundsCounted ? `of ${plural(cell.roundsCounted, "round")}` : "no shared round";
+}
+
 function missingExplanation(cell: Extract<Cell, { kind: "missing" }>, row: Contender, col: Contender) {
   return cell.reason === "never_met"
     ? `${playerName(row)} and ${playerName(col)} played ${plural(cell.roundsCounted, "round")} together but never fought.`
@@ -44,8 +54,8 @@ function cellLead(cell: Cell) {
 }
 
 // The name starts with the text on the button, so voice control can say what it sees.
-function cellLabel(cell: Cell, row: Contender, col: Contender) {
-  const who = `${cellText(cell)}, ${playerName(row)} against ${playerName(col)}`;
+function cellLabel(cell: Cell, row: Contender, col: Contender, scope: string | null) {
+  const who = `${[cellText(cell), scope].filter(Boolean).join(", ")}, ${playerName(row)} against ${playerName(col)}`;
   return cell.kind === "fights"
     ? `${who}: ${cell.rowWins} won, ${cell.colWins} lost, ${countedOver(cell)}`
     : `${who}: ${missingExplanation(cell, row, col)}`;
@@ -98,47 +108,52 @@ function DuelsGridView({ grid, state, caption, watch }: {
 
   return (
     <>
-      <table className="duels-grid">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr>
-            <td />
-            {grid.cols.map((player) => (
-              <th key={player.id} scope="col" data-team="opponent" title={player.name ? undefined : player.missingName}>
-                <b>{playerName(player)}</b>
-                <small>{player.agent ?? "Agent unknown"}</small>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {grid.rows.map((rowPlayer) => (
-            <tr key={rowPlayer.id}>
-              <th scope="row" data-team="coach" title={rowPlayer.name ? undefined : rowPlayer.missingName}>
-                <b>{playerName(rowPlayer)}</b>
-                <small>{rowPlayer.agent ?? "Agent unknown"}</small>
-              </th>
-              {grid.cols.map((colPlayer) => {
-                const cell = grid.cell(rowPlayer, colPlayer);
-                const on = selected?.row === rowPlayer.id && selected.col === colPlayer.id;
-                return (
-                  <td key={colPlayer.id}>
-                    <button type="button" className="duels-cell" data-lead={cellLead(cell)}
-                      aria-expanded={on} aria-controls={on ? "duels-open" : undefined}
-                      aria-label={cellLabel(cell, rowPlayer, colPlayer)}
-                      title={cell.kind === "fights"
-                        ? `${plural(cell.fights.length, "fight")}, ${countedOver(cell)}`
-                        : missingExplanation(cell, rowPlayer, colPlayer)}
-                      onClick={() => setSelected(on ? undefined : { row: rowPlayer.id, col: colPlayer.id })}>
-                      {cellText(cell)}
-                    </button>
-                  </td>
-                );
-              })}
+      {/* The grid scrolls sideways in its own box when the pane is narrow; the fight list below never does. */}
+      <div className="duels-scroll" role="region" aria-label="Fights grid, scrolls sideways" tabIndex={0}>
+        <table className="duels-grid" style={{ "--duels-cols": grid.cols.length } as CSSProperties}>
+          <caption className="sr-only">{caption}</caption>
+          <thead>
+            <tr>
+              <td />
+              {grid.cols.map((player) => (
+                <th key={player.id} scope="col" data-team="opponent" title={player.name ? undefined : player.missingName}>
+                  <b>{playerName(player)}</b>
+                  <small>{player.agent ?? "Agent unknown"}</small>
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {grid.rows.map((rowPlayer) => (
+              <tr key={rowPlayer.id}>
+                <th scope="row" data-team="coach" title={rowPlayer.name ? undefined : rowPlayer.missingName}>
+                  <b>{playerName(rowPlayer)}</b>
+                  <small>{rowPlayer.agent ?? "Agent unknown"}</small>
+                </th>
+                {grid.cols.map((colPlayer) => {
+                  const cell = grid.cell(rowPlayer, colPlayer);
+                  const on = selected?.row === rowPlayer.id && selected.col === colPlayer.id;
+                  const scope = ownScope(cell, grid.roundsCounted);
+                  return (
+                    <td key={colPlayer.id}>
+                      <button type="button" className="duels-cell" data-lead={cellLead(cell)}
+                        aria-expanded={on} aria-controls={on ? "duels-open" : undefined}
+                        aria-label={cellLabel(cell, rowPlayer, colPlayer, scope)}
+                        title={cell.kind === "fights"
+                          ? `${plural(cell.fights.length, "fight")}, ${countedOver(cell)}`
+                          : missingExplanation(cell, rowPlayer, colPlayer)}
+                        onClick={() => setSelected(on ? undefined : { row: rowPlayer.id, col: colPlayer.id })}>
+                        <span className="duels-score">{cellText(cell)}</span>
+                        {scope && <>{" "}<small className="duels-of">{scope}</small></>}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="sr-only" role="status">
         {row && col && open
           ? `${playerName(row)} vs ${playerName(col)}: ${open.kind === "fights"

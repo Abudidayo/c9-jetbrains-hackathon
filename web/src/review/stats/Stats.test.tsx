@@ -130,8 +130,8 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   const rows = within(grid).getAllByRole("row");
   expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["CyOmen", "Unknown playerRaze"]);
   expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("AnaJett");
-  expect(cellTexts(rows[1])).toEqual(["2 - 1", "No fights"]);
-  expect(cellTexts(rows[2])).toEqual(["No data", "0 - 1"]);
+  expect(cellTexts(rows[1])).toEqual(["2 - 1", "No fights of 1 round"]);
+  expect(cellTexts(rows[2])).toEqual(["No data no shared round", "0 - 1 of 1 round"]);
   expect(screen.getByText(/North down the side, South across the top/)).toBeVisible();
   expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
@@ -143,8 +143,8 @@ it("names each cell starting with the text shown on it", async () => {
   await openStatsTab();
   await screen.findByRole("table");
   expect(screen.getByRole("button", { name: /^2 - 1, Ana against Cy: 2 won, 1 lost/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^No fights, Ana against Unknown player/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^No data, Ben against Cy/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^No fights, of 1 round, Ana against Unknown player/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^No data, no shared round, Ben against Cy/ })).toBeVisible();
 });
 
 it("puts the saved team down the side, and flips the rows and the wins", async () => {
@@ -153,8 +153,8 @@ it("puts the saved team down the side, and flips the rows and the wins", async (
   const rows = within(grid).getAllByRole("row");
   expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["AnaJett", "BenSage"]);
   expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("CyOmen");
-  expect(cellTexts(rows[1])).toEqual(["1 - 2", "No data"]);
-  expect(cellTexts(rows[2])).toEqual(["No fights", "1 - 0"]);
+  expect(cellTexts(rows[1])).toEqual(["1 - 2", "No data no shared round"]);
+  expect(cellTexts(rows[2])).toEqual(["No fights of 1 round", "1 - 0 of 1 round"]);
   expect(screen.getByText(/South down the side, North across the top/)).toBeVisible();
 });
 
@@ -177,7 +177,17 @@ it("shows a player missing from the win counts as no data, not as zero", async (
     },
   });
   const grid = await screen.findByRole("table");
-  expect(cellTexts(within(grid).getAllByRole("row")[1])).toEqual(["No data", "No fights"]);
+  expect(cellTexts(within(grid).getAllByRole("row")[1])).toEqual(["No data", "No fights of 1 round"]);
+});
+
+it("shows a pair's own counted-over under its count only when it differs from the game's", async () => {
+  await openStatsTab();
+  const grid = await screen.findByRole("table");
+  const scopeLines = within(grid).getAllByRole("button").map((cell) => cell.querySelector(".duels-of")?.textContent ?? null);
+  // Ana and Cy were counted over both rounds, like the game: nothing repeated. The other pairs say how many.
+  expect(scopeLines).toEqual([null, "of 1 round", "no shared round", "of 1 round"]);
+  expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
+  expect(screen.getByRole("button", { name: /^0 - 1, of 1 round, Ben against Unknown player: 0 won, 1 lost, counted over the 1 round they both played/ })).toBeVisible();
 });
 
 it("lists the fights of a clicked cell, announces them and closes them on a second click", async () => {
@@ -282,6 +292,49 @@ it("says so when a player is listed on both teams, and leaves them out of the gr
   expect(within(grid).queryByRole("rowheader", { name: /Ana/ })).not.toBeInTheDocument();
   expect(within(grid).getByRole("rowheader")).toHaveTextContent("BenSage");
   expect(screen.getByText("Ana is listed on both teams, so their fights are not shown.")).toBeVisible();
+});
+
+// Invented five-a-side game: every coach player met every opponent in both rounds.
+const fiveASide: components["schemas"]["DuelStats"] = (() => {
+  const names = ["One", "Two", "Three", "Four", "Five"];
+  const side = (team: string, prefix: string) => names.map((name, index) => player(`${prefix}${index}`, team, `${prefix.toUpperCase()}${name}`, "Jett"));
+  const ours = side("a", "n");
+  const theirs = side("b", "s");
+  return {
+    ...duels,
+    rosters: [
+      { game_id: gameId, team_id: "a", players: ours },
+      { game_id: gameId, team_id: "b", players: theirs },
+    ],
+    pairs: ours.flatMap((mine) => theirs.map((other) => ({
+      player_ids: [mine.player_id, other.player_id] as [string, string],
+      fight_count: 1,
+      wins_by_player: { [mine.player_id]: 1, [other.player_id]: 0 },
+      counted_over: scope(12, 13),
+      missing: {},
+      fights: [{ game_id: gameId, round_number: 12, at: at(12, 5), killer_id: mine.player_id, victim_id: other.player_id }],
+    }))),
+    excluded_kills: [],
+  };
+})();
+
+it("scrolls the grid sideways inside its own box, so five opponents keep a readable width", async () => {
+  const { user } = await openStatsTab({ stats: fiveASide });
+  const grid = await screen.findByRole("table");
+  const box = screen.getByRole("region", { name: /Fights grid/ });
+  expect(box).toHaveClass("duels-scroll");
+  expect(box).toHaveAttribute("tabindex", "0");
+  expect(box).toContainElement(grid);
+  // The width of each column is worked out in the stylesheet from this count.
+  expect(grid.style.getPropertyValue("--duels-cols")).toBe("5");
+  expect(within(grid).getAllByRole("columnheader")).toHaveLength(5);
+  expect(within(grid).getAllByRole("rowheader")).toHaveLength(5);
+
+  // The list of fights is not inside the scrolling box, so it keeps the full width of the pane.
+  await user.click(within(grid).getAllByRole("button")[0]);
+  const open = screen.getByRole("region", { name: /NOne vs SOne/ });
+  expect(box).not.toContainElement(open);
+  expect(open.closest(".duels-scroll")).toBeNull();
 });
 
 it("asks for both teams when the game has only one", async () => {
