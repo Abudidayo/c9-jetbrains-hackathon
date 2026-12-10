@@ -10,6 +10,8 @@ import { colours, isLabel, isMarker, mergeDrawings, sizes } from "./drawings";
 import type { Drawing, Tool } from "./drawings";
 import type { DrawingEditor } from "./useDrawingEditor";
 
+const onMap = ({ x, y }: GamePoint) => x >= 0 && y >= 0 && x <= MAP_SIZE && y <= MAP_SIZE;
+
 function DrawingMark({ drawing, project, unit, plateRef }: {
   drawing: Drawing;
   project: MapProjection["project"];
@@ -91,13 +93,21 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     return () => observer.disconnect();
   }, [surface]);
 
-  function readPoint(event: PointerEvent<SVGGElement>, clamp = false) {
+  function pointerPoint(event: PointerEvent<SVGGElement>) {
     const rect = surface.current?.getBoundingClientRect();
     if (!rect?.width || !rect.height) return null;
-    const x = (event.clientX - rect.left) * MAP_SIZE / rect.width;
-    const y = (event.clientY - rect.top) * MAP_SIZE / rect.height;
-    if (!clamp && (x < 0 || y < 0 || x > MAP_SIZE || y > MAP_SIZE)) return null;
-    return { x: Math.max(0, Math.min(MAP_SIZE, x)), y: Math.max(0, Math.min(MAP_SIZE, y)) };
+    return { x: (event.clientX - rect.left) * MAP_SIZE / rect.width, y: (event.clientY - rect.top) * MAP_SIZE / rect.height };
+  }
+
+  function readPoint(event: PointerEvent<SVGGElement>, clamp = false) {
+    const point = pointerPoint(event);
+    if (!point || (!clamp && !onMap(point))) return null;
+    return { x: Math.max(0, Math.min(MAP_SIZE, point.x)), y: Math.max(0, Math.min(MAP_SIZE, point.y)) };
+  }
+
+  // The eraser follows the pointer off the map too, so a swipe that leaves the map doesn't run along its edge.
+  function gesturePoint(active: Gesture, event: PointerEvent<SVGGElement>) {
+    return active.kind === "erase" ? pointerPoint(event) : readPoint(event, true);
   }
 
   // A label's plate as the browser drew it, in the same units as readPoint. Without a layout to
@@ -184,14 +194,12 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
 
   function update(active: Gesture, next: GamePoint) {
     if (active.kind === "erase") {
-      // Sample between events so a quick swipe still reaches drawings it passes over.
+      // Sample between events so a quick swipe still reaches drawings it passes over. Off the map it takes nothing.
       const steps = Math.min(512, Math.ceil(distance(active.last, next) / (5 * unit)));
       for (let step = 1; step <= steps; step++) {
         const fraction = step / steps;
-        erase(active, {
-          x: active.last.x + (next.x - active.last.x) * fraction,
-          y: active.last.y + (next.y - active.last.y) * fraction,
-        });
+        const point = { x: active.last.x + (next.x - active.last.x) * fraction, y: active.last.y + (next.y - active.last.y) * fraction };
+        if (onMap(point)) erase(active, point);
       }
       active.last = next;
       return remainingDrawings(active);
@@ -248,7 +256,7 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
   function pointerMove(event: PointerEvent<SVGGElement>) {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId || active.tool !== tool) return;
-    const next = readPoint(event, true);
+    const next = gesturePoint(active, event);
     if (next) setPreview({ before: active.before, tool, drawings: update(active, next) });
   }
 
@@ -261,7 +269,7 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
   function pointerUp(event: PointerEvent<SVGGElement>) {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    const next = readPoint(event, true);
+    const next = gesturePoint(active, event);
     cancel(event);
     if (!next || active.tool !== tool) return;
     const result = update(active, next);

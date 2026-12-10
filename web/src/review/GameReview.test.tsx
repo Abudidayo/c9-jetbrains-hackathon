@@ -497,6 +497,27 @@ it("erases only the line a swipe follows, not the line beside it", async () => {
   expect(left[0]).toHaveAttribute("points", besidePoints);
 });
 
+it("does not erase along the edge where an eraser swipe leaves the map", async () => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [20, 110], [20, 310]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const saves = () => work.mock.calls.filter(([options]) => options?.method === "PUT").length;
+  const before = saves();
+
+  // The swipe starts above the line on the map, leaves it to the left and runs down outside, past the line.
+  await choose("Eraser");
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer([40, 50]));
+  fireEvent.pointerMove(surface, pointer([5, 50]));
+  fireEvent.pointerMove(surface, pointer([5, 360]));
+  fireEvent.pointerUp(surface, pointer([5, 360]));
+
+  expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(saves()).toBe(before);
+});
+
 it("keeps empty eraser clicks and swipes out of the save and Undo history", async () => {
   const { choose, layer, surface, user, work } = await openEditor();
   await choose("Line");
