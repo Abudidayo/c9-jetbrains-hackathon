@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
@@ -156,11 +156,37 @@ it("marks a round whose entries have no value for either team as not recorded, l
   // The column can still be chosen, and its block says what is known: both values are not recorded.
   expect(empty).toHaveAttribute("aria-pressed", "true");
   expect(screen.getAllByText("Not recorded").length).toBeGreaterThan(1);
+  // Both values missing: the whole round is hatched, so no per-team marker is added on top.
+  expect(empty.querySelector(".economy-missing")).toBeNull();
   // One team's value is missing: no label, only the point of the team that has one.
   cleanup();
   open(economy([buy(1, "a", 20000, "full buy"), buy(1, "b", null, null)]), { roundNumbers: [1] });
   expect(round(1)).not.toHaveAttribute("data-gap");
   expect(round(1).querySelector(".economy-gap")).toBeNull();
+});
+
+it("marks the team whose value is missing at the foot of that round's column, in its own colour and shape", () => {
+  open(economy([
+    buy(1, "a", 20000, "full buy"), buy(1, "b", null, null),
+    // South has no entry at all in round 2, which is also a value that is not recorded.
+    buy(2, "a", 12000, "half buy"),
+    buy(3, "a", null, "pistol"), buy(3, "b", 4000, "pistol"),
+    buy(4, "a", 20000, "full buy"), buy(4, "b", 19000, "full buy"),
+  ]), { roundNumbers: [1, 2, 3, 4] });
+  const marks = (number: number) => [...round(number).querySelectorAll(".economy-missing")].map((mark) => mark.getAttribute("data-team"));
+  expect(marks(1)).toEqual(["opponent"]);
+  expect(marks(2)).toEqual(["opponent"]);
+  expect(marks(3)).toEqual(["coach"]);
+  // A team that has a value gets a point and no marker. A mark never takes a height, so it cannot be read as a value.
+  expect(marks(4)).toEqual([]);
+  expect(round(1).querySelectorAll(".economy-point")).toHaveLength(1);
+  expect(round(1).querySelector(".economy-missing")).not.toHaveAttribute("style");
+  // The column's name says the same in words.
+  expect(round(1)).toHaveAccessibleName("Round 1. North: 20,000, full buy. South: not recorded.");
+  expect(round(2)).toHaveAccessibleName("Round 2. North: 12,000, half buy. South: not recorded.");
+  expect(round(3)).toHaveAccessibleName("Round 3. North: pistol round, value not recorded. South: 4,000, pistol round.");
+  // The key explains the mark.
+  expect(screen.getByText(/Dashed outline: this team's value was not recorded/)).toBeInTheDocument();
 });
 
 it("keeps the Pistol tag on a pistol round with no value, beside the Not recorded label", () => {
@@ -325,6 +351,7 @@ describe("following the round bar", () => {
     vi.stubGlobal("scrollTo", pageScroll);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       if (this.classList.contains("economy-scroll")) return { left: 0, right: 100 } as DOMRect;
+      if (this.classList.contains("economy-chart")) return { left: 0, right: 100 } as DOMRect;
       const number = Number(this.dataset.round);
       const left = (number - 1) * 20 - (this.closest(".economy-scroll") as HTMLElement).scrollLeft;
       return { left, right: left + 20 } as DOMRect;
@@ -366,6 +393,84 @@ describe("following the round bar", () => {
     scroller().scrollLeft = 140;
     choose(2);
     expect(scroller().scrollLeft).toBe(140);
+  });
+});
+
+describe("the hover card", () => {
+  // jsdom does no layout. The chart is 300px wide and starts at 10px, with 20px columns. The card is 210px wide.
+  const many = Array.from({ length: 14 }, (_, index) => index + 1);
+  const rows = many.flatMap((number) => [buy(number, "a", 20000, "full buy"), buy(number, "b", 19000, "full buy")]);
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("economy-chart")) return { left: 10, right: 310, width: 300 } as DOMRect;
+      const left = 10 + (Number(this.dataset.round) - 1) * 20;
+      return { left, right: left + 20, width: 20 } as DOMRect;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("economy-chart") ? 300 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("economy-tip") ? 210 : 0;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const card = () => document.querySelector<HTMLElement>(".economy-tip");
+
+  it("opens beside the round, outside the part of the chart that scrolls, and closes again", async () => {
+    const { user } = open(economy(rows), { roundNumbers: many });
+    expect(card()).toBeNull();
+    await user.hover(round(5));
+    expect(card()).toHaveTextContent("Round 5");
+    expect(card()).toHaveTextContent("North");
+    expect(card()).toHaveTextContent("20,000, full buy");
+    // The scrolling part clips whatever sits inside it, so the card must not.
+    expect(document.querySelector(".economy-scroll")).not.toContainElement(card());
+    expect(document.querySelector(".economy-chart")).toContainElement(card());
+    await user.unhover(round(5));
+    expect(card()).toBeNull();
+  });
+
+  it("is centred on its round when there is room, and pulled back inside the chart at either end", async () => {
+    const { user } = open(economy(rows), { roundNumbers: many });
+    // Round 8's middle is 150px along: 150 - 105 = 45.
+    await user.hover(round(8));
+    expect(card()!.style.left).toBe("45px");
+    // Round 1's middle is 10px along. Centred, the card would start 95px to the left of the chart.
+    await user.hover(round(1));
+    expect(card()!.style.left).toBe("0px");
+    // Round 14's middle is 270px along. The card ends at the chart's right edge, 300px.
+    await user.hover(round(14));
+    expect(card()!.style.left).toBe("90px");
+  });
+
+  it("is wider than the plot and still fits, because the chart is the limit and not the scrolling part", async () => {
+    // A plot narrower than the card, as at about 850px wide: the card still starts inside the chart and is not cut.
+    const { user } = open(economy(rows), { roundNumbers: many });
+    await user.hover(round(1));
+    expect(Number.parseFloat(card()!.style.left)).toBeGreaterThanOrEqual(0);
+    expect(Number.parseFloat(card()!.style.left) + 210).toBeLessThanOrEqual(300);
+  });
+
+  it("opens on keyboard focus, closes when focus leaves and when the chart scrolls", async () => {
+    const { user } = open(economy(rows), { roundNumbers: many });
+    await user.tab();
+    expect(card()).toHaveTextContent("Round 1");
+    await user.tab();
+    expect(card()).toHaveTextContent("Round 2");
+    fireEvent.scroll(document.querySelector(".economy-scroll")!);
+    expect(card()).toBeNull();
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    expect(card()).toBeNull();
+  });
+
+  it("says not recorded for a round nobody recorded", async () => {
+    const { user } = open(economy([buy(1, "a", 3900, "pistol"), buy(3, "a", 12000, "half buy")]), { roundNumbers: [1, 3] });
+    await user.hover(within(chart()).getByRole("img", { name: "Round 2. Not recorded." }));
+    expect(card()).toHaveTextContent("Round 2");
+    expect(card()).toHaveTextContent("Not recorded");
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent, type Ref } from "react";
 import type { components } from "../../api/schema";
 import { TeamName } from "../TeamName";
 import type { TeamColours } from "../useCoachTeam";
@@ -57,23 +57,37 @@ function Key({ teams, colours }: { teams: Omit<Entry, "buy">[]; colours: TeamCol
       <li className="economy-legend-note">
         <span className="economy-key-pistol" aria-hidden="true" />Hollow point: a pistol round, its own level.
       </li>
+      <li className="economy-legend-note">
+        <span className="economy-key-missing" aria-hidden="true" />Dashed outline: this team's value was not recorded.
+      </li>
       <li className="economy-legend-note">Height: the value of everything the team took into the round.</li>
     </ul>
   );
 }
 
-/** Half the width of a hover card. A card that would stick out of the scrolling chart sits against that edge instead. */
-const TIP_REACH = 105;
+/** A click leaves the button focused. Only a key press should keep the card open after the pointer leaves. */
+function keyboardFocus(element: HTMLElement) {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
 
-function placeTip(event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) {
-  const column = event.currentTarget;
-  const view = column.closest(".economy-scroll")?.getBoundingClientRect();
-  if (!view) return;
-  const box = column.getBoundingClientRect();
-  const middle = box.left + box.width / 2;
-  if (middle - view.left < TIP_REACH) column.dataset.edge = "start";
-  else if (view.right - middle < TIP_REACH) column.dataset.edge = "end";
-  else delete column.dataset.edge;
+/** The hover card. It lives outside the scrolling part of the chart, so a narrow chart never cuts it off. */
+function Tip({ round, ref }: { round: Round; ref: Ref<HTMLSpanElement> }) {
+  return (
+    <span className="economy-tip" ref={ref} aria-hidden="true">
+      <b>Round {round.number}</b>
+      {round.recorded ? round.entries.map((entry) => (
+        <span key={entry.team.id} className="economy-tip-row" data-team={entry.colour}>
+          <i />
+          <span>{teamName(entry.team)}</span>
+          <em>{describe(entry)}</em>
+        </span>
+      )) : <span className="economy-tip-row"><em>Not recorded</em></span>}
+    </span>
+  );
 }
 
 /** Brings a column into the chart's own scroll area, sideways only. The page never moves. */
@@ -102,6 +116,10 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   const teams = rounds[0]?.entries ?? [];
   // The line before a second half starts, one pistol round after the first.
   const scroll = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLSpanElement>(null);
+  // The round whose card is open, and where its column's middle is, measured from the left of the chart.
+  const [tip, setTip] = useState<{ round: number; at: number } | null>(null);
   const halves = rounds.flatMap(({ number }, index) => index > 0 && rule.pistol_rounds.includes(number) ? [index] : []);
 
   // The round bar can choose a round the chart has scrolled away from. Follow it, only when that column is not fully in view.
@@ -110,8 +128,30 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
     if (scroll.current && column) revealColumn(scroll.current, column);
   }, [selectedRound]);
 
+  // The card is centred on its column, then pulled back inside the chart's own box. The chart's box is the limit,
+  // not the scrolling part, which can be narrower than the card.
+  useLayoutEffect(() => {
+    if (!tip || !card.current || !area.current) return;
+    const room = area.current.clientWidth - card.current.offsetWidth;
+    card.current.style.left = `${Math.min(Math.max(tip.at - card.current.offsetWidth / 2, 0), Math.max(room, 0))}px`;
+  }, [tip]);
+
+  function showTip(event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) {
+    const column = event.currentTarget;
+    if (event.type === "focus" && !keyboardFocus(column)) return;
+    const chart = area.current?.getBoundingClientRect();
+    if (!chart) return;
+    const box = column.getBoundingClientRect();
+    setTip({ round: Number(column.dataset.round), at: box.left + box.width / 2 - chart.left });
+  }
+  const hideTip = (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
+    const number = Number(event.currentTarget.dataset.round);
+    setTip((open) => open?.round === number ? null : open);
+  };
+  const tipRound = tip && rounds.find((round) => round.number === tip.round);
+
   return (
-    <div className="economy-chart" style={{ "--rounds": rounds.length } as CSSProperties}>
+    <div className="economy-chart" ref={area} style={{ "--rounds": rounds.length } as CSSProperties}>
       <div className="economy-axis" aria-hidden="true">
         {bands.map((band) => (
           <span key={band.id} className="economy-band-name" data-band={band.id}
@@ -124,7 +164,7 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
         ))}
       </div>
 
-      <div className="economy-scroll" ref={scroll}>
+      <div className="economy-scroll" ref={scroll} onScroll={() => setTip(null)}>
         <div className="economy-plot">
           <svg className="economy-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             {bands.map((band) => (
@@ -156,35 +196,28 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
                   <span className="economy-round-plot">
                     {pistol && <span className="economy-pistol">Pistol</span>}
                     {!valued && <span className="economy-gap">Not recorded</span>}
-                    {entries.map((entry) => entry.buy?.loadout_value != null && (
+                    {entries.map((entry) => entry.buy?.loadout_value != null ? (
                       <span key={entry.team.id} className="economy-point" data-team={entry.colour}
                         data-pistol={entry.buy.kind === "pistol" || undefined}
                         style={{ "--at": share(entry.buy.loadout_value) } as CSSProperties} />
+                    ) : valued && (
+                      // The other team has a point here, so this team's missing value is marked at the foot of the column.
+                      <span key={entry.team.id} className="economy-missing" data-team={entry.colour} />
                     ))}
                   </span>
                   <span className="economy-round-number">{number}</span>
-                  <span className="economy-tip" aria-hidden="true">
-                    <b>Round {number}</b>
-                    {recorded ? entries.map((entry) => (
-                      <span key={entry.team.id} className="economy-tip-row" data-team={entry.colour}>
-                        <i />
-                        <span>{teamName(entry.team)}</span>
-                        <em>{describe(entry)}</em>
-                      </span>
-                    )) : <span className="economy-tip-row"><em>Not recorded</em></span>}
-                  </span>
                 </>
               );
               // The round bar owns the rounds. A round it does not list and nobody recorded has nothing to choose.
               return recorded || known.has(number) ? (
                 <button key={number} type="button" className="economy-round" aria-label={label}
                   aria-pressed={number === selectedRound} data-round={number} data-gap={valued ? undefined : true}
-                  onPointerEnter={placeTip} onFocus={placeTip} onClick={() => selectRound(number)}>
+                  onPointerEnter={showTip} onPointerLeave={hideTip} onFocus={showTip} onBlur={hideTip} onClick={() => selectRound(number)}>
                   {body}
                 </button>
               ) : (
                 <span key={number} role="img" className="economy-round" aria-label={label}
-                  data-round={number} data-gap data-inert onPointerEnter={placeTip}>
+                  data-round={number} data-gap data-inert onPointerEnter={showTip} onPointerLeave={hideTip}>
                   {body}
                 </span>
               );
@@ -192,6 +225,7 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
           </div>
         </div>
       </div>
+      {tipRound && <Tip round={tipRound} ref={card} />}
     </div>
   );
 }
