@@ -49,6 +49,15 @@ it("counts a drawing an unanswered save added as this tab's own, even after anot
   expect(mergeDrawings(settled, [], [star(2)])).toEqual([]);
 });
 
+it("counts all of an unanswered save's changes as written once a drawing it added is saved", () => {
+  // This tab drew a line and erased the star. The service saved both, then another tab brought the star back.
+  const drawn = line("drawn", 5);
+  const settled = withUnansweredSaves([star(1)], [{ theirs: [star(1)], content: [drawn] }], [star(1), drawn]);
+  expect(settled).toEqual([drawn]);
+  // So the next save keeps the star the other tab brought back.
+  expect(mergeDrawings(settled, [drawn], [star(1), drawn])).toEqual([drawn, star(1)]);
+});
+
 it("keeps the drawings this tab last read when an unanswered save was not written", () => {
   const base = [star(1)];
   expect(withUnansweredSaves(base, [{ theirs: [star(1)], content: [line("drawn", 5)] }], [star(1)])).toBe(base);

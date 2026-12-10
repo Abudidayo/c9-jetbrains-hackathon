@@ -964,6 +964,41 @@ it.each([
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
+it("counts a save as saved when its drawings come back under another browser's change, and keeps that browser's erase", async () => {
+  const store = drawingStore();
+  const line = { kind: "Line", colour: "Teal", size: "Medium" };
+  const other = { ...line, id: "other-line", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] };
+  const later = { ...line, id: "later-line", points: [{ x: 100, y: 300 }, { x: 150, y: 300 }] };
+  const put = (content: unknown[]) => store({ method: "PUT", body: JSON.stringify({
+    schema_version: 2, updated_at: "2030-01-01T12:00:00Z", content,
+  }) });
+  const { work, loseNextAnswer } = losingAnswers(store, () => {
+    // Another browser draws a second line right after this tab's save is written, and the answer is lost.
+    put([...lastSave(work)!.content as unknown[], later]);
+    throw new TypeError("Failed to fetch");
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  put([other]);
+  loseNextAnswer();
+  await choose("Star");
+  drag(surface, [120, 210]);
+
+  // The read after the lost answer finds the Star under the second line, so the save worked.
+  await waitFor(() => expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  // The other browser erases the Star. The next save here keeps it erased.
+  put([other, later]);
+  await choose("Circle");
+  drag(surface, [300, 300], [340, 340]);
+  const kinds = () => (lastSave(work)?.content as { kind: string }[]).map(drawing => drawing.kind);
+  await waitFor(() => expect(kinds()).toEqual(["Line", "Line", "Circle"]));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("removes with Undo a Star whose save went unanswered as the service stopped, even after another tab moved it", async () => {
   const store = drawingStore();
   const { work, loseNextAnswer } = losingAnswers(store);

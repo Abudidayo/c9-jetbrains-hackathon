@@ -3,7 +3,9 @@ import type { KeyboardEvent } from "react";
 import { ApiError, getDrawings, isNothingSaved, saveDrawings } from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
-import { drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, withUnansweredSaves } from "./drawings";
+import {
+  drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, sameDrawingsInAnyOrder, withUnansweredSaves,
+} from "./drawings";
 import type { Colour, Drawing, DrawTool, Size, Tool, UnansweredSave } from "./drawings";
 
 type History = { past: Drawing[][]; present: Drawing[]; future: Drawing[][] };
@@ -79,14 +81,21 @@ async function saveOver(gameId: string, state: DrawingState) {
       // Only an error answer from the service itself shows that nothing was written. Without an answer, or
       // with one that can't be read or came from something in between, such as the development server's
       // proxy after losing the connection, the save may have been written, so the saved drawings are read
-      // again to find out. If they can't be read now, or no longer match, the next save checks them for
-      // this save's changes.
+      // again to find out. If they can't be read now, the next save checks them for this save's changes.
       if (!(error instanceof ApiError) || error.fromService) throw error;
       const after = await readSaved(gameId).catch(() => null);
-      if (!after || !sameDrawings(after.drawings, content)) {
+      if (!after) {
         state.unanswered.push({ theirs, content });
         throw error;
       }
+      // The saved drawings show what this save wrote, even with another browser's changes on top, and they
+      // count as saved, as when the tab reloads. So a later save doesn't undo those changes, such as another
+      // browser erasing a drawing this save added. The save failed only if what it sent isn't there.
+      const written = withUnansweredSaves(theirs, [{ theirs, content }], after.drawings);
+      state.synced = after.drawings;
+      if (!sameDrawingsInAnyOrder(written, after.drawings)) rebase(gameId, state, written, after.drawings);
+      if (!sameDrawingsInAnyOrder(written, content)) throw error;
+      return;
     }
     state.synced = content;
     return;
