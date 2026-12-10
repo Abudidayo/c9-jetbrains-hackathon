@@ -31,17 +31,25 @@ export function outline(drawing: Drawing, points: GamePoint[]) {
   return points;
 }
 
-// A new shape keeps its whole line on the map, as a moved one does: a circle stops growing at the
-// nearest edge, and a line, rectangle or arrow that would cross an edge moves back by that much.
-export function keepOnMap(drawing: Drawing, [from, to]: [GamePoint, GamePoint]): [GamePoint, GamePoint] {
+// The nearest point at least `edge` inside every side of the map.
+export function inset(point: GamePoint, edge: number): GamePoint {
+  return { x: Math.max(edge, Math.min(MAP_SIZE - edge, point.x)), y: Math.max(edge, Math.min(MAP_SIZE - edge, point.y)) };
+}
+
+// A new shape keeps its whole line on the map, as a moved one does: its ends stay half the line's
+// width inside the edges, a circle stops growing at the nearest edge, and an arrow whose head would
+// cross an edge moves back by that much.
+export function keepOnMap(drawing: Drawing, [start, end]: [GamePoint, GamePoint]): [GamePoint, GamePoint] {
   const edge = sizes[drawing.size] / 2;
   if (drawing.kind === "Circle") {
-    const room = Math.max(0, Math.min(from.x, from.y, MAP_SIZE - from.x, MAP_SIZE - from.y) - edge);
-    const radius = distance(from, to);
-    if (radius <= room) return [from, to];
+    const room = Math.max(0, Math.min(start.x, start.y, MAP_SIZE - start.x, MAP_SIZE - start.y) - edge);
+    const radius = distance(start, end);
+    if (radius <= room) return [start, end];
     const scale = room / radius;
-    return [from, { x: from.x + (to.x - from.x) * scale, y: from.y + (to.y - from.y) * scale }];
+    return [start, { x: start.x + (end.x - start.x) * scale, y: start.y + (end.y - start.y) * scale }];
   }
+  const from = inset(start, edge);
+  const to = inset(end, edge);
   const placed = outline(drawing, [from, to]);
   const back = (values: number[]) => {
     const low = Math.min(...values) - edge;
@@ -57,8 +65,7 @@ export const markerRadius = 12;
 const markerGap = 7;
 
 export function markerCentre(point: GamePoint, unit: number) {
-  const edge = markerRadius * unit;
-  return { x: Math.max(edge, Math.min(MAP_SIZE - edge, point.x)), y: Math.max(edge, Math.min(MAP_SIZE - edge, point.y)) };
+  return inset(point, markerRadius * unit);
 }
 
 function drawingFontSize(drawing: Drawing) {

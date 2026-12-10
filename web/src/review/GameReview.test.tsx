@@ -616,6 +616,30 @@ it("keeps a new arrow's whole head on the map when it runs along the top edge", 
   }
 });
 
+it("keeps a Thick line drawn from one edge to the other on the map", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Line");
+  await choose("Thick");
+  drag(surface, [20, 210], [420, 210]);
+  const line = layer.querySelector('[data-drawing="Line"]')!;
+  const halfStroke = Number(line.getAttribute("stroke-width")) / 2;
+  const [[x1], [x2]] = line.getAttribute("points")!.split(" ").map(point => point.split(",").map(Number));
+  expect(x1).toBeCloseTo(halfStroke);
+  expect(x2).toBeCloseTo(MAP_SIZE - halfStroke);
+});
+
+it("keeps a Thick pen line drawn along the edge on the map", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Pen");
+  await choose("Thick");
+  drag(surface, [20, 110], [20, 310], [20, 210]);
+  const pen = layer.querySelector('[data-drawing="Pen"]')!;
+  const halfStroke = Number(pen.getAttribute("stroke-width")) / 2;
+  const xs = pen.getAttribute("points")!.split(" ").map(point => Number(point.split(",")[0]));
+  expect(xs).toHaveLength(3);
+  for (const x of xs) expect(x).toBeCloseTo(halfStroke);
+});
+
 it("lets the pointer through the empty space around a marker label", async () => {
   const { choose, layer, surface } = await openEditor();
   await choose("Star");

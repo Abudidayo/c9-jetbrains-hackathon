@@ -4,7 +4,7 @@ import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { DrawGlyph } from "./DrawIcon";
-import { distance, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
+import { distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
 import { colours, isLabel, isMarker, mergeDrawings, sizes } from "./drawings";
 import type { Drawing, Tool } from "./drawings";
@@ -171,7 +171,8 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
       const style = { id: crypto.randomUUID(), colour, size };
       const drawing: Drawing = isMarker(tool)
         ? { ...style, kind: tool, points: [unproject(markerCentre(start, unit))], label: markerLabel.trim() || tool }
-        : { ...style, kind: tool, points: tool === "Pen" ? [point] : [point, point] };
+        // A pen line's width stays on the map too.
+        : { ...style, kind: tool, points: tool === "Pen" ? [unproject(inset(start, sizes[size] / 2))] : [point, point] };
       next = { ...base, kind: "add", drawing };
       setPreview({ before: drawings, tool, drawings: [...drawings, drawing] });
     }
@@ -226,7 +227,7 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     const drawing = active.drawing;
     if (drawing.kind === "Pen") {
       if (distance(active.last, next) > .5 * unit) {
-        active.drawing = { ...drawing, points: [...drawing.points, unproject(next)] };
+        active.drawing = { ...drawing, points: [...drawing.points, unproject(inset(next, sizes[drawing.size] / 2))] };
         active.last = next;
       }
     } else if (drawing.kind === "Vision") {
