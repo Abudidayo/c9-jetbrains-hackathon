@@ -31,16 +31,21 @@ export interface DuelsGrid {
   onBothTeams: Contender[];
   roundsCounted: number;
   excludedRounds: DuelStats["excluded_rounds"];
-  excludedKills: number;
+  /** The round of each kill that was left out, so a note can say which rounds they come from. */
+  excludedKillRounds: number[];
   cell: (row: Contender, col: Contender) => Cell;
 }
 
 // A fight is shown 3 seconds early so the coach sees the lead-up, not only the kill.
 export const watchLeadSeconds = 3;
 
-/** Where the Replay opens for a fight. A fight without a recorded round start opens at the start of its round. */
+/**
+ * Where the Replay opens for a fight. A fight without a recorded round start opens at the start of its round.
+ * Rounded to the millisecond, so the Replay clock never shows float noise such as 0:02.0999999999999996.
+ */
 export function watchSeconds(fight: Fight) {
-  return fight.seconds === null ? 0 : Math.max(0, fight.seconds - watchLeadSeconds);
+  if (fight.seconds === null) return 0;
+  return Math.max(0, Math.round((fight.seconds - watchLeadSeconds) * 1000) / 1000);
 }
 
 const contender = (player: DuelPlayer): Contender => ({
@@ -91,7 +96,7 @@ export function buildDuelsGrid(
     onBothTeams: coach.onBothTeams,
     roundsCounted: stats.counted_over.games.find((game) => game.game_id === gameId)?.round_numbers.length ?? 0,
     excludedRounds: stats.excluded_rounds.filter((round) => round.game_id === gameId),
-    excludedKills: stats.excluded_kills.filter((kill) => kill.game_id === gameId).length,
+    excludedKillRounds: stats.excluded_kills.filter((kill) => kill.game_id === gameId).map((kill) => kill.round_number),
     cell(row, col) {
       const pair = pairs.get(pairKey(row.id, col.id));
       if (!pair) return { kind: "missing", reason: "no_evidence", roundsCounted: 0 };

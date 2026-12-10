@@ -84,6 +84,9 @@ def test_rosters_include_a_never_met_pair_and_skip_same_team_kills(starter):
     stats = get_stats(signed_in_client(root))
     played, missing = stats["pairs"]
     assert played["player_ids"] == ["fern", "kite"] and played["fight_count"] == 1
+    # D-031: a teamkill and a self-kill are not fights and not unverifiable kills, so no list reports them.
+    assert stats["excluded_kills"] == [] and stats["excluded_rounds"] == []
+    assert len(played["fights"]) == 1 and played["fights"][0]["killer_id"] == "fern"
     assert missing == {
         "player_ids": ["fern", "wren"],
         "fight_count": None,
@@ -254,6 +257,109 @@ def test_classifies_a_replay_kill_without_a_round_sample(starter, membership):
     else:
         assert stats["pairs"] == []
         assert stats["excluded_kills"] == [{**fight, "reason": f"{membership}_team"}]
+
+
+def without_team_members(envelopes):
+    # Removes the red roster from every observation, so fern has no known team but still kills kite in round 2.
+    for envelope in envelopes:
+        for game in event(envelope).get("seriesState", {}).get("games", []):
+            for team in game.get("teams", []):
+                if team["id"] == "red":
+                    team.pop("players", None)
+
+
+def test_a_requested_pair_is_returned_even_when_its_kill_cannot_be_assigned(starter):
+    root, envelopes = starter
+    without_team_members(envelopes)
+    write_feed(root, envelopes)
+
+    client = signed_in_client(root)
+    (excluded,) = get_stats(client)["excluded_kills"]
+    assert excluded["reason"] == "unknown_team" and {excluded["killer_id"], excluded["victim_id"]} == {"fern", "kite"}
+
+    for players in (["fern", "kite"], ["kite", "fern"]):
+        stats = get_stats(client, MULTI_PATH, params={"game_id": GAME, "player_id": players})
+        assert stats["excluded_kills"] == [excluded]
+        assert stats["pairs"] == [
+            {
+                "player_ids": ["fern", "kite"],
+                "fight_count": None,
+                "wins_by_player": None,
+                "fights": [],
+                "counted_over": {"games": []},
+                "missing": {"fight_count": "no_evidence", "wins_by_player": "no_evidence"},
+            }
+        ]
+
+
+def test_a_requested_pair_that_never_appears_is_missing_not_dropped_or_zero():
+    stats = get_stats(signed_in_client(SAMPLE), MULTI_PATH, params={"game_id": GAME, "player_id": ["nobody", "kite"]})
+    (pair,) = stats["pairs"]
+    assert pair["player_ids"] == ["kite", "nobody"]
+    assert pair["fight_count"] is None and pair["wins_by_player"] is None
+    assert pair["missing"] == {"fight_count": "no_evidence", "wins_by_player": "no_evidence"}
+
+
+def test_one_player_filter_and_game_route_report_unassigned_kills_instead_of_dropping_them(starter):
+    root, envelopes = starter
+    without_team_members(envelopes)
+    write_feed(root, envelopes)
+
+    client = signed_in_client(root)
+    (excluded,) = get_stats(client)["excluded_kills"]
+    for path, params in [(PATH, {}), (MULTI_PATH, {"game_id": GAME, "player_id": "kite"})]:
+        stats = get_stats(client, path, params=params)
+        assert stats["pairs"] == [] and stats["excluded_kills"] == [excluded]
+
+
+@pytest.mark.parametrize("roster", ["unknown_victim", "opposing_teams"])
+def test_a_kill_the_feed_labels_a_teamkill_is_never_a_fight_or_an_excluded_kill(starter, roster):
+    root, envelopes = starter
+    if roster == "unknown_victim":
+        without_team_members(envelopes)
+    # The feed's own label wins over the roster: fern and kite are opponents here, and still this is no fight.
+    event(envelopes[find_event(envelopes, "player-killed-player")])["type"] = "player-teamkilled-player"
+    write_feed(root, envelopes)
+
+    client = signed_in_client(root)
+    replay = client.get(f"/games/{GAME}/rounds/2").json()
+    assert [(e["killer_id"], e["victim_id"]) for e in replay["events"]] == [("fern", "kite")]
+    stats = get_stats(client)
+    assert stats["excluded_kills"] == []
+    assert all(pair["fight_count"] is None and pair["fights"] == [] for pair in stats["pairs"])
+
+
+def test_a_selfkill_label_between_two_players_is_not_a_fight(starter):
+    root, envelopes = starter
+    event(envelopes[find_event(envelopes, "player-killed-player")])["type"] = "player-selfkilled-player"
+    write_feed(root, envelopes)
+
+    stats = get_stats(signed_in_client(root))
+    assert stats["excluded_kills"] == []
+    assert all(pair["fight_count"] is None and pair["fights"] == [] for pair in stats["pairs"])
+
+
+@pytest.mark.parametrize(
+    "players",
+    [[None], ["kite"], [3], [{"name": "No id"}], {"id": "kite"}, 3, "kite"],
+    ids=["null", "string", "number", "missing_id", "object", "scalar", "text"],
+)
+def test_malformed_player_observations_return_feed_error(starter, players):
+    root, envelopes = starter
+    first = event(envelopes[find_event(envelopes, "game-started-round")])
+    first["seriesState"]["games"][0]["teams"][0]["players"] = players
+    write_feed(root, envelopes)
+
+    client = signed_in_client(root)
+    for path, params in [
+        (f"/games/{GAME}", {}),
+        (PATH, {}),
+        (MULTI_PATH, {"game_id": GAME}),
+        (f"/games/{GAME}/rounds/1", {}),
+    ]:
+        response = client.get(path, params=params)
+        assert response.status_code == 503, path
+        assert response.json() == {"detail": "The local match feed could not be read."}
 
 
 def test_unreadable_player_observation_returns_feed_error(starter):

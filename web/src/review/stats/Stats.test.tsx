@@ -136,7 +136,7 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
-  expect(screen.getByText("1 kill left out because a player's team could not be confirmed.")).toBeVisible();
+  expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
 });
 
 it("names each cell starting with the text shown on it", async () => {
@@ -161,7 +161,7 @@ it("puts the saved team down the side, and flips the rows and the wins", async (
 it("shows missing counts in words, never as zero", async () => {
   const { user } = await openStatsTab();
   await user.click(await screen.findByRole("button", { name: /Ana against Unknown player/ }));
-  expect(screen.getByText("Ana and Unknown player played 1 round together but never fought.")).toBeVisible();
+  expect(screen.getByText("No fight between Ana and Unknown player was recorded in the 1 round they both played.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: /Ben against Cy/ }));
   expect(screen.getByText("No round recorded both Ben and Cy, so there is nothing to count.")).toBeVisible();
   expect(screen.queryByRole("region", { name: /Ben vs Cy/ })?.querySelector("li")).toBeNull();
@@ -229,6 +229,21 @@ it("opens the Replay 3 seconds before the kill, never before the start or after 
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("90");
 });
 
+it("opens the Replay on a clean clock, without float noise, for a kill at 5.1 seconds", async () => {
+  const { user } = await openStatsTab({
+    stats: {
+      ...duels,
+      pairs: duels.pairs.map((pair) => pair.player_ids[1] === "cy" && pair.player_ids[0] === "ana"
+        ? { ...pair, fights: [{ ...pair.fights[0], at: at(12, 5.1) }, ...pair.fights.slice(1)] }
+        : pair),
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: /Ana against Cy/ }));
+  await user.click(screen.getByRole("button", { name: "Watch round 12, 0:05" }));
+  expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("slider", { name: "Time in round" })).toHaveAttribute("aria-valuetext", "0:02.1");
+});
+
 it("keeps the open cell, the view and the numbers when going to the Replay and back", async () => {
   const { user, duelsRequests } = await openStatsTab();
   await user.click(await screen.findByRole("button", { name: /Ana against Cy/ }));
@@ -292,6 +307,35 @@ it("says so when a player is listed on both teams, and leaves them out of the gr
   expect(within(grid).queryByRole("rowheader", { name: /Ana/ })).not.toBeInTheDocument();
   expect(within(grid).getByRole("rowheader")).toHaveTextContent("BenSage");
   expect(screen.getByText("Ana is listed on both teams, so their fights are not shown.")).toBeVisible();
+});
+
+it("says which rounds the left-out kills come from, even when they are outside the rounds counted", async () => {
+  await openStatsTab({
+    stats: {
+      ...duels,
+      counted_over: scope(12),
+      excluded_kills: [{ ...duels.excluded_kills[0], round_number: 13 }],
+    },
+  });
+  await screen.findByRole("table");
+  expect(screen.getByText(/Counted over 1 round of this game/)).toBeVisible();
+  expect(screen.getByText("1 kill in round 13 left out because a player's team could not be confirmed.")).toBeVisible();
+});
+
+it("lists each round that kills were left out of", async () => {
+  const kill = duels.excluded_kills[0];
+  await openStatsTab({
+    stats: {
+      ...duels,
+      excluded_kills: [
+        { ...kill, round_number: 13 },
+        { ...kill, round_number: 12 },
+        { ...kill, round_number: 13, reason: "ambiguous_team" },
+      ],
+    },
+  });
+  await screen.findByRole("table");
+  expect(screen.getByText("3 kills left out because a player's team could not be confirmed: 1 in round 12, 2 in round 13.")).toBeVisible();
 });
 
 // Invented five-a-side game: every coach player met every opponent in both rounds.
