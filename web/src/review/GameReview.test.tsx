@@ -416,6 +416,42 @@ it("erases the line, not a marker, when the click is only near the marker's labe
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
+it("erases a line beside a narrow label, using the label as the browser drew it", async () => {
+  let resize: (width: number, height: number) => void = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: ResizeObserverCallback) {
+      resize = (width, height) => {
+        callback([{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry], this);
+      };
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const { choose, layer, surface, user } = await openEditor();
+  act(() => resize(400, 400));
+  await choose("Line");
+  drag(surface, [275, 150], [275, 270]);
+  await choose("Star");
+  const label = screen.getByRole("textbox", { name: "Marker label" });
+  await user.clear(label);
+  await user.type(label, "i".repeat(24));
+  drag(surface, [120, 210]);
+  // Narrow letters make a plate much shorter than the estimate, which would reach the line.
+  const drawnPlate = () => vi.spyOn(layer.querySelector('[data-drawing="Star"] [data-drawing-label] span')!,
+    "getBoundingClientRect").mockReturnValue(new DOMRect(139, 200, 94, 20));
+  drawnPlate();
+
+  await choose("Eraser");
+  drag(surface, [275, 210]);
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  drawnPlate();
+  drag(surface, [230, 210]);
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
 it("uses shortcuts inside Replay and lets the coach type them as map text", async () => {
   const { choose, tools, surface, layer, user } = await openEditor();
   await choose("Move");
@@ -628,6 +664,39 @@ it("shows a failed save and retries the latest drawing document", async () => {
   await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(2));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(lastSave(store)?.content).toHaveLength(1);
+});
+
+it("keeps a drawing whose save fails after Replay closes and saves it from the reopened game", async () => {
+  const store = drawingStore();
+  let fail: (() => void) | undefined;
+  const work = vi.fn((options?: RequestInit) => {
+    if (options?.method !== "PUT" || fail) return store(options);
+    return new Promise<Response>(resolve => {
+      fail = () => resolve(Response.json({ detail: "Storage unavailable." }, { status: 503 }));
+    });
+  });
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const { choose, surface } = await openEditor(work);
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  await waitFor(() => expect(fail).toBeTypeOf("function"));
+
+  cleanup();
+  fail?.();
+  const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+  expect(leave()).toBe(true);
+  const layer = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
+  await waitFor(() => expect(layer.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(1));
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(leave()).toBe(false);
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "PUT", "PUT"]);
 });
 
 it("keeps hosted drawings in the open tab through the existing tab store", async () => {

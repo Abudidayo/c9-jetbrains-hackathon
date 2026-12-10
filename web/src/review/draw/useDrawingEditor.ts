@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
 import { ApiError, getGameWork, saveGameWork } from "../../api/client";
 import { useApi } from "../../api/useApi";
@@ -6,13 +6,22 @@ import type { GamePoint } from "../../map/types";
 import { drawingVersion, drawTools, isMarker, readDrawings } from "./drawings";
 import type { Colour, Drawing, DrawTool, Size, Tool } from "./drawings";
 
+type FailedSave = { drawings: Drawing[]; message: string };
+
 const pendingSaves = new Map<string, Promise<void>>();
+// The drawings of each game whose latest save failed. They outlive Replay, so reopening the
+// game shows them with the error instead of the older saved copy, and the save can be retried.
+const failedSaves = new Map<string, FailedSave>();
+const latestSaves = new Map<string, number>();
+const failureListeners = new Set<() => void>();
 const historyLimit = 50;
 
 async function loadDrawings(gameId: string, signal: AbortSignal) {
   // A review reopened while its previous save is finishing must read after that save.
   await pendingSaves.get(gameId);
   signal.throwIfAborted();
+  const failed = failedSaves.get(gameId);
+  if (failed) return failed.drawings;
   try {
     return readDrawings(await getGameWork(gameId, "drawings", signal));
   } catch (error) {
@@ -21,26 +30,51 @@ async function loadDrawings(gameId: string, signal: AbortSignal) {
   }
 }
 
-// Each save replaces the whole document, so saves run one after another. A save still waiting
-// or running is lost if the page closes, so the browser asks first until every save is done.
+// Each save replaces the whole document, so saves run one after another. A drawing still
+// waiting to be saved, or whose save failed, is lost if the page closes, so the browser asks first.
 function confirmLeave(event: BeforeUnloadEvent) {
   event.preventDefault();
   event.returnValue = true; // Older browsers only ask when this is set.
 }
 
+function guardLeaving() {
+  if (pendingSaves.size || failedSaves.size) window.addEventListener("beforeunload", confirmLeave);
+  else window.removeEventListener("beforeunload", confirmLeave);
+}
+
+function watchFailures(listener: () => void) {
+  failureListeners.add(listener);
+  return () => { failureListeners.delete(listener); };
+}
+
+function setFailedSave(gameId: string, failure?: FailedSave) {
+  if (failure) failedSaves.set(gameId, failure);
+  else if (!failedSaves.delete(gameId)) return;
+  guardLeaving();
+  failureListeners.forEach(listener => listener());
+}
+
 function queueSave(gameId: string, drawings: Drawing[]) {
+  const version = (latestSaves.get(gameId) ?? 0) + 1;
+  latestSaves.set(gameId, version);
+  setFailedSave(gameId);
   const document = { schema_version: drawingVersion, updated_at: new Date().toISOString(), content: drawings };
   const previous = pendingSaves.get(gameId) ?? Promise.resolve();
-  const request = previous.then(() => saveGameWork(gameId, "drawings", document));
-  // A later full replacement can succeed even if this request fails.
-  const settled = request.catch(() => undefined);
-  if (!pendingSaves.size) window.addEventListener("beforeunload", confirmLeave);
+  // Only the latest save decides: a later full replacement can succeed even if this one fails.
+  const settled = previous.then(() => saveGameWork(gameId, "drawings", document)).then(
+    () => { if (latestSaves.get(gameId) === version) setFailedSave(gameId); },
+    (error: unknown) => {
+      if (latestSaves.get(gameId) !== version) return;
+      const message = error instanceof Error ? error.message : "Could not reach the local match service.";
+      setFailedSave(gameId, { drawings, message });
+    },
+  );
   pendingSaves.set(gameId, settled);
+  guardLeaving();
   void settled.then(() => {
     if (pendingSaves.get(gameId) === settled) pendingSaves.delete(gameId);
-    if (!pendingSaves.size) window.removeEventListener("beforeunload", confirmLeave);
+    guardLeaving();
   });
-  return request;
 }
 
 type History = { past: Drawing[][]; present: Drawing[]; future: Drawing[][] };
@@ -55,8 +89,7 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   }, [gameId, attempt]);
   const { data, error, loading } = useApi(load);
   const [history, setHistory] = useState<History>();
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const latestSave = useRef(0);
+  const saveError = useSyncExternalStore(watchFailures, () => failedSaves.get(gameId))?.message ?? null;
   const [tool, setTool] = useState<Tool>("Move");
   const [colour, setColour] = useState<Colour>("White");
   const [size, setSize] = useState<Size>("Medium");
@@ -65,19 +98,9 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   const current = history ?? { past: [], present: data ?? [], future: [] };
   const enabled = data !== null && available;
 
-  function save(drawings: Drawing[]) {
-    const version = ++latestSave.current;
-    setSaveError(null);
-    void queueSave(gameId, drawings).catch((error: unknown) => {
-      if (latestSave.current === version) {
-        setSaveError(error instanceof Error ? error.message : "Could not reach the local match service.");
-      }
-    });
-  }
-
   function update(next: History) {
     setHistory(next);
-    save(next.present);
+    queueSave(gameId, next.present);
   }
 
   function commit(drawings: Drawing[]) {
@@ -136,7 +159,7 @@ export function useDrawingEditor(gameId: string, available: boolean) {
     canUndo: current.past.length > 0, canRedo: current.future.length > 0,
     clear: () => { if (current.present.length) commit([]); },
     loading, error, retryLoad: () => setAttempt(value => value + 1),
-    saveError, retrySave: () => save(current.present),
+    saveError, retrySave: () => queueSave(gameId, current.present),
   };
 }
 

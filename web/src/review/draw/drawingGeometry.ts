@@ -54,14 +54,17 @@ export function labelBox(drawing: Drawing & { label: string }, anchor: GamePoint
   return { x, y, width, height, right };
 }
 
+export type Box = { x: number; y: number; width: number; height: number };
+
 // The label box leaves room so text never clips. Only the plate inside it is visible: the text on
-// its background, centred on the marker's side (draw.css .draw-map-label). The width per character
-// is a generous average for the label font.
+// its background, centred on the marker's side (draw.css .draw-map-label). Hit tests use the plate
+// as the browser drew it (CoachDrawings). This estimate is only for when it cannot be measured;
+// the width per character is a generous average for the label font.
 const plateCharWidth = .7;
 const plateLineHeight = 1.15;
 const platePadding = { x: 8, y: 4 };
 
-export function labelPlate(drawing: Drawing & { label: string }, anchor: GamePoint, unit: number) {
+export function labelPlate(drawing: Drawing & { label: string }, anchor: GamePoint, unit: number): Box {
   const box = labelBox(drawing, anchor, unit);
   const font = drawingFontSize(drawing);
   const room = Math.max(1, box.width / unit - platePadding.x);
@@ -72,12 +75,12 @@ export function labelPlate(drawing: Drawing & { label: string }, anchor: GamePoi
   return { x: box.right ? box.x : box.x + box.width - width, y: box.y + (box.height - height) / 2, width, height };
 }
 
-export function hitsDrawing(drawing: Drawing, points: GamePoint[], point: GamePoint, unit: number) {
+export function hitsDrawing(drawing: Drawing, points: GamePoint[], point: GamePoint, unit: number, drawnPlate?: Box) {
   const [from, to] = points;
   const tolerance = 7 * unit + sizes[drawing.size] / 2;
   if (isLabel(drawing)) {
     // Only what the coach can see counts: the label plate and, for a marker, its icon.
-    const plate = labelPlate(drawing, from, unit);
+    const plate = drawnPlate ?? labelPlate(drawing, from, unit);
     const labelHit = point.x >= plate.x && point.x <= plate.x + plate.width
       && point.y >= plate.y && point.y <= plate.y + plate.height;
     return labelHit || (drawing.kind !== "Text" && distance(from, point) <= (markerRadius + 4) * unit);

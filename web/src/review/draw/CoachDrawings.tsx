@@ -5,11 +5,17 @@ import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { DrawGlyph } from "./DrawIcon";
 import { distance, drawingFontSize, hitsDrawing, labelBox, markerRadius, outline } from "./drawingGeometry";
+import type { Box } from "./drawingGeometry";
 import { colours, isLabel, isMarker, sizes } from "./drawings";
 import type { Drawing, Tool } from "./drawings";
 import type { DrawingEditor } from "./useDrawingEditor";
 
-function DrawingMark({ drawing, project, unit }: { drawing: Drawing; project: MapProjection["project"]; unit: number }) {
+function DrawingMark({ drawing, project, unit, plateRef }: {
+  drawing: Drawing;
+  project: MapProjection["project"];
+  unit: number;
+  plateRef: (plate: HTMLElement | null) => void;
+}) {
   const points = drawing.points.map(project);
   const [from, to] = points;
   const colour = colours[drawing.colour];
@@ -29,7 +35,7 @@ function DrawingMark({ drawing, project, unit }: { drawing: Drawing; project: Ma
         <foreignObject x={x} y={y} width={width / unit} height={height / unit} data-drawing-label
           transform={`translate(${x} ${y}) scale(${unit}) translate(${-x} ${-y})`}>
           <div className="draw-map-label" data-align={right ? "left" : "right"} style={{ fontSize, color: colour }}>
-            <span>{drawing.label}</span>
+            <span ref={plateRef}>{drawing.label}</span>
           </div>
         </foreignObject>
       </g>
@@ -63,6 +69,7 @@ type DrawingSurfaceProps = {
 export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
   const { drawings, tool, enabled, colour, size, markerLabel } = editor;
   const gesture = useRef<Gesture | null>(null);
+  const plates = useRef(new WeakMap<Drawing, HTMLElement>());
   const [preview, setPreview] = useState<{ before: Drawing[]; drawings: Drawing[]; tool: Tool }>();
   const [unit, setUnit] = useState(1);
   const { project, unproject } = view;
@@ -88,10 +95,26 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     return { x: Math.max(0, Math.min(MAP_SIZE, x)), y: Math.max(0, Math.min(MAP_SIZE, y)) };
   }
 
+  // A label's plate as the browser drew it, in the same units as readPoint. Without a layout to
+  // measure, hitsDrawing estimates the plate instead.
+  function drawnPlate(drawing: Drawing): Box | undefined {
+    const plate = plates.current.get(drawing);
+    const board = surface.current?.getBoundingClientRect();
+    const box = plate?.isConnected ? plate.getBoundingClientRect() : undefined;
+    if (!board?.width || !board.height || !box?.width || !box.height) return undefined;
+    const scaleX = MAP_SIZE / board.width;
+    const scaleY = MAP_SIZE / board.height;
+    return {
+      x: (box.left - board.left) * scaleX, y: (box.top - board.top) * scaleY,
+      width: box.width * scaleX, height: box.height * scaleY,
+    };
+  }
+
   function hit(list: Drawing[], point: GamePoint) {
     for (let index = list.length - 1; index >= 0; index--) {
       const drawing = list[index];
-      if (hitsDrawing(drawing, drawing.points.map(project), point, unit)) return index;
+      const plate = isLabel(drawing) ? drawnPlate(drawing) : undefined;
+      if (hitsDrawing(drawing, drawing.points.map(project), point, unit, plate)) return index;
     }
     return -1;
   }
@@ -205,7 +228,10 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     <g className="coach-drawings" data-move={enabled && tool === "Move"}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
       onPointerCancel={cancel} onLostPointerCapture={cancel}>
-      {visible.map((drawing, index) => <DrawingMark key={index} drawing={drawing} project={project} unit={unit} />)}
+      {visible.map((drawing, index) => (
+        <DrawingMark key={index} drawing={drawing} project={project} unit={unit}
+          plateRef={(plate) => { if (plate) plates.current.set(drawing, plate); }} />
+      ))}
       <rect ref={surface} className="draw-surface" aria-label="Drawing area" role="group" tabIndex={enabled ? 0 : undefined}
         width={MAP_SIZE} height={MAP_SIZE} fill="transparent" data-tool={tool} data-active={enabled && tool !== "Move"} />
     </g>

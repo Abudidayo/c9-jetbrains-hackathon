@@ -95,7 +95,14 @@
 
 .review-tools, .review-side { padding: 20px 16px; }
 .review-tools { border-right: 1px solid var(--color-border); min-width: 0; }
-.review-draw-tools { padding: 10px 12px 16px; }
+.review-draw-tools {
+  padding: 10px 12px 16px;
+  /* The drawing panel scrolls inside its column instead of setting the row's height, so the map
+     keeps its size when a marker label, map text or a message appears in the panel. */
+  contain: size;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
 .review-side { border-left: 1px solid var(--color-border); }
 .review-grid h2 {
   margin: 0;
@@ -195,6 +202,7 @@
   .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
   .review-map, .review-placeholder { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
   .review-tools, .review-side { border-top: 1px solid var(--color-border); }
+  .review-draw-tools { contain: none; overflow-y: visible; }
   .review-side { border-left: 0; }
   .review-round-row { align-items: stretch; flex-direction: column; gap: 6px; }
   .review-legend { display: flex; flex-wrap: wrap; gap: 12px; }
