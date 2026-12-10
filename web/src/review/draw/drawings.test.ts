@@ -28,6 +28,10 @@ it("keeps one marker at this tab's position when both tabs moved it", () => {
   expect(mergeDrawings([star(1)], [star(2)], [star(3)])).toEqual([star(2)]);
 });
 
+it("keeps a drawing erased in another tab erased, even where this tab moved it", () => {
+  expect(mergeDrawings([star(1)], [star(2)], [])).toEqual([]);
+});
+
 it("shows the other tab's move when this tab left the drawing alone", () => {
   expect(mergeDrawings([star(1)], [star(1)], [star(3)])).toEqual([star(3)]);
 });

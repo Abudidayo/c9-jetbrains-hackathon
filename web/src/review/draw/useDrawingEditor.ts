@@ -168,15 +168,11 @@ export function useDrawingEditor(gameId: string, available: boolean) {
         rebase(gameId, state, base, saved);
       }, () => {}); // A failed reload keeps the drawings on screen; a later save reports any problem.
     };
+    // Every Undo and Redo step takes the other tab's changes, so none brings back a drawing it erased.
     const applyRebase: Rebase = (base, theirs) => {
-      const savedIds = new Set(theirs.map(drawing => drawing.id));
-      const removed = new Set(base.filter(drawing => !savedIds.has(drawing.id)).map(drawing => drawing.id));
       const merge = (snapshot: Drawing[]) => mergeDrawings(base, snapshot, theirs);
-      const mergeHistory = (snapshot: Drawing[]) => merge(snapshot).filter(drawing => !removed.has(drawing.id));
       setHistory(shown => ({
-        past: shown?.past.map(mergeHistory) ?? [],
-        present: merge(shown?.present ?? data),
-        future: shown?.future.map(mergeHistory) ?? [],
+        past: shown?.past.map(merge) ?? [], present: merge(shown?.present ?? data), future: shown?.future.map(merge) ?? [],
       }));
     };
     const listeners = rebaseListeners.get(gameId) ?? new Set<Rebase>();

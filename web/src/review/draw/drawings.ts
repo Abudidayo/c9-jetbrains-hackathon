@@ -79,7 +79,9 @@ export function sameDrawings(a: Drawing[], b: Drawing[]) {
   )));
 }
 
-// Keep local edits and take changes from other tabs where this tab left a drawing alone.
+// Keep local edits and take changes from other tabs where this tab left a drawing alone. Erasing
+// wins: a drawing another tab erased stays erased, even where this tab moved it or Undo brought
+// back an older copy of it.
 export function mergeDrawings(base: Drawing[], mine: Drawing[], theirs: Drawing[]): Drawing[] {
   if (sameDrawings(base, theirs)) return mine;
   const before = new Map(base.map(drawing => [drawing.id, drawing]));
@@ -89,8 +91,10 @@ export function mergeDrawings(base: Drawing[], mine: Drawing[], theirs: Drawing[
   for (const drawing of mine) {
     const original = before.get(drawing.id);
     const other = saved.get(drawing.id);
-    if (!original || !sameDrawing(original, drawing)) merged.push(drawing);
-    else if (other) merged.push(sameDrawing(original, other) ? drawing : other);
+    if (!original) merged.push(drawing);
+    else if (!other) continue;
+    else if (!sameDrawing(original, drawing)) merged.push(drawing);
+    else merged.push(sameDrawing(original, other) ? drawing : other);
   }
   for (const drawing of theirs) {
     if (!before.has(drawing.id) && !local.has(drawing.id)) merged.push(drawing);

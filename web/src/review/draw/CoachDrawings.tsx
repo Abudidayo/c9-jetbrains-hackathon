@@ -4,7 +4,7 @@ import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { DrawGlyph } from "./DrawIcon";
-import { distance, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
+import { distance, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
 import { colours, isLabel, isMarker, mergeDrawings, sizes } from "./drawings";
 import type { Drawing, Tool } from "./drawings";
@@ -32,10 +32,11 @@ function DrawingMark({ drawing, project, unit, plateRef }: {
             <g transform="translate(-9 -9) scale(.75)"><DrawGlyph name={drawing.kind} /></g>
           </g>
         </g>}
-        <foreignObject x={x} y={y} width={width / unit} height={height / unit} data-drawing-label
+        {/* Only the plate takes the pointer, so a player under the label's empty space keeps its hover. */}
+        <foreignObject x={x} y={y} width={width / unit} height={height / unit} data-drawing-label pointerEvents="none"
           transform={`translate(${x} ${y}) scale(${unit}) translate(${-x} ${-y})`}>
           <div className="draw-map-label" data-align={right ? "left" : "right"} style={{ fontSize, color: colour }}>
-            <span ref={plateRef}>{drawing.label}</span>
+            <span ref={plateRef} style={{ pointerEvents: "auto" }}>{drawing.label}</span>
           </div>
         </foreignObject>
       </g>
@@ -235,7 +236,8 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
       const dy = next.y - active.start.y;
       active.drawing = { ...drawing, points: dx || dy ? [from, unproject({ x: centre.x + dx, y: centre.y + dy })] : [from] };
     } else if (!isLabel(drawing) && distance(active.start, next) > 0) {
-      active.drawing = { ...drawing, points: [drawing.points[0], unproject(next)] };
+      const [from, to] = keepOnMap(drawing, [active.start, next]);
+      active.drawing = { ...drawing, points: [unproject(from), unproject(to)] };
     } else if (!isLabel(drawing)) {
       active.drawing = { ...drawing, points: [drawing.points[0], drawing.points[0]] };
     }
@@ -261,12 +263,14 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     const next = readPoint(event, true);
     cancel(event);
     if (!next || active.tool !== tool) return;
+    const result = update(active, next);
+    // Judge a new shape by what will be drawn, since a circle started by an edge stops growing there.
     if (active.kind === "add" && !isLabel(active.drawing) && active.drawing.kind !== "Pen") {
-      if (distance(active.start, next) < 3 * unit) return;
-      if (active.drawing.kind === "Rectangle"
-        && Math.min(Math.abs(active.start.x - next.x), Math.abs(active.start.y - next.y)) < 2 * unit) return;
+      const [from, to] = active.drawing.points.map(project);
+      if (!to || distance(from, to) < 3 * unit) return;
+      if (active.drawing.kind === "Rectangle" && Math.min(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) < 2 * unit) return;
     }
-    editor.commit(update(active, next), active.before);
+    editor.commit(result, active.before);
   }
 
   // Another tab's change can arrive mid-gesture; it shows under the gesture, as it will be saved.

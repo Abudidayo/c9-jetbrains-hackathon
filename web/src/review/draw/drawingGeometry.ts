@@ -31,6 +31,28 @@ export function outline(drawing: Drawing, points: GamePoint[]) {
   return points;
 }
 
+// A new shape keeps its whole line on the map, as a moved one does: a circle stops growing at the
+// nearest edge, and a line, rectangle or arrow that would cross an edge moves back by that much.
+export function keepOnMap(drawing: Drawing, [from, to]: [GamePoint, GamePoint]): [GamePoint, GamePoint] {
+  const edge = sizes[drawing.size] / 2;
+  if (drawing.kind === "Circle") {
+    const room = Math.max(0, Math.min(from.x, from.y, MAP_SIZE - from.x, MAP_SIZE - from.y) - edge);
+    const radius = distance(from, to);
+    if (radius <= room) return [from, to];
+    const scale = room / radius;
+    return [from, { x: from.x + (to.x - from.x) * scale, y: from.y + (to.y - from.y) * scale }];
+  }
+  const placed = outline(drawing, [from, to]);
+  const back = (values: number[]) => {
+    const low = Math.min(...values) - edge;
+    const high = Math.max(...values) + edge;
+    return low < 0 ? -low : high > MAP_SIZE ? MAP_SIZE - high : 0;
+  };
+  const dx = back(placed.map(point => point.x));
+  const dy = back(placed.map(point => point.y));
+  return dx || dy ? [{ x: from.x + dx, y: from.y + dy }, { x: to.x + dx, y: to.y + dy }] : [from, to];
+}
+
 export const markerRadius = 12;
 const markerGap = 7;
 

@@ -589,6 +589,42 @@ it("keeps the whole arrowhead on the map when moving an arrow to the edge", asyn
   }
 });
 
+it("stops a new circle at the edge of the map", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Circle");
+  // Start 20px inside the right edge and drag 100px left.
+  drag(surface, [400, 210], [300, 210]);
+  const circle = layer.querySelector('[data-drawing="Circle"]')!;
+  const [cx, r, width] = ["cx", "r", "stroke-width"].map(name => Number(circle.getAttribute(name)));
+  expect(cx).toBeCloseTo(380 * MAP_SIZE / 400);
+  expect(r).toBeGreaterThan(0);
+  expect(cx + r + width / 2).toBeCloseTo(MAP_SIZE);
+});
+
+it("keeps a new arrow's whole head on the map when it runs along the top edge", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Arrow");
+  await choose("Thick");
+  drag(surface, [120, 10], [320, 10]);
+  const arrow = layer.querySelector('[data-drawing="Arrow"]')!;
+  const halfStroke = Number(arrow.getAttribute("stroke-width")) / 2;
+  const points = arrow.getAttribute("points")!.split(" ").map(point => point.split(",").map(Number));
+  expect(Math.min(...points.map(([, y]) => y)) - halfStroke).toBeCloseTo(0);
+  for (const coordinate of points.flat()) {
+    expect(coordinate - halfStroke).toBeGreaterThanOrEqual(-1e-9);
+    expect(coordinate + halfStroke).toBeLessThanOrEqual(MAP_SIZE + 1e-9);
+  }
+});
+
+it("lets the pointer through the empty space around a marker label", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Star");
+  drag(surface, [120, 210]);
+  const label = layer.querySelector('[data-drawing="Star"] [data-drawing-label]')!;
+  expect(label).toHaveAttribute("pointer-events", "none");
+  expect(label.querySelector("span")).toHaveStyle({ pointerEvents: "auto" });
+});
+
 it("aims Vision right when a rightward drag starts next to the left edge", async () => {
   const resize = observeResize();
   const { choose, layer, surface } = await openEditor();
@@ -732,6 +768,28 @@ it("does not bring back a moved Star erased in another tab when undoing or redoi
     expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
     await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
   }
+});
+
+it("keeps a Star erased in another tab erased when Undo runs before this tab reloads", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!.content;
+  await choose("Move");
+  drag(surface, [120, 210], [160, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).not.toEqual(placed));
+
+  // Another tab erases the Star, and this tab undoes its move before it reloads.
+  store({ method: "PUT", body: JSON.stringify({ ...lastSave(work), content: [] }) });
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument());
+
+  await user.click(screen.getByRole("button", { name: "Redo" }));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
 it("erases a line beside a narrow label, using the label as the browser drew it", async () => {
