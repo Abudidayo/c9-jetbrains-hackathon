@@ -87,6 +87,11 @@ class PickError(Exception):
 NO_GAMES = "No games found here. Check the path and try again."
 FOLDER_UNREADABLE = "This folder could not be read. Check that Team Scouter is allowed to open it, then try again."
 ROUNDS_UNREADABLE = "The game's round records could not be read."
+FILE_MISSING = "A file listed for this game is missing from its folder."
+INVENTED_SAMPLE = (
+    "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
+)
+ALREADY_IN_LIBRARY = "This game is already in the Library."
 
 
 def path_mode(path: Path) -> int:
@@ -101,7 +106,7 @@ def path_mode(path: Path) -> int:
 def local_file(root: Path, path: Path) -> Path:
     resolved = path.resolve()
     if not resolved.is_relative_to(root) or not S_ISREG(path_mode(resolved)):
-        raise PickError("A file listed for this game is missing from its folder.")
+        raise PickError(FILE_MISSING)
     return resolved
 
 
@@ -118,6 +123,7 @@ class Candidate:
         self.entry.feed = local_file(self.root, self.entry.feed)
         if self.entry.supplement:
             self.entry.supplement = local_file(self.root, self.entry.supplement)
+            ability_file_version(self.entry.supplement)
 
     def stage(self, directory: Path):
         (directory / "val").mkdir()
@@ -151,9 +157,7 @@ def candidates(pick: GamePick) -> list[Candidate]:
     else:
         root = next((p for p in path.parents if S_ISREG(path_mode(p / "meta/games.csv"))), path.parent)
     if root == SAMPLE.resolve():
-        raise PickError(
-            "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
-        )
+        raise PickError(INVENTED_SAMPLE)
     # Without a games index there is nothing here to add.
     if not path_mode(root / "meta/games.csv"):
         raise PickError(NO_GAMES)
@@ -166,7 +170,10 @@ def candidates(pick: GamePick) -> list[Candidate]:
         if isinstance(item, UnreadableGame):
             reason = item.reason
         else:
-            matches.append(Candidate(root, *item))
+            row, info, entry = item
+            if entry.game.source == "invented":
+                raise PickError(INVENTED_SAMPLE)
+            matches.append(Candidate(root, row, info, entry))
     if not matches:
         raise PickError(reason)
     return matches
@@ -232,11 +239,20 @@ def file_version(path: Path) -> FileVersion:
     resolved = path.resolve()
     info = resolved.stat()
     if not S_ISREG(info.st_mode):
-        raise OSError("Expected a regular file")
+        raise FileNotFoundError("Expected a regular file")
     # Access can change without changing the file's timestamps.
     with resolved.open("rb"):
         # The reader chooses how to parse the file from the original path's suffix.
         return path, resolved, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def ability_file_version(path: Path) -> FileVersion:
+    try:
+        return file_version(path)
+    except FileNotFoundError, NotADirectoryError:
+        raise PickError(FILE_MISSING) from None
+    except OSError, RuntimeError:
+        raise PickError(ROUNDS_UNREADABLE) from None
 
 
 @dataclass(frozen=True)
@@ -269,9 +285,16 @@ def saved_copy_problem(version: CopyVersion, added: bool) -> str | None:
 def copy_problem(entry: Entry, *, added: bool) -> str | None:
     try:
         feed = file_version(entry.feed)
-        supplement = file_version(entry.supplement) if entry.supplement and entry.supplement.is_file() else None
+        supplement = None
+        if entry.supplement:
+            if added:
+                supplement = ability_file_version(entry.supplement)
+            elif entry.supplement.is_file():
+                supplement = file_version(entry.supplement)
         version = CopyVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, entry)
         return saved_copy_problem(version, added)
+    except PickError as exc:
+        return str(exc)
     except OSError, RuntimeError:
         return ROUNDS_UNREADABLE
 
@@ -367,7 +390,7 @@ class Library:
                 library_copy_problem=copy_problem,
                 game_id=game.id,
                 game=game,
-                message="This game is already in the Library." if duplicate else "This game is ready to add.",
+                message=ALREADY_IN_LIBRARY if duplicate else "This game is ready to add.",
             ), candidate
         except PickError as exc:
             reason = str(exc)
@@ -440,6 +463,14 @@ def library_router(library: Library) -> APIRouter:
                 jobs[job_id] = ImportJob(job_id=job_id, status=status, game_id=game_id, message=message)
 
         try:
+            if pick.game_id is not None:
+                listing = library.catalog(refresh=True)
+                existing = listing.entries.get(pick.game_id)
+                if existing is not None and existing.game.source == "invented":
+                    raise PickError(INVENTED_SAMPLE)
+                if listing.contains(pick.game_id):
+                    update("done", ALREADY_IN_LIBRARY, pick.game_id)
+                    return
             check, candidate = library.check(pick, read_replay=False)
             if candidate is None:
                 update("failed", check.message, check.game_id)
@@ -449,7 +480,7 @@ def library_router(library: Library) -> APIRouter:
                 return
             update("copying", "Copying the game to the Library.", check.game_id)
             copied = library.copy(candidate)
-            update("done", "Game added." if copied else "This game is already in the Library.", check.game_id)
+            update("done", "Game added." if copied else ALREADY_IN_LIBRARY, check.game_id)
         except PickError as exc:
             update("failed", str(exc))
         except HTTPException as exc:

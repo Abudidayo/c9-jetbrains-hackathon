@@ -1,6 +1,6 @@
 import os
-from compression.zstd import ZstdError
 from contextlib import nullcontext
+from dataclasses import replace
 from functools import cache, lru_cache
 from pathlib import Path
 
@@ -11,7 +11,7 @@ from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .feed import read_game
-from .library import Library, default_library, library_router
+from .library import READ_ERRORS, ROUNDS_UNREADABLE, Library, copy_problem, default_library, library_router
 from .models import ErrorResponse, GameDetail, GameList, Timeline
 from .store import DEFAULT_STORE, CoachStore, work_router
 
@@ -67,15 +67,23 @@ def create_app(
     def read_entry(entry: Entry):
         try:
             return read_game(entry)
-        except OSError, EOFError, KeyError, ValueError, ZstdError:
-            raise HTTPException(503, "The game's round records could not be read.") from None
+        except READ_ERRORS:
+            raise HTTPException(503, ROUNDS_UNREADABLE) from None
 
-    def load(game_id: str):
+    def load(game_id: str, *, check_saved_copy: bool = False):
         with read_lock:
-            entry = get_catalog().entries.get(game_id)
+            entry = get_catalog(refresh=check_saved_copy).entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
-            return read_entry(entry)
+            problem = copy_problem(entry, added=True) if check_saved_copy and entry.game.added else None
+            try:
+                detail, rounds = read_entry(entry)
+            except HTTPException:
+                if problem is None or entry.supplement is None:
+                    raise
+                # The feed may still have readable rounds when the ability file is damaged.
+                detail, rounds = read_entry(replace(entry, supplement=None))
+            return (detail.with_rounds_problem(problem) if problem is not None else detail), rounds
 
     @app.get("/games", operation_id="listGames")
     def list_games() -> GameList:
@@ -84,7 +92,7 @@ def create_app(
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
-        return load(game_id)[0]
+        return load(game_id, check_saved_copy=True)[0]
 
     @app.get(
         "/games/{game_id}/rounds/{round_number}",

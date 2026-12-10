@@ -1,3 +1,4 @@
+import csv
 import json
 import os
 import shutil
@@ -20,10 +21,25 @@ ORIGINAL = "practice.1.ascent"
 ADDED = "another-drill.1.ascent"
 
 
+def copy_local_game(destination):
+    folder = shutil.copytree(SAMPLE, destination)
+    index = folder / "meta/games.csv"
+    # These fixtures stand in for a local game, so remove the sample's invented marker.
+    with index.open(newline="") as stream:
+        reader = csv.DictReader(stream)
+        fields = [name for name in reader.fieldnames if name != "source"]
+        rows = list(reader)
+    with index.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fields, extrasaction="ignore", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    return folder
+
+
 @pytest.fixture
 def pick(tmp_path):
     """Give a copy of the invented practice game a second series identity."""
-    folder = shutil.copytree(SAMPLE, tmp_path / "chosen")
+    folder = copy_local_game(tmp_path / "chosen")
     for index in (folder / "meta/games.csv", folder / "val/series.csv"):
         index.write_text(index.read_text().replace("practice,", "another-drill,"))
     return folder
@@ -116,7 +132,7 @@ def test_add_reopen_remove_and_readd(client, pick, tmp_path):
 
 
 def test_original_wins_and_cannot_be_removed(tmp_path):
-    original = shutil.copytree(SAMPLE, tmp_path / "original")
+    original = copy_local_game(tmp_path / "original")
     client = signed_in_client(original, library_dir=tmp_path / "added-games")
     assert check(client, original)["already_in_library"]
     assert start(client, original)["status"] == "done"
@@ -149,6 +165,52 @@ def test_check_and_import_refuse_the_bundled_sample(pick, tmp_path, selection):
     assert not (tmp_path / "added-games").exists()
 
 
+@pytest.mark.parametrize("selection", [".", "val/practice.json"])
+def test_copied_sample_keeps_its_label_and_cannot_be_added(pick, tmp_path, selection):
+    sample_copy = shutil.copytree(SAMPLE, tmp_path / "copied-sample")
+    sample_collection = signed_in_client(sample_copy, library_dir=tmp_path / "sample-library")
+    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
+    before = client.get("/games").json()
+
+    result = check(client, sample_copy / selection)
+    imported = start(client, sample_copy / selection, game_id=ORIGINAL)
+    (sample_game,) = sample_collection.get("/games").json()["games"]
+    message = "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
+    assert sample_game["id"] == ORIGINAL and sample_game["source"] == "invented"
+    assert not result["readable"] and result["message"] == message
+    assert result["game"] is None and result["choices"] == []
+    assert imported["status"] == "failed" and imported["message"] == message
+    assert client.get("/games").json() == before
+    assert not (tmp_path / "added-games").exists()
+
+
+def test_explicit_add_refuses_a_sample_already_listed_as_invented(client, tmp_path):
+    sample_copy = shutil.copytree(SAMPLE, tmp_path / "copied-sample")
+    result = start(client, sample_copy, game_id=ORIGINAL)
+    assert result["status"] == "failed"
+    assert result["message"] == (
+        "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
+    )
+
+
+@pytest.mark.parametrize("kind", ["added", "original"])
+def test_explicit_add_reuses_a_library_game_after_the_selected_path_disappears(client, pick, tmp_path, kind):
+    assert check(client, pick)["game_id"] == ADDED
+    if kind == "added":
+        assert start(client, pick, game_id=ADDED)["status"] == "done"
+    else:
+        original = shutil.copytree(pick, tmp_path / "collection")
+        client = signed_in_client(original, library_dir=tmp_path / "added-games")
+    pick.rename(tmp_path / "disconnected")
+
+    result = start(client, pick, game_id=ADDED)
+    assert result["status"] == "done" and result["game_id"] == ADDED
+    assert result["message"] == "This game is already in the Library."
+    detail = client.get("/games/" + ADDED)
+    assert detail.status_code == 200
+    assert detail.json()["game"]["added"] == (kind == "added")
+
+
 @pytest.mark.parametrize(
     ("name", "replacement"),
     [
@@ -179,7 +241,7 @@ def test_incomplete_or_unreadable(client, pick, name, replacement, tmp_path):
 
 
 def test_missing_files_on_duplicate_still_reports_identity(client, tmp_path):
-    root = shutil.copytree(SAMPLE, tmp_path / "incomplete")
+    root = copy_local_game(tmp_path / "incomplete")
     (root / "val/practice.json").unlink()
     result = check(client, root)
     assert not result["readable"] and result["already_in_library"] and result["game_id"] == ORIGINAL
@@ -258,7 +320,7 @@ def test_file_must_stay_in_selected_folder(client, pick, tmp_path):
 
 def test_overlapping_roots_never_write(pick, tmp_path):
     # The original is a disposable copy of the invented game.
-    original = shutil.copytree(SAMPLE, tmp_path / "original")
+    original = copy_local_game(tmp_path / "original")
     added = original / "added-games"
     client = signed_in_client(original, library_dir=added)
     assert start(client, pick)["status"] == "failed"
@@ -562,6 +624,55 @@ def test_check_reports_an_added_copy_that_lost_its_rounds(client, pick, tmp_path
     result = check(client, pick)
     assert result["already_in_library"]
     assert result["library_copy_problem"] == "The file contains no rounds for this game."
+
+
+def test_added_detail_keeps_readable_rounds_and_reports_a_truncated_copy(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    url = "/games/" + ADDED
+    assert len(client.get(url).json()["rounds"]) == 2
+
+    saved_feed = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
+    events = json.loads(saved_feed.read_bytes())
+    first_end = next(i for i, env in enumerate(events) if env["events"][0]["type"] == "game-ended-round")
+    saved_feed.write_text(json.dumps(events[: first_end + 1]))
+
+    detail = client.get(url)
+    assert detail.status_code == 200
+    assert detail.json()["missing"].get("rounds") == "The file is missing rounds from the recorded game score."
+    assert [round_["number"] for round_ in detail.json()["rounds"]] == [1]
+
+
+@pytest.mark.parametrize("damage", ["missing", "unreadable"])
+def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(client, pick, tmp_path, monkeypatch, damage):
+    assert start(client, pick)["status"] == "done"
+    assert check(client, pick)["library_copy_problem"] is None
+    saved_ability = tmp_path / "added-games" / folder_name(ADDED) / "val/casts.json"
+    moved = tmp_path / "moved-casts.json"
+    open_file = Path.open
+
+    def skip_ability(path, *args, **kwargs):
+        if path == saved_ability:
+            raise PermissionError("simulated read denial")
+        return open_file(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if damage == "missing":
+            saved_ability.rename(moved)
+            problem = "A file listed for this game is missing from its folder."
+        else:
+            patch.setattr(Path, "open", skip_ability)
+            problem = "The game's round records could not be read."
+        result = check(client, pick)
+        assert result["already_in_library"] and result["readable"]
+        assert result["library_copy_problem"] == problem
+        detail = client.get("/games/" + ADDED)
+        assert detail.status_code == 200
+        assert detail.json()["missing"]["rounds"] == problem
+        assert len(detail.json()["rounds"]) == 2
+
+    if damage == "missing":
+        moved.rename(saved_ability)
+    assert check(client, pick)["library_copy_problem"] is None
 
 
 def test_check_reads_changed_library_round_records_again(client, pick, tmp_path):

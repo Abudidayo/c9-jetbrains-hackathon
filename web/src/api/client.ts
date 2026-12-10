@@ -27,6 +27,7 @@ const tabDocuments: { [Kind in WorkKind]: Map<string, WorkDocument<Kind>> } = {
 };
 
 const serviceUnavailable = "Could not reach the local match service. Check that it is running.";
+const unreadableResponse = "The match service returned an unreadable response.";
 
 export const signedOutEvent = "scouter:signed-out";
 
@@ -71,7 +72,7 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
     return await response.json();
   } catch {
     signal?.throwIfAborted();
-    throw new ApiError("The match service returned an unreadable response.", response.status);
+    throw new ApiError(unreadableResponse, response.status);
   }
 }
 
@@ -80,17 +81,26 @@ export function listGames(signal?: AbortSignal) {
 }
 
 type GamePick = operations["checkLibraryGame"]["requestBody"]["content"]["application/json"];
+type ImportJob = components["schemas"]["ImportJob"];
+const importStatuses = new Set<ImportJob["status"]>(["checking", "copying", "done", "failed"]);
+
+function requireImportJob(job: ImportJob, status: number): ImportJob {
+  if (typeof job?.job_id !== "string" || !job.job_id.trim() || !importStatuses.has(job.status)) {
+    throw new ApiError(unreadableResponse, status);
+  }
+  return job;
+}
 
 export function checkLibraryGame(pick: GamePick, signal?: AbortSignal) {
   return request<"checkLibraryGame">("/library/check", postJson(pick, signal));
 }
 
-export function addLibraryGame(pick: GamePick, signal?: AbortSignal) {
-  return request<"addLibraryGame">("/library/imports", postJson(pick, signal));
+export async function addLibraryGame(pick: GamePick, signal?: AbortSignal) {
+  return requireImportJob(await request<"addLibraryGame">("/library/imports", postJson(pick, signal)), 202);
 }
 
-export function getLibraryImport(jobId: string, signal?: AbortSignal) {
-  return request<"getLibraryImport">(`/library/imports/${encodeURIComponent(jobId)}`, { signal });
+export async function getLibraryImport(jobId: string, signal?: AbortSignal) {
+  return requireImportJob(await request<"getLibraryImport">(`/library/imports/${encodeURIComponent(jobId)}`, { signal }), 200);
 }
 
 export function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {

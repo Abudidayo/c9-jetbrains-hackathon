@@ -95,7 +95,7 @@ function failedAdd(reason: string): AddState {
 
 async function savedGameDetail(gameId: string, signal: AbortSignal): Promise<AddState> {
   const saved = await getGame(gameId, signal);
-  if (!saved.rounds?.length) {
+  if (saved.missing?.rounds || !saved.rounds?.length) {
     return {
       phase: "existing",
       game: saved.game,

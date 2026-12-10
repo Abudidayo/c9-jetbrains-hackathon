@@ -316,6 +316,20 @@ it("finds the saved game after losing the start response and the original path",
   expect(requestsFor("/library/imports")).toHaveLength(1);
 });
 
+it("offers to check progress after an empty job object arrives in the start reply", async () => {
+  respond("/library/imports", {}, 202);
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.getByText(/^Could not tell whether adding this game started\./)).toBeVisible();
+  await user.click(retry);
+
+  expect(await screen.findByRole("link", { name: "Open game" })).toHaveAttribute("href", `/library${reviewPath}`);
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+  expect(requestsFor(jobPath)).toHaveLength(0);
+});
+
 it("shows the saved copy's details on the success card when the original changed before the add", async () => {
   const user = await findGames();
   const add = await screen.findByRole("button", { name: "Add to Library" });
@@ -457,8 +471,27 @@ it("checks the existing job again after a temporary progress error", async () =>
 });
 
 it.each([
+  { kind: "a blank ID", reply: { ...job("done"), job_id: " " } },
+  { kind: "an unknown status", reply: { ...job("checking"), status: "unexpected" } },
+])("checks the same job again when the progress reply has $kind", async ({ reply }) => {
+  respond(jobPath, reply);
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.getByText(/^Could not check progress\./)).toBeVisible();
+  respond(jobPath, job("done"));
+  await user.click(retry);
+
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor(jobPath)).toHaveLength(2);
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+});
+
+it.each([
   { kind: "null", rounds: null, missing: { rounds: "No round records were available for this game." } },
   { kind: "empty", rounds: [], missing: {} },
+  { kind: "partial", rounds: importedDetail.rounds, missing: { rounds: reason } },
 ])("keeps the saved game with $kind rounds closed after a progress retry", async ({ rounds, missing }) => {
   respond(jobPath, null, 502);
   const user = await findGames();

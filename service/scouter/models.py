@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, PrivateAttr, computed_field
 
 
 class Observation(BaseModel):
@@ -69,6 +69,20 @@ class ErrorResponse(BaseModel):
 class GameDetail(Observation):
     game: Game
     rounds: list[Round] | None = Field(description="No round records were available for this game.")
+    _rounds_problem: str | None = PrivateAttr(default=None)
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        missing = super().missing
+        if self._rounds_problem is not None:
+            missing["rounds"] = self._rounds_problem
+        return missing
+
+    def with_rounds_problem(self, problem: str):
+        detail = self.model_copy()
+        detail._rounds_problem = problem
+        return detail
 
 
 class Position(BaseModel):

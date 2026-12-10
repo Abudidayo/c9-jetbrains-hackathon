@@ -53,6 +53,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to this
   round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
 - A missing round list is null. A known round with no recoverable timeline still has a round summary.
+  If an added copy no longer passes the add checks, game detail returns the rounds it can read with the
+  reason in `missing.rounds`, including when the list still has rounds.
 
 ## One round over time
 
@@ -132,7 +134,9 @@ Removing game work returns 204, including when the game has no saved work. The t
 Both POST calls accept a JSON object with a local `path` and an optional `game_id`. Pass the path to a folder
 containing `meta/games.csv` and `val/series.csv`, or to a game feed referenced by those indexes in the same folder
 tree. A standalone feed needs its indexes. Use an absolute path from the coach's machine.
-Both calls refuse selections from the bundled invented sample. The check returns no card, and an import job fails.
+The optional `source` column in `meta/games.csv` marks invented games with the value `invented`, so copies
+of the sample keep their label. Both calls refuse selections that identify these games or point to the bundled
+sample. The check returns no card, and an import job fails.
 
 If an add request includes a `game_id` and an add for that game is still checking or copying, the service returns
 HTTP 202 with the same job. Once that job finishes, a new request starts a new job. A request without a
@@ -154,9 +158,9 @@ that team's round wins. Blank scores remain `null` with an explanation in the te
 checks apply even when both scores are blank.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
-use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
-`message`. Job IDs last until the local service restarts. An unknown job returns 404. Recheck the selected
-path and game ID to see whether the copy was saved.
+use the returned `game_id` to open the game. Adding a game whose ID is already in the Library also returns
+`done`, even if the selected path is gone. On `failed`, show the `message`. Job IDs last until the local service
+restarts. An unknown job returns 404. Recheck the selected path and game ID to see whether the copy was saved.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
 replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application

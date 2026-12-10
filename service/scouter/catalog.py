@@ -53,7 +53,7 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
     game = Game(
         id=game_id,
         added=added,
-        source="invented" if root == SAMPLE else "local",
+        source="invented" if root == SAMPLE or row.get("source") == "invented" else "local",
         map=row["map"] or None,
         started_at=row["started_at"] or None,
         stage=info["stage"] or None,
