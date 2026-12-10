@@ -1,0 +1,314 @@
+import { useCallback, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { ApiError, getMyTeam, getTeamOverview, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
+import type { components } from "../api/schema";
+import { useApi } from "../api/useApi";
+import { agentPortraitUrl } from "../map";
+import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, type LibraryTeam } from "./TeamGames";
+import "./my-team.css";
+
+type TeamOverview = components["schemas"]["TeamOverview"];
+type Player = components["schemas"]["TeamPlayer"];
+type Source = TeamGameQuery["source"];
+
+const formMarks = {
+  win: { label: "Won", mark: "✓" },
+  loss: { label: "Lost", mark: "×" },
+  draw: { label: "Draw", mark: "–" },
+  unknown: { label: "Result unavailable", mark: "?" },
+};
+
+const shortDate = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium", timeZone: "UTC",
+});
+
+function gameCount(count: number) {
+  return `${count} ${count === 1 ? "game" : "games"}`;
+}
+
+async function readTeamChoice(signal: AbortSignal) {
+  try {
+    return await getMyTeam(signal);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+function TeamHeader({ team, coach, overview, children }: {
+  team: LibraryTeam;
+  coach: boolean;
+  overview: TeamOverview | null;
+  children: ReactNode;
+}) {
+  const record = overview?.record;
+  const recent = overview?.recent;
+
+  return (
+    <header className="my-team-header">
+      <div className="my-team-identity" data-side={coach ? "coach" : "opponent"}>
+        <TeamInitials team={team} />
+        <div>
+          <h1 className="page-title">{team.name || (coach ? "My team" : "Unknown team")}</h1>
+          <p className="text-muted">
+            {overview ? `${gameCount(overview.game_list.total_games)} in your Library` : "Games in your Library"}
+          </p>
+        </div>
+      </div>
+      {overview && (
+        <>
+          <div className="my-team-record">
+            <p className="my-team-label">Record</p>
+            {record?.wins != null && record.losses != null ? (
+              <div className="my-team-record-score">
+                <span className="my-team-wins">{record.wins}<small aria-label="wins">W</small></span>
+                <span aria-hidden="true"> - </span>
+                <span className="my-team-losses">{record.losses}<small aria-label="losses">L</small></span>
+                {Boolean(record.draws) && (
+                  <>
+                    <span aria-hidden="true"> - </span>
+                    <span className="my-team-draws">{record.draws}<small aria-label="draws">D</small></span>
+                  </>
+                )}
+              </div>
+            ) : <p className="text-muted" title={record?.missing.wins}>Record unavailable</p>}
+            {Boolean(record?.scored_games) && record && (
+              <p className="text-muted">
+                {gameCount(record.scored_games)} with a final score
+              </p>
+            )}
+          </div>
+          <div className="my-team-recent">
+            <p className="my-team-label">Last 10 games, newest on the right</p>
+            {recent?.games ? (
+              <>
+                <ul className="my-team-form" aria-label="Recent results" role="list">
+                  {recent.games.map(({ game_id, started_at, opponent, outcome }) => {
+                    const { label, mark } = formMarks[outcome ?? "unknown"];
+                    const date = shortDate.format(new Date(started_at));
+                    const description = `${label} · ${opponent ? (opponent.name || "Unknown opponent") : "Unknown opponent"} · ${date}`;
+                    return (
+                      <li key={game_id}>
+                        <Link
+                          to={`/library/games/${encodeURIComponent(game_id)}`}
+                          data-result={outcome ?? "unknown"}
+                          aria-label={description}
+                          title={description}
+                        >
+                          <span aria-hidden="true">{mark}</span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="text-muted">{recent.shown_games} of {gameCount(recent.dated_games)} with a date</p>
+              </>
+            ) : <p className="text-muted">{recent?.missing.games}</p>}
+          </div>
+        </>
+      )}
+      {children}
+    </header>
+  );
+}
+
+function AgentFace({ agent }: { agent: string | null }) {
+  const [failed, setFailed] = useState(false);
+  const source = agentPortraitUrl(agent);
+  return source && !failed
+    ? <img src={source} alt="" loading="lazy" onError={() => setFailed(true)} />
+    : <span className="my-team-initials" aria-hidden="true">{agent?.slice(0, 2) || "?"}</span>;
+}
+
+function PlayerCard({ player }: { player: Player }) {
+  const kd = player.kd;
+  return (
+    <li className="my-team-player">
+      <div className="my-team-main-face"><AgentFace agent={player.main_agent} /></div>
+      <div>
+        <h3>{player.name || "Unknown player"}</h3>
+        <p className="text-muted">{player.main_agent || "Main agent unavailable"}</p>
+      </div>
+      <div className="my-team-kd">
+        <b title={kd?.missing.ratio ?? player.missing.kd}>{kd?.ratio?.toFixed(2) ?? "—"}</b>
+        <span title="Kills per death">K/D {kd?.ratio == null && "unavailable"}</span>
+      </div>
+      {kd && (
+        <p className="my-team-player-scope" title={kd.missing.ratio}>
+          K/D over {kd.rounds} {kd.rounds === 1 ? "round" : "rounds"} in {gameCount(kd.games)}
+        </p>
+      )}
+      <div className="my-team-agents">
+        {player.agents ? (
+          <>
+            <ul aria-label="Games played by agent" role="list">
+              {player.agents.map(({ agent, games }) => (
+                <li key={agent} title={`${agent} · ${gameCount(games)}`}>
+                  <AgentFace agent={agent} />
+                  <span className="sr-only">{agent}, </span>
+                  <span>{games}<span className="sr-only">{games === 1 ? " game" : " games"}</span></span>
+                </li>
+              ))}
+            </ul>
+            <p>{player.games_with_agent} of {gameCount(player.observed_games)} with an agent recorded</p>
+          </>
+        ) : <p>{player.missing.agents}</p>}
+      </div>
+    </li>
+  );
+}
+
+function TeamView({ current, source, coachTeamId, hosted, controls }: {
+  current: LibraryTeam;
+  source: Source;
+  coachTeamId: string;
+  hosted: boolean;
+  controls: ReactNode;
+}) {
+  const loadOverview = useCallback(
+    (signal: AbortSignal) => getTeamOverview(current.id, source, signal), [current.id, source],
+  );
+  const { data, loading, error } = useApi(loadOverview);
+  return (
+    <>
+      <TeamHeader team={data?.team ?? current} coach={current.id === coachTeamId} overview={data}>
+        {controls}
+      </TeamHeader>
+      {loading && <p className="text-muted" role="status">Loading team games and players…</p>}
+      {error && <p className="text-muted" role="alert">{error.message}</p>}
+      {data && (
+        <>
+          <TeamGames key={current.id} overview={data} source={source} coachTeamId={coachTeamId} hosted={hosted} />
+          <section className="my-team-roster" aria-labelledby="my-team-players">
+            <h2 id="my-team-players" className="my-team-label">Players</h2>
+            {data.players ? (
+              <>
+                <p className="text-muted">
+                  Main agent and games played by agent. Players recorded in {data.games_with_players} of {gameCount(data.game_list.total_games)}.
+                </p>
+                <ul className="my-team-grid" aria-label="Players" role="list">
+                  {data.players.map((player) => <PlayerCard key={player.id} player={player} />)}
+                </ul>
+              </>
+            ) : <p className="text-muted">{data.missing.players}</p>}
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoaded: boolean; hosted?: boolean }) {
+  const source = sampleDataLoaded || hosted ? "invented" : "local";
+  const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
+  const directory = useApi(loadTeams);
+  const savedTeam = useApi(readTeamChoice);
+  const [choice, setChoice] = useState<string>();
+  const [preview, setPreview] = useState<LibraryTeam>();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const coachTeamId = choice ?? savedTeam.data?.team_id;
+  const teams = directory.data?.teams ?? [];
+
+  async function choose(team: LibraryTeam) {
+    setSaveError(false);
+    setSaving(true);
+    try {
+      await saveMyTeam({ team_id: team.id });
+      setChoice(team.id);
+      setPreview(undefined);
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const coachTeam = teams.find((team) => team.id === coachTeamId);
+  const current = preview ?? coachTeam ?? (coachTeamId && {
+    id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
+  });
+  const others = teams.filter((team) => team.id !== coachTeamId);
+  const isLoading = directory.loading || savedTeam.loading;
+  const loadError = directory.error ?? savedTeam.error;
+
+  return (
+    <div className="my-team">
+      <title>My team | Team Scouter</title>
+      {saveError && <p role="alert" className="my-team-error">Your team choice could not be saved. Try again.</p>}
+      {isLoading || loadError || !current || !coachTeamId ? (
+        <>
+          <h1 className="page-title">My team</h1>
+          {isLoading ? <p role="status" className="mt-2 text-muted">Loading your team…</p>
+            : loadError ? <p role="alert" className="mt-2 text-muted">{loadError.message}</p>
+            : teams.length > 0 ? (
+              <section className="my-team-picker" aria-labelledby="choose-team">
+                <h2 id="choose-team">Choose your team</h2>
+                <p className="text-muted">Pick your team from the teams in your Library.</p>
+                <ul role="list">
+                  {teams.map((team) => (
+                    <li key={team.id}>
+                      <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(team)}>
+                        <TeamInitials team={team} />
+                        {team.name || "Unknown team"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : <TeamEmpty hosted={hosted}>Your Library is empty.</TeamEmpty>}
+        </>
+      ) : (
+        <TeamView
+          current={current}
+          coachTeamId={coachTeamId}
+          source={source}
+          hosted={hosted}
+          controls={
+            <div className="my-team-switcher">
+              <button
+                type="button" className="my-team-button"
+                aria-pressed={current.id === coachTeamId} onClick={() => setPreview(undefined)}
+              >
+                {coachTeam && <TeamInitials team={coachTeam} />}
+                {coachTeam ? (coachTeam.name || "Unknown team") : "My team"}
+              </button>
+              {others.length > 0 && (
+                <TeamDisclosure
+                  label={preview ? `Other teams · ${preview.name || "Unknown team"}` : "Other teams"}
+                  className="my-team-other"
+                  active={Boolean(preview)}
+                  disabled={saving}
+                >
+                  {(close) => (
+                    <>
+                      <p className="my-team-label">Other teams</p>
+                      <ul role="list">
+                        {others.map((team) => (
+                          <li key={team.id}>
+                            <button type="button" aria-pressed={preview?.id === team.id} onClick={() => {
+                              close();
+                              setPreview(team);
+                            }}>
+                              <TeamInitials team={team} />
+                              {team.name || "Unknown team"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </TeamDisclosure>
+              )}
+              {preview && (
+                <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(preview)}>
+                  {saving ? "Saving…" : "Make this my team"}
+                </button>
+              )}
+            </div>
+          }
+        />
+      )}
+    </div>
+  );
+}

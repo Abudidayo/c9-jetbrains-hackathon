@@ -8,6 +8,7 @@ interface GameCardProps {
   game: components["schemas"]["Game"];
   status: components["schemas"]["EvaluationStatus"] | null;
   coachTeamId: string | null;
+  outcome?: components["schemas"]["TeamGameResult"]["outcome"];
 }
 
 type Team = components["schemas"]["Team"];
@@ -56,7 +57,9 @@ function TeamLabel({ team, coachTeamId }: { team?: Team; coachTeamId: string | n
   );
 }
 
-export function GameCard({ game, status, coachTeamId }: GameCardProps) {
+const outcomeLabels = { win: "Win", loss: "Loss", draw: "Draw" };
+
+export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) {
   const [first, second] = game.teams;
   const firstScore = first?.rounds_won ?? null;
   const secondScore = second?.rounds_won ?? null;
@@ -72,6 +75,11 @@ export function GameCard({ game, status, coachTeamId }: GameCardProps) {
     <Link className="game-card" to={`/library/games/${encodeURIComponent(game.id)}`}>
       <span className="game-art">
         <CardPicture key={picture} src={picture} />
+        {outcome !== undefined && (
+          <span className="game-outcome" data-result={outcome ?? "unknown"}>
+            {outcome ? outcomeLabels[outcome] : "Result unavailable"}
+          </span>
+        )}
         <span className="game-map-name">{game.map || "Unknown map"}</span>
         <span className="game-meta">
           {date && Number.isFinite(date.getTime()) ? (

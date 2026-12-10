@@ -14,6 +14,7 @@ from .feed import read_game
 from .library import Library, default_library, library_router
 from .models import ErrorResponse, GameDetail, GameList, Timeline
 from .store import DEFAULT_STORE, CoachStore, work_router
+from .teams import teams_router
 
 
 def create_app(
@@ -97,6 +98,7 @@ def create_app(
             raise HTTPException(404, "Round not found.")
         return rounds[round_number].timeline(game_id)
 
+    app.include_router(teams_router(get_catalog, read_entry, read_lock))
     if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
     return app

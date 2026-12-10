@@ -1,0 +1,249 @@
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../api/client";
+import type { components } from "../api/schema";
+import { useApi } from "../api/useApi";
+import { GameCard } from "./GameCard";
+
+export type LibraryTeam = components["schemas"]["LibraryTeam"];
+type TeamOverview = components["schemas"]["TeamOverview"];
+type Order = NonNullable<TeamGameQuery["order"]>;
+type Result = NonNullable<TeamGameQuery["result"]>;
+export function TeamInitials({ team }: { team: LibraryTeam }) {
+  const words = team.name?.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const initials = words.slice(0, 2).map((word) => Array.from(word)[0]).join("");
+  return <span className="my-team-initials" aria-hidden="true">{initials || "?"}</span>;
+}
+
+export function TeamEmpty({ children, hosted }: { children: ReactNode; hosted: boolean }) {
+  return (
+    <div className="my-team-empty">
+      <p>{children}</p>
+      <Link className="my-team-button" to={hosted ? "/library" : "/library/add"}>
+        {hosted ? "Open Library" : "Add a game"}
+      </Link>
+    </div>
+  );
+}
+
+export function TeamDisclosure({ label, className, children, active, disabled }: {
+  label: string;
+  className: string;
+  active?: boolean;
+  disabled?: boolean;
+  children: (close: () => void) => ReactNode;
+}) {
+  const id = useId();
+  const [mode, setMode] = useState<"closed" | "open" | "restore-focus">("closed");
+  const open = mode === "open";
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (mode === "restore-focus") trigger.current?.focus();
+  }, [mode]);
+
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setMode("closed");
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  function close() {
+    setMode("restore-focus");
+  }
+
+  return (
+    <div
+      ref={root}
+      className={`my-team-disclosure ${className}`}
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="my-team-button"
+        aria-expanded={open}
+        aria-controls={id}
+        data-active={active}
+        disabled={disabled}
+        onClick={() => setMode(open ? "closed" : "open")}
+      >
+        {className === "my-team-filters" && (
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M3 5.5h6m4 0h4m-14 9h2m4 0h8" />
+            <circle cx="11" cy="5.5" r="2" />
+            <circle cx="7" cy="14.5" r="2" />
+          </svg>
+        )}
+        {label}
+        <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" aria-hidden="true">
+          <path d="m1 1 5 5 5-5" />
+        </svg>
+      </button>
+      <div id={id} hidden={!open} className="my-team-panel">
+        {open && children(close)}
+      </div>
+    </div>
+  );
+}
+
+const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"]] as const;
+const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
+
+export function TeamGames({ overview, source, coachTeamId, hosted }: {
+  overview: TeamOverview;
+  source: TeamGameQuery["source"];
+  coachTeamId: string;
+  hosted: boolean;
+}) {
+  const [opponent, setOpponent] = useState<string>();
+  const [map, setMap] = useState<string>();
+  const [result, setResult] = useState<Result>("all");
+  const [order, setOrder] = useState<Order>("newest");
+  const teamId = overview.team.id;
+  const filtered = Boolean(opponent || map || result !== "all");
+  const custom = filtered || order !== "newest";
+  const loadGames = useCallback((signal: AbortSignal) => (
+    custom
+      ? listTeamGames(teamId, { source, opponent, map_name: map, result, order }, signal)
+      : Promise.resolve(overview.game_list)
+  ), [custom, teamId, source, opponent, map, result, order, overview.game_list]);
+  const matches = useApi(loadGames);
+  const evaluations = useApi(listEvaluationStatuses);
+  const games = custom ? matches.data : overview.game_list;
+  const opponentTeam = overview.opponents.find((team) => team.id === opponent);
+  const tags = [
+    opponentTeam && { label: opponentTeam.name || "Unknown team", remove: () => setOpponent(undefined) },
+    map && { label: map, remove: () => setMap(undefined) },
+    result !== "all" && { label: result === "win" ? "Wins only" : "Losses only", remove: () => setResult("all") },
+    order !== "newest" && { label: "Oldest first", remove: () => setOrder("newest") },
+  ];
+
+  function reset() {
+    setOpponent(undefined);
+    setMap(undefined);
+    setResult("all");
+  }
+
+  if (overview.game_list.total_games === 0) {
+    return (
+      <section className="my-team-games" aria-labelledby="my-team-games">
+        <h2 id="my-team-games">Games</h2>
+        <TeamEmpty hosted={hosted}>No games for your team yet.</TeamEmpty>
+      </section>
+    );
+  }
+
+  return (
+    <section className="my-team-games" aria-labelledby="my-team-games">
+      <div className="my-team-games-bar">
+        <h2 id="my-team-games">Games</h2>
+        {custom && (
+          <ul className="my-team-tags" aria-label="Active filters" role="list">
+            {tags.map((tag, index) => tag && (
+              <li key={index}>
+                <button type="button" aria-label={`Remove ${tag.label}`} onClick={tag.remove}>
+                  {tag.label} <span aria-hidden="true">×</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="my-team-game-count text-muted" role="status">
+          {games && (filtered
+            ? `${games.matching_games} of ${games.total_games} games`
+            : `${games.total_games} ${games.total_games === 1 ? "game" : "games"}`)}
+          {custom && matches.loading && "Loading games…"}
+        </p>
+        <TeamDisclosure label="Sort and filter" className="my-team-filters" active={custom}>
+          {(close) => (
+            <>
+              <fieldset className="my-team-opponents">
+                <legend className="my-team-label">Opponent</legend>
+                <div className="my-team-opponent-list">
+                  <button type="button" aria-pressed={!opponent} onClick={() => setOpponent(undefined)}>
+                    <span>All opponents</span><span>{overview.game_list.total_games}<span className="sr-only"> games</span></span>
+                  </button>
+                  {overview.opponents.map((team) => (
+                    <button
+                      type="button" key={team.id} aria-pressed={team.id === opponent}
+                      onClick={() => setOpponent(team.id === opponent ? undefined : team.id)}
+                    >
+                      <TeamInitials team={team} />
+                      <span>{team.name || "Unknown team"}</span>
+                      <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="my-team-filter-options">
+                <fieldset>
+                  <legend className="my-team-label">Map</legend>
+                  <div className="my-team-map-buttons">
+                    <button type="button" aria-pressed={!map} onClick={() => setMap(undefined)}>All maps</button>
+                    {overview.maps.map((name) => (
+                      <button type="button" key={name} aria-pressed={name === map}
+                        onClick={() => setMap(name === map ? undefined : name)}>{name}</button>
+                    ))}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend className="my-team-label">Result</legend>
+                  <div className="my-team-segment">
+                    {results.map(([value, label]) => (
+                      <button type="button" key={value} aria-pressed={result === value}
+                        onClick={() => setResult(value)}>{label}</button>
+                    ))}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend className="my-team-label">Order</legend>
+                  <div className="my-team-segment">
+                    {orders.map(([value, label]) => (
+                      <button type="button" key={value} aria-pressed={order === value}
+                        onClick={() => setOrder(value)}>{label}</button>
+                    ))}
+                  </div>
+                </fieldset>
+              </div>
+              <div className="my-team-filter-footer">
+                <button type="button" onClick={reset}>Reset filters</button>
+                <button type="button" onClick={close}>Done</button>
+              </div>
+            </>
+          )}
+        </TeamDisclosure>
+      </div>
+      {custom && matches.error && <p role="alert">{matches.error.message}</p>}
+      {games?.matching_games === 0 && (
+        <div className="my-team-empty">
+          <p>No games match these filters</p>
+          <button type="button" className="my-team-button" onClick={reset}>Reset filters</button>
+        </div>
+      )}
+      {games && games.matching_games > 0 && (
+        <ul className="game-grid my-team-game-grid" aria-label="Games" role="list">
+          {games.games.map(({ game, outcome }) => (
+            <li key={game.id}>
+              <GameCard
+                game={game}
+                outcome={outcome}
+                status={evaluations.error || evaluations.loading ? null : (evaluations.data?.[game.id] ?? "Not started")}
+                coachTeamId={coachTeamId}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

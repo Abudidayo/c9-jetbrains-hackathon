@@ -54,6 +54,33 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
 - A missing round list is null. A known round with no recoverable timeline still has a round summary.
 
+## Library teams and My team
+
+| Request | Response |
+|---|---|
+| `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |
+| `GET /teams/{team_id}?source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
+| `GET /teams/{team_id}/games?source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
+
+Use the same `source` as the Library display (`local` or `invented`). An old saved team ID can still be requested
+when it has no games. The overview then returns an unnamed team and an empty list. Hosted mode serves these same
+read-only routes over the bundled, invented game. The browser's hosted team choice lives in tab memory.
+
+- The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
+  only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
+  shown first, including games with unknown results. Undated games are excluded from form.
+- Player IDs, names and agents come from the observed round timelines. Agent counts are distinct games in which an
+  agent was seen for that player. The main agent has the largest such count, with ties broken alphabetically.
+  `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
+  the feed records more than one. Player data coverage can be lower than the team's Library game count.
+- K/D counts recorded enemy kills divided by recorded deaths (including team kills and self-kills) over observed
+  rounds with both start and end records and identifiable participants for every kill. Reversed events are excluded.
+  `rounds` and `games` give the K/D scope. Zero recorded deaths means the ratio is undefined. A player with no usable
+  rounds has a null K/D object. An unreadable feed can still supply its index result and card.
+- Filter with `opponent` (team ID), `map_name`, and `result` (`all`, `win`, or `loss`). `order` is `newest` by default
+  or `oldest`. Games without a date appear after the dated games in both orders. Each entry wraps the same `Game`
+  used in the Library with the selected team's outcome. Opponent counts cover all of that team's cards before filtering.
+
 ## One round over time
 
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,

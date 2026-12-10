@@ -9,18 +9,15 @@ interface GamePageProps {
 }
 
 interface GameListProps extends GamePageProps {
-  library: boolean;
   coachTeamId: string | null;
 }
 
-function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
+function GameList({ coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
   const { data, loading: loadingGames, error } = useApi(listGames);
   const evaluations = useApi(listEvaluationStatuses);
   const source = sampleDataLoaded ? "invented" : "local";
-  const games = data?.games.filter((game) => (
-    game.source === source && (library || game.teams.some((team) => team.id === coachTeamId))
-  ));
-  const unreadable = library ? (data?.unreadable ?? []) : [];
+  const games = data?.games.filter((game) => game.source === source);
+  const unreadable = data?.unreadable ?? [];
   const loading = loadingGames || (Boolean(games?.length) && evaluations.loading);
 
   return (
@@ -38,7 +35,7 @@ function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListPr
         </details>
       )}
       <ul className="game-grid" aria-label="Games" role="list">
-        {library && !hosted && (
+        {!hosted && (
           <li>
             <Link to="add" className="add-game-link">
               <span className="add-game-icon" aria-hidden="true">+</span>
@@ -59,7 +56,7 @@ function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListPr
         {error && <li className="game-list-message" role="alert">{error.message}</li>}
         {games?.length === 0 && unreadable.length === 0 && (
           <li className="game-list-message" role="status">
-            {library ? "Your library is empty." : "No games for your team yet."}
+            Your library is empty.
           </li>
         )}
         {!loading && games?.map((game) => (
@@ -76,35 +73,21 @@ function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListPr
   );
 }
 
-function GamesPage({ library, sampleDataLoaded, hosted }: GamePageProps & { library: boolean }) {
+export function LibraryPage({ sampleDataLoaded, hosted }: GamePageProps) {
   const team = useApi(getMyTeam);
-  const coachTeamId = team.data?.team_id ?? null;
   const noSavedTeam = team.error instanceof ApiError && team.error.status === 404;
-  const title = library ? "Library" : "My team";
 
   return (
     <>
-      <title>{`${title} | Team Scouter`}</title>
-      <h1 className="page-title">{title}</h1>
-      {library && !hosted && (
+      <title>Library | Team Scouter</title>
+      <h1 className="page-title">Library</h1>
+      {!hosted && (
         <p className="mt-2 text-muted">Every game you have added. Open one to review it, or add a new one.</p>
       )}
       {team.error && !noSavedTeam && (
         <p className="mt-2 text-muted" role="alert">Could not load your team choice.</p>
       )}
-      {!library && team.loading && <p className="mt-2 text-muted" role="status">Loading your team</p>}
-      {!library && noSavedTeam && <p className="mt-2 text-muted">No team chosen yet.</p>}
-      {(library || coachTeamId) && (
-        <GameList library={library} coachTeamId={coachTeamId} sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
-      )}
+      <GameList coachTeamId={team.data?.team_id ?? null} sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
     </>
   );
-}
-
-export function LibraryPage(props: GamePageProps) {
-  return <GamesPage {...props} library />;
-}
-
-export function MyTeamPage(props: GamePageProps) {
-  return <GamesPage {...props} library={false} />;
 }

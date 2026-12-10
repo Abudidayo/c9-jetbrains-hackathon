@@ -1,0 +1,329 @@
+"""Library team results and player counts, derived from the existing card and replay readers."""
+
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from functools import lru_cache
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from .catalog import Catalog, Entry
+from .feed import RoundData
+from .models import Game, GameDetail, Kill, Observation
+
+type Source = Literal["invented", "local"]
+type Outcome = Literal["win", "loss", "draw"]
+type ResultFilter = Literal["all", "win", "loss"]
+type GameOrder = Literal["newest", "oldest"]
+
+
+class LibraryTeam(Observation):
+    id: str
+    name: str | None
+
+
+class TeamDirectory(BaseModel):
+    teams: list[LibraryTeam]
+
+
+class OpponentGames(LibraryTeam):
+    games: int
+
+
+class TeamGameResult(Observation):
+    game: Game
+    outcome: Outcome | None = Field(description="The final result was not recorded.")
+
+
+class TeamGames(BaseModel):
+    games: list[TeamGameResult]
+    matching_games: int
+    total_games: int
+
+
+class TeamRecord(Observation):
+    wins: int | None = Field(description="None of this team's Library games has a recorded final score.")
+    losses: int | None = Field(description="None of this team's Library games has a recorded final score.")
+    draws: int | None = Field(description="None of this team's Library games has a recorded final score.")
+    scored_games: int
+
+
+class RecentGame(Observation):
+    game_id: str
+    started_at: datetime
+    opponent: LibraryTeam | None = Field(description="The opposing team was not recorded.")
+    outcome: Outcome | None = Field(description="The final result was not recorded.")
+
+
+class TeamForm(Observation):
+    games: list[RecentGame] | None = Field(description="No games with a recorded date are available.")
+    shown_games: int
+    dated_games: int
+
+
+class AgentGames(BaseModel):
+    agent: str
+    games: int
+
+
+class PlayerRatio(Observation):
+    ratio: float | None = Field(description="A ratio needs at least one recorded death in the rounds counted.")
+    games: int
+    rounds: int
+
+
+class TeamPlayer(Observation):
+    id: str
+    name: str | None
+    main_agent: str | None = Field(description="No agent was recorded for this player.")
+    agents: list[AgentGames] | None = Field(description="No agent was recorded for this player.")
+    games_with_agent: int
+    observed_games: int
+    kd: PlayerRatio | None = Field(
+        description="No completed rounds with usable kill events were recorded for this player."
+    )
+
+
+class TeamOverview(Observation):
+    team: LibraryTeam
+    record: TeamRecord
+    recent: TeamForm
+    players: list[TeamPlayer] | None = Field(description="No players could be read from this team's games.")
+    games_with_players: int
+    opponents: list[OpponentGames]
+    maps: list[str]
+    game_list: TeamGames
+
+
+@dataclass
+class PlayerGame:
+    team_id: str
+    name: str | None = None
+    agents: set[str] = field(default_factory=set)
+    kills: int = 0
+    deaths: int = 0
+    rounds: int = 0
+
+
+def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerGame]:
+    players: dict[str, PlayerGame] = {}
+    for round_data in rounds:
+        timeline = round_data.timeline(game_id)
+        round_teams = {}
+        for sample in timeline.players or ():
+            player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))
+            player.name = sample.name or player.name
+            if sample.agent:
+                player.agents.add(sample.agent)
+            round_teams[sample.player_id] = sample.team_id
+
+        if not round_data.ended_at or timeline.events is None:
+            continue
+        kills = [event for event in timeline.events if isinstance(event, Kill)]
+        if any(event.killer_id not in round_teams or event.victim_id not in round_teams for event in kills):
+            continue
+        for player_id in round_teams:
+            players[player_id].rounds += 1
+        for event in kills:
+            players[event.victim_id].deaths += 1
+            if round_teams[event.killer_id] != round_teams[event.victim_id]:
+                players[event.killer_id].kills += 1
+    return players
+
+
+def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
+    agents = Counter(agent for game in games for agent in game.agents)
+    agent_games = [
+        AgentGames(agent=agent, games=count)
+        for agent, count in sorted(agents.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
+    ]
+    with_rounds = [game for game in games if game.rounds]
+    kd = None
+    if with_rounds:
+        kills = sum(game.kills for game in with_rounds)
+        deaths = sum(game.deaths for game in with_rounds)
+        kd = PlayerRatio(
+            ratio=kills / deaths if deaths else None,
+            games=len(with_rounds),
+            rounds=sum(game.rounds for game in with_rounds),
+        )
+    return TeamPlayer(
+        id=player_id,
+        name=next((game.name for game in games if game.name), None),
+        main_agent=agent_games[0].agent if agent_games else None,
+        agents=agent_games or None,
+        games_with_agent=sum(bool(game.agents) for game in games),
+        observed_games=len(games),
+        kd=kd,
+    )
+
+
+def start_date(game: Game) -> datetime | None:
+    date = game.started_at
+    return date.replace(tzinfo=UTC) if date is not None and date.tzinfo is None else date
+
+
+def game_date_key(game: Game) -> tuple[datetime, str]:
+    return start_date(game) or datetime.min.replace(tzinfo=UTC), game.id
+
+
+def named_teams(entries: Iterable[Entry]) -> dict[str, LibraryTeam]:
+    teams: dict[str, LibraryTeam] = {}
+    for entry in sorted(entries, key=lambda entry: game_date_key(entry.game), reverse=True):
+        for team in entry.game.teams:
+            if team.id and (team.id not in teams or (teams[team.id].name is None and team.name)):
+                teams[team.id] = LibraryTeam(id=team.id, name=team.name)
+    return teams
+
+
+@dataclass
+class TeamGame:
+    entry: Entry
+    opponent: LibraryTeam | None
+    outcome: Outcome | None
+
+
+def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
+    result = []
+    for entry in entries:
+        game = entry.game
+        team = next((team for team in game.teams if team.id == team_id), None)
+        if team is None:
+            continue
+        opponent = next((other for other in game.teams if other.id and other.id != team_id), None)
+        outcome: Outcome | None = None
+        if opponent and team.rounds_won is not None and opponent.rounds_won is not None:
+            if team.rounds_won == opponent.rounds_won:
+                outcome = "draw"
+            else:
+                outcome = "win" if team.rounds_won > opponent.rounds_won else "loss"
+        result.append(TeamGame(entry, LibraryTeam(id=opponent.id, name=opponent.name) if opponent else None, outcome))
+    return result
+
+
+def by_date(games: Iterable[TeamGame], order: GameOrder = "newest") -> list[TeamGame]:
+    dated, undated = [], []
+    for match in games:
+        (dated if match.entry.game.started_at is not None else undated).append(match)
+    dated.sort(
+        key=lambda match: game_date_key(match.entry.game),
+        reverse=order == "newest",
+    )
+    return dated + undated
+
+
+def filter_games(
+    games: list[TeamGame], opponent: str | None, map_name: str | None, result: ResultFilter, order: GameOrder
+) -> TeamGames:
+    matches = [
+        match
+        for match in games
+        if (opponent is None or (match.opponent and match.opponent.id == opponent))
+        and (map_name is None or match.entry.game.map == map_name)
+        and (result == "all" or match.outcome == result)
+    ]
+    return TeamGames(
+        games=[TeamGameResult(game=match.entry.game, outcome=match.outcome) for match in by_date(matches, order)],
+        matching_games=len(matches),
+        total_games=len(games),
+    )
+
+
+def summarize_team(
+    team: LibraryTeam, games: list[TeamGame], read_players: Callable[[Entry], dict[str, PlayerGame]]
+) -> TeamOverview:
+    ordered = by_date(games)
+    roster = defaultdict(list)
+    games_with_players = 0
+    for match in ordered:
+        try:
+            players = read_players(match.entry)
+        except HTTPException as error:
+            if error.status_code != 503:
+                raise
+            continue
+        observed = False
+        for player_id, player in players.items():
+            if player.team_id == team.id:
+                roster[player_id].append(player)
+                observed = True
+        games_with_players += observed
+
+    players = [player_summary(player_id, reports) for player_id, reports in roster.items()]
+    players.sort(key=lambda player: ((player.name or "").casefold(), player.id))
+    opponents = {}
+    for match in ordered:
+        opponent = match.opponent
+        if opponent:
+            count = opponents.setdefault(opponent.id, OpponentGames(id=opponent.id, name=opponent.name, games=0))
+            count.games += 1
+            count.name = count.name or opponent.name
+
+    outcomes = Counter(match.outcome for match in games if match.outcome is not None)
+    scored = outcomes.total()
+    dated = [match for match in ordered if match.entry.game.started_at is not None]
+    recent = [
+        RecentGame(game_id=match.entry.game.id, started_at=at, opponent=match.opponent, outcome=match.outcome)
+        for match in reversed(dated[:10])
+        if (at := start_date(match.entry.game)) is not None
+    ]
+    return TeamOverview(
+        team=team,
+        record=TeamRecord(
+            wins=outcomes["win"] if scored else None,
+            losses=outcomes["loss"] if scored else None,
+            draws=outcomes["draw"] if scored else None,
+            scored_games=scored,
+        ),
+        recent=TeamForm(games=recent or None, shown_games=len(recent), dated_games=len(dated)),
+        players=players or None,
+        games_with_players=games_with_players,
+        opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
+        maps=sorted({match.entry.game.map for match in games if match.entry.game.map is not None}),
+        game_list=filter_games(games, None, None, "all", "newest"),
+    )
+
+
+def teams_router(
+    get_catalog: Callable[..., Catalog],
+    read_entry: Callable[[Entry], tuple[GameDetail, dict[int, RoundData]]],
+    read_lock: AbstractContextManager,
+) -> APIRouter:
+    router = APIRouter(prefix="/teams")
+
+    def source_entries(source: Source, *, refresh: bool = False) -> list[Entry]:
+        return [entry for entry in get_catalog(refresh=refresh).entries.values() if entry.game.source == source]
+
+    @lru_cache(maxsize=256)
+    def read_players(entry: Entry) -> dict[str, PlayerGame]:
+        _, rounds = read_entry(entry)
+        return game_players(entry.game.id, rounds.values())
+
+    @router.get("", operation_id="listLibraryTeams")
+    def list_teams(source: Source) -> TeamDirectory:
+        teams = named_teams(source_entries(source, refresh=True))
+        return TeamDirectory(teams=sorted(teams.values(), key=lambda team: ((team.name or "").casefold(), team.id)))
+
+    @router.get("/{team_id}", operation_id="getTeamOverview")
+    def overview(team_id: str, source: Source) -> TeamOverview:
+        with read_lock:
+            games = team_games(source_entries(source), team_id)
+            team = named_teams(match.entry for match in games).get(team_id)
+            return summarize_team(team or LibraryTeam(id=team_id, name=None), games, read_players)
+
+    @router.get("/{team_id}/games", operation_id="listTeamGames")
+    def list_games(
+        team_id: str,
+        source: Source,
+        opponent: str | None = None,
+        map_name: str | None = None,
+        result: ResultFilter = "all",
+        order: GameOrder = "newest",
+    ) -> TeamGames:
+        return filter_games(team_games(source_entries(source), team_id), opponent, map_name, result, order)
+
+    return router

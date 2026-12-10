@@ -79,6 +79,28 @@ export function listGames(signal?: AbortSignal) {
   return request<"listGames">("/games", { signal });
 }
 
+type TeamSource = operations["listLibraryTeams"]["parameters"]["query"]["source"];
+export type TeamGameQuery = operations["listTeamGames"]["parameters"]["query"];
+
+export function listLibraryTeams(source: TeamSource, signal?: AbortSignal) {
+  return request<"listLibraryTeams">(`/teams?${new URLSearchParams({ source })}`, { signal });
+}
+
+export function getTeamOverview(teamId: string, source: TeamSource, signal?: AbortSignal) {
+  return request<"getTeamOverview">(
+    `/teams/${encodeURIComponent(teamId)}?${new URLSearchParams({ source })}`, { signal },
+  );
+}
+
+export function listTeamGames(teamId: string, query: TeamGameQuery, signal?: AbortSignal) {
+  const parameters = new URLSearchParams({ source: query.source });
+  if (query.opponent) parameters.set("opponent", query.opponent);
+  if (query.map_name) parameters.set("map_name", query.map_name);
+  if (query.result) parameters.set("result", query.result);
+  if (query.order) parameters.set("order", query.order);
+  return request<"listTeamGames">(`/teams/${encodeURIComponent(teamId)}/games?${parameters}`, { signal });
+}
+
 export function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
   return request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
 }
