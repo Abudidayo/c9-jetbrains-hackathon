@@ -244,32 +244,37 @@ class CopyVersion:
 
 
 @lru_cache(maxsize=256)
-def can_read_copy(version: CopyVersion) -> bool:
+def saved_copy_problem(version: CopyVersion, added: bool) -> str | None:
     try:
-        read_game(version.entry)
+        if added:
+            # An added game's copy must still pass the checks it passed when it was added, so a copy
+            # that still parses but has lost its rounds is not offered for review.
+            validate_replay(version.entry)
+        else:
+            read_game(version.entry)
+    except PickError as exc:
+        return str(exc)
     except READ_ERRORS:
-        return False
-    return True
+        return ROUNDS_UNREADABLE
+    return None
 
 
-def copy_problem(entry: Entry) -> str | None:
+def copy_problem(entry: Entry, *, added: bool) -> str | None:
     try:
         feed = file_version(entry.feed)
         supplement = file_version(entry.supplement) if entry.supplement and entry.supplement.is_file() else None
-        if can_read_copy(CopyVersion(entry.game.id, feed, supplement, entry)):
-            return None
+        return saved_copy_problem(CopyVersion(entry.game.id, feed, supplement, entry), added)
     except OSError, RuntimeError:
-        pass
-    return ROUNDS_UNREADABLE
+        return ROUNDS_UNREADABLE
 
 
-def library_choice(listing: Catalog, game: Game) -> LibraryChoice:
+def library_choice(listing: Catalog, game: Game, originals: Catalog) -> LibraryChoice:
     entry = listing.entries.get(game.id)
     if entry is None:
         problem = next((item.reason for item in listing.unreadable if item.id == game.id), None)
     else:
         game = entry.game
-        problem = copy_problem(entry)
+        problem = copy_problem(entry, added=not originals.contains(game.id))
     return LibraryChoice(
         game=game, already_in_library=entry is not None or problem is not None, library_copy_problem=problem
     )
@@ -336,12 +341,12 @@ class Library:
                 return GameCheck(
                     readable=False,
                     already_in_library=False,
-                    choices=[library_choice(listing, match.entry.game) for match in matches],
+                    choices=[library_choice(listing, match.entry.game, self.originals) for match in matches],
                     message="Choose one game from this selection.",
                 ), None
             candidate = matches[0]
             game = candidate.entry.game
-            choice = library_choice(listing, game)
+            choice = library_choice(listing, game, self.originals)
             game = choice.game
             duplicate = choice.already_in_library
             copy_problem = choice.library_copy_problem

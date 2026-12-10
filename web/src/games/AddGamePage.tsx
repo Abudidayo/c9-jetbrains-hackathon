@@ -9,11 +9,12 @@ import { GameCard } from "./GameCard";
 import "./add-game.css";
 
 type Choice = components["schemas"]["LibraryChoice"];
+type Game = components["schemas"]["Game"];
 type ImportJob = components["schemas"]["ImportJob"];
 type AddState =
   | { phase: "checking" | "copying" }
   | { phase: "existing"; copyProblem: string | null }
-  | { phase: "added"; gameId: string | null }
+  | { phase: "added"; gameId: string | null; game?: Game }
   | { phase: "failed"; message: string }
   | { phase: "retry-start"; message: string }
   | { phase: "retry-progress"; message: string; job: ImportJob | null };
@@ -81,6 +82,13 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
   );
 }
 
+// The service may have acted on a request whose answer never arrived, came from a proxy that lost the
+// service, or arrived but could not be read.
+function outcomeUnknown(error: unknown) {
+  return error instanceof ApiError
+    && (error.status === null || error.status === 502 || (error.status >= 200 && error.status < 300));
+}
+
 function failedAdd(reason: string): AddState {
   return { phase: "failed", message: `Could not add this game. ${reason} Your Library has not changed.` };
 }
@@ -89,8 +97,8 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
   const stopped = "The add stopped because the local match service restarted. Your Library has not changed.";
   try {
     try {
-      await getGame(pick.game_id, signal);
-      return { phase: "added", gameId: pick.game_id };
+      const saved = await getGame(pick.game_id, signal);
+      return { phase: "added", gameId: pick.game_id, game: saved.game };
     } catch (error) {
       if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 503)) throw error;
 
@@ -107,7 +115,7 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
     if (result.game_id === pick.game_id && result.already_in_library) {
       return result.library_copy_problem
         ? { phase: "existing", copyProblem: result.library_copy_problem }
-        : { phase: "added", gameId: pick.game_id };
+        : { phase: "added", gameId: pick.game_id, game: result.game ?? undefined };
     }
     return {
       phase: "failed",
@@ -116,7 +124,7 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
   } catch (error) {
     const reason = error instanceof ApiError ? error.message : "Something went wrong.";
     const message = `Could not check progress. ${reason}`;
-    if (error instanceof ApiError && (error.status === null || error.status === 502)) {
+    if (outcomeUnknown(error)) {
       return { phase: "retry-progress", job: null, message };
     }
     return { phase: "failed", message };
@@ -232,7 +240,8 @@ export function AddGamePage() {
       if (job.status === "failed") {
         update(failedAdd(job.message));
       } else if (job.status === "done") {
-        update({ phase: "added", gameId: job.game_id ?? null });
+        // Show the saved copy's details, which differ from what Find games read if the original changed since.
+        update(await recoverAdd(pick, signal));
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -241,7 +250,7 @@ export function AddGamePage() {
         update(await recoverAdd(pick, signal));
       } else if (job) {
         update({ phase: "retry-progress", job, message: `Could not check progress. ${reason}` });
-      } else if (startingJob && error instanceof ApiError && (error.status === null || error.status === 502)) {
+      } else if (startingJob && outcomeUnknown(error)) {
         update({ phase: "retry-start", message: `Could not tell whether adding this game started. ${reason}` });
       } else {
         update({ phase: "failed", message: `Could not start adding this game. ${reason}` });
@@ -282,7 +291,7 @@ export function AddGamePage() {
               return (
                 <li key={game.id}>
                   <GameCard
-                    game={game}
+                    game={(state?.phase === "added" && state.game) || game}
                     linked={canOpen}
                     coachTeamId={team.data?.team_id ?? null}
                     status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}

@@ -54,6 +54,11 @@ beforeEach(() => {
   respond("/work/evaluation-statuses", {});
   respond("/games", { games: [], unreadable: [] });
   respond("/library/imports", job("checking"), 202);
+  respond(reviewPath, {
+    game: importedGame,
+    rounds: null,
+    missing: { rounds: "Round records unavailable." },
+  } satisfies components["schemas"]["GameDetail"]);
   checked();
   fetchApi.mockReset().mockImplementation(async (url) => {
     const reply = replies.get(String(url));
@@ -238,7 +243,7 @@ it("shows the job failure and starts a new job on Try again", async () => {
   expect(requestsFor("/library/imports")).toHaveLength(2);
 });
 
-it.each(["network error", "proxy 502"])("checks progress after losing the start response (%s)", async (failure) => {
+it.each(["network error", "proxy 502", "unreadable answer"])("checks progress after losing the start response (%s)", async (failure) => {
   checked({
     game: null,
     game_id: null,
@@ -249,8 +254,11 @@ it.each(["network error", "proxy 502"])("checks progress after losing the start 
   });
   if (failure === "network error") {
     replies.set("/api/library/imports", () => Promise.reject(new TypeError("Failed to fetch")));
-  } else {
+  } else if (failure === "proxy 502") {
     respond("/library/imports", null, 502);
+  } else {
+    // The service accepted the add, but the answer with the job ID could not be read.
+    replies.set("/api/library/imports", () => new Response("{", { status: 202 }));
   }
 
   const user = await findGames();
@@ -274,6 +282,23 @@ it.each(["network error", "proxy 502"])("checks progress after losing the start 
   ]);
   expect(requestsFor("/library/imports")).toHaveLength(2);
   expect(requestsFor(jobPath)).toHaveLength(1);
+});
+
+it("shows the saved copy's details on the success card when the original changed before the add", async () => {
+  const user = await findGames();
+  const add = await screen.findByRole("button", { name: "Add to Library" });
+  expect(screen.getByLabelText("Stage: Practice Groups")).toBeVisible();
+  respond(reviewPath, {
+    game: { ...importedGame, stage: "Practice Finals" },
+    rounds: null,
+    missing: { rounds: "Round records unavailable." },
+  } satisfies components["schemas"]["GameDetail"]);
+  respond(jobPath, job("done"));
+  await user.click(add);
+
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(screen.getByLabelText("Stage: Practice Finals")).toBeVisible();
+  expect(screen.queryByLabelText("Stage: Practice Groups")).toBeNull();
 });
 
 it("still shows the service error when it rejects the start request", async () => {

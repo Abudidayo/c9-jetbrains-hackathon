@@ -528,6 +528,18 @@ def test_check_reports_library_round_records_that_lose_read_permission(client, p
         saved_feed.chmod(mode)
 
 
+def test_check_reports_an_added_copy_that_lost_its_rounds(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    assert check(client, pick)["library_copy_problem"] is None
+
+    saved_feed = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
+    saved_feed.write_text("[]", encoding="utf-8")
+
+    result = check(client, pick)
+    assert result["already_in_library"]
+    assert result["library_copy_problem"] == "The file contains no rounds for this game."
+
+
 def test_check_reads_changed_library_round_records_again(client, pick, tmp_path):
     assert start(client, pick)["status"] == "done"
     assert check(client, pick)["library_copy_problem"] is None
