@@ -88,3 +88,19 @@ its open questions on 2026-12-09:
 - **The public version with the invented sample game** (the hosted site, C9-88) opens straight away, without signing
   in. Its service reads only the invented sample and keeps no coach work, so it has nothing to protect.
 - **Ways to sign in:** email and password only. No Google sign-in.
+
+## D-032 The kind of round - Accepted
+
+Decided by Abudi on 2026-12-10 (C9-64), using the rule from the clickable prototype. One function, `buy_kind` in
+`service/scouter/economy.py`, names the kind of round, and nothing else in the service or web app may repeat the rule.
+The thresholds are in that file and in the `rule` object of every economy response.
+
+- **Pistol:** rounds 1 and 13, the first round of each half. Overtime rounds are never pistol rounds. The round number
+  decides it, so a pistol round is named even when its loadout value was not recorded.
+- **Otherwise by the team's loadout value at the end of the buy phase:** full buy at 17,500 or more, half buy from
+  10,000 up to 17,499, eco below 10,000.
+- **Missing loadout value:** the kind is `null` with a reason in `missing`. It is never counted as zero or as an eco.
+- **Per team, not per player:** the rule reads the team total. Each team is named separately in each round.
+- **Never tied to who won:** the economy response carries no round winner and no win rate by kind of round.
+- **Like for like:** little homie finds rounds by this kind and the same definition applies in every game
+  (`docs/research/assistant-harness.md`).

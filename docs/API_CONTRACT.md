@@ -31,6 +31,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
 | `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
+| `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team bought in each round of that game, and the kind of round |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
@@ -53,6 +54,24 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to this
   round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
 - A missing round list is null. A known round with no recoverable timeline still has a round summary.
+
+## Economy
+
+`GET /games/{game_id}/stats/economy` returns one entry in `buys` for each team in each round, in round order. An
+entry has `round_number`, `team_id`, `side`, `credits`, `loadout_value` and `kind`. `credits` and `loadout_value` are
+the team's totals at the end of that round's buy phase, which is what `counted_over` says. They are team totals, not
+per-player buys. A total that was not recorded is `null` with a reason in the entry's `missing` map. It is never zero.
+
+- `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
+  every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a
+  loadout value of `full_buy_from` or more, a half buy from `half_buy_from` up to one below `full_buy_from`, and an eco
+  below `half_buy_from`. Without a loadout value a round that is not a pistol round has `kind: null`.
+- Find rounds by kind with the optional query parameters `kind` and `team_id`. Repeat `kind` to ask for several
+  kinds, for example `?kind=eco&team_id=blue` for every eco round of one team. Entries without a kind never match a
+  `kind` filter. An unknown `team_id` returns 404 and an unknown `kind` returns 422.
+- `kinds` and `team_ids` say what the list was limited to: all four kinds and both teams when it was not filtered.
+- The response has no round winner. It is not tied to who won the round, and no win rate is counted by kind of round.
+- `buys` is `null` with a reason in `missing` when the game has no round records.
 
 ## One round over time
 

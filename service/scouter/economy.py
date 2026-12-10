@@ -1,0 +1,61 @@
+"""What each team bought each round, and the one rule that names the kind of round (DECISIONS D-032)."""
+
+from typing import get_args
+
+from .models import BuyKind, BuyRule, Economy, GameDetail, TeamBuy
+
+PISTOL_ROUNDS = (1, 13)  # The first round of each half. Overtime rounds are never pistol rounds.
+FULL_BUY_FROM = 17_500  # Team loadout value at the end of the buy phase.
+HALF_BUY_FROM = 10_000
+
+RULE = BuyRule(
+    pistol_rounds=list(PISTOL_ROUNDS),
+    full_buy_from=FULL_BUY_FROM,
+    half_buy_from=HALF_BUY_FROM,
+    summary=(
+        f"Rounds {PISTOL_ROUNDS[0]} and {PISTOL_ROUNDS[1]} are pistol rounds. Any other round is a full buy at a team "
+        f"loadout value of {FULL_BUY_FROM:,} or more, a half buy from {HALF_BUY_FROM:,} to {FULL_BUY_FROM - 1:,}, "
+        f"and an eco below {HALF_BUY_FROM:,}."
+    ),
+)
+
+
+def buy_kind(round_number: int, loadout_value: int | None) -> BuyKind | None:
+    """Name the kind of round, or None when the loadout value that decides it was not recorded."""
+    if round_number in PISTOL_ROUNDS:
+        return "pistol"
+    if loadout_value is None:
+        return None
+    if loadout_value >= FULL_BUY_FROM:
+        return "full buy"
+    if loadout_value >= HALF_BUY_FROM:
+        return "half buy"
+    return "eco"
+
+
+def economy(detail: GameDetail, kinds: set[BuyKind] | None = None, team_id: str | None = None) -> Economy:
+    """Each team's buy in each round, optionally only the given kinds of round and one team."""
+    buys = None
+    if detail.rounds is not None:
+        buys = [
+            TeamBuy(
+                round_number=round_.number,
+                team_id=team.team_id,
+                side=team.side,
+                credits=team.credits,
+                loadout_value=team.loadout_value,
+                kind=buy_kind(round_.number, team.loadout_value),
+            )
+            for round_ in detail.rounds
+            for team in round_.teams
+            if team_id in (None, team.team_id)
+        ]
+        if kinds:
+            buys = [buy for buy in buys if buy.kind in kinds]
+    return Economy(
+        game_id=detail.game.id,
+        rule=RULE,
+        kinds=[kind for kind in get_args(BuyKind.__value__) if not kinds or kind in kinds],
+        team_ids=[team.id for team in detail.game.teams if team_id in (None, team.id)],
+        buys=buys,
+    )
