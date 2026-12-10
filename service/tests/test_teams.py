@@ -1,15 +1,29 @@
 """My team counts and saved choices, using invented reports and the invented practice game."""
 
-from dataclasses import replace
-from datetime import UTC, datetime
+import json
+import shutil
+from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from auth_helpers import signed_in_client
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from scouter.agents import AGENT_NAMES
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
-from scouter.teams import LibraryTeam, PlayerGame, filter_games, summarize_team, team_games
+from scouter.models import Kill, PlayerSample, Timeline
+from scouter.teams import (
+    LibraryTeam,
+    PlayerGame,
+    filter_games,
+    game_players,
+    player_summary,
+    summarize_team,
+    team_games,
+)
 
 SOURCE = {"source": "invented"}
 PRACTICE_ID = "practice.1.ascent"
@@ -139,7 +153,7 @@ def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_fil
 
     matches = team_games([game("example-win", 13, 8, ""), game("example-draw", 12, 12, red.id)], blue.id)
     assert [(match.opponent, match.outcome) for match in matches] == [
-        (None, "win"),
+        (LibraryTeam(id="", name=red.name), "win"),
         (LibraryTeam(id=red.id, name=red.name), "draw"),
     ]
     overview = summarize_team(LibraryTeam(id=blue.id, name=blue.name), matches, lambda entry: {})
@@ -161,3 +175,104 @@ def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
         cards = filter_games(matches, None, None, "all", order).games
         assert cards[0].game.id == first
         assert cards[-1].game.id == "example-13"
+
+
+AT = datetime(2030, 1, 1, tzinfo=UTC)
+
+
+@dataclass
+class InventedRound:
+    samples: list[PlayerSample]
+    events: list[Kill] | None = dataclass_field(default_factory=list)
+    ended_at: datetime | None = AT
+
+    def timeline(self, game_id):
+        return Timeline(game_id=game_id, round_number=1, players=self.samples, events=self.events)
+
+
+def seen(player_id, team_id, second, *, alive=True, agent="Omen"):
+    return PlayerSample(
+        at=AT + timedelta(seconds=second),
+        player_id=player_id,
+        team_id=team_id,
+        name=player_id.title(),
+        agent=agent,
+        position=None,
+        alive=alive,
+        abilities=None,
+    )
+
+
+def kill(killer_id, victim_id, second):
+    return Kill(at=AT + timedelta(seconds=second), killer_id=killer_id, victim_id=victim_id)
+
+
+def test_a_round_with_a_death_but_no_kill_event_is_left_out_of_kd():
+    rounds = [
+        # Lark kills Kite, and the kill was recorded.
+        InventedRound(
+            [seen("kite", "blue", 0), seen("lark", "red", 0), seen("kite", "blue", 5, alive=False)],
+            [kill("lark", "kite", 5)],
+        ),
+        # Lark is seen dying, but the kill event is missing, so nobody's kills are known for this round.
+        InventedRound([seen("kite", "blue", 0), seen("lark", "red", 0), seen("lark", "red", 5, alive=False)]),
+        # Kite still shows as dead from the last round until the respawn, then kills Lark.
+        InventedRound(
+            [
+                seen("kite", "blue", 0, alive=False),
+                seen("kite", "blue", 1),
+                seen("lark", "red", 1),
+                seen("lark", "red", 5, alive=False),
+            ],
+            [kill("kite", "lark", 5)],
+        ),
+    ]
+    players = game_players("example-kd", rounds)
+    assert [(p.kills, p.deaths, p.rounds) for p in (players["kite"], players["lark"])] == [(1, 1, 2), (1, 1, 2)]
+    kd = player_summary("kite", [players["kite"]]).kd
+    assert (kd.ratio, kd.games, kd.rounds) == (1.0, 1, 2)
+
+
+def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
+    def game(agent):
+        return game_players("example-agents", [InventedRound([seen("kite", "blue", 0, agent=agent)], None)])["kite"]
+
+    recorded = ["Omen", "8E253930-4C05-31DD-1B6C-968525494517", " kay/o ", "KAYO", "Invented agent"]
+    summary = player_summary("kite", [game(agent) for agent in recorded])
+    assert [(agent.agent, agent.games) for agent in summary.agents] == [
+        ("KAY/O", 2),
+        ("Omen", 2),
+        ("Invented agent", 1),
+    ]
+    assert summary.main_agent == "KAY/O"
+
+
+def test_agent_names_match_the_web_app():
+    metadata = json.loads((Path(__file__).resolve().parents[2] / "web/src/map/data/map-metadata.json").read_text())
+    assert {agent["id"]: agent["name"] for agent in metadata["agents"]} == AGENT_NAMES
+
+
+def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    feed = games / "val/practice.json"
+    feed.write_text(feed.read_text().replace('"x": 20', '"x": "not a number"', 1))
+
+    team = signed_in_client(games, tmp_path / "work").get("/teams/blue", params={"source": "local"})
+    assert team.status_code == 200
+    overview = team.json()
+    assert overview["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
+    assert [item["game"]["id"] for item in overview["game_list"]["games"]] == [PRACTICE_ID]
+    assert (overview["players"], overview["games_with_players"]) == (None, 0)
+
+
+def test_the_recent_strip_keeps_an_opponent_name_recorded_without_an_id():
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    unnamed = sample.game.model_copy(update={"id": "example-no-id", "teams": [blue, red.model_copy(update={"id": ""})]})
+    matches = team_games([replace(sample, game=unnamed)], blue.id)
+    overview = summarize_team(LibraryTeam(id=blue.id, name=blue.name), matches, lambda entry: {})
+    (recent,) = overview.recent.games
+    assert recent.opponent.name == red.name
+    assert overview.opponents == []
+    assert filter_games(matches, red.id, None, "all", "newest").games == []

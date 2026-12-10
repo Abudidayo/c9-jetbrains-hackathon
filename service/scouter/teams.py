@@ -11,8 +11,10 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from .agents import agent_name
 from .catalog import Catalog, Entry
 from .feed import RoundData
+from .library import READ_ERRORS
 from .models import Game, GameDetail, Kill, Observation
 
 type Source = Literal["invented", "local"]
@@ -114,17 +116,28 @@ def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerG
     for round_data in rounds:
         timeline = round_data.timeline(game_id)
         round_teams = {}
+        alive: dict[str, bool] = {}
+        deaths_seen = Counter()
         for sample in timeline.players or ():
             player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))
             player.name = sample.name or player.name
-            if sample.agent:
-                player.agents.add(sample.agent)
+            if sample.agent and (agent := agent_name(sample.agent)):
+                player.agents.add(agent)
             round_teams[sample.player_id] = sample.team_id
+            # A player still marked dead from the last round is not a new death; only alive to dead is.
+            if alive.get(sample.player_id) and sample.alive is False:
+                deaths_seen[sample.player_id] += 1
+            if sample.alive is not None:
+                alive[sample.player_id] = sample.alive
 
         if not round_data.ended_at or timeline.events is None:
             continue
         kills = [event for event in timeline.events if isinstance(event, Kill)]
         if any(event.killer_id not in round_teams or event.victim_id not in round_teams for event in kills):
+            continue
+        # A death seen without its kill event means this round's kills are incomplete, so it counts for nobody.
+        victims = Counter(event.victim_id for event in kills)
+        if any(deaths > victims[player_id] for player_id, deaths in deaths_seen.items()):
             continue
         for player_id in round_teams:
             players[player_id].rounds += 1
@@ -202,7 +215,8 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
                 outcome = "draw"
             else:
                 outcome = "win" if team.rounds_won > other.rounds_won else "loss"
-        opponent = LibraryTeam(id=other.id, name=other.name) if other and other.id else None
+        # An opponent recorded by name only keeps its name; without an ID it is left out of the opponent counts.
+        opponent = LibraryTeam(id=other.id, name=other.name) if other and (other.id or other.name) else None
         result.append(TeamGame(entry, opponent, outcome))
     return result
 
@@ -248,6 +262,9 @@ def summarize_team(
             if error.status_code != 503:
                 raise
             continue
+        except READ_ERRORS:
+            # Rounds that can't be read leave out this game's players; its score and card still count.
+            continue
         observed = False
         for player_id, player in players.items():
             if player.team_id == team.id:
@@ -260,7 +277,7 @@ def summarize_team(
     opponents = {}
     for match in ordered:
         opponent = match.opponent
-        if opponent:
+        if opponent and opponent.id:
             count = opponents.setdefault(opponent.id, OpponentGames(id=opponent.id, name=opponent.name, games=0))
             count.games += 1
             count.name = count.name or opponent.name
