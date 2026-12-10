@@ -3,11 +3,11 @@ import type { KeyboardEvent } from "react";
 import { ApiError, getDrawings, saveDrawings } from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
-import { drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings } from "./drawings";
-import type { Colour, Drawing, DrawTool, Size, Tool } from "./drawings";
+import { drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, withUnansweredSaves } from "./drawings";
+import type { Colour, Drawing, DrawTool, Size, Tool, UnansweredSave } from "./drawings";
 
 type History = { past: Drawing[][]; present: Drawing[]; future: Drawing[][] };
-type DrawingState = { synced: Drawing[]; latest: Drawing[]; revision: number };
+type DrawingState = { synced: Drawing[]; latest: Drawing[]; revision: number; unanswered: UnansweredSave[] };
 type Rebase = (base: Drawing[], theirs: Drawing[]) => void;
 
 const drawingStates = new Map<string, DrawingState>();
@@ -40,7 +40,7 @@ async function loadDrawings(gameId: string, signal: AbortSignal) {
   if (state && failedSaves.has(gameId)) return state.latest;
   const { drawings: saved } = await readSaved(gameId, signal);
   signal.throwIfAborted();
-  drawingStates.set(gameId, { synced: saved, latest: saved, revision: 0 });
+  drawingStates.set(gameId, { synced: saved, latest: saved, revision: 0, unanswered: [] });
   return saved;
 }
 
@@ -51,7 +51,7 @@ function rebase(gameId: string, state: DrawingState, base: Drawing[], theirs: Dr
 
 // The caller holds the tab lock through the read and write. The service checks for saves from other browsers.
 async function saveOver(gameId: string, state: DrawingState) {
-  const { synced: base, latest: mine } = state;
+  const { latest: mine } = state;
   for (let attempt = 0; attempt < saveAttempts; attempt++) {
     const { drawings: theirs, etag } = await readSaved(gameId).catch((cause: unknown) => {
       // Without the saved copy this save could replace drawings it never saw, so nothing is written.
@@ -59,15 +59,20 @@ async function saveOver(gameId: string, state: DrawingState) {
       if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
       throw new Error("The saved drawings for this game could not be read, so they were not replaced. Your latest changes are not saved yet.", { cause });
     });
+    const base = withUnansweredSaves(state.synced, state.unanswered, theirs);
     const content = mergeDrawings(base, mine, theirs);
     const document = { schema_version: drawingVersion, updated_at: new Date().toISOString(), content };
     try {
       await saveDrawings(gameId, document, etag);
     } catch (error) {
       if (error instanceof ApiError && error.status === 412) continue;
+      // Without an answer the save may have been written. Only a refusal from the service says it was not.
+      const refused = error instanceof ApiError && error.status !== null && error.status >= 400 && error.status < 500;
+      if (!refused) state.unanswered.push({ theirs, content });
       throw error;
     }
     state.synced = content;
+    state.unanswered = [];
     if (content !== mine) rebase(gameId, state, base, theirs);
     return;
   }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mergeDrawings, readDrawings } from "./drawings";
+import { mergeDrawings, readDrawings, withUnansweredSaves } from "./drawings";
 import type { Drawing } from "./drawings";
 
 // Invented map drawings.
@@ -34,6 +34,23 @@ it("keeps a drawing erased in another tab erased, even where this tab moved it",
 
 it("shows the other tab's move when this tab left the drawing alone", () => {
   expect(mergeDrawings([star(1)], [star(1)], [star(3)])).toEqual([star(3)]);
+});
+
+it("counts what an unanswered save wrote as this tab's own", () => {
+  // This tab drew a line and erased the star. The answer was lost, but the service saved both changes.
+  const drawn = line("drawn", 5);
+  expect(withUnansweredSaves([star(1)], [{ theirs: [star(1)], content: [drawn] }], [drawn])).toEqual([drawn]);
+});
+
+it("keeps the drawings this tab last read when an unanswered save was not written", () => {
+  const base = [star(1)];
+  expect(withUnansweredSaves(base, [{ theirs: [star(1)], content: [line("drawn", 5)] }], [star(1)])).toBe(base);
+});
+
+it("does not count another tab's erase, which an unanswered save only passed on, as this tab's own", () => {
+  // Another tab erased the star before this tab's save, which left it out for that reason.
+  const base = [star(1)];
+  expect(withUnansweredSaves(base, [{ theirs: [], content: [] }], [])).toBe(base);
 });
 
 it("assigns the same IDs to the same version 1 drawings on each read", () => {

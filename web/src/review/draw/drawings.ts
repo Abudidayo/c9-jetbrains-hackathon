@@ -104,6 +104,30 @@ export function mergeDrawings(base: Drawing[], mine: Drawing[], theirs: Drawing[
   return merged;
 }
 
+export type UnansweredSave = { theirs: Drawing[]; content: Drawing[] };
+
+function sameCopy(a: Drawing | undefined, b: Drawing | undefined) {
+  return a && b ? sameDrawing(a, b) : !a && !b;
+}
+
+// A save whose answer never arrived may still have been written. Where the saved drawings now hold
+// exactly what such a save changed, that change counts as this tab's own, as if the save had answered,
+// so Undo and later edits are not taken for another tab's change. This tab can't tell its own
+// unanswered erase from another tab erasing the same drawing, so it counts that erase as its own too.
+export function withUnansweredSaves(base: Drawing[], unanswered: UnansweredSave[], theirs: Drawing[]): Drawing[] {
+  const saved = new Map(theirs.map(drawing => [drawing.id, drawing]));
+  const ours = new Set<string>();
+  for (const save of unanswered) {
+    const before = new Map(save.theirs.map(drawing => [drawing.id, drawing]));
+    const sent = new Map(save.content.map(drawing => [drawing.id, drawing]));
+    for (const id of new Set([...before.keys(), ...sent.keys()])) {
+      if (!sameCopy(sent.get(id), before.get(id)) && sameCopy(sent.get(id), saved.get(id))) ours.add(id);
+    }
+  }
+  if (!ours.size) return base;
+  return [...base.filter(drawing => !ours.has(drawing.id)), ...theirs.filter(drawing => ours.has(drawing.id))];
+}
+
 export function readDrawings(document: unknown): Drawing[] {
   if (typeof document === "object" && document !== null && "schema_version" in document
     && "content" in document && Array.isArray(document.content)) {
