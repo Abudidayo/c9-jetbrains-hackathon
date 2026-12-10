@@ -13,7 +13,7 @@ type Game = components["schemas"]["Game"];
 type ImportJob = components["schemas"]["ImportJob"];
 type AddState =
   | { phase: "checking" | "copying" }
-  | { phase: "existing"; copyProblem: string | null }
+  | { phase: "existing"; copyProblem: string | null; game?: Game }
   | { phase: "added"; gameId: string | null; game?: Game }
   | { phase: "failed"; message: string }
   | { phase: "retry-start"; message: string }
@@ -93,29 +93,48 @@ function failedAdd(reason: string): AddState {
   return { phase: "failed", message: `Could not add this game. ${reason} Your Library has not changed.` };
 }
 
+async function savedGameDetail(gameId: string, signal: AbortSignal): Promise<AddState> {
+  const saved = await getGame(gameId, signal);
+  if (!saved.rounds?.length) {
+    return {
+      phase: "existing",
+      game: saved.game,
+      copyProblem: saved.missing?.rounds ?? "The game's round records could not be read.",
+    };
+  }
+  return { phase: "added", gameId, game: saved.game };
+}
+
+async function findSavedGame(gameId: string, signal: AbortSignal): Promise<AddState | null> {
+  try {
+    return await savedGameDetail(gameId, signal);
+  } catch (error) {
+    if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 503)) throw error;
+
+    // The review also returns 404 when a saved game's details could not be read.
+    const listing = await listGames(signal);
+    const unreadable = listing.unreadable.find(({ id }) => id === gameId);
+    if (unreadable) return { phase: "existing", copyProblem: unreadable.reason };
+    const game = listing.games.find(({ id }) => id === gameId);
+    if (!game) return null;
+    // The listing refresh may find a game saved since the first detail request.
+    if (error.status === 404) return savedGameDetail(gameId, signal);
+    return { phase: "existing", copyProblem: error.message, game };
+  }
+}
+
 async function recoverAdd(pick: { path: string; game_id: string }, signal: AbortSignal): Promise<AddState> {
   const stopped = "The add stopped because the local match service restarted. Your Library has not changed.";
   try {
-    try {
-      const saved = await getGame(pick.game_id, signal);
-      return { phase: "added", gameId: pick.game_id, game: saved.game };
-    } catch (error) {
-      if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 503)) throw error;
-
-      // The review also returns 404 when a saved game's details could not be read.
-      const listing = await listGames(signal);
-      const unreadable = listing.unreadable.find(({ id }) => id === pick.game_id);
-      if (unreadable) return { phase: "existing", copyProblem: unreadable.reason };
-      if (error.status === 503 && listing.games.some(({ id }) => id === pick.game_id)) {
-        return { phase: "existing", copyProblem: error.message };
-      }
-    }
+    const saved = await findSavedGame(pick.game_id, signal);
+    if (saved) return saved;
 
     const result = await checkLibraryGame(pick, signal);
     if (result.game_id === pick.game_id && result.already_in_library) {
+      const game = result.game ?? undefined;
       return result.library_copy_problem
-        ? { phase: "existing", copyProblem: result.library_copy_problem }
-        : { phase: "added", gameId: pick.game_id, game: result.game ?? undefined };
+        ? { phase: "existing", copyProblem: result.library_copy_problem, game }
+        : { phase: "added", gameId: pick.game_id, game };
     }
     return {
       phase: "failed",
@@ -214,11 +233,18 @@ export function AddGamePage() {
         update(await recoverAdd(pick, signal));
         return;
       }
-      if (!job && step.multiple) {
+      if (previous?.phase === "retry-start") {
+        const saved = await findSavedGame(gameId, signal);
+        signal.throwIfAborted();
+        if (saved) {
+          update(saved);
+          return;
+        }
+      } else if (!job && step.multiple) {
         const result = await checkLibraryGame(pick, signal);
         signal.throwIfAborted();
         if (result.already_in_library) {
-          update({ phase: "existing", copyProblem: result.library_copy_problem ?? null });
+          update({ phase: "existing", copyProblem: result.library_copy_problem ?? null, game: result.game ?? undefined });
           return;
         }
         if (!result.readable) {
@@ -250,6 +276,8 @@ export function AddGamePage() {
         update(await recoverAdd(pick, signal));
       } else if (job) {
         update({ phase: "retry-progress", job, message: `Could not check progress. ${reason}` });
+      } else if (previous?.phase === "retry-start" && !startingJob) {
+        update({ phase: outcomeUnknown(error) ? "retry-start" : "failed", message: `Could not check progress. ${reason}` });
       } else if (startingJob && outcomeUnknown(error)) {
         update({ phase: "retry-start", message: `Could not tell whether adding this game started. ${reason}` });
       } else {
@@ -291,7 +319,7 @@ export function AddGamePage() {
               return (
                 <li key={game.id}>
                   <GameCard
-                    game={(state?.phase === "added" && state.game) || game}
+                    game={state?.phase === "added" || state?.phase === "existing" ? state.game ?? game : game}
                     linked={canOpen}
                     coachTeamId={team.data?.team_id ?? null}
                     status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}

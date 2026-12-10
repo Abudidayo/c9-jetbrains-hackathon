@@ -150,6 +150,10 @@ def candidates(pick: GamePick) -> list[Candidate]:
         root = path
     else:
         root = next((p for p in path.parents if S_ISREG(path_mode(p / "meta/games.csv"))), path.parent)
+    if root == SAMPLE.resolve():
+        raise PickError(
+            "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
+        )
     # Without a games index there is nothing here to add.
     if not path_mode(root / "meta/games.csv"):
         raise PickError(NO_GAMES)
@@ -221,7 +225,7 @@ def read_added_game(folder: Path) -> Entry | UnreadableGame:
     return UnreadableGame(id=None, added=True, reason=reason)
 
 
-FileVersion = tuple[Path, int, int, int]
+FileVersion = tuple[Path, Path, int, int, int]
 
 
 def file_version(path: Path) -> FileVersion:
@@ -231,13 +235,16 @@ def file_version(path: Path) -> FileVersion:
         raise OSError("Expected a regular file")
     # Access can change without changing the file's timestamps.
     with resolved.open("rb"):
-        return resolved, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+        # The reader chooses how to parse the file from the original path's suffix.
+        return path, resolved, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 @dataclass(frozen=True)
 class CopyVersion:
-    # A match file can contain several games. Catalog refreshes rebuild the entry objects.
-    game_id: str
+    # The catalog's index rows determine the game summary and which rounds to read from a shared feed.
+    game_summary: str
+    grid_id: str
+    session: int
     feed: FileVersion
     supplement: FileVersion | None
     entry: Entry = field(compare=False)
@@ -263,7 +270,8 @@ def copy_problem(entry: Entry, *, added: bool) -> str | None:
     try:
         feed = file_version(entry.feed)
         supplement = file_version(entry.supplement) if entry.supplement and entry.supplement.is_file() else None
-        return saved_copy_problem(CopyVersion(entry.game.id, feed, supplement, entry), added)
+        version = CopyVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, entry)
+        return saved_copy_problem(version, added)
     except OSError, RuntimeError:
         return ROUNDS_UNREADABLE
 

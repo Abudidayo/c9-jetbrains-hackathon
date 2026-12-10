@@ -7,7 +7,7 @@ import { App } from "../App";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 
-vi.mock("../map", () => ({ mapImageUrl: vi.fn() }));
+vi.mock("../map", () => ({ getMapByName: vi.fn(), mapImageUrl: vi.fn() }));
 
 // Invented records for the add flow, used in the local app's mock API.
 const game: components["schemas"]["Game"] = {
@@ -17,6 +17,19 @@ const game: components["schemas"]["Game"] = {
 };
 const existingGame = { ...game, id: "invented:another", map: "Haven" };
 const importedGame = { ...game, added: true };
+const importedDetail = {
+  game: importedGame,
+  rounds: [{
+    number: 1,
+    started_at: "2030-01-01T12:00:00Z",
+    ended_at: "2030-01-01T12:01:00Z",
+    winner_team_id: null,
+    end_reason: null,
+    teams: [],
+    missing: { winner_team_id: "The winner was not recorded.", end_reason: "The end reason was not recorded." },
+  }],
+  missing: {},
+} satisfies components["schemas"]["GameDetail"];
 const selectedPath = "/practice/invented-games";
 const jobPath = "/library/imports/practice-job";
 const reviewPath = `/games/${encodeURIComponent(game.id)}`;
@@ -54,11 +67,14 @@ beforeEach(() => {
   respond("/work/evaluation-statuses", {});
   respond("/games", { games: [], unreadable: [] });
   respond("/library/imports", job("checking"), 202);
-  respond(reviewPath, {
-    game: importedGame,
-    rounds: null,
-    missing: { rounds: "Round records unavailable." },
-  } satisfies components["schemas"]["GameDetail"]);
+  respond(reviewPath, importedDetail);
+  respond(`${reviewPath}/rounds/1`, {
+    game_id: game.id,
+    round_number: 1,
+    players: null,
+    events: [],
+    missing: { players: "No timed player observations were recorded for this round." },
+  } satisfies components["schemas"]["Timeline"]);
   checked();
   fetchApi.mockReset().mockImplementation(async (url) => {
     const reply = replies.get(String(url));
@@ -202,11 +218,6 @@ it.each([false, true])("shows an unreadable Library copy without a review link (
 
 it.each(["Open game", "Go to Library"])("shows checking, copying and success, then follows %s", async (action) => {
   respond(jobPath, job("copying"));
-  respond(reviewPath, {
-    game: importedGame,
-    rounds: null,
-    missing: { rounds: "Round records unavailable." },
-  } satisfies components["schemas"]["GameDetail"]);
   const user = await findGames();
   await user.click(await screen.findByRole("button", { name: "Add to Library" }));
 
@@ -270,7 +281,11 @@ it.each(["network error", "proxy 502", "unreadable answer"])("checks progress af
   expect(within(card).getByText(/^Could not tell whether adding this game started\./)).toBeVisible();
   expect(within(card).queryByText(/^Could not start adding this game\./)).toBeNull();
   expect(within(other).getByRole("button", { name: "Add to Library" })).toBeDisabled();
-  respond("/library/imports", job("checking"), 202);
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  replies.set("/api/library/imports", () => {
+    respond(reviewPath, importedDetail);
+    return Response.json(job("checking"), { status: 202 });
+  });
   respond(jobPath, job("done"));
   await user.click(retry);
 
@@ -278,10 +293,27 @@ it.each(["network error", "proxy 502", "unreadable answer"])("checks progress af
   expect(requestsFor("/library/check").map((request) => JSON.parse(String(request?.body)))).toEqual([
     { path: selectedPath },
     { path: selectedPath, game_id: game.id },
-    { path: selectedPath, game_id: game.id },
   ]);
   expect(requestsFor("/library/imports")).toHaveLength(2);
   expect(requestsFor(jobPath)).toHaveLength(1);
+});
+
+it("finds the saved game after losing the start response and the original path", async () => {
+  const user = await findGames();
+  replies.set("/api/library/imports", () => Promise.reject(new TypeError("Failed to fetch")));
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+
+  const missingPath = "The selected file or folder could not be found.";
+  checked({ readable: false, game: null, game_id: null, message: missingPath });
+  respond("/library/imports", job("failed", missingPath), 202);
+  await user.click(retry);
+
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open game" })).toHaveAttribute("href", `/library${reviewPath}`);
+  expect(requestsFor(reviewPath)).toHaveLength(1);
+  expect(requestsFor("/library/check")).toHaveLength(1);
+  expect(requestsFor("/library/imports")).toHaveLength(1);
 });
 
 it("shows the saved copy's details on the success card when the original changed before the add", async () => {
@@ -289,9 +321,8 @@ it("shows the saved copy's details on the success card when the original changed
   const add = await screen.findByRole("button", { name: "Add to Library" });
   expect(screen.getByLabelText("Stage: Practice Groups")).toBeVisible();
   respond(reviewPath, {
+    ...importedDetail,
     game: { ...importedGame, stage: "Practice Finals" },
-    rounds: null,
-    missing: { rounds: "Round records unavailable." },
   } satisfies components["schemas"]["GameDetail"]);
   respond(jobPath, job("done"));
   await user.click(add);
@@ -299,6 +330,27 @@ it("shows the saved copy's details on the success card when the original changed
   expect(await screen.findByText("Added to your Library")).toBeVisible();
   expect(screen.getByLabelText("Stage: Practice Finals")).toBeVisible();
   expect(screen.queryByLabelText("Stage: Practice Groups")).toBeNull();
+});
+
+it("shows the saved stage when the folder recheck finds that another tab added the game", async () => {
+  checked({
+    game: null,
+    game_id: null,
+    choices: [
+      { game, already_in_library: false },
+      { game: existingGame, already_in_library: true },
+    ],
+  });
+  const user = await findGames();
+  const [card] = within(await screen.findByRole("list", { name: "Games found" })).getAllByRole("listitem");
+  expect(within(card).getByLabelText("Stage: Practice Groups")).toBeVisible();
+  checked({ already_in_library: true, game: { ...importedGame, stage: "Practice Finals" } });
+  await user.click(within(card).getByRole("button", { name: "Add to Library" }));
+
+  expect(await within(card).findByText("In your Library")).toBeVisible();
+  expect(within(card).getByLabelText("Stage: Practice Finals")).toBeVisible();
+  expect(within(card).queryByLabelText("Stage: Practice Groups")).toBeNull();
+  expect(requestsFor("/library/imports")).toHaveLength(0);
 });
 
 it("still shows the service error when it rejects the start request", async () => {
@@ -324,7 +376,6 @@ it("offers to retry the add when the job and Library copy are both missing", asy
 
 it("opens the saved copy after a restart even when the original path is gone", async () => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
-  respond(reviewPath, { game: importedGame, rounds: null });
   const user = await findGames();
   const add = await screen.findByRole("button", { name: "Add to Library" });
   checked({ readable: false, game: null, game_id: null, message: "The selected file or folder could not be found." });
@@ -383,7 +434,7 @@ it("offers to check progress again when the service cannot be reached after a re
   const retry = await screen.findByRole("button", { name: "Check progress again" });
   expect(screen.getByText(/Could not check progress/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Pick another file or folder" })).toBeEnabled();
-  respond(reviewPath, { game: importedGame, rounds: null });
+  respond(reviewPath, importedDetail);
   await user.click(retry);
   expect(await screen.findByText("Added to your Library")).toBeVisible();
   expect(requestsFor(reviewPath)).toHaveLength(2);
@@ -402,6 +453,25 @@ it("checks the existing job again after a temporary progress error", async () =>
   respond(jobPath, job("done"));
   await user.click(retry);
   expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+});
+
+it.each([
+  { kind: "null", rounds: null, missing: { rounds: "No round records were available for this game." } },
+  { kind: "empty", rounds: [], missing: {} },
+])("keeps the saved game with $kind rounds closed after a progress retry", async ({ rounds, missing }) => {
+  respond(jobPath, null, 502);
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+
+  respond(jobPath, job("done"));
+  respond(reviewPath, { ...importedDetail, rounds, missing });
+  await user.click(retry);
+
+  const problem = missing.rounds ?? "The game's round records could not be read.";
+  expect(await screen.findByText(`In your Library, but its copy can't be opened. ${problem}`)).toBeVisible();
+  expect(within(screen.getByRole("list", { name: "Games found" })).queryByRole("link")).toBeNull();
   expect(requestsFor("/library/imports")).toHaveLength(1);
 });
 

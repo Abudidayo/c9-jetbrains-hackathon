@@ -115,14 +115,38 @@ def test_add_reopen_remove_and_readd(client, pick, tmp_path):
     assert client.get("/games/" + ADDED).json()["game"]["map"] == "Lotus"
 
 
-def test_original_wins_and_cannot_be_removed(client, tmp_path):
-    assert check(client, SAMPLE)["already_in_library"]
-    assert start(client, SAMPLE)["status"] == "done"
+def test_original_wins_and_cannot_be_removed(tmp_path):
+    original = shutil.copytree(SAMPLE, tmp_path / "original")
+    client = signed_in_client(original, library_dir=tmp_path / "added-games")
+    assert check(client, original)["already_in_library"]
+    assert start(client, original)["status"] == "done"
     assert not (tmp_path / "added-games").exists()
     assert client.delete("/library/games/" + ORIGINAL).status_code == 409
     assert client.delete("/library/games/unknown").status_code == 404
     assert client.get("/library/imports/unknown").status_code == 404
     assert client.get("/games/" + ORIGINAL).status_code == 200
+
+
+@pytest.mark.parametrize("selection", ["folder", "file", "symlink"])
+def test_check_and_import_refuse_the_bundled_sample(pick, tmp_path, selection):
+    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
+    path = SAMPLE
+    if selection == "file":
+        path = SAMPLE / "val/practice.json"
+    elif selection == "symlink":
+        path = tmp_path / "sample-link"
+        path.symlink_to(SAMPLE, target_is_directory=True)
+
+    before = client.get("/games").json()
+    message = "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
+    result = check(client, path)
+    assert result["message"] == message
+    assert not result["readable"] and not result["already_in_library"]
+    assert result["game"] is None and result["choices"] == []
+    job = start(client, path, game_id=ORIGINAL)
+    assert job["status"] == "failed" and job["message"] == message
+    assert client.get("/games").json() == before
+    assert not (tmp_path / "added-games").exists()
 
 
 @pytest.mark.parametrize(
@@ -550,6 +574,19 @@ def test_check_reads_changed_library_round_records_again(client, pick, tmp_path)
     os.utime(saved_feed, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
 
     assert check(client, pick)["library_copy_problem"] == "The game's round records could not be read."
+
+
+def test_check_validates_the_added_copy_again_when_its_recorded_score_changes(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    assert check(client, pick)["library_copy_problem"] is None
+
+    index = tmp_path / "added-games" / folder_name(ADDED) / "meta/games.csv"
+    index.write_text(index.read_text().replace("Cloud9,1,", "Cloud9,2,"))
+
+    result = check(client, pick)
+    assert result["readable"] and result["already_in_library"]
+    assert result["game"]["teams"][0]["rounds_won"] == 2
+    assert result["library_copy_problem"] == "The file is missing rounds from the recorded game score."
 
 
 @pytest.mark.parametrize("damage", ["score", "legacy-score", "missing-index"])
