@@ -44,6 +44,14 @@ export class ApiError extends Error {
   }
 }
 
+const nothingSaved = "No saved work here yet.";
+
+// Only the service's own answer that nothing is saved shows there is no saved work. Another 404, such as the
+// service's answer for a path it doesn't know or a plain one from something in between, does not.
+export function isNothingSaved(error: unknown) {
+  return error instanceof ApiError && error.status === 404 && error.fromService && error.message === nothingSaved;
+}
+
 function request<Operation extends keyof operations>(
   path: string,
   options: RequestInit,
@@ -113,7 +121,7 @@ function usesTabWork() {
 function readTabWork<T>(document: T | undefined, signal?: AbortSignal): T {
   signal?.throwIfAborted();
   // The tab's own store stands in for the service, so its answer counts as the service's.
-  if (document === undefined) throw new ApiError("No saved work here yet.", 404, true);
+  if (document === undefined) throw new ApiError(nothingSaved, 404, true);
   return structuredClone(document);
 }
 

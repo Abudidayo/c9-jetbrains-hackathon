@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
-import { ApiError, getDrawings, saveDrawings } from "../../api/client";
+import { ApiError, getDrawings, isNothingSaved, saveDrawings } from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
 import { drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, withUnansweredSaves } from "./drawings";
@@ -24,9 +24,9 @@ async function readSaved(gameId: string, signal?: AbortSignal) {
     const { document, etag } = await getDrawings(gameId, signal);
     return { drawings: readDrawings(document), etag };
   } catch (error) {
-    // Only the service's own answer that nothing is saved means no drawings yet. A plain 404 from something
-    // in between must not open an empty map for editing.
-    if (error instanceof ApiError && error.status === 404 && error.fromService) return { drawings: [], etag: null };
+    // Only the service's answer that nothing is saved means no drawings yet. Any other 404 must not open an
+    // empty map for editing.
+    if (isNothingSaved(error)) return { drawings: [], etag: null };
     throw error;
   }
 }
@@ -63,20 +63,19 @@ async function saveOver(gameId: string, state: DrawingState) {
     });
     const base = withUnansweredSaves(state.synced, state.unanswered, theirs);
     const content = mergeDrawings(base, mine, theirs);
+    // What the read found now counts as saved, as when the tab reloads the drawings, even if this write fails.
+    // A later try, automatic or the coach's, then puts only this tab's own changes on top of newer drawings,
+    // so a change the read already showed, such as an erase another browser then undid, is not made again.
+    state.synced = theirs;
+    state.unanswered = [];
+    if (content !== mine) rebase(gameId, state, base, theirs);
+    mine = content;
     const document = { schema_version: drawingVersion, updated_at: new Date().toISOString(), content };
     try {
       await saveDrawings(gameId, document, etag);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 412) {
-        // Another browser saved after this read. What the read found now counts as saved, as when the tab
-        // reloads the drawings, so the next try puts only this tab's own changes on top of the newer ones.
-        // A change the read already showed, such as an erase another browser then undid, is not made again.
-        state.synced = theirs;
-        state.unanswered = [];
-        if (content !== mine) rebase(gameId, state, base, theirs);
-        mine = content;
-        continue;
-      }
+      // The service refused the write because another browser saved after the read, so nothing was written.
+      if (error instanceof ApiError && error.status === 412 && error.fromService) continue;
       // Only an error answer from the service itself shows that nothing was written. Without an answer, or
       // with one that can't be read or came from something in between, such as the development server's
       // proxy after losing the connection, the save may have been written, so the saved drawings are read
@@ -90,8 +89,6 @@ async function saveOver(gameId: string, state: DrawingState) {
       }
     }
     state.synced = content;
-    state.unanswered = [];
-    if (content !== mine) rebase(gameId, state, base, theirs);
     return;
   }
   throw new Error("The saved drawings for this game kept changing in another browser, so they were not replaced. Your latest changes are not saved yet.");

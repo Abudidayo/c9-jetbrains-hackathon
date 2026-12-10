@@ -92,6 +92,9 @@ def test_drawings_conditionally_replace_the_version_read(tmp_path):
     on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "drawings.json"
     first = document(["Invented line"])
     second = document(["Invented line", "Invented circle"])
+    # The web app tells this answer from other 404s by its detail.
+    missing = api.get(path)
+    assert (missing.status_code, missing.json()) == (404, {"detail": "No saved work here yet."})
     assert api.put(path, json=first, headers={"If-None-Match": "*"}).status_code == 204
 
     response = api.get(path)

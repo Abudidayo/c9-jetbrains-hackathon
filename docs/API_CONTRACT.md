@@ -119,7 +119,8 @@ with one of the exact values `Not started`, `In progress` or `Done`. An invented
 }
 ```
 
-A first-time load of any unsaved document or team returns 404. A game with no evaluation has status `Not started`.
+A first-time load of any unsaved document or team returns 404 with the `detail` `No saved work here yet.`. The web
+app tells that answer from other 404s by its `detail`. A game with no evaluation has status `Not started`.
 An invalid save returns 422. A damaged document or filesystem error returns 503. If an evaluation cannot be read,
 the status request also returns 503 and the match list remains available. The web app should surface the error and
 retry before starting an edit from an empty document.
