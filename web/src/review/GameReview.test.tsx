@@ -895,6 +895,27 @@ it("erases only the line a swipe follows, not the line beside it", async () => {
   expect(left[0]).toHaveAttribute("points", besidePoints);
 });
 
+it("does not erase along the edge where an eraser swipe leaves the map", async () => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [20, 110], [20, 310]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const saves = () => work.mock.calls.filter(([options]) => options?.method === "PUT").length;
+  const before = saves();
+
+  // The swipe starts above the line on the map, leaves it to the left and runs down outside, past the line.
+  await choose("Eraser");
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer([40, 50]));
+  fireEvent.pointerMove(surface, pointer([5, 50]));
+  fireEvent.pointerMove(surface, pointer([5, 360]));
+  fireEvent.pointerUp(surface, pointer([5, 360]));
+
+  expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(saves()).toBe(before);
+});
+
 it("keeps empty eraser clicks and swipes out of the save and Undo history", async () => {
   const { choose, layer, surface, user, work } = await openEditor();
   await choose("Line");
@@ -1360,6 +1381,41 @@ it.each([
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
+it("counts a save as saved when its drawings come back under another browser's change, and keeps that browser's erase", async () => {
+  const store = drawingStore();
+  const line = { kind: "Line", colour: "Teal", size: "Medium" };
+  const other = { ...line, id: "other-line", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] };
+  const later = { ...line, id: "later-line", points: [{ x: 100, y: 300 }, { x: 150, y: 300 }] };
+  const put = (content: unknown[]) => store({ method: "PUT", body: JSON.stringify({
+    schema_version: 2, updated_at: "2030-01-01T12:00:00Z", content,
+  }) });
+  const { work, loseNextAnswer } = losingAnswers(store, () => {
+    // Another browser draws a second line right after this tab's save is written, and the answer is lost.
+    put([...lastSave(work)!.content as unknown[], later]);
+    throw new TypeError("Failed to fetch");
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  put([other]);
+  loseNextAnswer();
+  await choose("Star");
+  drag(surface, [120, 210]);
+
+  // The read after the lost answer finds the Star under the second line, so the save worked.
+  await waitFor(() => expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  // The other browser erases the Star. The next save here keeps it erased.
+  put([other, later]);
+  await choose("Circle");
+  drag(surface, [300, 300], [340, 340]);
+  const kinds = () => (lastSave(work)?.content as { kind: string }[]).map(drawing => drawing.kind);
+  await waitFor(() => expect(kinds()).toEqual(["Line", "Line", "Circle"]));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("removes with Undo a Star whose save went unanswered as the service stopped, even after another tab moved it", async () => {

@@ -79,6 +79,11 @@ export function sameDrawings(a: Drawing[], b: Drawing[]) {
   )));
 }
 
+export function sameDrawingsInAnyOrder(a: Drawing[], b: Drawing[]) {
+  const copies = new Map(b.map(drawing => [drawing.id, drawing]));
+  return a.length === b.length && a.every(drawing => sameCopy(drawing, copies.get(drawing.id)));
+}
+
 // Keep local edits and take changes from other tabs where this tab left a drawing alone. Erasing
 // wins: a drawing another tab erased from the saved drawings since this tab last read them stays
 // erased, even where this tab moved it or Undo brought back an older copy of it. A drawing this tab
@@ -113,20 +118,21 @@ function sameCopy(a: Drawing | undefined, b: Drawing | undefined) {
 // A save whose answer never arrived may still have been written. Where the saved drawings show it was,
 // its changes count as this tab's own, as if it had answered, so Undo and later edits are not taken for
 // another tab's change. A drawing the save added can only be in the saved drawings if the save was
-// written, even when another tab has changed it since. A change or an erase counts where the saved
-// drawings hold exactly what the save sent: this tab can't tell its own unanswered erase from another
-// tab erasing the same drawing, so it counts that erase as its own too.
+// written, and a save is written whole, so then all of its changes count, even where another tab has
+// changed them since. Otherwise a change or an erase counts where the saved drawings hold exactly what the
+// save sent: this tab can't tell its own unanswered erase from another tab erasing the same drawing, so it
+// counts that erase as its own too.
 export function withUnansweredSaves(base: Drawing[], unanswered: UnansweredSave[], theirs: Drawing[]): Drawing[] {
   const saved = new Map(theirs.map(drawing => [drawing.id, drawing]));
   const written = new Map<string, Drawing | undefined>();
   for (const save of unanswered) {
     const before = new Map(save.theirs.map(drawing => [drawing.id, drawing]));
     const sent = new Map(save.content.map(drawing => [drawing.id, drawing]));
+    const wasWritten = [...sent.keys()].some(id => !before.has(id) && saved.has(id));
     for (const id of new Set([...before.keys(), ...sent.keys()])) {
       const copy = sent.get(id);
       if (sameCopy(copy, before.get(id))) continue;
-      const added = copy !== undefined && !before.has(id) && saved.has(id);
-      if (added || sameCopy(copy, saved.get(id))) written.set(id, copy);
+      if (wasWritten || sameCopy(copy, saved.get(id))) written.set(id, copy);
     }
   }
   if (!written.size) return base;
