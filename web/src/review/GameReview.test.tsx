@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
@@ -35,6 +36,8 @@ const detail = {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -52,19 +55,21 @@ function openReview(
   myTeam = Response.json({ detail: "No saved work here yet." }, { status: 404 }),
   loadRound: (number: number) => Response | Promise<Response> = emptyTimeline,
   work: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
+  strict = false,
 ) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
-    if (url === `/api${gamePath}`) return response;
-    if (url === "/api/work/my-team") return myTeam;
+    if (url === `/api${gamePath}`) return strict ? response.clone() : response;
+    if (url === "/api/work/my-team") return strict ? myTeam.clone() : myTeam;
     if (url === `/api/work${gamePath}/drawings`) return work(options);
     if (url.startsWith(`/api${gamePath}/rounds/`)) return loadRound(Number(url.split("/").at(-1)));
     throw new Error(`Unexpected URL: ${url}`);
   }));
-  render(
+  const review = (
     <MemoryRouter initialEntries={[`/library${gamePath}`]}>
       <Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  render(strict ? <StrictMode>{review}</StrictMode> : review);
   return userEvent.setup();
 }
 
@@ -189,8 +194,8 @@ it("distinguishes a round with only null positions from one with a later recorde
 });
 
 it.each([
-  ["05.800000", "05.900000", "05.900001", "0:05.9"],
-  ["00.000001", "00.000001", "00.000002", "0:00.000001"],
+  ["05.800000", "05.900000", "05.900001", "0:05 of 0:05"],
+  ["00.000001", "00.000001", "00.000002", "0:00 of 0:00"],
 ])("reaches the last position at %s and stops at the recorded end", async (last, end, after, label) => {
   const at = (second: string) => `2030-01-01T12:00:${second}Z`;
   const player = {
@@ -258,6 +263,353 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   }
 });
 
+function mockFrames() {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const queue = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    queue.set(++id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => queue.delete(id));
+  return async (elapsed = 0) => {
+    await act(async () => {
+      vi.advanceTimersByTime(elapsed);
+      const callbacks = [...queue.values()];
+      queue.clear();
+      for (const callback of callbacks) callback(performance.now());
+    });
+  };
+}
+
+function scrubber() {
+  return screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
+}
+
+function playbackButton(name: "Play" | "Pause") {
+  return screen.getByRole("button", { name });
+}
+
+async function waitForTimeline() {
+  await within(screen.getByRole("region", { name: "Replay map" })).findByText("No player positions for this round.");
+}
+
+it("plays at the chosen speed, caps a late frame, and pauses while dragging or on Pause", async () => {
+  openReview(Response.json(detail));
+  await screen.findByRole("tabpanel");
+  await waitForTimeline();
+  const frame = mockFrames();
+  const slider = scrubber();
+  const speed = screen.getByRole("button", { name: "Playback speed" });
+  expect(speed).toHaveTextContent("4x");
+  expect(speed).toHaveAttribute("title", "Playback speed");
+  expect(slider).toHaveValue("0");
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(50);
+  expect(slider).toHaveValue("0.2");
+  await frame(1000);
+  expect(slider).toHaveValue("0.45");
+  expect(slider).toHaveAttribute("aria-valuetext", "0:00 of 1:30");
+
+  fireEvent.pointerDown(slider, { button: 0, pointerId: 1 });
+  fireEvent.change(slider, { target: { value: "2.25" } });
+  await frame(1000);
+  expect(slider).toHaveValue("2.25");
+  expect(playbackButton("Pause")).toBeVisible();
+  fireEvent.pointerUp(window, { pointerId: 1 });
+  await frame();
+  await frame(50);
+  expect(slider).toHaveValue("2.45");
+  fireEvent.click(playbackButton("Pause"));
+  await frame(300);
+  expect(slider).toHaveValue("2.45");
+
+  for (const label of ["8x", "1x", "2x", "4x", "8x", "1x", "2x"]) {
+    fireEvent.click(speed);
+    expect(speed).toHaveTextContent(label);
+  }
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(50);
+  expect(slider).toHaveValue("2.55");
+});
+
+it("shows the end of a round, keeps playing from zero in the next, and stops at the last end", async () => {
+  const rounds = detail.rounds.map((round, index) => ({
+    ...round, number: index + 1, ended_at: round.started_at.replace(":00Z", ":01Z"),
+  }));
+  const load = vi.fn(emptyTimeline);
+  openReview(Response.json({ ...detail, rounds }), undefined, load);
+  const first = await screen.findByRole("radio", { name: "Round 1, North" });
+  const second = screen.getByRole("radio", { name: "Round 2, North" });
+  await waitForTimeline();
+  const frame = mockFrames();
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  for (let step = 0; step < 4; step++) await frame(62.5);
+  expect(first).toBeChecked();
+  expect(scrubber()).toHaveValue("1");
+  await frame(20);
+  expect(second).toBeChecked();
+  expect(scrubber()).toHaveValue("0");
+  expect(playbackButton("Pause")).toBeVisible();
+  expect(load.mock.calls).toEqual([[1], [2]]);
+  await frame();
+  for (let step = 0; step < 4; step++) await frame(62.5);
+  expect(second).toBeChecked();
+  expect(scrubber()).toHaveValue("1");
+  expect(playbackButton("Play")).toBeVisible();
+  await frame(250);
+  expect(scrubber()).toHaveValue("1");
+});
+
+it("goes to the start of the previous or next round and disables the control at each end", async () => {
+  const user = openReview(Response.json(detail));
+  const previous = await screen.findByRole("button", { name: "Previous round" });
+  const next = screen.getByRole("button", { name: "Next round" });
+  expect(previous).toBeDisabled();
+  expect(next).toBeEnabled();
+  fireEvent.change(scrubber(), { target: { value: "3.25" } });
+  await user.click(next);
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("0");
+  expect(next).toBeDisabled();
+  fireEvent.change(scrubber(), { target: { value: "7.5" } });
+  await user.click(previous);
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("0");
+  expect(previous).toBeDisabled();
+});
+
+it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own steps", async () => {
+  const user = openReview(Response.json(detail));
+  const panel = await screen.findByRole("tabpanel");
+  await waitForTimeline();
+  mockFrames();
+  panel.focus();
+  expect(playbackButton("Play")).toBeVisible();
+  fireEvent.keyDown(panel, { key: " " });
+  expect(playbackButton("Pause")).toBeVisible();
+  fireEvent.keyDown(panel, { key: " ", repeat: true });
+  expect(playbackButton("Pause")).toBeVisible();
+  fireEvent.keyDown(panel, { key: " " });
+  expect(playbackButton("Play")).toBeVisible();
+
+  const slider = scrubber();
+  for (const [key, shiftKey, value] of [
+    ["ArrowRight", false, "1"], ["ArrowRight", true, "6"], ["ArrowLeft", false, "5"], ["ArrowLeft", true, "0"],
+  ] as const) {
+    fireEvent.keyDown(panel, { key, shiftKey });
+    expect(slider).toHaveValue(value);
+  }
+  for (const modifier of [{ altKey: true }, { metaKey: true }, { ctrlKey: true }]) {
+    fireEvent.keyDown(panel, { key: "ArrowRight", ...modifier });
+    expect(slider).toHaveValue("0");
+  }
+
+  const speed = screen.getByRole("button", { name: "Playback speed" });
+  fireEvent.keyDown(speed, { key: "]" });
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  fireEvent.keyDown(speed, { key: "ArrowRight" });
+  expect(slider).toHaveValue("1");
+  fireEvent.keyDown(panel, { key: "[" });
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(slider).toHaveValue("0");
+  for (const [key, value] of [
+    ["ArrowRight", "1"], ["ArrowUp", "2"], ["PageUp", "12"], ["ArrowLeft", "11"], ["ArrowDown", "10"],
+    ["PageDown", "0"], ["End", "90"], ["Home", "0"],
+  ]) {
+    fireEvent.keyDown(slider, { key });
+    expect(slider).toHaveValue(value);
+  }
+  fireEvent.keyDown(slider, { key: " " });
+  expect(playbackButton("Pause")).toBeVisible();
+  fireEvent.keyDown(slider, { key: " " });
+  expect(playbackButton("Play")).toBeVisible();
+
+  const play = playbackButton("Play");
+  play.focus();
+  await user.keyboard(" ");
+  expect(playbackButton("Pause")).toBe(play);
+  await user.keyboard(" ");
+  expect(playbackButton("Play")).toBe(play);
+});
+
+it("leaves keyboard input, review tabs and round radios in control of their own keys", async () => {
+  const user = openReview(Response.json(detail));
+  const tools = within(await screen.findByRole("complementary", { name: "Tools" }));
+  const star = tools.getByRole("button", { name: "Star" });
+  await waitFor(() => expect(star).toBeEnabled());
+  await user.click(star);
+  const input = tools.getByRole("textbox", { name: "Marker label" });
+  await user.clear(input);
+  await user.type(input, "Watch [[here] ");
+  expect(input).toHaveValue("Watch [here] ");
+  fireEvent.keyDown(input, { key: "ArrowRight", shiftKey: true });
+  expect(playbackButton("Play")).toBeVisible();
+  expect(scrubber()).toHaveValue("0");
+
+  const first = screen.getByRole("radio", { name: "Round 12, North" });
+  const second = screen.getByRole("radio", { name: "Round 13, North" });
+  fireEvent.keyDown(first, { key: "]" });
+  fireEvent.keyDown(first, { key: " " });
+  expect(first).toBeChecked();
+  first.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(second).toBeChecked();
+  expect(second).toHaveFocus();
+  expect(playbackButton("Play")).toBeVisible();
+  expect(scrubber()).toHaveValue("0");
+
+  const replay = screen.getByRole("tab", { name: "Replay" });
+  fireEvent.keyDown(replay, { key: "[" });
+  expect(second).toBeChecked();
+  replay.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Utility", selected: true })).toHaveFocus();
+  expect(scrubber()).toHaveValue("0");
+  expect(playbackButton("Play")).toBeDisabled();
+});
+
+it("pauses on leaving Replay and when the browser tab is hidden, keeping the round, timeline and time", async () => {
+  const load = vi.fn(emptyTimeline);
+  openReview(Response.json(detail), undefined, load, undefined, true);
+  await screen.findByRole("button", { name: "Next round" });
+  await waitForTimeline();
+  fireEvent.click(screen.getByRole("button", { name: "Next round" }));
+  await waitForTimeline();
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const frame = mockFrames();
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(250);
+  expect(scrubber()).toHaveValue("0.25");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Stats" }));
+  await frame(1000);
+  expect(playbackButton("Play")).toBeDisabled();
+  fireEvent.keyDown(screen.getByRole("tabpanel"), { key: "[" });
+  fireEvent.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("0.25");
+  expect(playbackButton("Play")).toBeEnabled();
+  expect(load.mock.calls).toEqual([[12], [13]]);
+
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(250);
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event("visibilitychange"));
+  await frame(1000);
+  expect(scrubber()).toHaveValue("0.5");
+  expect(playbackButton("Play")).toBeVisible();
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event("visibilitychange"));
+  await frame(1000);
+  expect(scrubber()).toHaveValue("0.5");
+  expect(load.mock.calls).toEqual([[12], [13]]);
+});
+
+it("updates the map and roster together while scrubbing and labels the events in team colours", async () => {
+  const [base] = detail.rounds;
+  const round = { ...base, started_at: "2030-01-01T12:00:00.123456+02:00", ended_at: "2030-01-01T10:00:10.123456Z",
+    end_reason: "explosion" };
+  const at = (second: string) => `2030-01-01T10:00:${second}Z`;
+  const abilities: components["schemas"]["Ability"][] = [
+    { id: "ability1", charges: 2, missing: {} },
+    { id: "bright_flash", charges: 0, missing: {} },
+    { id: "00000000-0000-4000-8000-000000000001", charges: null, missing: { charges: "Charges unavailable." } },
+  ];
+  const lark = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: -2000 },
+    at: at("00.123456"), alive: true, abilities, missing: {},
+  };
+  const fern = { ...lark, player_id: "fern", team_id: "a", name: "Fern", agent: "Sova", abilities: null,
+    position: { x: 5000, y: -4000 } };
+  const load = vi.fn((number: number) => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    players: [lark, fern,
+      { ...lark, at: at("03.123456"), position: { x: 1500, y: -2000 },
+        abilities: [{ ...lark.abilities[0], charges: 1 }] },
+      { ...fern, at: at("04.123456"), alive: false },
+    ],
+    events: [
+      { kind: "spike", at: at("00.123456"), action: "player-completed-pickupBomb", player_id: "lark", missing: {} },
+      { kind: "kill", at: at("04.123456"), killer_id: "lark", victim_id: "fern" },
+      { kind: "spike", at: at("05.123456"), action: "Player-completed-PlantBomb", player_id: "lark", missing: {} },
+      { kind: "kill", at: at("06.123455"), killer_id: "fern", victim_id: "absent" },
+      { kind: "spike", at: at("07.123456"), action: "player-started-defuseBomb", player_id: "fern", missing: {} },
+      { kind: "spike", at: at("08.123456"), action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+    ],
+  } satisfies components["schemas"]["Timeline"]));
+  openReview(Response.json({ ...detail, rounds: [round] }), Response.json({ team_id: "b" }), load);
+  const map = within(await screen.findByRole("region", { name: "Replay map" }));
+  const marker = await map.findByRole("button", { name: /^Lark/ });
+  const roster = within(screen.getByRole("complementary", { name: "Round details" }));
+  expect(roster.getByText("0:00 of 0:10")).toBeVisible();
+  const south = roster.getByRole("heading", { name: "South Defense" });
+  const north = roster.getByRole("heading", { name: "North Attack" });
+  expect(within(south).getByText("South")).toHaveAttribute("data-team", "coach");
+  expect(within(north).getByText("North")).toHaveAttribute("data-team", "opponent");
+  expect(south.compareDocumentPosition(north) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  const larkRow = within(roster.getByRole("list", { name: "South players" }));
+  expect(larkRow.getByText("Sage")).toBeVisible();
+  expect(larkRow.getByText("Alive")).toBeVisible();
+  expect(larkRow.getByText("Weapon unavailable")).toBeVisible();
+  expect(larkRow.getByRole("img", { name: "Has the spike" })).toBeVisible();
+  expect(larkRow.getByTitle("Slow Orb, 2 charges left")).toHaveTextContent("Slow Orb 2");
+  expect(larkRow.getByTitle("Bright Flash, 0 charges left")).toHaveAttribute("data-spent");
+  expect(larkRow.getByTitle("Unknown ability, unknown charges left")).toHaveTextContent("Unknown ability unknown");
+  expect(larkRow.queryByText(lark.abilities[2].id, { exact: false })).not.toBeInTheDocument();
+
+  const slider = scrubber();
+  fireEvent.pointerDown(slider, { button: 0, pointerId: 1 });
+  fireEvent.change(slider, { target: { value: 1.5 } });
+  const point = mapProjection(getMapByName("Ascent")!, "attacker").project({ x: 800, y: -2000 });
+  const coordinates = marker.closest("g")!.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
+  expect(coordinates[0]).toBeCloseTo(point.x);
+  expect(coordinates[1]).toBeCloseTo(point.y);
+  expect(larkRow.getByTitle("Slow Orb, 2 charges left")).toBeVisible();
+  fireEvent.change(slider, { target: { value: 5 } });
+  fireEvent.pointerUp(window, { pointerId: 1 });
+  expect(slider).toHaveAttribute("aria-valuetext", "0:05 of 0:10");
+  expect(roster.getByText("0:05 of 0:10")).toBeVisible();
+  expect(roster.getByText("Spike planted")).toBeVisible();
+  expect(larkRow.queryByRole("img", { name: "Has the spike" })).not.toBeInTheDocument();
+  expect(larkRow.getByTitle("Slow Orb, 1 charges left")).toBeVisible();
+  expect(map.getByRole("button", { name: /^Fern/ })).toHaveAttribute("data-dead", "true");
+  expect(roster.getByText("Dead").closest("li")).toHaveAttribute("data-dead", "true");
+
+  const coachKill = screen.getByTitle("0:04 Lark killed Fern");
+  expect(coachKill).toHaveAttribute("data-team", "coach");
+  expect(coachKill).toHaveStyle({ left: "40%" });
+  expect(coachKill.closest("[aria-hidden='true']")).toBeInTheDocument();
+  expect(screen.getByTitle("0:05 Fern killed Unknown player")).toHaveAttribute("data-team", "opponent");
+  expect(screen.getByTitle("0:05 Spike planted")).toHaveAttribute("data-kind", "planted");
+  expect(screen.getByTitle("0:08 Spike defused")).toHaveAttribute("data-kind", "defused");
+  expect(screen.getByTitle("0:10 Round over, spike exploded")).toHaveAttribute("data-kind", "end");
+  expect(load.mock.calls).toEqual([[round.number]]);
+});
+
+it.each([
+  ["elimination", "a", "North won, all of South killed", "all of South killed"],
+  ["explosion", "b", "South won, spike exploded", "spike exploded"],
+  ["invented other reason", "a", "North won, invented other reason", "invented other reason"],
+  [null, null, "Winner unknown, how it ended unavailable", "how it ended unavailable"],
+] as const)("uses the same round-end wording for %s across the playback strip and round picker", async (reason, winner, label, how) => {
+  const unavailable = "No round-end reason was recorded.";
+  const round = { ...detail.rounds[0], winner_team_id: winner, end_reason: reason,
+    missing: reason === null ? { end_reason: unavailable } : {} };
+  openReview(Response.json({ ...detail, rounds: [round] }));
+  const result = await screen.findByText(label);
+  expect(result).toBeVisible();
+  if (reason === null) expect(result).toHaveAttribute("title", unavailable);
+  expect(screen.getByRole("radio").parentElement).toHaveAttribute("title", `Round 12, ${label}`);
+  expect(screen.getByTitle(`1:30 Round over, ${how}`)).toBeInTheDocument();
+});
+
 it("uses the saved team's blue and leaves missing winners and times unknown", async () => {
   openReview(Response.json({
     ...detail,
@@ -276,6 +628,7 @@ it("uses the saved team's blue and leaves missing winners and times unknown", as
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("? - ?");
   expect(screen.getByText("Round time unavailable")).toBeVisible();
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
 });
 
 it("distinguishes both teams throughout the review when the saved team is not playing", async () => {

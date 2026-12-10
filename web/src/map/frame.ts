@@ -1,4 +1,5 @@
 import type { components } from "../api/schema";
+import { timestampMicros } from "../api/timestamps";
 
 type Player = components["schemas"]["PlayerSample"];
 type Spike = components["schemas"]["Spike"];
@@ -8,14 +9,10 @@ type SpikeState =
   | { kind: "carried"; playerId: string | null };
 
 type Entry<T> = { time: number; value: T };
+export type RoundFrame = { players: Player[]; spike: SpikeState };
+export const emptyFrame: RoundFrame = { players: [], spike: { kind: "unknown" } };
 
-// The service's ISO timestamps can include microseconds and different UTC offsets.
-function instant(at: string) {
-  const fraction = /\.(\d+)/.exec(at)?.[1] ?? "";
-  return Date.parse(at) * 1000 + Number(fraction.padEnd(6, "0").slice(3, 6));
-}
-
-function latest<T>(entries: Entry<T>[], time: number): T | undefined {
+function indexAfter<T>(entries: Entry<T>[], time: number) {
   let start = 0;
   let end = entries.length;
   while (start < end) {
@@ -23,10 +20,10 @@ function latest<T>(entries: Entry<T>[], time: number): T | undefined {
     if (entries[middle].time <= time) start = middle + 1;
     else end = middle;
   }
-  return entries[start - 1]?.value;
+  return start;
 }
 
-function spikeChange(event: Spike): SpikeState | undefined {
+export function spikeChange(event: Spike): SpikeState | undefined {
   switch (event.action.toLowerCase()) {
     case "player-started-plantbomb":
     case "player-completed-pickupbomb":
@@ -44,13 +41,25 @@ function spikeChange(event: Spike): SpikeState | undefined {
   }
 }
 
+function interpolate(from: Entry<Player>, to: Entry<Player> | undefined, time: number): Player {
+  const current = from.value;
+  const next = to?.value;
+  if (time === from.time || !current.position || !current.alive || !to || !next?.position || !next.alive) return current;
+  if (current.position.x === next.position.x && current.position.y === next.position.y) return current;
+  const fraction = (time - from.time) / (to.time - from.time);
+  return { ...current, position: {
+    x: current.position.x + (next.position.x - current.position.x) * fraction,
+    y: current.position.y + (next.position.y - current.position.y) * fraction,
+  } };
+}
+
 /** Index one round once. The service delivers changes in chronological order. */
 export function indexRound(timeline: Timeline) {
   const tracks = new Map<string, Entry<Player>[]>();
   for (const sample of timeline.players ?? []) {
     const track = tracks.get(sample.player_id) ?? [];
     if (!track.length) tracks.set(sample.player_id, track);
-    track.push({ time: instant(sample.at), value: sample });
+    track.push({ time: timestampMicros(sample.at), value: sample });
   }
   const spikes: Entry<SpikeState>[] = [];
   let spike: SpikeState = { kind: "unknown" };
@@ -60,15 +69,15 @@ export function indexRound(timeline: Timeline) {
     else if (event.kind === "kill" && spike.kind === "carried" && event.victim_id === spike.playerId) {
       spike = { kind: "dropped" };
     } else continue;
-    spikes.push({ time: instant(event.at), value: spike });
+    spikes.push({ time: timestampMicros(event.at), value: spike });
   }
-  return (at: string) => {
-    const time = instant(at);
+  return (at: string | number): RoundFrame => {
+    const time = typeof at === "number" ? at : timestampMicros(at);
     const players: Player[] = [];
     for (const track of tracks.values()) {
-      const sample = latest(track, time);
-      if (sample) players.push(sample);
+      const next = indexAfter(track, time);
+      if (next) players.push(interpolate(track[next - 1], track[next], time));
     }
-    return { players, spike: latest(spikes, time) ?? { kind: "unknown" as const } };
+    return { players, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
   };
 }

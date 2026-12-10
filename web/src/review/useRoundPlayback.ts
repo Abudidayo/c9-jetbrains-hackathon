@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { getRound } from "../api/client";
+import type { components } from "../api/schema";
+import { timestampMicros } from "../api/timestamps";
+import { useApi } from "../api/useApi";
+import { emptyFrame, indexRound } from "../map/frame";
+import { roundDuration } from "./roundClock";
+
+type Round = components["schemas"]["Round"];
+
+const speeds = [1, 2, 4, 8] as const;
+const maxStepSeconds = 0.25;
+
+export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
+  const [position, setPosition] = useState({ index: 0, seconds: 0, playing: false });
+  const [speed, setSpeed] = useState<(typeof speeds)[number]>(4);
+  const [scrubbing, setScrubbing] = useState(false);
+  const { index, seconds, playing } = position;
+  const round = rounds?.[index];
+  const number = round?.number;
+  const clocks = useMemo(() => rounds?.map(({ started_at, ended_at }) => ({
+    start: started_at ? timestampMicros(started_at) : NaN,
+    duration: roundDuration(started_at, ended_at),
+  })) ?? [], [rounds]);
+  const start = clocks[index]?.start ?? NaN;
+  const duration = clocks[index]?.duration ?? null;
+  const load = useCallback(async (signal: AbortSignal) => {
+    if (number === undefined) return null;
+    // A discarded effect (such as Strict Mode's first setup) should not start a request.
+    await Promise.resolve();
+    signal.throwIfAborted();
+    return getRound(gameId, number, signal);
+  }, [gameId, number]);
+  const request = useApi(load);
+  const frameAt = useMemo(() => request.data && indexRound(request.data), [request.data]);
+  const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
+
+  const pause = useCallback(() => {
+    setPosition(current => current.playing ? { ...current, playing: false } : current);
+    setScrubbing(false);
+  }, []);
+
+  function toggle() {
+    if (!duration || document.hidden) return;
+    setPosition(current => current.playing
+      ? { ...current, playing: false }
+      : { ...current, playing: true, seconds: current.seconds >= duration ? 0 : current.seconds });
+  }
+
+  const selectRound = useCallback((next: number) => {
+    if (!clocks[next]) return;
+    setScrubbing(false);
+    setPosition(current => next === current.index ? current : {
+      index: next, seconds: 0, playing: current.playing && Boolean(clocks[next].duration),
+    });
+  }, [clocks]);
+
+  function seek(next: number) {
+    if (duration === null || !Number.isFinite(next)) return;
+    setPosition(current => ({ ...current, seconds: Math.max(0, Math.min(duration, next)) }));
+  }
+
+  useEffect(() => {
+    const onVisibilityChange = () => { if (document.hidden) pause(); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [pause]);
+
+  useEffect(() => {
+    if (!scrubbing) return;
+    const release = () => setScrubbing(false);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("blur", release);
+    };
+  }, [scrubbing]);
+
+  useEffect(() => {
+    if (!playing || !duration || request.loading || scrubbing) return;
+    const end = duration;
+    let previous: number | undefined;
+    let animation: number;
+    function tick(now: number) {
+      if (document.hidden) return;
+      if (previous !== undefined && now > previous) {
+        const step = Math.min((now - previous) * speed / 1000, maxStepSeconds);
+        setPosition(current => {
+          if (!current.playing || current.index !== index) return current;
+          const next = clocks[index + 1];
+          // Keep the round's last frame before starting the next at 0:00.
+          if (current.seconds >= end && next) {
+            return { index: index + 1, seconds: 0, playing: Boolean(next.duration) };
+          }
+          const seconds = Math.min(Math.round((current.seconds + step) * 1_000_000) / 1_000_000, end);
+          return { index, seconds, playing: Boolean(next) || seconds < end };
+        });
+      }
+      previous = now;
+      animation = requestAnimationFrame(tick);
+    }
+    animation = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(animation);
+  }, [clocks, duration, index, playing, request.loading, scrubbing, speed]);
+
+  return {
+    index, round, start, duration, seconds, playing, speed, scrubbing, frame, request,
+    pause, toggle, selectRound, seek, setScrubbing,
+    cycleSpeed: () => setSpeed(current => speeds[(speeds.indexOf(current) + 1) % speeds.length]),
+  };
+}

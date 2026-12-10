@@ -1,0 +1,115 @@
+import { memo, useMemo, useState } from "react";
+import type { components } from "../api/schema";
+import { getAgentByName } from "../map/catalog";
+import type { RoundFrame } from "../map/frame";
+import { agentPortraitUrl } from "../map/mapImages";
+import { agentName, isGameId, playerName, weaponUnavailable } from "../map/playerDisplay";
+import { SpikeIcon } from "../map/SpikeIcon";
+import { timeLabel } from "./roundClock";
+import { TeamName } from "./TeamName";
+import type { TeamColours } from "./useCoachTeam";
+
+type Round = components["schemas"]["Round"];
+type Team = components["schemas"]["Team"];
+type Player = components["schemas"]["PlayerSample"];
+
+function sideName(side?: string | null) {
+  switch (side?.trim().toLowerCase()) {
+    case "attack": case "attacker": return "Attack";
+    case "defense": case "defender": case "defence": return "Defense";
+    default: return side?.trim() || "Side unknown";
+  }
+}
+
+function abilityName(id: string, agent: ReturnType<typeof getAgentByName>) {
+  const key = id.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  const known = agent?.abilities?.find(ability => ability.slot.toLowerCase() === key
+    || ability.name.toLowerCase().replace(/[^a-z0-9]/g, "") === key);
+  if (known) return known.name;
+  if (!key || isGameId(id.trim())) return "Unknown ability";
+  return id.trim().replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ")
+    .replace(/\S+/g, word => word[0].toUpperCase() + word.slice(1).toLowerCase());
+}
+
+const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities, missing, carrier }: {
+  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"];
+  abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean;
+}) {
+  const displayAgent = agentName(agent);
+  const portrait = agentPortraitUrl(agent);
+  const [failedPortrait, setFailedPortrait] = useState<string>();
+  const catalogAgent = getAgentByName(agent);
+  return (
+    <li className="review-roster-player" data-dead={alive === false}>
+      <span className="review-roster-portrait" aria-hidden="true">
+        {portrait && portrait !== failedPortrait
+          ? <img src={portrait} alt="" referrerPolicy="no-referrer" onError={() => setFailedPortrait(portrait)} />
+          : (displayAgent || "?").slice(0, 2)}
+      </span>
+      <div className="review-roster-identity">
+        <strong title={missing.name}>{playerName(name)}</strong>
+        {carrier && <span className="review-spike-carrier" role="img" aria-label="Has the spike" title="Has the spike"><SpikeIcon /></span>}
+        <span className="review-roster-meta">
+          <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>{" "}
+          <span title={missing.alive}>{alive === false ? "Dead" : alive === true ? "Alive" : "Status unknown"}</span>
+        </span>
+        <small>{weaponUnavailable}</small>
+      </div>
+      {abilities?.length ? (
+        <ul className="review-abilities" aria-label={`Ability charges for ${playerName(name)}`}>
+          {abilities.map(({ id, charges }) => {
+            const label = abilityName(id, catalogAgent);
+            return <li key={id} data-spent={charges === 0 || undefined} title={`${label}, ${charges ?? "unknown"} charges left`}>
+              {label} <b>{charges ?? "unknown"}</b>
+            </li>;
+          })}
+        </ul>
+      ) : <small title={missing.abilities}>{abilities === null ? "Abilities unavailable" : "No abilities recorded"}</small>}
+    </li>
+  );
+});
+
+export function RoundRoster({ round, frame, teams, colours, seconds, duration, hasSamples, loading }: {
+  round?: Round; frame: RoundFrame; teams: Team[]; colours: TeamColours;
+  seconds: number; duration: number | null; hasSamples: boolean; loading: boolean;
+}) {
+  const orderedTeams = useMemo(() => {
+    const coach = teams.find(team => colours.get(team.id) === "coach");
+    return coach ? [coach, ...teams.filter(team => team !== coach)] : teams;
+  }, [colours, teams]);
+  const { players, spike } = frame;
+  const carrier = spike.kind === "carried" ? spike.playerId : null;
+  const byTeam = new Map<string, Player[]>();
+  for (const player of players) {
+    const roster = byTeam.get(player.team_id);
+    if (roster) roster.push(player);
+    else byTeam.set(player.team_id, [player]);
+  }
+
+  return (
+    <>
+      <div className="review-roster-heading">
+        <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
+        {duration !== null && <span>{timeLabel(seconds)} of {timeLabel(duration)}</span>}
+        {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon />Spike planted</span>}
+      </div>
+      {round && orderedTeams.map(team => {
+        const info = round.teams.find(item => item.team_id === team.id);
+        return (
+          <section className="review-roster-team" key={team.id} data-team={colours.get(team.id)}>
+            <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
+            <ul aria-label={`${team.name?.trim() || "Unknown team"} players`}>
+              {byTeam.get(team.id)?.map(({ player_id, name, agent, alive, abilities, missing }) => (
+                <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} abilities={abilities} missing={missing}
+                  carrier={carrier === player_id && alive !== false} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      {round && !loading && !players.length && <p className="review-roster-empty">
+        {hasSamples && round.started_at ? "No player details yet." : "Player details unavailable."}
+      </p>}
+    </>
+  );
+}

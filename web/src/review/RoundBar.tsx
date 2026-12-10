@@ -1,76 +1,192 @@
+import { memo, useMemo, useState } from "react";
+import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import type { components } from "../api/schema";
-import { roundDuration } from "./roundClock";
+import { spikeChange } from "../map/frame";
+import { playerName } from "../map/playerDisplay";
+import { SpikeIcon } from "../map/SpikeIcon";
+import { secondsFrom, timeLabel } from "./roundClock";
+import { roundResult } from "./roundResult";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
+import type { useRoundPlayback } from "./useRoundPlayback";
 
 type GameDetail = components["schemas"]["GameDetail"];
-type Round = components["schemas"]["Round"];
+type RoundPlayback = ReturnType<typeof useRoundPlayback>;
+type Mark = { kind: "kill" | "planted" | "defused" | "end"; percent: number; label: string; team?: string };
 
-function timeLabel(seconds: number) {
-  const whole = Math.floor(seconds);
-  const fraction = String(seconds).split(".")[1];
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}${fraction ? "." + fraction : ""}`;
-}
-
-interface RoundBarProps {
-  detail: GameDetail;
-  colours: TeamColours;
-  round?: Round;
-  seconds: number;
-  selectRound: (number: number) => void;
-  seek: (seconds: number) => void;
-}
-
-export function RoundBar({ detail, colours, round, seconds, selectRound, seek }: RoundBarProps) {
+const RoundChoices = memo(function RoundChoices({ detail, colours, selected, selectRound }: {
+  detail: GameDetail; colours: TeamColours; selected: number; selectRound: RoundPlayback["selectRound"];
+}) {
   const { game, rounds } = detail;
+  return (
+    <div className="review-round-row">
+      <ul className="review-legend" aria-label="Team colours">
+        {game.teams.map(team => <li key={team.id}><TeamName team={team} colours={colours} /></li>)}
+      </ul>
+      {rounds?.length ? (
+        <fieldset className="review-rounds">
+          <legend className="sr-only">Choose a round</legend>
+          {rounds.map((round, index) => {
+            const { winner, label } = roundResult(round, game.teams);
+            const afterHalf = index > 0 && round.number > 12 && rounds[index - 1].number <= 12;
+            return (
+              <label key={round.number} className="review-round" title={`Round ${round.number}, ${label}`}
+                data-after-half={afterHalf || undefined} data-team={winner && colours.get(winner.id)}>
+                <input type="radio" name="review-round" aria-label={`Round ${round.number}, ${winner?.name?.trim() || "winner unknown"}`}
+                  checked={selected === index} onChange={() => selectRound(index)} />
+                <span>{round.number}</span>
+              </label>
+            );
+          })}
+        </fieldset>
+      ) : <p>{detail.missing.rounds ?? "No rounds recorded."}</p>}
+    </div>
+  );
+});
 
-  const duration = roundDuration(round?.started_at, round?.ended_at);
+function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number, duration: number | null,
+  how: string | undefined, colours: TeamColours) {
+  if (duration === null || !Number.isFinite(start) || !how) return [];
+  const players = new Map<string, { name: string | null; team: string }>();
+  for (const sample of timeline?.players ?? []) {
+    const known = players.get(sample.player_id);
+    if (!known?.name?.trim()) players.set(sample.player_id, { name: sample.name, team: sample.team_id });
+  }
+  const marks: Mark[] = [];
+  for (const event of timeline?.events ?? []) {
+    const seconds = secondsFrom(start, event.at);
+    if (!Number.isFinite(seconds) || seconds < 0 || seconds > duration) continue;
+    const time = timeLabel(seconds);
+    const percent = duration > 0 ? seconds / duration * 100 : 0;
+    if (event.kind === "kill") {
+      const killer = players.get(event.killer_id);
+      const victim = players.get(event.victim_id);
+      marks.push({ kind: "kill", percent, team: killer && colours.get(killer.team),
+        label: `${time} ${playerName(killer?.name)} killed ${playerName(victim?.name)}` });
+    } else if (event.kind === "spike") {
+      const kind = spikeChange(event)?.kind;
+      if (kind === "planted" || kind === "defused") marks.push({ kind, percent, label: `${time} Spike ${kind}` });
+    }
+  }
+  marks.push({ kind: "end", percent: 100, label: `${timeLabel(duration)} Round over, ${how}` });
+  return marks;
+}
+
+const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) {
+  return marks.map(({ kind, percent, label, team }, index) => (
+    <span key={index} className="review-mark" data-kind={kind} data-team={team} style={{ left: `${percent}%` }} title={label}>
+      {kind === "planted" && <SpikeIcon />}
+      {kind === "defused" && <svg viewBox="0 0 16 16" fill="none">
+        <path d="m4 8 3 3 5-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>}
+    </span>
+  ));
+});
+
+function RoundScrubber({ playback, duration, marks, disabled }: {
+  playback: RoundPlayback; duration: number; marks: Mark[]; disabled: boolean;
+}) {
+  const { seconds, seek, setScrubbing, scrubbing } = playback;
+  const [hovered, setHovered] = useState<Mark>();
+  const label = `${timeLabel(seconds)} of ${timeLabel(duration)}`;
+  const progress = duration > 0 ? seconds / duration * 100 : 0;
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (disabled || event.ctrlKey || event.metaKey || event.altKey) return;
+    let next: number;
+    switch (event.key) {
+      case " ": case "Spacebar":
+        event.preventDefault();
+        if (!event.repeat) playback.toggle();
+        return;
+      case "ArrowRight": case "ArrowUp": next = seconds + 1; break;
+      case "ArrowLeft": case "ArrowDown": next = seconds - 1; break;
+      case "PageUp": next = seconds + 10; break;
+      case "PageDown": next = seconds - 10; break;
+      case "Home": next = 0; break;
+      case "End": next = duration; break;
+      default: return;
+    }
+    event.preventDefault();
+    seek(next);
+  }
+
+  // The marks are pointer-transparent so a drag can start or continue through any of them.
+  function showMark(event: PointerEvent<HTMLDivElement>) {
+    if (disabled || event.pointerType === "touch" || event.buttons) return;
+    const track = event.currentTarget.firstElementChild;
+    const box = track?.getBoundingClientRect();
+    if (!box?.width) return;
+    const x = event.clientX - box.left;
+    let nearest: Mark | undefined;
+    let distance = 9;
+    for (const mark of marks) {
+      const gap = Math.abs(x - mark.percent * box.width / 100);
+      if (gap < distance) { nearest = mark; distance = gap; }
+    }
+    setHovered(nearest);
+  }
+
+  return (
+    <div className="review-scrubber" onPointerMove={showMark} onPointerLeave={() => setHovered(undefined)}>
+      <div className="review-scrubber-track" aria-hidden="true">
+        <div className="review-scrubber-fill" style={{ transform: `scaleX(${progress / 100})` }} />
+        <ScrubberMarks marks={marks} />
+      </div>
+      <input id="review-time" type="range" aria-label="Time in round" aria-valuetext={label}
+        min={0} max={duration} step="any" value={seconds} disabled={disabled || duration === 0}
+        onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={onKeyDown}
+        onPointerDown={event => { if (event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
+      {!scrubbing && hovered && marks.includes(hovered) && <span className="review-mark-tip" aria-hidden="true"
+        style={{ "--mark-position": `${hovered.percent}%` } as CSSProperties}>{hovered.label}</span>}
+    </div>
+  );
+}
+
+function PlaybackGlyph({ kind }: { kind: "play" | "pause" | "previous" | "next" }) {
+  const paths = { play: "M4 2l12 7-12 7z", pause: "M4 2h3v14H4zm7 0h3v14h-3z",
+    previous: "M3 3h2v12H3zm12 0-8 6 8 6z", next: "M15 3h-2v12h2zM3 3l8 6-8 6z" };
+  return <svg viewBox="0 0 18 18" aria-hidden="true" fill="currentColor"><path d={paths[kind]} /></svg>;
+}
+
+export function RoundBar({ detail, colours, playback, active }: {
+  detail: GameDetail; colours: TeamColours; playback: RoundPlayback; active: boolean;
+}) {
+  const { game, rounds } = detail;
+  const { index, round, start, duration, seconds, playing, speed, selectRound, request } = playback;
+  const result = useMemo(() => round && roundResult(round, game.teams), [round, game.teams]);
+  const marks = useMemo(() => playbackMarks(request.data, start, duration, result?.how, colours),
+    [request.data, start, duration, result?.how, colours]);
+  const playLabel = playing ? "Pause" : "Play";
 
   return (
     <section className="review-round-bar" aria-label="Round selection">
-      <div className="review-round-row">
-        <ul className="review-legend" aria-label="Team colours">
-          {game.teams.map((team) => (
-            <li key={team.id}>
-              <TeamName team={team} colours={colours} />
-            </li>
-          ))}
-        </ul>
-        {rounds?.length ? (
-          <fieldset className="review-rounds">
-            <legend className="sr-only">Choose a round</legend>
-            {rounds.map((item, index) => {
-              const winner = game.teams.find((team) => team.id === item.winner_team_id);
-              const label = `Round ${item.number}, ${winner?.name ?? "winner unknown"}`;
-              const afterHalf = index > 0 && item.number > 12 && rounds[index - 1].number <= 12;
-              return (
-                <label key={item.number} className="review-round" title={label}
-                  data-after-half={afterHalf || undefined}
-                  data-team={winner && colours.get(winner.id)}>
-                  <input type="radio" name="review-round" aria-label={label}
-                    checked={round?.number === item.number} onChange={() => selectRound(item.number)} />
-                  <span>{item.number}</span>
-                </label>
-              );
-            })}
-          </fieldset>
-        ) : <p>{detail.missing.rounds ?? "No rounds recorded."}</p>}
-      </div>
-      {round && (
-        <div className="review-clock">
-          <b>Round {round.number}</b>
-          {duration !== null ? (
-            <>
-              <output htmlFor="review-time">{timeLabel(seconds)}</output>
-              {/* Keep one-second keyboard steps. The last tick seeks to the exact recorded end. */}
-              <input id="review-time" type="range" aria-label="Time in round"
-                aria-valuetext={timeLabel(seconds)} min={0} max={Math.ceil(duration)} value={Math.ceil(seconds)}
-                onChange={(event) => seek(Math.min(event.currentTarget.valueAsNumber, duration))} />
-              <span>{timeLabel(duration)}</span>
-            </>
-          ) : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
+      <RoundChoices detail={detail} colours={colours} selected={index} selectRound={selectRound} />
+      {round && <div className="review-clock">
+        <div className="review-playback-lead">
+          <div className="review-playback-buttons">
+            <button type="button" aria-label="Previous round" title="Previous round" disabled={!active || index === 0}
+              onClick={() => selectRound(index - 1)}><PlaybackGlyph kind="previous" /></button>
+            <button type="button" className="review-play-toggle" aria-label={playLabel} title={playLabel}
+              aria-keyshortcuts="Space" disabled={!active || !duration} onClick={playback.toggle}>
+              <PlaybackGlyph kind={playing ? "pause" : "play"} />
+            </button>
+            <button type="button" aria-label="Next round" title="Next round" disabled={!active || index === (rounds?.length ?? 1) - 1}
+              onClick={() => selectRound(index + 1)}><PlaybackGlyph kind="next" /></button>
+          </div>
+          <button type="button" className="review-speed" aria-label="Playback speed" title="Playback speed" aria-description={`${speed}x`}
+            disabled={!active} onClick={playback.cycleSpeed}>{speed}x</button>
+          <span className="review-playback-time">
+            <b>Round {round.number}</b>
+            {duration !== null && <span>{timeLabel(seconds)} / {timeLabel(duration)}</span>}
+          </span>
         </div>
-      )}
+        {duration !== null ? <RoundScrubber playback={playback} duration={duration} marks={marks} disabled={!active} />
+          : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
+        {result && <p className="review-round-result" title={result.title} data-team={result.winner && colours.get(result.winner.id)}>
+          {result.label}
+        </p>}
+      </div>}
     </section>
   );
 }

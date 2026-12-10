@@ -1,27 +1,36 @@
-import { useCallback, useRef, useState } from "react";
+import { memo, useCallback, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { getMapByName } from "../map";
+import type { MapLayer } from "../map";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
-import { useDrawingEditor } from "./draw/useDrawingEditor";
+import { useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
+import { RoundRoster } from "./RoundRoster";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
+import { useRoundPlayback } from "./useRoundPlayback";
 import "./review.css";
 
 type Game = components["schemas"]["Game"];
 type GameDetail = components["schemas"]["GameDetail"];
+type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
+
+const StableTabs = memo(ReviewTabs);
+const StableDrawingTools = memo(DrawingTools);
+const StableCoachDrawings = memo(CoachDrawings);
 
 const matchDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
+const MatchHeader = memo(function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
   const [first, second] = game.teams;
   const event = game.event?.trim();
   const stage = game.stage?.trim();
@@ -52,46 +61,83 @@ function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
       {game.source === "invented" && <span className="review-sample">Invented game</span>}
     </header>
   );
-}
+});
 
-function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<typeof useCoachTeam> }) {
+function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEditor }) {
   const { colours, blueTeamId, error: teamError } = team;
   const [tab, setTab] = useState<ReviewTab>("Replay");
-  const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
-  const round = detail.rounds?.find((item) => item.number === position.roundNumber);
+  const active = tab === "Replay";
+  const playback = useRoundPlayback(detail.game.id, detail.rounds);
+  const { round, index, seconds, duration, frame, request, start, pause } = playback;
   const drawingSurface = useRef<SVGRectElement>(null);
-  const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
+  const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
+  const drawingLayer = useCallback<MapLayer>(view =>
+    <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />, [editor]);
+  const selectTab = useCallback((next: ReviewTab) => {
+    if (next !== "Replay") pause();
+    setTab(next);
+  }, [pause]);
   const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
 
+  function onKeyDown(event: KeyboardEvent) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("input, textarea, select, [contenteditable], [role='tab'], [role='radio']")) return;
+    editor.onKeyDown(event);
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    switch (event.key) {
+      case " ": case "Spacebar":
+        if (event.repeat || target?.closest("button, a, [role='button'], [role='link']")) return;
+        playback.toggle();
+        break;
+      case "ArrowLeft": case "ArrowRight": {
+        const step = event.shiftKey ? 5 : 1;
+        playback.seek(seconds + (event.key === "ArrowRight" ? step : -step));
+        break;
+      }
+      case "[": playback.selectRound(index - 1); break;
+      case "]": playback.selectRound(index + 1); break;
+      default: return;
+    }
+    event.preventDefault();
+  }
+
   return (
-    <div className="game-review">
+    <div className="game-review" onKeyDown={active ? onKeyDown : undefined}>
       <MatchHeader game={detail.game} colours={colours} />
-      <ReviewTabs active={tab} select={setTab} />
-      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid"
-        onKeyDown={tab === "Replay" ? editor.onKeyDown : undefined}>
-        <aside className={tab === "Replay" ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
-          {tab === "Replay"
-            ? <DrawingTools editor={editor} returnToMap={() => drawingSurface.current?.focus()} />
+      <StableTabs active={tab} select={selectTab} />
+      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
+        <aside className={active ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
+          {active
+            ? <StableDrawingTools editor={editor} returnToMap={returnToMap} />
             : <h2>Tools</h2>}
         </aside>
-        {tab === "Replay" ? (
+        {active ? (
           <section className="review-map" aria-label="Replay map">
-            <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId}>
-              {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
+            <ReplayMap game={detail.game} round={round} frame={frame} hasStart={Number.isFinite(start)}
+              request={request} blueTeamId={blueTeamId}>
+              {drawingLayer}
             </ReplayMap>
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         <aside className="review-side" aria-label="Round details">
-          <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-          {round && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
+          {active ? <RoundRoster round={round} frame={frame} teams={detail.game.teams} colours={colours}
+            seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
+            : <>
+              <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
+              {round && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
+            </>}
         </aside>
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-      <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds}
-        selectRound={(roundNumber) => setPosition({ roundNumber, seconds: 0 })}
-        seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
+      <RoundBar detail={detail} colours={colours} playback={playback} active={active} />
     </div>
   );
+}
+
+function ReviewWithDrawings({ detail, team }: ReviewProps) {
+  // Playback updates the child every frame. The drawing editor only updates for drawing work.
+  const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
+  return <ReviewFrame detail={detail} team={team} editor={editor} />;
 }
 
 export function GameReview() {
@@ -104,7 +150,7 @@ export function GameReview() {
       <title>Game review | Team Scouter</title>
       {!error && (loading || team.loading) && <p role="status">Loading game...</p>}
       {error && <p role="alert">{error.message}</p>}
-      {data && !team.loading && <ReviewFrame key={gameId} detail={data} team={team} />}
+      {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
     </>
   );
 }

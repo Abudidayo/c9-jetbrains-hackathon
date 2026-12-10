@@ -3,22 +3,21 @@ import type { ReactNode } from "react";
 import { areaLabels, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
 import { getAgentByName, getMapByName } from "./catalog";
-import { indexRound } from "./frame";
-import type { Timeline } from "./frame";
+import { emptyFrame, indexRound } from "./frame";
+import type { RoundFrame, Timeline } from "./frame";
 import type { Side } from "./orientation";
+import { agentName, playerName, weaponUnavailable } from "./playerDisplay";
 import { MAP_SIZE, mapProjection } from "./projection";
 import type { MapProjection } from "./projection";
+import { SpikeIcon } from "./SpikeIcon";
 import { useMapImage } from "./useMapImage";
 import "./map.css";
 
 type Player = NonNullable<Timeline["players"]>[number];
 export type MapLayer = (view: MapProjection) => ReactNode;
 
-export interface MapViewProps {
+export type MapViewProps = {
   mapName: string | null;
-  timeline: Timeline;
-  /** An ISO timestamp on the round's clock. */
-  at: string;
   coachTeamId: string;
   side?: Side;
   showPlayers?: boolean;
@@ -26,29 +25,19 @@ export interface MapViewProps {
   underlay?: MapLayer;
   /** Marks above the players (e.g. a drawing or a cast). */
   children?: MapLayer;
-}
-
-function playerName(player: Player) {
-  return player.name?.trim() || "Unknown player";
-}
-
-function agentName(player: Player) {
-  const raw = player.agent?.trim();
-  const known = getAgentByName(player.agent);
-  if (known) return known.name;
-  // The service may supply a character ID when it has no display name.
-  if (!raw || /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(raw)) return undefined;
-  return raw;
-}
+} & (
+  | { timeline: Timeline; at: string; frame?: never; hasSamples?: never }
+  | { frame: RoundFrame; hasSamples: boolean; timeline?: never; at?: never }
+);
 
 function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFocus }: {
   player: Player; coach: boolean; carrier: boolean; x: number; y: number;
   broken: boolean; onError: (url: string) => void;
   onHover: (id: string | null) => void; onFocus: (id: string | null) => void;
 }) {
-  const agent = agentName(player);
+  const agent = agentName(player.agent);
   const url = agentPortraitUrl(player.agent);
-  const label = [playerName(player), agent || "Unknown agent", "Weapon unavailable",
+  const label = [playerName(player.name), agent || "Unknown agent", weaponUnavailable,
     player.alive === false && "Dead", player.alive === null && "Unknown whether this player was alive",
     carrier && "Carrying the spike"].filter(Boolean).join(", ");
   return (
@@ -70,21 +59,17 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
   );
 }
 
-function SpikeIcon() {
-  return <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-    <path d="M9 2h6v4H9zM6 7h12l2 3-2 9-6 4-6-4-2-9z" />
-    <path d="m8 10 4 7 4-7" fill="none" stroke="var(--color-canvas)" strokeWidth="2" />
-  </svg>;
-}
-
-export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker", showPlayers = true,
+export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, side = "attacker", showPlayers = true,
   underlay, children }: MapViewProps) {
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
   const art = useMapImage(mapImageUrl(mapName));
-  const labels = useMemo(() => map && view ? areaLabels(map.callouts, view.project) : [], [map, view]);
-  const frameAt = useMemo(() => indexRound(timeline), [timeline]);
-  const { players, spike } = frameAt(at);
+  const labels = useMemo(() => map && view && <g className="map-areas">
+    {areaLabels(map.callouts, view.project).map(({ name, site, x, y }) =>
+      <text key={`${name}-${x}-${y}`} x={x} y={y} className={site ? "map-site" : undefined}>{name}</text>)}
+  </g>, [map, view]);
+  const frameAt = useMemo(() => timeline && indexRound(timeline), [timeline]);
+  const { players, spike } = frame ?? (at && frameAt ? frameAt(at) : emptyFrame);
   const [interaction, setInteraction] = useState<{ hover: string | null; focus: string | null; last: "hover" | "focus" }>(
     { hover: null, focus: null, last: "hover" },
   );
@@ -110,7 +95,7 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
   }, [artMissing]);
   if (!map || !view) return <p className="map-missing">{mapName ? `Map unavailable for ${mapName}.` : "Map name unavailable."}</p>;
 
-  const missing = players.filter(player => !player.position).map(playerName);
+  const missing = players.filter(player => !player.position).map(player => playerName(player.name));
   const carrier = spike.kind === "carried"
     ? players.find(player => player.player_id === spike.playerId && player.alive !== false)
     : undefined;
@@ -123,7 +108,7 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
     case "unknown": spikeLabel = "Spike carrier unknown"; break;
     case "carried":
       if (!carrier?.position) {
-        spikeLabel = carrier ? `${playerName(carrier)} has the spike - location unknown` : "Spike carrier unknown";
+        spikeLabel = carrier ? `${playerName(carrier.name)} has the spike - location unknown` : "Spike carrier unknown";
       }
       break;
   }
@@ -135,10 +120,7 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
         {art.image && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}
-        <g className="map-areas">
-          {labels.map(({ name, site, x, y }) =>
-            <text key={`${name}-${x}-${y}`} x={x} y={y} className={site ? "map-site" : undefined}>{name}</text>)}
-        </g>
+        {labels}
         {markers.map(({ player, x, y }) =>
           <Portrait key={player.player_id} player={player} x={x} y={y}
             coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
@@ -156,8 +138,8 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
         </g>
       </svg>
       {showPlayers && selected && <div className="map-tip" role="tooltip">
-        <strong>{playerName(selected)}</strong><span>{agentName(selected) || "Unknown agent"}</span>
-        <small>Weapon unavailable</small>
+        <strong>{playerName(selected.name)}</strong><span>{agentName(selected.agent) || "Unknown agent"}</span>
+        <small>{weaponUnavailable}</small>
         {selected.alive === false && <small>Dead</small>}
         {selected.alive === null && <small>Unknown whether this player was alive</small>}
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
@@ -165,7 +147,8 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
       <figcaption className="map-notices">
         {mapMissing && <span>Map picture not installed yet.</span>}
         {portraitMissing && <span>Agent portraits not installed yet.</span>}
-        {showPlayers && players.length === 0 && <span>{timeline.players?.length ? "No player positions yet." : "No player positions for this round."}</span>}
+        {showPlayers && players.length === 0 && <span>{(hasSamples ?? Boolean(timeline?.players?.length))
+          ? "No player positions yet." : "No player positions for this round."}</span>}
         {showPlayers && missing.length > 0 && <span>No position for {missing.join(", ")}</span>}
         {showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
           {spike.kind === "planted" && <SpikeIcon />}{spikeLabel}
