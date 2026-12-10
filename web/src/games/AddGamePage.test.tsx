@@ -512,12 +512,63 @@ it("checks the existing job again after a temporary progress error", async () =>
   expect(requestsFor("/library/imports")).toHaveLength(1);
 });
 
+const unreadableLibrary = "The Library could not be read.";
+
+function libraryUnreadable(unreadable = true) {
+  respond(reviewPath, unreadable ? { detail: unreadableLibrary } : importedDetail, unreadable ? 503 : 200);
+  respond("/games", unreadable ? { detail: unreadableLibrary } : { games: [importedGame], unreadable: [] }, unreadable ? 503 : 200);
+}
+
+it("checks the saved copy again when the Library can't be read after the add is done", async () => {
+  respond(jobPath, job("done"));
+  libraryUnreadable();
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.getByText(`Could not check progress. ${unreadableLibrary}`)).toBeVisible();
+  libraryUnreadable(false);
+  await user.click(retry);
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+  expect(requestsFor(jobPath)).toHaveLength(1);
+});
+
+it("still offers to check progress when the Library can't be read after losing the start response", async () => {
+  replies.set("/api/library/imports", () => Promise.reject(new TypeError("Failed to fetch")));
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+  libraryUnreadable();
+  await user.click(await screen.findByRole("button", { name: "Check progress again" }));
+
+  expect(await screen.findByText(`Could not check progress. ${unreadableLibrary}`)).toBeVisible();
+  libraryUnreadable(false);
+  await user.click(screen.getByRole("button", { name: "Check progress again" }));
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+});
+
+it("shows the saved review status of a game added again", async () => {
+  respond(jobPath, job("done"));
+  const user = await findGames();
+  const card = within(await screen.findByRole("list", { name: "Games found" })).getByRole("listitem");
+  expect(within(card).getByText("Not started")).toBeVisible();
+  // The game was removed from the Library earlier, and its review was kept.
+  respond("/work/evaluation-statuses", { [game.id]: "Done" });
+  await user.click(within(card).getByRole("button", { name: "Add to Library" }));
+
+  expect(await within(card).findByText("Added to your Library")).toBeVisible();
+  expect(await within(card).findByText("Done")).toBeVisible();
+  expect(within(card).queryByText("Not started")).toBeNull();
+});
+
 it.each([
   { kind: "a blank ID", reply: { ...job("done"), job_id: " " } },
   { kind: "an unknown status", reply: { ...job("checking"), status: "unexpected" } },
   { kind: "a failed status without a message", reply: { job_id: "practice-job", game_id: game.id, status: "failed" } },
   { kind: "a failed status with a blank message", reply: job("failed", " ") },
   { kind: "a game ID that is not text", reply: { ...job("done"), game_id: 7 } },
+  { kind: "another job's ID", reply: { ...job("failed", reason), job_id: "another-job" } },
 ])("checks the same job again when the progress reply has $kind", async ({ reply }) => {
   respond(jobPath, reply);
   const user = await findGames();

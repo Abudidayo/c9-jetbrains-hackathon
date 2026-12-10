@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   addLibraryGame, ApiError, checkLibraryGame, getGame, getLibraryImport, getMyTeam, listEvaluationStatuses, listGames,
@@ -89,6 +89,24 @@ function outcomeUnknown(error: unknown) {
     && (error.status === null || error.status === 502 || (error.status >= 200 && error.status < 300));
 }
 
+// Whether the game was saved can't be told either while the service can't read the Library.
+function savedCopyUnknown(error: unknown) {
+  return outcomeUnknown(error) || (error instanceof ApiError && error.status === 503);
+}
+
+// A game added again keeps its saved review, so the review statuses are read again after each add. The
+// cards keep the last answer until the new one arrives.
+function useReviewStatuses(version: number) {
+  const load = useCallback((signal: AbortSignal) => {
+    void version; // Give useApi a new request identity after an add.
+    return listEvaluationStatuses(signal);
+  }, [version]);
+  const latest = useApi(load);
+  const [shown, setShown] = useState(latest);
+  if (!latest.loading && latest !== shown) setShown(latest);
+  return latest.loading ? shown : latest;
+}
+
 function failedAdd(reason: string): AddState {
   return { phase: "failed", message: `Could not add this game. ${reason} Your Library has not changed.` };
 }
@@ -143,7 +161,7 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
   } catch (error) {
     const reason = error instanceof ApiError ? error.message : "Something went wrong.";
     const message = `Could not check progress. ${reason}`;
-    if (outcomeUnknown(error)) {
+    if (savedCopyUnknown(error)) {
       return { phase: "retry-progress", job: null, message };
     }
     return { phase: "failed", message };
@@ -159,7 +177,8 @@ export function AddGamePage() {
   const heading = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef(step.kind);
   const team = useApi(getMyTeam);
-  const evaluations = useApi(listEvaluationStatuses);
+  const [statusVersion, setStatusVersion] = useState(0);
+  const evaluations = useReviewStatuses(statusVersion);
   const busy = [...adds.values()].some(({ phase }) => phase === "checking" || phase === "copying");
   const hasPendingJob = [...adds.values()].some(({ phase }) => phase === "retry-start" || phase === "retry-progress");
 
@@ -223,7 +242,9 @@ export function AddGamePage() {
     const { signal } = controller;
     request.current = controller;
     const update = (state: AddState) => {
-      if (!signal.aborted) setAdds((current) => new Map(current).set(gameId, state));
+      if (signal.aborted) return;
+      setAdds((current) => new Map(current).set(gameId, state));
+      if (state.phase === "added" || state.phase === "existing") setStatusVersion((version) => version + 1);
     };
     const pick = { path: step.path, game_id: gameId };
 
@@ -280,7 +301,7 @@ export function AddGamePage() {
       } else if (job) {
         update({ phase: "retry-progress", job, message: `Could not check progress. ${reason}` });
       } else if (previous?.phase === "retry-start" && !startingJob) {
-        update({ phase: outcomeUnknown(error) ? "retry-start" : "failed", message: `Could not check progress. ${reason}` });
+        update({ phase: savedCopyUnknown(error) ? "retry-start" : "failed", message: `Could not check progress. ${reason}` });
       } else if (startingJob && outcomeUnknown(error)) {
         update({ phase: "retry-start", message: `Could not tell whether adding this game started. ${reason}` });
       } else {
