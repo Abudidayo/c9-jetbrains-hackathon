@@ -248,7 +248,10 @@ export function AddGamePage() {
           return;
         }
         if (!result.readable) {
-          update(failedAdd(result.message));
+          // Another tab may have added this game before its original file or folder went missing.
+          const saved = await findSavedGame(gameId, signal);
+          signal.throwIfAborted();
+          update(saved ?? failedAdd(result.message));
           return;
         }
       }

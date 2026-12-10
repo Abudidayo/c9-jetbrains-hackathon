@@ -675,6 +675,27 @@ def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(clien
     assert check(client, pick)["library_copy_problem"] is None
 
 
+def test_check_and_detail_report_a_saved_copy_marked_unfinished(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    assert check(client, pick)["library_copy_problem"] is None
+    index = tmp_path / "added-games" / folder_name(ADDED) / "meta/games.csv"
+    original = index.read_text()
+    header, row = original.splitlines()
+    values = dict(zip(header.split(","), row.split(","), strict=True))
+    assert values["finished"] == "true"
+    values["finished"] = "false"
+    index.write_text(header + "\n" + ",".join(values.values()) + "\n")
+
+    problem = "This game is marked as unfinished."
+    result = check(client, pick)
+    assert result["already_in_library"] and result["library_copy_problem"] == problem
+    detail = client.get("/games/" + ADDED)
+    assert detail.status_code == 200 and detail.json()["missing"]["rounds"] == problem
+
+    index.write_text(original)
+    assert check(client, pick)["library_copy_problem"] is None
+
+
 def test_check_reads_changed_library_round_records_again(client, pick, tmp_path):
     assert start(client, pick)["status"] == "done"
     assert check(client, pick)["library_copy_problem"] is None

@@ -15,6 +15,8 @@ class Entry:
     session: int
     feed: Path
     supplement: Path | None
+    # Whether the games index marks the game as finished. Only finished games can be added.
+    finished: bool = True
 
 
 @dataclass
@@ -66,6 +68,7 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
         session,
         root / info["file"],
         root / info["ability_supplement"] if info["ability_supplement"] else None,
+        (row["finished"] or "").lower() == "true",
     )
 
 

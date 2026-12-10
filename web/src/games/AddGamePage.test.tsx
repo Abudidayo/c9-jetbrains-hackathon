@@ -367,6 +367,48 @@ it("shows the saved stage when the folder recheck finds that another tab added t
   expect(requestsFor("/library/imports")).toHaveLength(0);
 });
 
+it("opens the saved copy when another tab added a game from a folder of several games and the folder is gone", async () => {
+  checked({
+    game: null,
+    game_id: null,
+    choices: [
+      { game, already_in_library: false },
+      { game: existingGame, already_in_library: false },
+    ],
+  });
+  const user = await findGames();
+  const [card] = within(await screen.findByRole("list", { name: "Games found" })).getAllByRole("listitem");
+  checked({ readable: false, game: null, game_id: null, message: "The selected file or folder could not be found." });
+  await user.click(within(card).getByRole("button", { name: "Add to Library" }));
+
+  expect(await within(card).findByRole("link", { name: "Open game" })).toHaveAttribute("href", `/library${reviewPath}`);
+  expect(within(card).getByText("Added to your Library")).toBeVisible();
+  expect(within(card).queryByText(/The selected file or folder could not be found/)).toBeNull();
+  expect(requestsFor("/library/imports")).toHaveLength(0);
+});
+
+it("still says the folder is missing when a game from a folder of several games was not saved", async () => {
+  checked({
+    game: null,
+    game_id: null,
+    choices: [
+      { game, already_in_library: false },
+      { game: existingGame, already_in_library: false },
+    ],
+  });
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  const user = await findGames();
+  const [card] = within(await screen.findByRole("list", { name: "Games found" })).getAllByRole("listitem");
+  checked({ readable: false, game: null, game_id: null, message: "The selected file or folder could not be found." });
+  await user.click(within(card).getByRole("button", { name: "Add to Library" }));
+
+  expect(await within(card).findByText(
+    "Could not add this game. The selected file or folder could not be found. Your Library has not changed.",
+  )).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Try again" })).toBeEnabled();
+  expect(requestsFor("/library/imports")).toHaveLength(0);
+});
+
 it("still shows the service error when it rejects the start request", async () => {
   respond("/library/imports", { detail: reason }, 422);
   const user = await findGames();
@@ -473,6 +515,9 @@ it("checks the existing job again after a temporary progress error", async () =>
 it.each([
   { kind: "a blank ID", reply: { ...job("done"), job_id: " " } },
   { kind: "an unknown status", reply: { ...job("checking"), status: "unexpected" } },
+  { kind: "a failed status without a message", reply: { job_id: "practice-job", game_id: game.id, status: "failed" } },
+  { kind: "a failed status with a blank message", reply: job("failed", " ") },
+  { kind: "a game ID that is not text", reply: { ...job("done"), game_id: 7 } },
 ])("checks the same job again when the progress reply has $kind", async ({ reply }) => {
   respond(jobPath, reply);
   const user = await findGames();

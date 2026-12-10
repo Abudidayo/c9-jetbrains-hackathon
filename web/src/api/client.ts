@@ -84,8 +84,13 @@ type GamePick = operations["checkLibraryGame"]["requestBody"]["content"]["applic
 type ImportJob = components["schemas"]["ImportJob"];
 const importStatuses = new Set<ImportJob["status"]>(["checking", "copying", "done", "failed"]);
 
+// A reply the page can follow names the job and one of its four statuses, and has a message, which a
+// failed job must fill with the reason to show the coach.
 function requireImportJob(job: ImportJob, status: number): ImportJob {
-  if (typeof job?.job_id !== "string" || !job.job_id.trim() || !importStatuses.has(job.status)) {
+  const named = (value: unknown) => typeof value === "string" && value.trim() !== "";
+  if (!named(job?.job_id) || !importStatuses.has(job.status) || typeof job.message !== "string"
+    || (job.status === "failed" && !named(job.message))
+    || !(job.game_id === undefined || job.game_id === null || typeof job.game_id === "string")) {
     throw new ApiError(unreadableResponse, status);
   }
   return job;

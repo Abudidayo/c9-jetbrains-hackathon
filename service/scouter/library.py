@@ -92,6 +92,7 @@ INVENTED_SAMPLE = (
     "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
 )
 ALREADY_IN_LIBRARY = "This game is already in the Library."
+UNFINISHED = "This game is marked as unfinished."
 
 
 def path_mode(path: Path) -> int:
@@ -119,7 +120,7 @@ class Candidate:
 
     def check_files(self):
         if self.row["finished"].lower() != "true":
-            raise PickError("This game is marked as unfinished.")
+            raise PickError(UNFINISHED)
         self.entry.feed = local_file(self.root, self.entry.feed)
         if self.entry.supplement:
             self.entry.supplement = local_file(self.root, self.entry.supplement)
@@ -263,6 +264,7 @@ class CopyVersion:
     session: int
     feed: FileVersion
     supplement: FileVersion | None
+    finished: bool
     entry: Entry = field(compare=False)
 
 
@@ -271,7 +273,9 @@ def saved_copy_problem(version: CopyVersion, added: bool) -> str | None:
     try:
         if added:
             # An added game's copy must still pass the checks it passed when it was added, so a copy
-            # that still parses but has lost its rounds is not offered for review.
+            # that still parses but has lost its rounds, or is now marked unfinished, is not offered for review.
+            if not version.finished:
+                return UNFINISHED
             validate_replay(version.entry)
         else:
             read_game(version.entry)
@@ -291,7 +295,9 @@ def copy_problem(entry: Entry, *, added: bool) -> str | None:
                 supplement = ability_file_version(entry.supplement)
             elif entry.supplement.is_file():
                 supplement = file_version(entry.supplement)
-        version = CopyVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, entry)
+        version = CopyVersion(
+            entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, entry.finished, entry
+        )
         return saved_copy_problem(version, added)
     except PickError as exc:
         return str(exc)
