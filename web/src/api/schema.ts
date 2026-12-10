@@ -140,6 +140,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/stats/duels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Game Duels */
+        get: operations["getGameDuels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/check": {
         parameters: {
             query?: never;
@@ -200,6 +217,23 @@ export interface paths {
         };
         /** Progress */
         get: operations["getLibraryImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/duels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Duels */
+        get: operations["getDuels"];
         put?: never;
         post?: never;
         delete?: never;
@@ -376,6 +410,124 @@ export interface components {
             password: string;
             /** Team */
             team: string;
+        };
+        /** DuelExcludedKill */
+        DuelExcludedKill: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Game Id */
+            game_id: string;
+            /** Killer Id */
+            killer_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "ambiguous_team" | "unknown_team";
+            /** Round Number */
+            round_number: number;
+            /** Victim Id */
+            victim_id: string;
+        };
+        /** DuelExcludedRound */
+        DuelExcludedRound: {
+            /** Game Id */
+            game_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_timeline" | "no_opposing_players";
+            /** Round Number */
+            round_number: number;
+        };
+        /** DuelFight */
+        DuelFight: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Game Id */
+            game_id: string;
+            /** Killer Id */
+            killer_id: string;
+            /** Round Number */
+            round_number: number;
+            /** Victim Id */
+            victim_id: string;
+        };
+        /** DuelGameScope */
+        DuelGameScope: {
+            /** Game Id */
+            game_id: string;
+            /** Round Numbers */
+            round_numbers: number[];
+        };
+        /** DuelPair */
+        DuelPair: {
+            counted_over: components["schemas"]["DuelScope"];
+            /** Fight Count */
+            fight_count: number | null;
+            /** Fights */
+            fights: components["schemas"]["DuelFight"][];
+            /** Missing */
+            readonly missing: {
+                [key: string]: "never_met" | "no_evidence";
+            };
+            /** Player Ids */
+            player_ids: [
+                string,
+                string
+            ];
+            /** Wins By Player */
+            wins_by_player: {
+                [key: string]: number;
+            } | null;
+        };
+        /** DuelPlayer */
+        DuelPlayer: {
+            /** Agent */
+            agent: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /** Team Id */
+            team_id: string;
+        };
+        /** DuelRoster */
+        DuelRoster: {
+            /** Game Id */
+            game_id: string;
+            /** Players */
+            players: components["schemas"]["DuelPlayer"][];
+            /** Team Id */
+            team_id: string;
+        };
+        /** DuelScope */
+        DuelScope: {
+            /** Games */
+            games: components["schemas"]["DuelGameScope"][];
+        };
+        /** DuelStats */
+        DuelStats: {
+            counted_over: components["schemas"]["DuelScope"];
+            /** Excluded Kills */
+            excluded_kills: components["schemas"]["DuelExcludedKill"][];
+            /** Excluded Rounds */
+            excluded_rounds: components["schemas"]["DuelExcludedRound"][];
+            /** Pairs */
+            pairs: components["schemas"]["DuelPair"][];
+            /** Rosters */
+            rosters: components["schemas"]["DuelRoster"][];
         };
         /** EmailInput */
         EmailInput: {
@@ -1146,6 +1298,64 @@ export interface operations {
             };
         };
     };
+    getGameDuels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuelStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     checkLibraryGame: {
         parameters: {
             query?: never;
@@ -1331,6 +1541,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportJob"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDuels: {
+        parameters: {
+            query: {
+                game_id: string[];
+                /** @description Filter pairs by up to two distinct player IDs. */
+                player_id?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuelStats"];
                 };
             };
             /** @description Sign in to use Team Scouter. */

@@ -88,3 +88,9 @@ its open questions on 2026-12-09:
 - **The public version with the invented sample game** (the hosted site, C9-88) opens straight away, without signing
   in. Its service reads only the invented sample and keeps no coach work, so it has nothing to protect.
 - **Ways to sign in:** email and password only. No Google sign-in.
+
+## D-031 What counts as a fight in Duels - Accepted
+
+Decided by Abudi on 2026-12-09 (C9-63). One kill between players on opposing teams counts as one fight. The killer
+wins the fight. Teamkills and self-kills are excluded. The count uses the corrected round replay, including its
+kill reversals and round rollbacks.
