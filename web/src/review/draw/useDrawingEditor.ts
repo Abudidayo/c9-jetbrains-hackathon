@@ -66,10 +66,17 @@ async function saveOver(gameId: string, state: DrawingState) {
       await saveDrawings(gameId, document, etag);
     } catch (error) {
       if (error instanceof ApiError && error.status === 412) continue;
-      // Without an answer the save may have been written. Only a refusal from the service says it was not.
-      const refused = error instanceof ApiError && error.status !== null && error.status >= 400 && error.status < 500;
-      if (!refused) state.unanswered.push({ theirs, content });
-      throw error;
+      // An error answer from the service means nothing was written. Without an answer, or with one that
+      // can't be read, the save may have been written, so the saved drawings are read again to find out.
+      // If they can't be read now, or no longer match, the next save checks them for this save's changes.
+      const unanswered = error instanceof ApiError
+        && (error.status === null || error.status === 502 || (error.status >= 200 && error.status < 300));
+      if (!unanswered) throw error;
+      const after = await readSaved(gameId).catch(() => null);
+      if (!after || !sameDrawings(after.drawings, content)) {
+        state.unanswered.push({ theirs, content });
+        throw error;
+      }
     }
     state.synced = content;
     state.unanswered = [];
