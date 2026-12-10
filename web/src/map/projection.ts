@@ -1,4 +1,4 @@
-import { gameToNormalized } from "./coordinates";
+import { gameToNormalized, normalizedToGame } from "./coordinates";
 import { getOrientation, rotateNormalized } from "./orientation";
 import type { Side } from "./orientation";
 import type { GamePoint, MapInfo } from "./types";
@@ -12,5 +12,11 @@ export function mapProjection(map: MapInfo, side: Side) {
     const { nx, ny } = rotateNormalized(gameToNormalized(map, point), rotation);
     return { x: nx * MAP_SIZE, y: ny * MAP_SIZE };
   }
-  return { rotation, project };
+  const inverseRotation = ((360 - rotation) % 360) as typeof rotation;
+  function unproject(point: GamePoint) {
+    return normalizedToGame(map, rotateNormalized({ nx: point.x / MAP_SIZE, ny: point.y / MAP_SIZE }, inverseRotation));
+  }
+  return { rotation, project, unproject };
 }
+
+export type MapProjection = ReturnType<typeof mapProjection>;

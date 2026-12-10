@@ -1,10 +1,12 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
+import { getMapByName } from "../map";
+import { mapProjection } from "../map/projection";
 import { GameReview } from "./GameReview";
 
 // Invented, partial practice game with one recorded round on each side of half-time.
@@ -34,6 +36,7 @@ const detail = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 const gamePath = `/games/${encodeURIComponent(inventedGame.id)}`;
@@ -48,10 +51,12 @@ function openReview(
   response: Response,
   myTeam = Response.json({ detail: "No saved work here yet." }, { status: 404 }),
   loadRound: (number: number) => Response | Promise<Response> = emptyTimeline,
+  work: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
 ) {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${gamePath}`) return response;
     if (url === "/api/work/my-team") return myTeam;
+    if (url === `/api/work${gamePath}/drawings`) return work(options);
     if (url.startsWith(`/api${gamePath}/rounds/`)) return loadRound(Number(url.split("/").at(-1)));
     throw new Error(`Unexpected URL: ${url}`);
   }));
@@ -128,7 +133,7 @@ it("shows the selected round at the shared time, with the review's team colours"
   });
   const user = openReview(Response.json({ ...detail, rounds }), Response.json({ team_id: "b" }), loadRound);
   const map = within(await screen.findByRole("figure", { name: "Ascent round map" }));
-  expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-team", "coach");
+  expect(await map.findByRole("button", { name: /Lark/ })).toHaveAttribute("data-team", "coach");
   expect(map.getByRole("button", { name: /Fern/ })).toHaveAttribute("data-team", "opponent");
   expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "false");
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 5 } });
@@ -203,7 +208,7 @@ it.each([
   expect(map.queryByRole("button", { name: /Lark/ })).not.toBeInTheDocument();
   const clock = screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
   fireEvent.change(clock, { target: { value: clock.max } });
-  expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "false");
+  expect(await map.findByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "false");
   expect(clock).toHaveAttribute("aria-valuetext", label);
 });
 
@@ -300,4 +305,300 @@ it("shows the service error when the game is unavailable", async () => {
   openReview(Response.json({ detail: "Game not found." }, { status: 404 }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Game not found.");
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+});
+
+type WorkDocument = components["schemas"]["WorkDocument"];
+function noDrawings() {
+  return new Response(null, { status: 404 });
+}
+
+function drawingStore() {
+  let saved: WorkDocument | undefined;
+  return vi.fn((options?: RequestInit) => {
+    if (options?.method === "PUT") {
+      saved = JSON.parse(String(options.body)) as WorkDocument;
+      return new Response(null, { status: 204 });
+    }
+    return saved ? Response.json(saved) : noDrawings();
+  });
+}
+
+type DrawingRequest = (options?: RequestInit) => Response | Promise<Response>;
+
+async function openEditor(work = vi.fn<DrawingRequest>(drawingStore())) {
+  const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
+  const tools = within(await screen.findByRole("group", { name: "Draw on the map" }));
+  await waitFor(() => expect(tools.getByRole("button", { name: "Pen" })).toBeEnabled());
+  const surface = screen.getByRole("group", { name: "Drawing area" });
+  const layer = surface.parentElement!;
+  const bounds = vi.spyOn(surface, "getBoundingClientRect");
+  bounds.mockReturnValue(new DOMRect(20, 10, 400, 400));
+  return {
+    user, tools, surface, layer, bounds, work,
+    choose: (name: string) => user.click(tools.getByRole("button", { name })),
+  };
+}
+
+function drag(surface: Element, from: [number, number], to = from, via?: [number, number]) {
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer(from));
+  if (via) fireEvent.pointerMove(surface, pointer(via));
+  fireEvent.pointerUp(surface, pointer(to));
+}
+
+function lastSave(work: { mock: { calls: [options?: RequestInit][] } }) {
+  const write = work.mock.calls.filter(([options]) => options?.method === "PUT").at(-1);
+  return write ? JSON.parse(String(write[0]?.body)) as WorkDocument : undefined;
+}
+
+it.each([
+  ["Pen", "polyline", 3], ["Line", "polyline", 2], ["Arrow", "polyline", 2],
+  ["Rectangle", "polyline", 2], ["Circle", "circle", 2],
+])("draws %s using the mouse, selected size and color", async (tool, element, pointCount) => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose(tool);
+  await choose("Thick");
+  await choose("Teal");
+  drag(surface, [100, 100], [180, 150], [130, 130]);
+  const mark = layer.querySelector(`${element}[data-drawing="${tool}"]`);
+  expect(mark).toHaveAttribute("stroke", "#2fd9b6");
+  expect(mark).toHaveAttribute("stroke-width", "9");
+  const content = [{ kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array) }];
+  await waitFor(() => expect(lastSave(work)?.content).toEqual(content));
+  expect(lastSave(work)?.content).toMatchObject([{ points: Array(pointCount).fill(expect.any(Object)) }]);
+});
+
+it("moves a mark, erases with a mouse swipe, and supports Undo, Redo and Clear", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  await choose("Line");
+  drag(surface, [100, 100], [180, 100]);
+  let line = layer.querySelector('[data-drawing="Line"]')!;
+  const original = line.getAttribute("points");
+
+  await choose("Move");
+  drag(line, [140, 100], [160, 150]);
+  line = layer.querySelector('[data-drawing="Line"]')!;
+  const moved = line.getAttribute("points");
+  expect(moved).not.toEqual(original);
+  expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument();
+
+  await choose("Eraser");
+  drag(surface, [155, 120], [155, 180]);
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).toHaveAttribute("points", moved);
+  await user.click(screen.getByRole("button", { name: "Redo" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).toHaveAttribute("points", moved);
+});
+
+it("uses shortcuts inside Replay and lets the coach type them as map text", async () => {
+  const { choose, tools, surface, layer, user } = await openEditor();
+  await choose("Move");
+  const shortcuts = [
+    ["p", "Pen"], ["l", "Line"], ["a", "Arrow"], ["r", "Rectangle"],
+    ["c", "Circle"], ["e", "Eraser"], ["v", "Move"], ["t", "Text"],
+  ] as const;
+  surface.focus();
+  for (const [key, name] of shortcuts) {
+    await user.keyboard(key);
+    expect(tools.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    expect(surface).toHaveFocus();
+  }
+  drag(surface, [125, 100]);
+  const input = screen.getByRole("textbox", { name: "Map text" });
+  expect(input).toHaveFocus();
+  await user.type(input, "place at C");
+  expect(tools.getByRole("button", { name: "Text" })).toHaveAttribute("aria-pressed", "true");
+  const undoInInput = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+  fireEvent(input, undoInInput);
+  expect(undoInInput.defaultPrevented).toBe(false);
+  await user.keyboard("{Enter}");
+  expect(within(layer).getByText("place at C")).toBeInTheDocument();
+  expect(surface).toHaveFocus();
+  await user.keyboard("{Control>}z{/Control}");
+  expect(within(layer).queryByText("place at C")).not.toBeInTheDocument();
+  await user.keyboard("{Control>}{Shift>}Z{/Shift}{/Control}");
+  expect(within(layer).getByText("place at C")).toBeInTheDocument();
+  await user.keyboard("{Meta>}z{/Meta}");
+  expect(within(layer).queryByText("place at C")).not.toBeInTheDocument();
+  await user.keyboard("{Meta>}y{/Meta}");
+  expect(within(layer).getByText("place at C")).toBeInTheDocument();
+
+  const time = screen.getByRole("slider", { name: "Time in round" });
+  time.focus();
+  await user.keyboard("p");
+  expect(tools.getByRole("button", { name: "Text" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("drops all six marker types and leaves a readable label clear of its marker after a resize", async () => {
+  let resize: (width: number, height: number) => void = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: ResizeObserverCallback) {
+      resize = (width, height) => {
+        callback([{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry], this);
+      };
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const { choose, surface, layer, user, work } = await openEditor();
+  const markers = ["Spike", "Vision", "Danger", "Unsure", "Star", "Flag"];
+  for (const [index, marker] of markers.entries()) {
+    await choose(marker);
+    const label = screen.getByRole("textbox", { name: "Marker label" });
+    if (index === 0) {
+      await user.clear(label);
+      await user.type(label, "Plant here");
+    }
+    const x = 60 + 60 * index;
+    drag(surface, [x, 150], marker === "Vision" ? [x + 10, 140] : [x, 150]);
+    const mark = layer.querySelector(`[data-drawing="${marker}"]`)!;
+    expect(mark).toHaveTextContent(index === 0 ? "Plant here" : marker);
+    const icon = mark.querySelector("[data-marker-icon]")!;
+    const text = mark.querySelector("[data-drawing-label]")!;
+    const anchorX = (x - 20) * 1024 / 400;
+    const labelX = Number(text.getAttribute("x"));
+    const labelWidth = Number(text.getAttribute("width"));
+    const iconX = Number(icon.getAttribute("transform")?.match(/^translate\(([^ ]+)/)?.[1]);
+    expect(iconX).toBeCloseTo(anchorX);
+    const gap = anchorX < 512 ? labelX - anchorX : anchorX - labelX - labelWidth;
+    expect(gap).toBeCloseTo(19);
+    expect(gap).toBeGreaterThan(Number(icon.querySelector("circle")?.getAttribute("r")));
+  }
+  act(() => resize(200, 250));
+  const spike = layer.querySelector('[data-drawing="Spike"]')!;
+  const icon = spike.querySelector("[data-marker-icon]")!;
+  const label = spike.querySelector("[data-drawing-label]")!;
+  const unit = 1024 / 200;
+  expect(icon.getAttribute("transform")).toContain(`scale(${unit})`);
+  expect(Number(label.getAttribute("x")) - 102.4).toBeCloseTo(19 * unit);
+  expect(Number(label.getAttribute("x")) + Number(label.getAttribute("width")) * unit).toBeLessThanOrEqual(1024);
+  expect(label.firstElementChild).toHaveStyle({ fontSize: "13px" });
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([
+    { label: "Plant here" }, { kind: "Vision", points: [expect.any(Object), expect.any(Object)] },
+    { kind: "Danger" }, { kind: "Unsure" }, { kind: "Star" }, { kind: "Flag" },
+  ]));
+});
+
+it("holds the same world coordinates after resizing, seeking and changing round or tab", async () => {
+  const { choose, surface, layer, bounds, user, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [120, 110], [220, 210]);
+  await waitFor(() => expect(lastSave(work)).toBeDefined());
+  const saved = lastSave(work)?.content;
+  const view = mapProjection(getMapByName("Ascent")!, "attacker");
+  expect(saved).toMatchObject([{ points: [view.unproject({ x: 256, y: 256 }), view.unproject({ x: 512, y: 512 })] }]);
+  expect(layer.querySelector('[data-drawing="Line"]')).toHaveAttribute("points", "256,256 512,512");
+
+  bounds.mockReturnValue(new DOMRect(35, 55, 200, 200));
+  drag(surface, [85, 105], [135, 155]);
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([...(saved as unknown[]), ...(saved as unknown[])]));
+  fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
+  await user.click(screen.getByRole("tab", { name: "Utility" }));
+  expect(screen.queryByRole("group", { name: "Drawing area" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  const reopened = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
+  for (const line of reopened.querySelectorAll('[data-drawing="Line"]')) {
+    expect(line).toHaveAttribute("points", "256,256 512,512");
+  }
+  expect(reopened.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
+});
+
+it("saves successive changes in order and restores the finished document when the review reopens", async () => {
+  const store = drawingStore();
+  let complete: (() => void) | undefined;
+  const work = vi.fn((options?: RequestInit) => {
+    if (options?.method !== "PUT" || complete) return store(options);
+    return new Promise<Response>(resolve => {
+      complete = () => resolve(store(options));
+    });
+  });
+  const { choose, surface, layer } = await openEditor(work);
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  await waitFor(() => expect(complete).toBeTypeOf("function"));
+  drag(surface, [220, 210]);
+  expect(layer.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(2);
+  expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(1);
+
+  cleanup();
+  openReview(Response.json(detail), undefined, emptyTimeline, work);
+  expect(work.mock.calls.filter(([options]) => options?.method !== "PUT")).toHaveLength(1);
+  complete?.();
+  await waitFor(() => {
+    const restored = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
+    expect(restored.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(2);
+  });
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "PUT", "PUT", "GET"]);
+  expect(lastSave(store)).toMatchObject({ schema_version: 1, updated_at: expect.stringMatching(/Z$/) });
+  expect(lastSave(store)?.content).toHaveLength(2);
+});
+
+it("blocks writes after a failed load and restores saved work after a retry", async () => {
+  const stored = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
+    content: [{ kind: "Pen", colour: "White", size: "Medium", points: [{ x: 100, y: 200 }] }] };
+  const work = vi.fn<(options?: RequestInit) => Response>()
+    .mockImplementationOnce(() => Response.json({ detail: "Storage unavailable." }, { status: 503 }))
+    .mockImplementation(() => Response.json(stored));
+  const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load drawings. Storage unavailable.");
+  const surface = screen.getByRole("group", { name: "Drawing area" });
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+  drag(surface, [20, 20], [50, 50]);
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET"]);
+
+  await user.click(screen.getByRole("button", { name: "Try loading again" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Pen" })).toBeEnabled());
+  expect(surface.parentElement?.querySelector('[data-drawing="Pen"]')).toBeInTheDocument();
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET"]);
+});
+
+it("shows a failed save and retries the latest drawing document", async () => {
+  const store = drawingStore();
+  let failed = false;
+  const work = vi.fn((options?: RequestInit) => {
+    if (options?.method === "PUT" && !failed) {
+      failed = true;
+      return Response.json({ detail: "Storage unavailable." }, { status: 503 });
+    }
+    return store(options);
+  });
+  const { choose, surface, user } = await openEditor(work);
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(2));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(lastSave(store)?.content).toHaveLength(1);
+});
+
+it("keeps hosted drawings in the open tab through the existing tab store", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const { choose, surface, work } = await openEditor();
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  cleanup();
+  openReview(Response.json(detail), undefined, emptyTimeline, work);
+  await waitFor(() => expect(screen.getByRole("group", { name: "Drawing area" })
+    .parentElement?.querySelector('[data-drawing="Pen"]')).toBeInTheDocument());
+  expect(work).not.toHaveBeenCalled();
+});
+
+it("keeps an unrecognized drawing document protected from edits", async () => {
+  const work = vi.fn(() => Response.json({ schema_version: 2, content: [] }));
+  openReview(Response.json(detail), undefined, emptyTimeline, work);
+  expect(await screen.findByRole("alert")).toHaveTextContent("The saved drawings for this game could not be read.");
+  expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();
+  expect(work).toHaveBeenCalledTimes(1);
 });

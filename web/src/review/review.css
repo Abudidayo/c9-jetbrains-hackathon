@@ -94,7 +94,8 @@
 }
 
 .review-tools, .review-side { padding: 20px 16px; }
-.review-tools { border-right: 1px solid var(--color-border); }
+.review-tools { border-right: 1px solid var(--color-border); min-width: 0; }
+.review-draw-tools { padding: 10px 12px 16px; }
 .review-side { border-left: 1px solid var(--color-border); }
 .review-grid h2 {
   margin: 0;
@@ -115,7 +116,14 @@
 
 .review-side dt, .review-tools h2 { color: var(--color-muted); }
 .review-map { position: relative; min-width: 0; }
-.review-map > .map-view { position: absolute; inset: 0; }
+.review-map-content {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.review-map-content > .map-view { grid-row: 1; }
+.review-map-notices { grid-row: 2; padding: 4px 12px; }
 .review-map > p { padding: 12px; }
 .review-map, .review-placeholder {
   display: grid;
@@ -193,6 +201,8 @@
 }
 
 @media (max-width: 30rem) {
+  .review-grid:has(.review-draw-tools) { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto auto; }
+  .review-draw-tools { border-right: 0; }
   .review-scoreline { grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr); gap: 8px; width: 100%; }
   .review-scoreline .review-monogram { display: none; }
   .review-scoreline > .review-team:last-child { justify-content: end; }
