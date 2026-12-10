@@ -32,6 +32,9 @@ What counts as a finding (anything else is a nit):
 - A broken hard rule from `AGENTS.md`.
 - A main path of the change with no test.
 
+Don't review phone or small-screen sizing (layout, breakpoints, touch target sizes). The app is used on desktop.
+Leave it out entirely, not even as a nit.
+
 Reply in exactly this format, plain English, plain hyphens, file paths relative to the repository root:
 
 Findings:

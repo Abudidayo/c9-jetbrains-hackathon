@@ -31,6 +31,9 @@ code. Small fixes you find during a review are fine to suggest as a patch, not t
 
 Anything else is a nit. Skip style nitpicks unless they hide a bug.
 
+Don't check phone or small-screen sizing (layout, breakpoints, touch target sizes). The app is used on desktop, so
+leave it out entirely, not even as a nit.
+
 ## What not to do
 
 - Don't run the code under review: no scripts, tests or Python from the checkout. Read it. Use only read-only commands
