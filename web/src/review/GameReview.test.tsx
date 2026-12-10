@@ -416,7 +416,8 @@ it("erases the line, not a marker, when the click is only near the marker's labe
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
-it("erases a line beside a narrow label, using the label as the browser drew it", async () => {
+// Lets a test give the map a size, so hit distances scale as they do in the browser.
+function observeResize() {
   let resize: (width: number, height: number) => void = () => {};
   vi.stubGlobal("ResizeObserver", class {
     constructor(callback: ResizeObserverCallback) {
@@ -428,8 +429,70 @@ it("erases a line beside a narrow label, using the label as the browser drew it"
     unobserve() {}
     disconnect() {}
   });
+  return (width: number, height: number) => act(() => resize(width, height));
+}
+
+it("erases the line under the pointer, not a newer line close beside it", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Line");
+  await choose("Thin");
+  drag(surface, [100, 100], [200, 100]);
+  drag(surface, [100, 106], [200, 106]);
+  const [, newer] = layer.querySelectorAll('[data-drawing="Line"]');
+  const newerPoints = newer.getAttribute("points");
+
+  await choose("Eraser");
+  drag(surface, [150, 100]);
+  const left = layer.querySelectorAll('[data-drawing="Line"]');
+  expect(left).toHaveLength(1);
+  expect(left[0]).toHaveAttribute("points", newerPoints);
+});
+
+it("keeps a marker on the map when it is dragged by its label past the edge", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface, work } = await openEditor();
+  resize(400, 400);
+  await choose("Star");
+  drag(surface, [90, 200]);
+  const iconX = () => Number(/translate\(([-\d.]+) /.exec(
+    layer.querySelector('[data-drawing="Star"] [data-marker-icon]')!.getAttribute("transform")!)![1]);
+  expect(iconX()).toBeCloseTo(70 * 1024 / 400);
+
+  // The label sits to the right of the Star, so the Star would leave the map before the pointer does.
+  await choose("Move");
+  drag(surface, [130, 200], [25, 200]);
+  expect(iconX()).toBeCloseTo(0);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("reloads drawings another tab saved before this tab draws over them", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  const savedKinds = () => (lastSave(work)?.content as { kind: string }[] | undefined)?.map(drawing => drawing.kind);
+  // Another tab saves a drawing after this one loaded the game.
+  const elsewhere = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
+    content: [{ kind: "Pen", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }] }] };
+  store({ method: "PUT", body: JSON.stringify(elsewhere) });
+
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument());
+  await choose("Circle");
+  drag(surface, [100, 100], [150, 150]);
+  await waitFor(() => expect(savedKinds()).toEqual(["Pen", "Circle"]));
+  // The reload starts a fresh history, so Undo can't save over the other tab's drawing.
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(savedKinds()).toEqual(["Pen"]));
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+it("erases a line beside a narrow label, using the label as the browser drew it", async () => {
+  const resize = observeResize();
   const { choose, layer, surface, user } = await openEditor();
-  act(() => resize(400, 400));
+  resize(400, 400);
   await choose("Line");
   drag(surface, [275, 150], [275, 270]);
   await choose("Star");

@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
 import { ApiError, getGameWork, saveGameWork } from "../../api/client";
 import { useApi } from "../../api/useApi";
@@ -97,6 +97,37 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   const [textPoint, setTextPoint] = useState<GamePoint | null>(null);
   const current = history ?? { past: [], present: data ?? [], future: [] };
   const enabled = data !== null && available;
+
+  // Each save replaces the whole document, so a tab must not save over drawings another tab or window
+  // saved after it loaded. Coming back to this tab reloads them first, unless a change made here is
+  // still being saved or failed to save. The reload starts a fresh undo history, since undoing to a
+  // state without the other tab's drawings would save over them.
+  useEffect(() => {
+    if (data == null) return;
+    let reload: AbortController | undefined;
+    function refresh() {
+      if (document.visibilityState === "hidden" || pendingSaves.has(gameId) || failedSaves.has(gameId)) return;
+      reload?.abort();
+      const controller = new AbortController();
+      reload = controller;
+      const version = latestSaves.get(gameId);
+      loadDrawings(gameId, controller.signal).then((saved) => {
+        // A change made here during the reload is newer, and it is already being saved.
+        if (controller.signal.aborted || latestSaves.get(gameId) !== version) return;
+        setHistory((shown) => {
+          const present = shown?.present ?? data ?? [];
+          return JSON.stringify(saved) === JSON.stringify(present) ? shown : { past: [], present: saved, future: [] };
+        });
+      }, () => {}); // A failed reload keeps the drawings on screen; a later save reports any problem.
+    }
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      reload?.abort();
+    };
+  }, [gameId, data]);
 
   function update(next: History) {
     setHistory(next);

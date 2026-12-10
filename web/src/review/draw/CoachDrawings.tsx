@@ -4,7 +4,7 @@ import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { DrawGlyph } from "./DrawIcon";
-import { distance, drawingFontSize, hitsDrawing, labelBox, markerRadius, outline } from "./drawingGeometry";
+import { distance, drawingFontSize, labelBox, markerRadius, outline, pickDistance } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
 import { colours, isLabel, isMarker, sizes } from "./drawings";
 import type { Drawing, Tool } from "./drawings";
@@ -96,7 +96,7 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
   }
 
   // A label's plate as the browser drew it, in the same units as readPoint. Without a layout to
-  // measure, hitsDrawing estimates the plate instead.
+  // measure, pickDistance estimates the plate instead.
   function drawnPlate(drawing: Drawing): Box | undefined {
     const plate = plates.current.get(drawing);
     const board = surface.current?.getBoundingClientRect();
@@ -110,13 +110,20 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     };
   }
 
+  // The nearest drawing in reach; on a tie, the newest, which is drawn on top.
   function hit(list: Drawing[], point: GamePoint) {
+    let nearest = -1;
+    let best = Infinity;
     for (let index = list.length - 1; index >= 0; index--) {
       const drawing = list[index];
       const plate = isLabel(drawing) ? drawnPlate(drawing) : undefined;
-      if (hitsDrawing(drawing, drawing.points.map(project), point, unit, plate)) return index;
+      const gap = pickDistance(drawing, drawing.points.map(project), point, unit, plate);
+      if (gap < best) {
+        best = gap;
+        nearest = index;
+      }
     }
-    return -1;
+    return nearest;
   }
 
   function erase(list: Drawing[], point: GamePoint) {
@@ -172,8 +179,17 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     }
     if (active.kind === "edit") {
       if (distance(next, active.start) === 0) return active.before;
+      // The drag stops at the edge of the map, so every point of the drawing stays on it, even when
+      // it is held by a label that sits away from its marker.
+      const placed = active.before[active.index].points.map(project);
+      const xs = placed.map(point => point.x);
+      const ys = placed.map(point => point.y);
+      const along = (change: number, low: number, high: number) => Math.max(Math.min(0, -low), Math.min(Math.max(0, MAP_SIZE - high), change));
       const start = unproject(active.start);
-      const end = unproject(next);
+      const end = unproject({
+        x: active.start.x + along(next.x - active.start.x, Math.min(...xs), Math.max(...xs)),
+        y: active.start.y + along(next.y - active.start.y, Math.min(...ys), Math.max(...ys)),
+      });
       return active.before.map((drawing, index): Drawing => {
         if (index !== active.index) return drawing;
         const [first, ...rest] = drawing.points;

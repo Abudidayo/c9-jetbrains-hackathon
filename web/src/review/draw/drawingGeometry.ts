@@ -75,17 +75,26 @@ export function labelPlate(drawing: Drawing & { label: string }, anchor: GamePoi
   return { x: box.right ? box.x : box.x + box.width - width, y: box.y + (box.height - height) / 2, width, height };
 }
 
-export function hitsDrawing(drawing: Drawing, points: GamePoint[], point: GamePoint, unit: number, drawnPlate?: Box) {
+// How far the point is from what the coach sees of the drawing, or Infinity when it is out of reach.
+// The eraser and Move pick the nearest drawing in reach, so a click on a line never takes a close neighbour.
+export function pickDistance(drawing: Drawing, points: GamePoint[], point: GamePoint, unit: number, drawnPlate?: Box) {
   const [from, to] = points;
-  const tolerance = 7 * unit + sizes[drawing.size] / 2;
   if (isLabel(drawing)) {
     // Only what the coach can see counts: the label plate and, for a marker, its icon.
     const plate = drawnPlate ?? labelPlate(drawing, from, unit);
-    const labelHit = point.x >= plate.x && point.x <= plate.x + plate.width
-      && point.y >= plate.y && point.y <= plate.y + plate.height;
-    return labelHit || (drawing.kind !== "Text" && distance(from, point) <= (markerRadius + 4) * unit);
+    if (point.x >= plate.x && point.x <= plate.x + plate.width && point.y >= plate.y && point.y <= plate.y + plate.height) {
+      return 0;
+    }
+    const icon = drawing.kind === "Text" ? Infinity : Math.max(0, distance(from, point) - markerRadius * unit);
+    return icon <= 4 * unit ? icon : Infinity;
   }
-  if (drawing.kind === "Circle") return Math.abs(distance(point, from) - distance(from, to)) <= tolerance;
-  const path = outline(drawing, points);
-  return path.some((start, index) => segmentDistance(point, start, path[index + 1] ?? start) <= tolerance);
+  let centre: number;
+  if (drawing.kind === "Circle") {
+    centre = Math.abs(distance(point, from) - distance(from, to));
+  } else {
+    const path = outline(drawing, points);
+    centre = Math.min(...path.map((start, index) => segmentDistance(point, start, path[index + 1] ?? start)));
+  }
+  const ink = Math.max(0, centre - sizes[drawing.size] / 2);
+  return ink <= 7 * unit ? ink : Infinity;
 }
