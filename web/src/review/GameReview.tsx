@@ -114,7 +114,7 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
         {active ? (
           <section className="review-map" aria-label="Replay map">
             <ReplayMap game={detail.game} round={round} frame={frame} hasStart={Number.isFinite(start)}
-              request={request} blueTeamId={blueTeamId}>
+              request={request} blueTeamId={blueTeamId} glide={playback.playing && !playback.scrubbing}>
               {drawingLayer}
             </ReplayMap>
           </section>

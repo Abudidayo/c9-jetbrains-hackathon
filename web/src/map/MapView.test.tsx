@@ -7,7 +7,9 @@ import type { MapLayer, MapViewProps } from "./MapView";
 import { agentPortraitUrl, mapImageUrl } from "./mapImages";
 import snapshot from "./data/map-metadata.json";
 import { playerMarkers } from "./layout";
-import { indexRound } from "./frame";
+import { emptyFrame, indexRound } from "./frame";
+import { getMapByName } from "./catalog";
+import { mapProjection } from "./projection";
 
 vi.mock(import("./mapImages"), async importActual => {
   const actual = await importActual();
@@ -38,7 +40,7 @@ const props: MapViewProps = {
   },
 };
 
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 it("puts each face and both layer slots on the same rotated map", () => {
   const dot: MapLayer = ({ project }) => {
@@ -161,6 +163,34 @@ it("fans coincident players out into separate pointer targets connected to the r
     await user.hover(button);
     expect(screen.getByRole("tooltip")).toHaveTextContent(name);
   }
+});
+
+it("draws the portrait and its leader at the eased position during playback", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(100);
+  const view = mapProjection(getMapByName("Ascent")!, "attacker");
+  const frame = (gap: number) => ({
+    ...emptyFrame,
+    players: [
+      { ...player, position: view.unproject({ x: 300, y: 400 }) },
+      { ...player, player_id: "moth", name: "Moth", position: view.unproject({ x: 300 + gap, y: 400 }) },
+    ],
+  });
+  const map = (gap: number) => <MapView mapName="Ascent" coachTeamId="blue" hasSamples glide frame={frame(gap)} />;
+  const { container, rerender } = render(map(49));
+  expect(container.querySelectorAll(".map-leaders line")).toHaveLength(0);
+
+  now.mockReturnValue(116);
+  rerender(map(47));
+  const portrait = screen.getByRole("button", { name: /^Wren/ }).closest("g")!;
+  const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
+  expect(x).toBeCloseTo(300 - 29 * (1 - Math.exp(-16 / 90)));
+  expect(y).toBeCloseTo(400);
+  const line = container.querySelector(".map-leaders line")!;
+  expect(Number(line.getAttribute("x1"))).toBeCloseTo(300);
+  expect(Number(line.getAttribute("y1"))).toBeCloseTo(400);
+  expect(Number(line.getAttribute("x2"))).toBe(x);
+  expect(Number(line.getAttribute("y2"))).toBe(y);
+  expect(line).toHaveAttribute("stroke-dasharray", "0 48");
 });
 
 // Invented Ascent positions. Adjacent chain links are 650 cm = 46.592 SVG units.

@@ -9,12 +9,13 @@ interface ReplayMapProps {
   round?: components["schemas"]["Round"];
   frame: RoundFrame;
   hasStart: boolean;
+  glide: boolean;
   request: { data: Timeline | null; loading: boolean; error: Error | null };
   blueTeamId?: string;
   children?: MapLayer;
 }
 
-export function ReplayMap({ game, round, frame, hasStart, request, blueTeamId, children }: ReplayMapProps) {
+export function ReplayMap({ game, round, frame, hasStart, glide, request, blueTeamId, children }: ReplayMapProps) {
   const number = round?.number;
   const { loading, error, data } = request;
   const noPositions = useMemo(
@@ -28,7 +29,7 @@ export function ReplayMap({ game, round, frame, hasStart, request, blueTeamId, c
   return (
     <div className="review-map-content">
       {map && <MapView mapName={game.map} frame={frame} hasSamples={Boolean(data?.players?.length)}
-        coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers}>{children}</MapView>}
+        coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide}>{children}</MapView>}
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No round is available to replay.</p>}
         {round && loading && <p role="status">Loading round {number}...</p>}

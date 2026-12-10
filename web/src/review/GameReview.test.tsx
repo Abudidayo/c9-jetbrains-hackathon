@@ -436,6 +436,29 @@ it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own 
   expect(playbackButton("Play")).toBe(play);
 });
 
+it("switches rounds and steps five seconds from the focused slider after a drag", async () => {
+  const user = openReview(Response.json(detail));
+  await screen.findByRole("tabpanel");
+  await waitForTimeline();
+  const slider = scrubber();
+
+  await user.pointer({ keys: "[MouseLeft>]", target: slider });
+  fireEvent.change(slider, { target: { value: "12" } });
+  await user.pointer("[/MouseLeft]");
+  expect(slider).toHaveFocus();
+  expect(slider).toHaveValue("12");
+
+  await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+  expect(slider).toHaveValue("17");
+  await user.keyboard("]");
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(slider).toHaveFocus();
+  await user.keyboard("[[");
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(slider).toHaveValue("0");
+  await waitForTimeline();
+});
+
 it("leaves keyboard input, review tabs and round radios in control of their own keys", async () => {
   const user = openReview(Response.json(detail));
   const tools = within(await screen.findByRole("complementary", { name: "Tools" }));
@@ -593,10 +616,32 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(load.mock.calls).toEqual([[round.number]]);
 });
 
+it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {
+  const [round] = detail.rounds;
+  openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [],
+    events: [
+      { kind: "kill", at: "2030-01-01T12:01:29.500Z", killer_id: "lark", victim_id: "wren" },
+      { kind: "spike", at: round.ended_at, action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+    ],
+  } satisfies components["schemas"]["Timeline"]));
+  const mark = await screen.findByTitle("1:30 Spike defused");
+  const track = mark.parentElement!;
+  vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 0, 300, 10));
+  const scrubber = track.parentElement!;
+  fireEvent.pointerMove(scrubber, { clientX: 320, pointerType: "mouse" });
+
+  const [tip] = scrubber.querySelectorAll(".review-mark-tip");
+  expect(scrubber.querySelectorAll(".review-mark-tip")).toHaveLength(1);
+  expect([...tip.children].map(line => line.textContent)).toEqual([
+    "1:29 Unknown player killed Unknown player", "1:30 Spike defused", "1:30 Round over, how it ended unavailable",
+  ]);
+});
+
 it.each([
   ["elimination", "a", "North won, all of South killed", "all of South killed"],
   ["explosion", "b", "South won, spike exploded", "spike exploded"],
-  ["invented other reason", "a", "North won, invented other reason", "invented other reason"],
+  ["roundVoided", "a", "North won, how it ended unavailable", "how it ended unavailable"],
   [null, null, "Winner unknown, how it ended unavailable", "how it ended unavailable"],
 ] as const)("uses the same round-end wording for %s across the playback strip and round picker", async (reason, winner, label, how) => {
   const unavailable = "No round-end reason was recorded.";

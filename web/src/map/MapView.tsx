@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { areaLabels, playerMarkers, PORTRAIT_SIZE } from "./layout";
+import { glideMarkers } from "./glide";
+import type { GlideState } from "./glide";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
 import { getAgentByName, getMapByName } from "./catalog";
 import { emptyFrame, indexRound } from "./frame";
@@ -21,6 +23,7 @@ export type MapViewProps = {
   coachTeamId: string;
   side?: Side;
   showPlayers?: boolean;
+  glide?: boolean;
   /** Marks above the map picture and below its area names (e.g. heat). */
   underlay?: MapLayer;
   /** Marks above the players (e.g. a drawing or a cast). */
@@ -60,7 +63,7 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, side = "attacker", showPlayers = true,
-  underlay, children }: MapViewProps) {
+  glide = false, underlay, children }: MapViewProps) {
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
   const art = useMapImage(mapImageUrl(mapName));
@@ -84,6 +87,16 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   const selected = players.find(player => player.player_id === selectedId && player.position);
 
   const markers = showPlayers && view ? playerMarkers(players, view.project) : [];
+  const previousGlide = useRef<GlideState | null>(null);
+  const ease = glide && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  // Playback derives its placement from real time and the last committed frame.
+  // eslint-disable-next-line react-hooks/refs, react-hooks/purity
+  const { shown, state } = glideMarkers(markers, previousGlide.current, performance.now(), ease);
+  useLayoutEffect(() => {
+    // The clock must start at commit, which can be later than render.
+    // eslint-disable-next-line react-hooks/purity
+    previousGlide.current = { ...state, time: performance.now() };
+  });
   const portraitMissing = markers.some(({ player }) => {
     const url = agentPortraitUrl(player.agent);
     return getAgentByName(player.agent) && (!url || failedPortraits.has(url));
@@ -121,7 +134,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}
         {labels}
-        {markers.map(({ player, x, y }) =>
+        {shown.map(({ player, x, y }) =>
           <Portrait key={player.player_id} player={player} x={x} y={y}
             coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
             broken={failedPortraits.has(agentPortraitUrl(player.agent) ?? "")}
@@ -129,10 +142,10 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
             onHover={id => interact("hover", id)} onFocus={id => interact("focus", id)} />)}
         {children?.(view)}
         <g className="map-leaders" aria-hidden="true">
-          {markers.map(({ player, anchor, x, y }) => (anchor.x !== x || anchor.y !== y) &&
+          {shown.map(({ player, anchor, x, y }) => (anchor.x !== x || anchor.y !== y) &&
             <g key={player.player_id}>
               <line x1={anchor.x} y1={anchor.y} x2={x} y2={y}
-                strokeDasharray={`${Math.hypot(x - anchor.x, y - anchor.y) - PORTRAIT_SIZE / 2} ${PORTRAIT_SIZE}`} />
+                strokeDasharray={`${Math.max(0, Math.hypot(x - anchor.x, y - anchor.y) - PORTRAIT_SIZE / 2)} ${PORTRAIT_SIZE}`} />
               <circle cx={anchor.x} cy={anchor.y} r="3" />
             </g>)}
         </g>

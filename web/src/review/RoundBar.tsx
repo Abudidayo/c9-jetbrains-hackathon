@@ -87,20 +87,25 @@ function RoundScrubber({ playback, duration, marks, disabled }: {
   playback: RoundPlayback; duration: number; marks: Mark[]; disabled: boolean;
 }) {
   const { seconds, seek, setScrubbing, scrubbing } = playback;
-  const [hovered, setHovered] = useState<Mark>();
+  const [hovered, setHovered] = useState<[Mark, ...Mark[]]>();
   const label = `${timeLabel(seconds)} of ${timeLabel(duration)}`;
   const progress = duration > 0 ? seconds / duration * 100 : 0;
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (disabled || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (disabled || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    const step = event.shiftKey ? 5 : 1;
     let next: number;
     switch (event.key) {
       case " ": case "Spacebar":
         event.preventDefault();
         if (!event.repeat) playback.toggle();
         return;
-      case "ArrowRight": case "ArrowUp": next = seconds + 1; break;
-      case "ArrowLeft": case "ArrowDown": next = seconds - 1; break;
+      case "[": case "]":
+        event.preventDefault();
+        playback.selectRound(playback.index + (event.key === "]" ? 1 : -1));
+        return;
+      case "ArrowRight": case "ArrowUp": next = seconds + step; break;
+      case "ArrowLeft": case "ArrowDown": next = seconds - step; break;
       case "PageUp": next = seconds + 10; break;
       case "PageDown": next = seconds - 10; break;
       case "Home": next = 0; break;
@@ -124,7 +129,13 @@ function RoundScrubber({ playback, duration, marks, disabled }: {
       const gap = Math.abs(x - mark.percent * box.width / 100);
       if (gap < distance) { nearest = mark; distance = gap; }
     }
-    setHovered(nearest);
+    if (!nearest) {
+      setHovered(undefined);
+      return;
+    }
+    const percent = nearest.percent;
+    const nearby = marks.filter(mark => mark !== nearest && Math.abs(mark.percent - percent) * box.width / 100 <= 2);
+    setHovered([nearest, ...nearby]);
   }
 
   return (
@@ -137,8 +148,11 @@ function RoundScrubber({ playback, duration, marks, disabled }: {
         min={0} max={duration} step="any" value={seconds} disabled={disabled || duration === 0}
         onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={onKeyDown}
         onPointerDown={event => { if (event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
-      {!scrubbing && hovered && marks.includes(hovered) && <span className="review-mark-tip" aria-hidden="true"
-        style={{ "--mark-position": `${hovered.percent}%` } as CSSProperties}>{hovered.label}</span>}
+      {!scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
+        style={{ "--mark-position": `${hovered[0].percent}%` } as CSSProperties}>
+        {[...hovered].sort((a, b) => a.percent - b.percent).map((mark, index) =>
+          <span className="block" key={index}>{mark.label}</span>)}
+      </span>}
     </div>
   );
 }
