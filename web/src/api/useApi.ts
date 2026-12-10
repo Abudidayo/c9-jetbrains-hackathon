@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-type ApiResult<T> =
+export type ApiResult<T> =
   | { loading: true; error: null; data: null }
   | { loading: false; error: Error; data: null }
   | { loading: false; error: null; data: T };
