@@ -15,3 +15,11 @@ export function gameToNormalized(map: MapInfo, point: GamePoint): NormalizedPoin
     ny: point.x * map.yMultiplier + map.yScalarToAdd,
   };
 }
+
+/** Inverse of gameToNormalized for a point on the map image. */
+export function normalizedToGame(map: MapInfo, point: NormalizedPoint): GamePoint {
+  return {
+    x: (point.ny - map.yScalarToAdd) / map.yMultiplier,
+    y: (point.nx - map.xScalarToAdd) / map.xMultiplier,
+  };
+}
