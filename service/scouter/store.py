@@ -55,6 +55,10 @@ class CoachStore:
             raise HTTPException(404, "No saved work here yet.")
         return document
 
+    def evaluation_status(self, game_id: str) -> EvaluationStatus:
+        evaluation = self.read(self.game_dir(game_id) / "evaluation.json", EvaluationDocument)
+        return evaluation.status if evaluation else "Not started"
+
     def save(self, path: Path, document: BaseModel) -> None:
         try:
             with self._write_lock:
@@ -96,11 +100,7 @@ def work_router(store: CoachStore, game_ids: Callable[[], Iterable[str]]) -> API
 
     @router.get("/evaluation-statuses", operation_id="listEvaluationStatuses")
     def evaluation_statuses() -> dict[str, EvaluationStatus]:
-        statuses = {}
-        for game_id in game_ids():
-            evaluation = store.read(store.game_dir(game_id) / "evaluation.json", EvaluationDocument)
-            statuses[game_id] = evaluation.status if evaluation else "Not started"
-        return statuses
+        return {game_id: store.evaluation_status(game_id) for game_id in game_ids()}
 
     @router.get("/games/{game_id}/evaluation", operation_id="getEvaluation", responses=missing)
     def get_evaluation(game_id: str) -> EvaluationDocument:

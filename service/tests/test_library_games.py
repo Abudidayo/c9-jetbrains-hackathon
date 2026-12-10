@@ -1,0 +1,150 @@
+"""Library search and filters with the invented practice game and invented card metadata."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+
+import pytest
+from auth_helpers import signed_in_client
+from fastapi.testclient import TestClient
+
+from scouter.app import create_app
+from scouter.catalog import SAMPLE, Catalog, catalog
+from scouter.library import Library
+from scouter.models import UnreadableGame
+from scouter.store import CoachStore
+
+PRACTICE_ID = "practice.1.ascent"
+PATH = "/library/games"
+
+
+@pytest.fixture
+def library(monkeypatch, tmp_path):
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    green = blue.model_copy(update={"id": "green", "name": "Practice Green"})
+    games = [
+        sample.game.model_copy(
+            update={"started_at": datetime(2030, 1, 2, tzinfo=UTC), "event": "Practice Cup", "stage": "Final"}
+        ),
+        sample.game.model_copy(
+            update={
+                "id": "older",
+                "started_at": datetime(2030, 1, 1, tzinfo=UTC),
+                "map": "Haven",
+                "teams": [green, blue],
+                "event": "Practice Cup",
+                "stage": "Groups",
+            }
+        ),
+        sample.game.model_copy(
+            update={
+                "id": "undated",
+                "started_at": None,
+                "map": None,
+                "teams": [red],
+                "event": None,
+                "stage": None,
+                "added": True,
+            }
+        ),
+        sample.game.model_copy(update={"id": "local-invented-fixture", "source": "local"}),
+    ]
+    listing = Catalog(
+        {game.id: replace(sample, game=game) for game in games},
+        [UnreadableGame(id="unreadable", reason="Invented unreadable game.")],
+    )
+    monkeypatch.setattr(Library, "catalog", lambda self, *, refresh=False: listing)
+    api = signed_in_client(SAMPLE, tmp_path / "work")
+    for game_id, status in ((PRACTICE_ID, "Done"), ("older", "In progress")):
+        saved = api.put(
+            f"/work/games/{game_id}/evaluation",
+            json={
+                "schema_version": 1,
+                "status": status,
+                "updated_at": "2030-01-03T12:00:00Z",
+                "content": [],
+            },
+        )
+        assert saved.status_code == 204
+    return api
+
+
+def request(api, **query):
+    response = api.post(PATH, json={"source": "invented"} | query)
+    assert response.status_code == 200
+    return response.json()
+
+
+def ids(result):
+    return [card["game"]["id"] for card in result["games"]]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected", "active"),
+    [
+        ({}, [PRACTICE_ID, "older", "undated"], 0),
+        ({"search": "  FINAL\ncup ASCENT  cloud9  liquid "}, [PRACTICE_ID], 0),
+        ({"search": "practice cup nonexistent"}, [], 0),
+        ({"team_id": "blue"}, [PRACTICE_ID, "older"], 1),
+        ({"team_id": "red"}, [PRACTICE_ID, "undated"], 1),
+        ({"map_name": "Haven"}, ["older"], 1),
+        ({"evaluation": "Done", "statuses": {PRACTICE_ID: "Not started"}}, [PRACTICE_ID], 1),
+        ({"evaluation": "In progress"}, ["older"], 1),
+        ({"evaluation": "Not started"}, ["undated"], 1),
+        ({"order": "oldest"}, ["older", PRACTICE_ID, "undated"], 1),
+        (
+            {
+                "team_id": "blue",
+                "map_name": "Haven",
+                "evaluation": "In progress",
+                "order": "oldest",
+                "search": "groups",
+            },
+            ["older"],
+            4,
+        ),
+    ],
+)
+def test_library_search_filters_order_and_choices(library, query, expected, active):
+    result = request(library, **query)
+    assert ids(result) == expected
+    assert (result["matching_games"], result["total_games"], result["active_filters"]) == (len(expected), 3, active)
+    assert [(team["name"], team["games"]) for team in result["teams"]] == [
+        ("Cloud9", 2),
+        ("Practice Green", 1),
+        ("Team Liquid", 2),
+    ]
+    assert result["maps"] == ["Ascent", "Haven"]
+    assert result["unreadable_games"] == 1
+    assert result["unreadable"][0]["id"] == "unreadable"
+
+
+def test_library_keeps_sources_and_missing_fields_separate(library):
+    assert ids(request(library, source="local")) == ["local-invented-fixture"]
+    undated = request(library, evaluation="Not started")["games"][0]
+    assert undated["status"] == "Not started"
+    assert undated["game"]["added"] is True
+    assert undated["game"]["map"] is None
+    assert undated["game"]["started_at"] is None
+    assert {"map", "started_at"} <= undated["game"]["missing"].keys()
+
+
+def test_library_can_show_a_game_with_unreadable_evaluation(library, tmp_path):
+    evaluation = CoachStore(tmp_path / "work").game_dir(PRACTICE_ID) / "evaluation.json"
+    evaluation.write_text("unreadable")
+    first = request(library)["games"][0]
+    assert first["game"]["id"] == PRACTICE_ID
+    assert first["status"] is None
+    assert first["missing"]["status"]
+    assert ids(request(library, evaluation="Not started")) == ["undated"]
+
+
+def test_hosted_library_reads_tab_status_for_this_request_only():
+    api = TestClient(create_app(hosted=True), base_url="http://127.0.0.1")
+    assert ids(request(api, source="local")) == []
+    result = request(api, statuses={PRACTICE_ID: "Done", "invented-other-id": "Done"}, evaluation="Done")
+    assert ids(result) == [PRACTICE_ID]
+    assert result["games"][0]["status"] == "Done"
+    assert ids(request(api, evaluation="Done")) == []
+    assert request(api, evaluation="Not started")["games"][0]["status"] == "Not started"
+    assert api.get("/work/evaluation-statuses").status_code == 404

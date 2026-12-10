@@ -79,6 +79,19 @@ export function listGames(signal?: AbortSignal) {
   return request<"listGames">("/games", { signal });
 }
 
+type LibraryQueryBody = operations["listLibraryGames"]["requestBody"]["content"]["application/json"];
+export type LibraryQuery = Omit<LibraryQueryBody, "statuses">;
+
+export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal) {
+  const statuses = usesTabWork() ? await listEvaluationStatuses(signal) : undefined;
+  return request<"listLibraryGames">("/library/games", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...query, statuses } satisfies LibraryQueryBody),
+    signal,
+  });
+}
+
 type TeamSource = operations["listLibraryTeams"]["parameters"]["query"]["source"];
 export type TeamGameQuery = operations["listTeamGames"]["parameters"]["query"];
 

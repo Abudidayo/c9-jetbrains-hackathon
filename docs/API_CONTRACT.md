@@ -56,6 +56,23 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 
 ## Library teams and My team
 
+`POST /library/games` takes a JSON `LibraryQuery` with a required `source` (`local` or `invented`). Optional
+`search` matches every whitespace-separated word, ignoring case, across both team names, the map, event and stage.
+`team_id` matches either side. `map_name` and `evaluation` match the recorded map and evaluation status exactly.
+Omit a filter or send null to include all values. `order` is `newest` by default or `oldest`. Games without a
+recorded date appear last in either order.
+
+The read-only response contains `games` (each with `game` and its evaluation `status`), `matching_games`, and
+`total_games`. `teams` and `maps` are alphabetized choices from all readable games in the selected source.
+Each team count covers the distinct games it played in that source. `active_filters` counts the team, map,
+evaluation and non-default order choices. Search does not contribute to the badge. `unreadable` and
+`unreadable_games` report unreadable index entries across the catalog, as in `GET /games`.
+
+The local service reads status from saved coach work and ignores any supplied `statuses`. On the hosted sample site
+the browser sends an optional `statuses` object keyed by game ID from its tab. The hosted service uses it for that
+request only. A game without a saved status is `Not started`. An unreadable local evaluation has a null status with
+a reason in `missing.status` and is excluded when a specific evaluation status is selected.
+
 | Request | Response |
 |---|---|
 | `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |

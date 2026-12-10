@@ -14,6 +14,99 @@
   color: var(--color-muted);
 }
 
+.library-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.library-count {
+  min-width: max-content;
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.library-search {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  font-weight: 600;
+}
+
+.library-search input {
+  width: 276px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-header);
+  font-weight: 400;
+}
+
+.library-search input::placeholder {
+  color: var(--color-muted);
+}
+
+.library-tools .my-team-button {
+  min-height: 36px;
+}
+
+.library-tools .my-team-chevron {
+  display: none;
+}
+
+.library-tools .my-team-segment button {
+  padding-inline: 7px;
+}
+
+.library-filter-badge {
+  min-width: 20px;
+  padding: 0 4px;
+  background: var(--color-accent);
+  color: var(--color-canvas);
+  text-align: center;
+}
+
+.library-tools + .game-grid {
+  margin-top: 16px;
+}
+
+.library-page .my-team-empty {
+  margin-top: 16px;
+}
+
+.library-page .library-add-button {
+  background: var(--color-accent);
+  color: var(--color-canvas);
+}
+
+.library-page .library-add-button:hover {
+  background: var(--color-accent-hover);
+}
+
+@media (max-width: 38rem) {
+  .library-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .library-search {
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .library-search input {
+    width: min(276px, 100%);
+  }
+
+  .library-tools .my-team-filters .my-team-panel:not([hidden]) {
+    width: calc(100vw - 2 * var(--shell-gutter));
+  }
+}
+
 .game-card,
 .game-skeleton {
   display: flex;

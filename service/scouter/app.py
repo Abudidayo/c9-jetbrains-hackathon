@@ -12,6 +12,7 @@ from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .feed import read_game
 from .library import Library, default_library, library_router
+from .library_games import LibraryGames, LibraryQuery, query_library
 from .models import ErrorResponse, GameDetail, GameList, Timeline
 from .store import DEFAULT_STORE, CoachStore, work_router
 from .teams import teams_router
@@ -82,6 +83,10 @@ def create_app(
     def list_games() -> GameList:
         listing = get_catalog(refresh=True)
         return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
+
+    @app.post("/library/games", operation_id="listLibraryGames")
+    def list_library_games(query: LibraryQuery) -> LibraryGames:
+        return query_library(get_catalog(refresh=True), query, store)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:

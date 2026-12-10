@@ -157,6 +157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/library/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List Library Games */
+        post: operations["listLibraryGames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/games/{game_id}": {
         parameters: {
             query?: never;
@@ -527,6 +544,8 @@ export interface components {
             /** Unreadable */
             unreadable: components["schemas"]["UnreadableGame"][];
         };
+        /** @enum {string} */
+        GameOrder: "newest" | "oldest";
         /** GamePick */
         GamePick: {
             /** Game Id */
@@ -576,6 +595,55 @@ export interface components {
             /** Already In Library */
             already_in_library: boolean;
             game: components["schemas"]["Game"];
+        };
+        /** LibraryGame */
+        LibraryGame: {
+            game: components["schemas"]["Game"];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** @description The saved evaluation could not be read. */
+            status: components["schemas"]["EvaluationStatus"] | null;
+        };
+        /** LibraryGames */
+        LibraryGames: {
+            /** Active Filters */
+            active_filters: number;
+            /** Games */
+            games: components["schemas"]["LibraryGame"][];
+            /** Maps */
+            maps: string[];
+            /** Matching Games */
+            matching_games: number;
+            /** Teams */
+            teams: components["schemas"]["OpponentGames"][];
+            /** Total Games */
+            total_games: number;
+            /** Unreadable */
+            unreadable: components["schemas"]["UnreadableGame"][];
+            /** Unreadable Games */
+            unreadable_games: number;
+        };
+        /** LibraryQuery */
+        LibraryQuery: {
+            evaluation?: components["schemas"]["EvaluationStatus"] | null;
+            /** Map Name */
+            map_name?: string | null;
+            /** @default newest */
+            order: components["schemas"]["GameOrder"];
+            /**
+             * Search
+             * @default
+             */
+            search: string;
+            source: components["schemas"]["Source"];
+            /** Statuses */
+            statuses?: {
+                [key: string]: components["schemas"]["EvaluationStatus"];
+            } | null;
+            /** Team Id */
+            team_id?: string | null;
         };
         /** LibraryTeam */
         LibraryTeam: {
@@ -733,6 +801,8 @@ export interface components {
              */
             password: string;
         };
+        /** @enum {string} */
+        Source: "invented" | "local";
         /** Spike */
         Spike: {
             /** Action */
@@ -1397,6 +1467,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GameCheck"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLibraryGames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryGames"];
                 };
             };
             /** @description Sign in to use Team Scouter. */

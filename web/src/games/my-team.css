@@ -1,9 +1,13 @@
-.my-team {
+.my-team,
+.library-page {
   --team-panel: #111b25;
   --team-active: #16222e;
   --team-win: #5bd69a;
   --team-loss: #ff4655;
   --team-tint: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+
+.my-team {
   margin-top: -10px;
 }
 

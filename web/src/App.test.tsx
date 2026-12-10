@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,6 +11,8 @@ import { mapImageUrl } from "./map";
 
 type Game = components["schemas"]["Game"];
 type GameList = components["schemas"]["GameList"];
+type LibraryQuery = components["schemas"]["LibraryQuery"];
+type LibraryGames = components["schemas"]["LibraryGames"];
 
 vi.mock("./map", () => ({ mapImageUrl: vi.fn(), agentPortraitUrl: vi.fn() }));
 
@@ -29,7 +31,9 @@ const inventedGame: Game = {
 };
 
 const fetchApi = vi.fn<typeof fetch>();
-const replies = new Map<string, () => Response | Promise<Response>>();
+const replies = new Map<string, (options?: RequestInit) => Response | Promise<Response>>();
+const libraryPath = "/api/library/games";
+let libraryStatuses: LibraryQuery["statuses"];
 const reviewPath = `/games/${encodeURIComponent(inventedGame.id)}`;
 
 function respond(path: string, body: unknown, status = 200) {
@@ -37,7 +41,42 @@ function respond(path: string, body: unknown, status = 200) {
 }
 
 function respondWithGames(games: Game[], unreadable: GameList["unreadable"] = []) {
-  respond("/games", { games, unreadable } satisfies GameList);
+  replies.set(libraryPath, (options) => {
+    const query = JSON.parse(String(options?.body)) as LibraryQuery;
+    const selected = games.filter((game) => game.source === query.source);
+    return Response.json(libraryResult(selected, query.statuses ?? libraryStatuses, unreadable));
+  });
+}
+
+function libraryResult(
+  games: Game[],
+  statuses: NonNullable<LibraryQuery["statuses"]> | null = {},
+  unreadable: GameList["unreadable"] = [],
+): LibraryGames {
+  return {
+    games: games.map((game): LibraryGames["games"][number] => ({
+      game,
+      status: statuses === null ? null : (statuses[game.id] ?? "Not started"),
+      missing: statuses === null ? { status: "The saved evaluation could not be read." } : {},
+    })),
+    unreadable,
+    unreadable_games: unreadable.length,
+    matching_games: games.length,
+    total_games: games.length,
+    active_filters: 0,
+    teams: [],
+    maps: [],
+  };
+}
+
+function expectLibraryQuery(query: LibraryQuery) {
+  expect(fetchApi).toHaveBeenLastCalledWith(libraryPath, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: expect.any(String),
+    signal: expect.any(AbortSignal),
+  });
+  expect(JSON.parse(String(fetchApi.mock.lastCall?.[1]?.body))).toEqual(query);
 }
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -84,6 +123,7 @@ const blueGame = { game: inventedGame, outcome: "win", missing: {} } satisfies T
 
 beforeEach(() => {
   replies.clear();
+  libraryStatuses = {};
   respond("/auth/session", { name: "Practice Coach", email: "coach@example.test" });
   respondWithGames([]);
   respondWithTeams([]);
@@ -96,10 +136,10 @@ beforeEach(() => {
   respond("/work/my-team", { detail: "No saved work here yet." }, 404);
   respond("/work/evaluation-statuses", {});
   vi.mocked(mapImageUrl).mockReset();
-  fetchApi.mockReset().mockImplementation(async (path) => {
+  fetchApi.mockReset().mockImplementation(async (path, options) => {
     const reply = replies.get(String(path));
     if (!reply) throw new Error(`Unexpected request: ${path}`);
-    return reply();
+    return reply(options);
   });
   vi.stubGlobal("fetch", fetchApi);
 });
@@ -148,7 +188,7 @@ it("keeps the hosted notices out of the local invented demo", async () => {
 
   expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
   expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Add a game/ })).toBeVisible();
+  expect(screen.getByRole("link", { name: /Add a game.*From a file or folder on this computer/ })).toBeVisible();
 });
 
 it("shows the hosted tab's work while moving between Library and My team without using the work API", async () => {
@@ -166,11 +206,18 @@ it("shows the hosted tab's work while moving between Library and My team without
   const user = await openApp("/", true, true);
 
   expect(await screen.findByText("Done")).toBeVisible();
+  expectLibraryQuery({ source: "invented", search: "", order: "newest", statuses: { [inventedGame.id]: "Done" } });
+  await user.click(screen.getByRole("button", { name: "Sort and filter" }));
+  await user.click(within(screen.getByRole("group", { name: "Evaluation" })).getByRole("button", { name: "Done" }));
+  expect(await screen.findByRole("link", { name: /Done.*Practice Red/ })).toBeVisible();
+  expectLibraryQuery({
+    source: "invented", search: "", order: "newest", evaluation: "Done", statuses: { [inventedGame.id]: "Done" },
+  });
   await user.click(screen.getByRole("link", { name: "My team" }));
   expect(await screen.findByText("Done")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(fetchApi.mock.calls.map(([path]) => path)).toEqual([
-    "/api/games", "/api/teams?source=invented", "/api/teams/invented-blue?source=invented",
+    libraryPath, libraryPath, "/api/teams?source=invented", "/api/teams/invented-blue?source=invented",
   ]);
 });
 
@@ -178,7 +225,9 @@ it("returns to Library when a visitor opens the hosted add-game URL", async () =
   await openApp("/library/add", true, true);
 
   expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
-  expect(await screen.findByText("Your library is empty.")).toBeVisible();
+  expect(await screen.findByText("No games in the Library yet.")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Add a game/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/this computer/)).not.toBeInTheDocument();
 });
 
 it("opens My team by default and moves between both pages by mouse", async () => {
@@ -199,7 +248,7 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   expect(library).toHaveAttribute("aria-current", "page");
   expect(team).not.toHaveAttribute("aria-current");
 
-  expect(await screen.findByText("Your library is empty.")).toBeVisible();
+  expect(await screen.findByText("No games on this computer yet.")).toBeVisible();
   await user.click(team);
   expect(screen.getByRole("heading", { name: "My team" })).toBeInTheDocument();
   expect(team).toHaveAttribute("aria-current", "page");
@@ -222,7 +271,7 @@ it("tabs to both navigation links and opens them with Enter", async () => {
 
   await user.keyboard("{Enter}");
   expect(screen.getByRole("heading", { name: "Library" })).toBeInTheDocument();
-  await screen.findByText("Your library is empty.");
+  await screen.findByText("No games on this computer yet.");
 
   await user.tab({ shift: true });
   expect(team).toHaveFocus();
@@ -236,13 +285,15 @@ it("loads a game card and opens its review with Enter", async () => {
   const games = new Promise<Response>((resolve) => {
     finishRequest = resolve;
   });
-  replies.set("/api/games", () => games);
+  replies.set(libraryPath, () => games);
   const user = await openApp("/library", true);
 
   expect(screen.getByRole("status")).toHaveTextContent("Loading games");
-  expect(fetchApi).toHaveBeenCalledWith("/api/games", { signal: expect.any(AbortSignal) });
+  expect(fetchApi).toHaveBeenCalledWith(libraryPath, expect.objectContaining({
+    method: "POST", signal: expect.any(AbortSignal),
+  }));
 
-  finishRequest(Response.json({ games: [inventedGame], unreadable: [] } satisfies GameList));
+  finishRequest(Response.json(libraryResult([inventedGame])));
   const card = await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ });
   const content = within(card);
   expect(card).toHaveAttribute("href", `/library${reviewPath}`);
@@ -255,7 +306,7 @@ it("loads a game card and opens its review with Enter", async () => {
   expect(content.getByText("Not started")).toBeVisible();
   expect(content.queryByRole("button")).not.toBeInTheDocument();
 
-  for (let step = 0; step < 7; step += 1) {
+  for (let step = 0; step < 9; step += 1) {
     await user.tab();
   }
   expect(card).toHaveFocus();
@@ -316,7 +367,7 @@ it("shows the unreadable count when there are no readable games", async () => {
   await openApp("/library");
 
   expect(await screen.findByText("1 game couldn't be read")).toBeVisible();
-  expect(screen.queryByText("Your library is empty.")).not.toBeInTheDocument();
+  expect(screen.queryByText("No games on this computer yet.")).not.toBeInTheDocument();
 });
 
 it("shows missing information as missing", async () => {
@@ -363,7 +414,7 @@ it("leaves the normal Library empty when the API only returns an invented game",
   respondWithGames([inventedGame]);
   await openApp("/library");
 
-  expect(await screen.findByText("Your library is empty.")).toBeVisible();
+  expect(await screen.findByText("No games on this computer yet.")).toBeVisible();
   expect(screen.queryByText("Ascent")).not.toBeInTheDocument();
 });
 
@@ -386,7 +437,8 @@ it("uses the same card and saved status on each page, filtering My team by team 
   respondWithTeams([blue, red, green]);
   respondWithTeam(teamOverview(blue, [blueGame]));
   respond("/work/my-team", { team_id: "invented-blue" });
-  respond("/work/evaluation-statuses", { [inventedGame.id]: "Done", [anotherGame.id]: "In progress" });
+  libraryStatuses = { [inventedGame.id]: "Done", [anotherGame.id]: "In progress" };
+  respond("/work/evaluation-statuses", libraryStatuses);
   const user = await openApp("/my-team", true);
 
   await screen.findByText("Done");
@@ -403,14 +455,14 @@ it("uses the same card and saved status on each page, filtering My team by team 
   expect(screen.getByRole("link", { name: /In progress.*Practice Green/ })).toBeVisible();
 
   await user.click(libraryCard);
-  respond("/work/evaluation-statuses", { [inventedGame.id]: "In progress" });
+  libraryStatuses = { [inventedGame.id]: "In progress" };
   await user.click(screen.getByRole("link", { name: "Library" }));
   expect(await screen.findByRole("link", { name: /In progress.*Long Practice Team/ })).toBeVisible();
 });
 
-it("keeps the Library card when the status request fails", async () => {
+it("keeps the Library card when the saved evaluation could not be read", async () => {
   respondWithGames([{ ...inventedGame, source: "local" }]);
-  respond("/work/evaluation-statuses", { detail: "The saved work could not be read." }, 503);
+  libraryStatuses = null;
   await openApp("/library");
 
   const card = await screen.findByRole("link", { name: /Long Practice Team/ });
@@ -418,9 +470,123 @@ it("keeps the Library card when the status request fails", async () => {
   expect(within(card).queryByText("Not started")).not.toBeInTheDocument();
 });
 
+it("applies each Library search and filter on the service and clears them from the page", async () => {
+  const greenGame = { ...inventedGame, id: "invented-library-green", teams: [{ ...green, rounds_won: 5 }] };
+  const havenGame = { ...inventedGame, id: "invented-library-haven", map: "Haven" };
+  const bindGame = { ...inventedGame, id: "invented-library-bind", map: "Bind" };
+  const otherAscentGame = { ...inventedGame, id: "invented-library-ascent" };
+  const games = [inventedGame, greenGame, havenGame, bindGame, otherAscentGame];
+  const full = {
+    ...libraryResult(games, { [inventedGame.id]: "Done" }),
+    teams: [{ ...green, games: 1 }, { ...red, games: 4 }, { ...blue, games: 4 }],
+    maps: ["Ascent", "Bind", "Haven"],
+  };
+  let nextResult = full;
+  replies.set(libraryPath, () => Response.json(nextResult));
+  const user = await openApp("/library", true);
+  const defaults = { source: "invented", search: "", order: "newest" } as const;
+  const query = { ...defaults, search: "cup final" };
+  const sort = () => screen.getByRole("button", { name: /Sort and filter/ });
+
+  function returnGames(games: Game[], activeFilters: number) {
+    nextResult = {
+      ...full, ...libraryResult(games, { [inventedGame.id]: "Done" }),
+      teams: full.teams, maps: full.maps, total_games: full.total_games, active_filters: activeFilters,
+    };
+  }
+
+  expect(await screen.findByText("5 games")).toBeVisible();
+  const search = screen.getByRole("searchbox", { name: "Search games" });
+  returnGames([inventedGame, greenGame, havenGame, otherAscentGame], 0);
+  fireEvent.change(search, { target: { value: query.search } });
+  expect(await screen.findByText("4 of 5 games")).toBeVisible();
+  expectLibraryQuery(query);
+  expect(sort()).toHaveAccessibleName("Sort and filter");
+
+  await user.click(sort());
+  const team = within(screen.getByRole("group", { name: "Team" }));
+  const map = within(screen.getByRole("group", { name: "Map" }));
+  const evaluation = within(screen.getByRole("group", { name: "Evaluation" }));
+  const order = within(screen.getByRole("group", { name: "Order" }));
+  expect(team.getByRole("button", { name: /All teams.*5\s*games/ })).toHaveAttribute("aria-pressed", "true");
+  returnGames([inventedGame, havenGame, otherAscentGame], 1);
+  await user.click(team.getByRole("button", { name: /Practice Red.*4\s*games/ }));
+  expect(await screen.findByText("3 of 5 games")).toBeVisible();
+  expectLibraryQuery({ ...query, team_id: red.id });
+  expect(sort()).toHaveAccessibleName("Sort and filter, 1 active filter");
+
+  returnGames([inventedGame, otherAscentGame], 2);
+  await user.click(map.getByRole("button", { name: "Ascent" }));
+  expect(await screen.findByRole("button", { name: "Sort and filter, 2 active filters" })).toBeVisible();
+  expect(screen.getByText("2 of 5 games")).toBeVisible();
+  expectLibraryQuery({ ...query, team_id: red.id, map_name: "Ascent" });
+
+  returnGames([inventedGame], 3);
+  await user.click(evaluation.getByRole("button", { name: "Done" }));
+  expect(await screen.findByRole("button", { name: "Sort and filter, 3 active filters" })).toBeVisible();
+  expect(screen.getByText("1 of 5 games")).toBeVisible();
+  expectLibraryQuery({ ...query, team_id: red.id, map_name: "Ascent", evaluation: "Done" });
+
+  returnGames([inventedGame], 4);
+  await user.click(order.getByRole("button", { name: "Oldest first" }));
+  expect(await screen.findByRole("button", { name: "Sort and filter, 4 active filters" })).toBeVisible();
+  expectLibraryQuery({ ...query, team_id: red.id, map_name: "Ascent", evaluation: "Done", order: "oldest" });
+
+  returnGames([inventedGame, greenGame, havenGame, otherAscentGame], 0);
+  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  expect(await screen.findByText("4 of 5 games")).toBeVisible();
+  expect(search).toHaveValue(query.search);
+  expectLibraryQuery(query);
+  expect(sort()).toHaveAccessibleName("Sort and filter");
+  expect(order.getByRole("button", { name: "Newest first" })).toHaveAttribute("aria-pressed", "true");
+
+  returnGames([], 1);
+  await user.click(map.getByRole("button", { name: "Bind" }));
+  expect(await screen.findByText("No games match your search and filters.")).toBeVisible();
+  expect(screen.getByText("0 of 5 games")).toBeVisible();
+  const done = screen.getAllByRole("button", { name: "Done" })
+    .find((button) => !button.hasAttribute("aria-pressed"))!;
+  await user.click(done);
+  expect(sort()).toHaveAttribute("aria-expanded", "false");
+
+  nextResult = full;
+  await user.click(screen.getByRole("button", { name: "Clear search and filters" }));
+  expect(await screen.findByText("5 games")).toBeVisible();
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+  expect(sort()).toHaveAccessibleName("Sort and filter");
+  expectLibraryQuery(defaults);
+});
+
+it("searches once typing pauses and keeps the cards on screen while the next result loads", async () => {
+  replies.set(libraryPath, () => Response.json(libraryResult([inventedGame])));
+  const user = await openApp("/library", true);
+  const card = await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ });
+  const searches = () => fetchApi.mock.calls.filter(([path]) => path === libraryPath).length;
+  const before = searches();
+  let finishRequest: (response: Response) => void = () => {};
+  replies.set(libraryPath, () => new Promise<Response>((resolve) => {
+    finishRequest = resolve;
+  }));
+
+  await user.type(screen.getByRole("searchbox", { name: "Search games" }), "cup");
+  await waitFor(() => expect(searches()).toBe(before + 1));
+  expectLibraryQuery({ source: "invented", search: "cup", order: "newest" });
+  expect(card).toBeVisible();
+  expect(screen.getByRole("list", { name: "Games" })).toHaveAttribute("aria-busy", "true");
+  expect(screen.queryByText("Loading games")).not.toBeInTheDocument();
+
+  finishRequest(Response.json({ ...libraryResult([]), total_games: 1 }));
+  expect(await screen.findByText("No games match your search and filters.")).toBeVisible();
+  expect(card).not.toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Games" })).toHaveAttribute("aria-busy", "false");
+});
+
 it("opens Add a game from Library and keeps Library selected", async () => {
   const user = await openApp("/library");
 
+  expect(await screen.findByText("No games on this computer yet.")).toBeVisible();
+  expect(screen.getByText("Add a game from a file or folder and it will show up here.")).toBeVisible();
   await user.click(screen.getByRole("link", { name: /Add a game/ }));
 
   expect(screen.getByRole("heading", { name: "Add a game" })).toBeInTheDocument();
