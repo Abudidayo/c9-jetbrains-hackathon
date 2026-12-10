@@ -549,6 +549,26 @@ it("filters by an opponent recorded by name only", async () => {
   expect(screen.getByRole("button", { name: "Remove Invented Nameless" })).toBeVisible();
 });
 
+it("tells apart a team recorded by name only from a team with an ID and the same name", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  overview.opponents = [{ id: "", name: red.name, games: 1, missing: {} }, { ...red, games: 1 }];
+  overview.game_list.total_games = 2;
+  respondWithTeam(overview);
+  respond("/teams/invented-blue/games?source=invented&opponent_name=Practice+Red&result=all&order=newest", {
+    games: [blueGame], matching_games: 1, total_games: 2,
+  });
+
+  const user = await openApp("/", true);
+  await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
+  const nameOnly = screen.getByRole("button", { name: /^Practice Red\s*\(name only\)\s*1\s*game$/ });
+  expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
+  await user.click(nameOnly);
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove Practice Red (name only)" })).toBeVisible();
+});
+
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red, green]);
@@ -622,10 +642,11 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
         missing: { opponent: "The opposing team was not recorded." },
       },
     ],
+    // Two of three dated games are shown, as if the strip were full; one more game has no date.
     shown_games: 2,
-    dated_games: 2,
+    dated_games: 3,
     undated_games: 1,
-    total_games: 3,
+    total_games: 4,
     missing: {},
   };
   respond("/work/my-team", { team_id: blue.id });
@@ -649,7 +670,7 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
     `/library/games/${encodeURIComponent(inventedGame.id)}`,
     `/library/games/${encodeURIComponent(lateGame.id)}`,
   ]);
-  expect(screen.getByText("2 of 3 games, 1 without a date")).toBeVisible();
+  expect(screen.getByText("2 of 3 games with a date, 1 without a date")).toBeVisible();
   const lateCard = within(screen.getByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
   expect(screen.getByLabelText("draws")).toBeInTheDocument();

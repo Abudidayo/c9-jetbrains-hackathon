@@ -107,6 +107,12 @@ function opponentKey(team: Opponent) {
   return team.id ? `id:${team.id}` : `name:${team.name ?? ""}`;
 }
 
+// A team with an ID and a team recorded by the same name only find different games, so the
+// name-only one says so.
+function nameOnly(team: Opponent, opponents: Opponent[]) {
+  return !team.id && opponents.some((other) => other.id && other.name === team.name);
+}
+
 export function TeamGames({ overview, source, coachTeamId, hosted }: {
   overview: TeamOverview;
   source: TeamGameQuery["source"];
@@ -137,7 +143,10 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
   const tags = [
-    opponentTeam && { label: opponentTeam.name || "Unknown team", remove: () => setOpponent(undefined) },
+    opponentTeam && {
+      label: `${opponentTeam.name || "Unknown team"}${nameOnly(opponentTeam, overview.opponents) ? " (name only)" : ""}`,
+      remove: () => setOpponent(undefined),
+    },
     map && { label: map, remove: () => setMap(undefined) },
     result !== "all" && { label: resultTags[result], remove: () => setResult("all") },
     order !== "newest" && { label: "Oldest first", remove: () => setOrder("newest") },
@@ -199,7 +208,10 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
                         onClick={() => setOpponent(key === opponent ? undefined : key)}
                       >
                         <TeamInitials team={team} />
-                        <span>{team.name || "Unknown team"}</span>
+                        <span>
+                          {team.name || "Unknown team"}
+                          {nameOnly(team, overview.opponents) && <small className="text-muted"> (name only)</small>}
+                        </span>
                         <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
                       </button>
                     );
