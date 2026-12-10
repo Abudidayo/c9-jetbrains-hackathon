@@ -91,6 +91,13 @@ export function getRound(
   return request<"getRoundTimeline">(`/games/${encodeURIComponent(gameId)}/rounds/${roundNumber}`, { signal });
 }
 
+export function getEconomy(
+  gameId: operations["getEconomy"]["parameters"]["path"]["game_id"],
+  signal?: AbortSignal,
+) {
+  return request<"getEconomy">(`/games/${encodeURIComponent(gameId)}/stats/economy`, { signal });
+}
+
 function usesTabWork() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }

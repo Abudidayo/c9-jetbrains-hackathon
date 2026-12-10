@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
-import { ApiError, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam } from "./client";
+import { ApiError, getEconomy, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam } from "./client";
 import { inventedGame, inventedGameList } from "./fixtures";
 import type { components } from "./schema";
 
@@ -33,6 +33,22 @@ it("encodes the game ID and preserves a missing round list", async () => {
 
   await expect(getGame(inventedGame.id)).resolves.toEqual(detail);
   expect(fetchMock).toHaveBeenCalledWith("/api/games/invented%3Apractice%23one", { signal: undefined });
+});
+
+it("loads the economy of one game through the encoded game ID", async () => {
+  const economy = {
+    game_id: inventedGame.id,
+    counted_over: "each team's total at the end of the buy phase, one entry per team per round",
+    rule: { pistol_rounds: [1, 13], full_buy_from: 17500, half_buy_from: 10000, summary: "Invented rule summary." },
+    kinds: ["pistol", "full buy", "half buy", "eco"],
+    team_ids: [],
+    buys: [],
+    missing: {},
+  } satisfies components["schemas"]["Economy"];
+  fetchMock.mockResolvedValue(Response.json(economy));
+
+  await expect(getEconomy(inventedGame.id)).resolves.toEqual(economy);
+  expect(fetchMock).toHaveBeenCalledWith("/api/games/invented%3Apractice%23one/stats/economy", { signal: undefined });
 });
 
 it("loads one round and forwards cancellation to fetch", async () => {
