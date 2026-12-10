@@ -203,6 +203,343 @@
         "title": "CreateAccount",
         "type": "object"
       },
+      "DuelExcludedKill": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "killer_id": {
+            "title": "Killer Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ambiguous_team",
+              "unknown_team"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "victim_id": {
+            "title": "Victim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "at",
+          "killer_id",
+          "victim_id",
+          "reason"
+        ],
+        "title": "DuelExcludedKill",
+        "type": "object"
+      },
+      "DuelExcludedRound": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "no_timeline",
+              "no_opposing_players"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "reason"
+        ],
+        "title": "DuelExcludedRound",
+        "type": "object"
+      },
+      "DuelFight": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "killer_id": {
+            "title": "Killer Id",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "victim_id": {
+            "title": "Victim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "at",
+          "killer_id",
+          "victim_id"
+        ],
+        "title": "DuelFight",
+        "type": "object"
+      },
+      "DuelGameScope": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "round_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Round Numbers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_numbers"
+        ],
+        "title": "DuelGameScope",
+        "type": "object"
+      },
+      "DuelPair": {
+        "properties": {
+          "counted_over": {
+            "$ref": "#/components/schemas/DuelScope"
+          },
+          "fight_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fight Count"
+          },
+          "fights": {
+            "items": {
+              "$ref": "#/components/schemas/DuelFight"
+            },
+            "title": "Fights",
+            "type": "array"
+          },
+          "missing": {
+            "additionalProperties": {
+              "enum": [
+                "never_met",
+                "no_evidence"
+              ],
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "player_ids": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Player Ids",
+            "type": "array"
+          },
+          "wins_by_player": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wins By Player"
+          }
+        },
+        "required": [
+          "player_ids",
+          "fight_count",
+          "wins_by_player",
+          "fights",
+          "counted_over",
+          "missing"
+        ],
+        "title": "DuelPair",
+        "type": "object"
+      },
+      "DuelPlayer": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player_id",
+          "team_id",
+          "name",
+          "agent",
+          "missing"
+        ],
+        "title": "DuelPlayer",
+        "type": "object"
+      },
+      "DuelRoster": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/DuelPlayer"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "team_id",
+          "players"
+        ],
+        "title": "DuelRoster",
+        "type": "object"
+      },
+      "DuelScope": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/DuelGameScope"
+            },
+            "title": "Games",
+            "type": "array"
+          }
+        },
+        "required": [
+          "games"
+        ],
+        "title": "DuelScope",
+        "type": "object"
+      },
+      "DuelStats": {
+        "properties": {
+          "counted_over": {
+            "$ref": "#/components/schemas/DuelScope"
+          },
+          "excluded_kills": {
+            "items": {
+              "$ref": "#/components/schemas/DuelExcludedKill"
+            },
+            "title": "Excluded Kills",
+            "type": "array"
+          },
+          "excluded_rounds": {
+            "items": {
+              "$ref": "#/components/schemas/DuelExcludedRound"
+            },
+            "title": "Excluded Rounds",
+            "type": "array"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/DuelPair"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "rosters": {
+            "items": {
+              "$ref": "#/components/schemas/DuelRoster"
+            },
+            "title": "Rosters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rosters",
+          "pairs",
+          "counted_over",
+          "excluded_rounds",
+          "excluded_kills"
+        ],
+        "title": "DuelStats",
+        "type": "object"
+      },
       "Economy": {
         "properties": {
           "buys": {
@@ -1812,6 +2149,75 @@
         "summary": "Round Over Time"
       }
     },
+    "/games/{game_id}/stats/duels": {
+      "get": {
+        "operationId": "getGameDuels",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuelStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Game Duels"
+      }
+    },
     "/games/{game_id}/stats/economy": {
       "get": {
         "operationId": "getEconomy",
@@ -2187,6 +2593,101 @@
         "tags": [
           "Library"
         ]
+      }
+    },
+    "/stats/duels": {
+      "get": {
+        "operationId": "getDuels",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Game Id",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Filter pairs by up to two distinct player IDs.",
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 2,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter pairs by up to two distinct player IDs.",
+              "title": "Player Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuelStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Duels"
       }
     },
     "/work/evaluation-statuses": {

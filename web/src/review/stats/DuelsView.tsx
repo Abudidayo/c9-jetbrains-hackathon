@@ -1,0 +1,212 @@
+import type { components } from "../../api/schema";
+import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
+import type { StatsViewProps } from "./useStatsState";
+
+type Team = components["schemas"]["Team"];
+type Watch = StatsViewProps["watch"];
+
+const excludedRoundReason = {
+  no_timeline: "no recording of what happened",
+  no_opposing_players: "no opposing players found",
+} as const;
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const playerName = (player: Contender) => player.name?.trim() || "Unknown player";
+const teamName = (team: Team) => team.name?.trim() || "Team unknown";
+
+function clock(seconds: number | null) {
+  if (seconds === null) return "Time unknown";
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function cellText(cell: Cell) {
+  if (cell.kind === "fights") return `${cell.rowWins} - ${cell.colWins}`;
+  return cell.reason === "never_met" ? "No fights" : "No data";
+}
+
+function missingExplanation(cell: Extract<Cell, { kind: "missing" }>, row: Contender, col: Contender) {
+  return cell.reason === "never_met"
+    ? `${playerName(row)} and ${playerName(col)} played ${plural(cell.roundsCounted, "round")} together but never fought.`
+    : `No round recorded both ${playerName(row)} and ${playerName(col)}, so there is nothing to count.`;
+}
+
+function countedOver(cell: Cell) {
+  return cell.roundsCounted
+    ? `counted over the ${plural(cell.roundsCounted, "round")} they both played`
+    : "counted over no rounds";
+}
+
+function cellLead(cell: Cell) {
+  if (cell.kind === "missing") return "missing";
+  if (cell.rowWins === cell.colWins) return "even";
+  return cell.rowWins > cell.colWins ? "coach" : "opponent";
+}
+
+// The name starts with the text on the button, so voice control can say what it sees.
+function cellLabel(cell: Cell, row: Contender, col: Contender) {
+  const who = `${cellText(cell)}, ${playerName(row)} against ${playerName(col)}`;
+  return cell.kind === "fights"
+    ? `${who}: ${cell.rowWins} won, ${cell.colWins} lost, ${countedOver(cell)}`
+    : `${who}: ${missingExplanation(cell, row, col)}`;
+}
+
+function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contender; col: Contender; watch: Watch }) {
+  const byId = new Map([row, col].map((player) => [player.id, player]));
+  const nameOf = (id: string) => {
+    const player = byId.get(id);
+    return player ? playerName(player) : "Unknown player";
+  };
+  return (
+    <ul className="duels-fights">
+      {fights.map((fight) => (
+        <li key={`${fight.roundNumber}-${fight.seconds}-${fight.killerId}-${fight.victimId}`}>
+          <span className="duels-round">Round {fight.roundNumber}</span>
+          <span className="duels-time">{clock(fight.seconds)}</span>
+          <span className="duels-kill">
+            <b data-team={fight.killerId === row.id ? "coach" : "opponent"}>{nameOf(fight.killerId)}</b>
+            {" killed "}
+            <b data-team={fight.victimId === row.id ? "coach" : "opponent"}>{nameOf(fight.victimId)}</b>
+          </span>
+          {fight.seconds === null ? (
+            <button type="button" className="duels-watch" aria-label={`Watch round ${fight.roundNumber} from the start`}
+              title="The start of this round was not recorded, so the Replay opens at the start of the round."
+              onClick={() => watch(fight.roundNumber, 0)}>
+              Watch from the start
+            </button>
+          ) : (
+            <button type="button" className="duels-watch"
+              aria-label={`Watch round ${fight.roundNumber}, ${clock(fight.seconds)}`}
+              onClick={() => watch(fight.roundNumber, watchSeconds(fight))}>
+              Watch
+            </button>
+          )}
+        </li>
+      ))}
+      {!fights.length && <li className="duels-none">No fights to list.</li>}
+    </ul>
+  );
+}
+
+function DuelsGridView({ grid, state, caption, watch }: {
+  grid: DuelsGrid; state: StatsViewProps["state"]; caption: string; watch: Watch;
+}) {
+  const { openPair: selected, setOpenPair: setSelected } = state;
+  const row = grid.rows.find((player) => player.id === selected?.row);
+  const col = grid.cols.find((player) => player.id === selected?.col);
+  const open = row && col ? grid.cell(row, col) : undefined;
+
+  return (
+    <>
+      <table className="duels-grid">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr>
+            <td />
+            {grid.cols.map((player) => (
+              <th key={player.id} scope="col" data-team="opponent" title={player.name ? undefined : player.missingName}>
+                <b>{playerName(player)}</b>
+                <small>{player.agent ?? "Agent unknown"}</small>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {grid.rows.map((rowPlayer) => (
+            <tr key={rowPlayer.id}>
+              <th scope="row" data-team="coach" title={rowPlayer.name ? undefined : rowPlayer.missingName}>
+                <b>{playerName(rowPlayer)}</b>
+                <small>{rowPlayer.agent ?? "Agent unknown"}</small>
+              </th>
+              {grid.cols.map((colPlayer) => {
+                const cell = grid.cell(rowPlayer, colPlayer);
+                const on = selected?.row === rowPlayer.id && selected.col === colPlayer.id;
+                return (
+                  <td key={colPlayer.id}>
+                    <button type="button" className="duels-cell" data-lead={cellLead(cell)}
+                      aria-expanded={on} aria-controls={on ? "duels-open" : undefined}
+                      aria-label={cellLabel(cell, rowPlayer, colPlayer)}
+                      title={cell.kind === "fights"
+                        ? `${plural(cell.fights.length, "fight")}, ${countedOver(cell)}`
+                        : missingExplanation(cell, rowPlayer, colPlayer)}
+                      onClick={() => setSelected(on ? undefined : { row: rowPlayer.id, col: colPlayer.id })}>
+                      {cellText(cell)}
+                    </button>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="sr-only" role="status">
+        {row && col && open
+          ? `${playerName(row)} vs ${playerName(col)}: ${open.kind === "fights"
+            ? `${plural(open.fights.length, "fight")} listed below the grid.`
+            : missingExplanation(open, row, col)}`
+          : ""}
+      </p>
+      {row && col && open && (
+        <section id="duels-open" className="duels-open" aria-labelledby="duels-open-title">
+          <h3 id="duels-open-title">
+            <span data-team="coach">{playerName(row)}</span> vs <span data-team="opponent">{playerName(col)}</span>
+            {open.kind === "fights" && ` - ${plural(open.fights.length, "fight")}`}
+          </h3>
+          <p className="duels-scope">
+            {open.kind === "fights"
+              ? `${open.rowWins} won, ${open.colWins} lost, ${countedOver(open)}.`
+              : missingExplanation(open, row, col)}
+          </p>
+          {open.kind === "fights" && <FightList fights={open.fights} row={row} col={col} watch={watch} />}
+        </section>
+      )}
+    </>
+  );
+}
+
+function notesFor(grid: DuelsGrid) {
+  const parts: string[] = [];
+  for (const player of grid.onBothTeams) {
+    parts.push(`${playerName(player)} is listed on both teams, so their fights are not shown.`);
+  }
+  const byReason = Object.entries(excludedRoundReason).map(([reason, text]) => ({
+    text,
+    numbers: grid.excludedRounds.filter((round) => round.reason === reason).map((round) => round.round_number),
+  })).filter((group) => group.numbers.length);
+  for (const { text, numbers } of byReason) {
+    parts.push(`${numbers.length === 1 ? "Round" : "Rounds"} ${numbers.join(", ")} left out: ${text}.`);
+  }
+  if (grid.excludedKills) {
+    parts.push(`${plural(grid.excludedKills, "kill")} left out because a player's team could not be confirmed.`);
+  }
+  return parts;
+}
+
+export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, state }: StatsViewProps) {
+  const { loading, error, data } = state.duels;
+
+  if (error) return <p role="alert">{error.message}</p>;
+  if (loading) return <p role="status">Loading fights...</p>;
+  if (!coachTeam || !opponentTeam) return <p>Both teams are needed to show fights.</p>;
+
+  const grid = buildDuelsGrid(data, rounds, gameId, coachTeam.id, opponentTeam.id);
+  const notes = notesFor(grid);
+  const coachName = teamName(coachTeam);
+  const opponentName = teamName(opponentTeam);
+  return (
+    <div className="duels">
+      <p className="duels-sub">
+        <span data-team="coach">{coachName}</span> down the side, <span data-team="opponent">{opponentName}</span> across
+        the top. Fights won - lost.{" "}
+        {grid.roundsCounted
+          ? `Counted over ${plural(grid.roundsCounted, "round")} of this game.`
+          : "No round of this game could be counted."}
+      </p>
+      {grid.rows.length && grid.cols.length
+        ? <DuelsGridView grid={grid} state={state} watch={watch}
+            caption={`Fights won - lost. ${coachName} down the side, ${opponentName} across the top.`} />
+        : <p>The players on each team were not recorded for this game.</p>}
+      {notes.length > 0 && <ul className="duels-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+    </div>
+  );
+}

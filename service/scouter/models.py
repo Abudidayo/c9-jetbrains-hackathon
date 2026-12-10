@@ -152,3 +152,67 @@ class Timeline(Observation):
     round_number: int
     players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
     events: list[RoundEvent] | None = Field(description="The round event stream was unavailable.")
+
+
+class DuelPlayer(Observation):
+    player_id: str
+    team_id: str
+    name: str | None
+    agent: str | None
+
+
+class DuelRoster(BaseModel):
+    game_id: str
+    team_id: str
+    players: list[DuelPlayer]
+
+
+class DuelGameScope(BaseModel):
+    game_id: str
+    round_numbers: list[int]
+
+
+class DuelScope(BaseModel):
+    games: list[DuelGameScope]
+
+
+class DuelExcludedRound(BaseModel):
+    game_id: str
+    round_number: int
+    reason: Literal["no_timeline", "no_opposing_players"]
+
+
+class DuelFight(BaseModel):
+    game_id: str
+    round_number: int
+    at: datetime
+    killer_id: str
+    victim_id: str
+
+
+class DuelExcludedKill(DuelFight):
+    reason: Literal["ambiguous_team", "unknown_team"]
+
+
+class DuelPair(Observation):
+    player_ids: tuple[str, str]
+    fight_count: int | None
+    wins_by_player: dict[str, int] | None
+    fights: list[DuelFight]
+    counted_over: DuelScope
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, Literal["never_met", "no_evidence"]]:
+        if self.fight_count is not None:
+            return {}
+        reason = "never_met" if self.counted_over.games else "no_evidence"
+        return {"fight_count": reason, "wins_by_player": reason}
+
+
+class DuelStats(BaseModel):
+    rosters: list[DuelRoster]
+    pairs: list[DuelPair]
+    counted_over: DuelScope
+    excluded_rounds: list[DuelExcludedRound]
+    excluded_kills: list[DuelExcludedKill]
