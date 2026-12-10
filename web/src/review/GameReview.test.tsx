@@ -363,24 +363,27 @@ it.each([
   const mark = layer.querySelector(`${element}[data-drawing="${tool}"]`);
   expect(mark).toHaveAttribute("stroke", "#2fd9b6");
   expect(mark).toHaveAttribute("stroke-width", "9");
-  const content = [{ kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array) }];
+  const content = [{ id: expect.any(String), kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array) }];
   await waitFor(() => expect(lastSave(work)?.content).toEqual(content));
   expect(lastSave(work)?.content).toMatchObject([{ points: Array(pointCount).fill(expect.any(Object)) }]);
 });
 
 it("moves a mark, erases with a mouse swipe, and supports Undo, Redo and Clear", async () => {
-  const { choose, layer, surface, user } = await openEditor();
+  const { choose, layer, surface, user, work } = await openEditor();
   await choose("Line");
   drag(surface, [100, 100], [180, 100]);
   let line = layer.querySelector('[data-drawing="Line"]')!;
   const original = line.getAttribute("points");
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const [created] = lastSave(work)?.content as { id: string; points: unknown }[];
 
   await choose("Move");
   drag(line, [140, 100], [160, 150]);
   line = layer.querySelector('[data-drawing="Line"]')!;
   const moved = line.getAttribute("points");
   expect(moved).not.toEqual(original);
-  expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument();
+  await waitFor(() => expect(lastSave(work)?.content).not.toEqual([created]));
+  expect(lastSave(work)?.content).toMatchObject([{ id: created.id }]);
 
   await choose("Eraser");
   drag(surface, [155, 120], [155, 180]);
@@ -486,6 +489,23 @@ it("erases only the line a swipe follows, not the line beside it", async () => {
   expect(left[0]).toHaveAttribute("points", besidePoints);
 });
 
+it("keeps empty eraser clicks and swipes out of the save and Undo history", async () => {
+  const { choose, layer, surface, user, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [100, 100], [200, 100]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+
+  await choose("Eraser");
+  await act(async () => {
+    drag(surface, [300, 250]);
+    drag(surface, [300, 250], [350, 250]);
+  });
+  expect.soft(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+});
+
 it("places a marker's whole icon on the map when the click is at the edge", async () => {
   const resize = observeResize();
   const { choose, layer, surface } = await openEditor();
@@ -496,6 +516,46 @@ it("places a marker's whole icon on the map when the click is at the edge", asyn
     layer.querySelector('[data-drawing="Flag"] [data-marker-icon]')!.getAttribute("transform")!)!.slice(1).map(Number);
   expect(x).toBeCloseTo(12 * 1024 / 400);
   expect(y).toBeCloseTo(1024 - 12 * 1024 / 400);
+});
+
+it("keeps an edge marker's whole icon on the map after shrinking it", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface, bounds, work } = await openEditor();
+  resize(400, 400);
+  await choose("Star");
+  drag(surface, [20, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const icon = layer.querySelector('[data-drawing="Star"] [data-marker-icon]')!;
+  const radius = Number(icon.querySelector("circle")?.getAttribute("r"));
+  const iconX = () => {
+    const [x, scale] = /translate\(([-\d.]+) [-\d.]+\) scale\(([-\d.]+)\)/.exec(icon.getAttribute("transform")!)!.slice(1).map(Number);
+    return x / scale;
+  };
+  expect(iconX()).toBeCloseTo(radius);
+
+  bounds.mockReturnValue(new DOMRect(20, 10, 200, 200));
+  resize(200, 200);
+  expect(iconX()).toBeGreaterThanOrEqual(radius);
+  expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(1);
+
+  await choose("Move");
+  drag(surface, [43, 110], [53, 110]);
+  expect(iconX()).toBeCloseTo(radius + 10);
+});
+
+it("limits the circle's visible outline when it is dragged by its top", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Circle");
+  drag(surface, [220, 210], [220, 130]);
+  const circle = layer.querySelector('[data-drawing="Circle"]')!;
+  expect(Number(circle.getAttribute("r"))).toBeCloseTo(80 * 1024 / 400);
+
+  await choose("Move");
+  drag(circle, [220, 130], [390, 130]);
+  const moved = layer.querySelector('[data-drawing="Circle"]')!;
+  expect(Number(moved.getAttribute("cx")) + Number(moved.getAttribute("r"))).toBeCloseTo(1024);
 });
 
 it("moves a Vision marker that is aimed at the edge of the map", async () => {
@@ -514,48 +574,47 @@ it("moves a Vision marker that is aimed at the edge of the map", async () => {
   expect(iconX()).toBeCloseTo(512 + 20 * 1024 / 400);
 });
 
-it("keeps a drawing another tab saved after this tab last loaded, when this tab saves next", async () => {
+it("keeps another tab's drawing on save and can still undo this tab's drawing", async () => {
   const store = drawingStore();
   const work = vi.fn<DrawingRequest>(options => store(options));
   const { choose, layer, surface, user } = await openEditor(work);
   const savedKinds = () => (lastSave(work)?.content as { kind: string }[] | undefined)?.map(drawing => drawing.kind);
   // Another tab's save lands after this tab loaded or reloaded, and this tab is not refocused.
   const elsewhere = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
-    content: [{ kind: "Pen", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }] }] };
+    content: [{ kind: "Line", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] }] };
   store({ method: "PUT", body: JSON.stringify(elsewhere) });
 
   await choose("Circle");
   drag(surface, [100, 100], [150, 150]);
-  await waitFor(() => expect(savedKinds()).toEqual(["Circle", "Pen"]));
-  // This tab then shows the other tab's drawing, with a fresh history so Undo can't take it away.
-  await waitFor(() => expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument());
+  await waitFor(() => expect(savedKinds()).toEqual(["Circle", "Line"]));
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument());
   expect(layer.querySelector('[data-drawing="Circle"]')).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
-
-  // Erasing here still saves over the copy with the other tab's drawing in it.
-  await choose("Eraser");
-  drag(surface, [100 + 50 * Math.SQRT2, 100]);
-  await waitFor(() => expect(savedKinds()).toEqual(["Pen"]));
+  expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Undo" }));
-  await waitFor(() => expect(savedKinds()).toEqual(["Circle", "Pen"]));
+  await waitFor(() => expect(savedKinds()).toEqual(["Line"]));
 });
 
-it("reloads drawings another tab saved before this tab draws over them", async () => {
+it("rebases Undo and Redo when focus reloads another tab's drawing", async () => {
   const store = drawingStore();
   const work = vi.fn<DrawingRequest>(options => store(options));
   const { choose, layer, surface, user } = await openEditor(work);
   const savedKinds = () => (lastSave(work)?.content as { kind: string }[] | undefined)?.map(drawing => drawing.kind);
-  // Another tab saves a drawing after this one loaded the game.
-  const elsewhere = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
-    content: [{ kind: "Pen", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }] }] };
+  await choose("Circle");
+  drag(surface, [100, 100], [150, 150]);
+  await waitFor(() => expect(savedKinds()).toEqual(["Circle"]));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(savedKinds()).toEqual([]));
+  // Another tab adds a drawing while this tab has a Redo step.
+  const elsewhere = { ...lastSave(work), content: [
+    { id: "other-pen", kind: "Pen", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }] },
+  ] };
   store({ method: "PUT", body: JSON.stringify(elsewhere) });
 
   act(() => { window.dispatchEvent(new Event("focus")); });
   await waitFor(() => expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument());
-  await choose("Circle");
-  drag(surface, [100, 100], [150, 150]);
-  await waitFor(() => expect(savedKinds()).toEqual(["Pen", "Circle"]));
-  // The reload starts a fresh history, so Undo can't save over the other tab's drawing.
+  expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Redo" }));
+  await waitFor(() => expect(savedKinds()).toEqual(["Circle", "Pen"]));
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(savedKinds()).toEqual(["Pen"]));
   expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
@@ -689,7 +748,9 @@ it("holds the same world coordinates after resizing, seeking and changing round 
 
   bounds.mockReturnValue(new DOMRect(35, 55, 200, 200));
   drag(surface, [85, 105], [135, 155]);
-  await waitFor(() => expect(lastSave(work)?.content).toEqual([...(saved as unknown[]), ...(saved as unknown[])]));
+  const [first] = saved as { id: string }[];
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([first, { ...first, id: expect.any(String) }]));
+  expect((lastSave(work)?.content as { id: string }[])[1].id).not.toBe(first.id);
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
@@ -703,7 +764,7 @@ it("holds the same world coordinates after resizing, seeking and changing round 
   expect(reopened.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
 });
 
-it("saves successive changes in order and restores the finished document when the review reopens", async () => {
+it("coalesces edits during a save and restores the finished document when the review reopens", async () => {
   const store = drawingStore();
   let complete: (() => void) | undefined;
   const work = vi.fn((options?: RequestInit) => {
@@ -717,7 +778,8 @@ it("saves successive changes in order and restores the finished document when th
   drag(surface, [120, 110]);
   await waitFor(() => expect(complete).toBeTypeOf("function"));
   drag(surface, [220, 210]);
-  expect(layer.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(2);
+  drag(surface, [320, 310]);
+  expect(layer.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(3);
   expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(1);
 
   cleanup();
@@ -727,12 +789,38 @@ it("saves successive changes in order and restores the finished document when th
   complete?.();
   await waitFor(() => {
     const restored = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
-    expect(restored.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(2);
+    expect(restored.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(3);
   });
   expect(work.mock.calls.map(([options]) => options?.method ?? "GET"))
     .toEqual(["GET", "GET", "PUT", "GET", "PUT", "GET"]);
-  expect(lastSave(store)).toMatchObject({ schema_version: 1, updated_at: expect.stringMatching(/Z$/) });
-  expect(lastSave(store)?.content).toHaveLength(2);
+  expect(lastSave(store)).toMatchObject({ schema_version: 2, updated_at: expect.stringMatching(/Z$/) });
+  expect(lastSave(store)?.content).toHaveLength(3);
+});
+
+it("keeps both requests for a save inside the same game lock", async () => {
+  let held = false;
+  const request = vi.fn(async (_name: string, save: () => Promise<void>) => {
+    held = true;
+    try {
+      await save();
+    } finally {
+      held = false;
+    }
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  const store = drawingStore();
+  const requests: [string, boolean][] = [];
+  const work = vi.fn((options?: RequestInit) => {
+    requests.push([options?.method ?? "GET", held]);
+    return store(options);
+  });
+  const { choose, surface } = await openEditor(work);
+  await choose("Line");
+  drag(surface, [100, 100], [150, 150]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+
+  expect(request).toHaveBeenCalledExactlyOnceWith(`team-scouter-drawings:${inventedGame.id}`, expect.any(Function));
+  expect(requests).toEqual([["GET", false], ["GET", true], ["PUT", true]]);
 });
 
 it("asks before the page closes while a drawing is still waiting to be saved", async () => {
@@ -781,6 +869,81 @@ it("blocks writes after a failed load and restores saved work after a retry", as
   await waitFor(() => expect(screen.getByRole("button", { name: "Pen" })).toBeEnabled());
   expect(surface.parentElement?.querySelector('[data-drawing="Pen"]')).toBeInTheDocument();
   expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET"]);
+});
+
+it("keeps the edit on screen and skips the write when the saved copy cannot be read", async () => {
+  const store = drawingStore();
+  let unreadable = false;
+  const work = vi.fn((options?: RequestInit) => {
+    if (unreadable && options?.method !== "PUT") {
+      return Response.json({ detail: "Storage unavailable." }, { status: 503 });
+    }
+    return store(options);
+  });
+  const { choose, layer, surface, user } = await openEditor(work);
+  unreadable = true;
+  await choose("Pen");
+  await act(async () => { drag(surface, [120, 110]); });
+
+  expect.soft(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET"]);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The saved drawings for this game could not be read, so they were not replaced. Your latest changes are not saved yet.",
+  );
+  expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument();
+
+  unreadable = false;
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+});
+
+it("says the service can't be reached when the read before a save fails for that reason", async () => {
+  const store = drawingStore();
+  let offline = false;
+  const work = vi.fn((options?: RequestInit) => (
+    offline ? Promise.reject(new TypeError("Failed to fetch")) : store(options)
+  ));
+  const { choose, surface, user } = await openEditor(work);
+  offline = true;
+  await choose("Pen");
+  await act(async () => { drag(surface, [120, 110]); });
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET"]);
+
+  offline = false;
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+});
+
+it("keeps a stroke drawn while another tab's drawing arrives", async () => {
+  const store = drawingStore();
+  let release: (() => void) | undefined;
+  const work = vi.fn<DrawingRequest>(options => {
+    if (options?.method !== "PUT" || release) return store(options);
+    // Hold this tab's first save until the next stroke is under way.
+    return new Promise<Response>(resolve => { release = () => resolve(store(options)); });
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  const savedKinds = () => (lastSave(work)?.content as { kind: string }[] | undefined)?.map(drawing => drawing.kind);
+  // Another tab saved a line after this tab loaded.
+  store({ method: "PUT", body: JSON.stringify({ schema_version: 2, updated_at: "2030-01-01T12:00:00Z", content: [
+    { id: "other-line", kind: "Line", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] },
+  ] }) });
+
+  await choose("Circle");
+  drag(surface, [100, 100], [150, 150]);
+  await waitFor(() => expect(release).toBeDefined());
+  await choose("Pen");
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer([200, 300]));
+  fireEvent.pointerMove(surface, pointer([260, 320]));
+  // The held save lands mid-stroke and brings in the other tab's line.
+  await act(async () => { release?.(); });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument());
+  expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument();
+
+  fireEvent.pointerUp(surface, pointer([300, 330]));
+  await waitFor(() => expect(savedKinds()).toEqual(["Circle", "Pen", "Line"]));
 });
 
 it("shows a failed save and retries the latest drawing document", async () => {
@@ -850,7 +1013,7 @@ it("keeps hosted drawings in the open tab through the existing tab store", async
 });
 
 it("keeps an unrecognized drawing document protected from edits", async () => {
-  const work = vi.fn(() => Response.json({ schema_version: 2, content: [] }));
+  const work = vi.fn(() => Response.json({ schema_version: 3, content: [] }));
   openReview(Response.json(detail), undefined, emptyTimeline, work);
   expect(await screen.findByRole("alert")).toHaveTextContent("The saved drawings for this game could not be read.");
   expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();

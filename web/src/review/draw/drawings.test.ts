@@ -1,22 +1,52 @@
 import { expect, it } from "vitest";
-import { keepOthers } from "./drawings";
+import { mergeDrawings, readDrawings } from "./drawings";
 import type { Drawing } from "./drawings";
 
-const line = (x: number): Drawing => ({ kind: "Line", colour: "White", size: "Medium", points: [{ x, y: 0 }, { x, y: 9 }] });
+// Invented map drawings.
+const line = (id: string, x: number): Drawing => ({
+  id, kind: "Line", colour: "White", size: "Medium", points: [{ x, y: 0 }, { x, y: 9 }],
+});
+const star = (x: number): Drawing => ({
+  id: "star", kind: "Star", colour: "White", size: "Medium", points: [{ x, y: 0 }], label: "Star",
+});
 
 it("returns this tab's drawings as they are when nothing changed elsewhere", () => {
-  const synced = [line(1), line(2)];
-  const mine = [line(2), line(3)];
-  expect(keepOthers(synced, mine, [line(1), line(2)])).toBe(mine);
+  const base = [line("first", 1), line("second", 2)];
+  const mine = [base[1], line("third", 3)];
+  expect(mergeDrawings(base, mine, structuredClone(base))).toBe(mine);
 });
 
 it("keeps what another tab added or removed along with this tab's own changes", () => {
-  // Here line 1 was erased and line 3 drawn; elsewhere line 2 was erased and line 4 drawn.
-  const merged = keepOthers([line(1), line(2)], [line(2), line(3)], [line(1), line(4)]);
-  expect(merged).toEqual([line(3), line(4)]);
+  // Here the first line was erased and a new one drawn. Elsewhere the second line was erased and two drawn.
+  const base = [line("first", 1), line("second", 2)];
+  const local = line("local", 3);
+  const others = [line("other-1", 4), line("other-2", 4)];
+  expect(mergeDrawings(base, [base[1], local], [base[0], ...others])).toEqual([local, ...others]);
 });
 
-it("counts identical drawings one by one", () => {
-  expect(keepOthers([line(1), line(1)], [line(1), line(1)], [line(1)])).toEqual([line(1)]);
-  expect(keepOthers([line(1)], [line(1)], [line(1), line(1)])).toEqual([line(1), line(1)]);
+it("keeps one marker at this tab's position when both tabs moved it", () => {
+  expect(mergeDrawings([star(1)], [star(2)], [star(3)])).toEqual([star(2)]);
+});
+
+it("shows the other tab's move when this tab left the drawing alone", () => {
+  expect(mergeDrawings([star(1)], [star(1)], [star(3)])).toEqual([star(3)]);
+});
+
+it("assigns the same IDs to the same version 1 drawings on each read", () => {
+  const { kind, colour, size, points } = line("first", 1);
+  const oldLine = { kind, colour, size, points };
+  const document = { schema_version: 1, content: [oldLine, oldLine] };
+  const expected = [{ ...oldLine, id: "v1-0" }, { ...oldLine, id: "v1-1" }];
+  expect(readDrawings(document)).toEqual(expected);
+  expect(readDrawings(structuredClone(document))).toEqual(expected);
+});
+
+it("accepts version 2 drawings with distinct IDs and rejects repeated or empty IDs", () => {
+  const first = line("first", 1);
+  const second = line("second", 2);
+  expect(readDrawings({ schema_version: 2, content: [first, second] })).toEqual([first, second]);
+  for (const id of [first.id, ""]) {
+    expect(() => readDrawings({ schema_version: 2, content: [first, { ...second, id }] }))
+      .toThrow("The saved drawings for this game could not be read.");
+  }
 });

@@ -17,15 +17,17 @@ type Shape = "Pen" | "Line" | "Arrow" | "Rectangle" | "Circle";
 type Placement = "Text" | MarkerTool;
 type Points = [GamePoint, ...GamePoint[]];
 
-export type Drawing = {
+type DrawingContent = {
   colour: Colour;
   size: Size;
   points: Points;
 } & ({ kind: Shape } | { kind: Placement; label: string });
 
+export type Drawing = DrawingContent & { id: string };
+
 export const markerLabelLimit = 24;
 export const textLimit = 80;
-export const drawingVersion = 1;
+export const drawingVersion = 2;
 
 export function isMarker(tool: Tool): tool is MarkerTool {
   return markerTools.some(marker => marker === tool);
@@ -41,7 +43,7 @@ function isPoint(value: unknown): value is GamePoint {
     && typeof value.y === "number" && Number.isFinite(value.y);
 }
 
-function isDrawing(value: unknown): value is Drawing {
+function isDrawingContent(value: unknown): value is DrawingContent {
   if (typeof value !== "object" || value === null || !("kind" in value) || typeof value.kind !== "string"
     || !("colour" in value) || typeof value.colour !== "string" || !Object.hasOwn(colours, value.colour)
     || !("size" in value) || typeof value.size !== "string" || !Object.hasOwn(sizes, value.size)
@@ -61,50 +63,50 @@ function isDrawing(value: unknown): value is Drawing {
   }
 }
 
-function drawingKey(drawing: Drawing) {
-  return JSON.stringify([drawing.kind, drawing.colour, drawing.size, drawing.points.map(({ x, y }) => [x, y]),
-    isLabel(drawing) ? drawing.label : null]);
+function isDrawing(value: unknown): value is Drawing {
+  return isDrawingContent(value) && "id" in value && typeof value.id === "string" && value.id.length > 0;
 }
 
-function countDrawings(list: Drawing[]) {
-  const counts = new Map<string, number>();
-  for (const drawing of list) counts.set(drawingKey(drawing), (counts.get(drawingKey(drawing)) ?? 0) + 1);
-  return counts;
+function sameDrawing(a: Drawing, b: Drawing) {
+  return a.kind === b.kind && a.colour === b.colour && a.size === b.size
+    && a.points.length === b.points.length && a.points.every(({ x, y }, index) => x === b.points[index].x && y === b.points[index].y)
+    && (isLabel(a) ? a.label : undefined) === (isLabel(b) ? b.label : undefined);
 }
 
-// This tab's drawings plus what another tab or window saved since `synced`, the saved copy this tab
-// last matched: drawings added there are kept and drawings removed there stay removed. Drawings are
-// compared by what they are. When nothing changed elsewhere, `mine` comes back as it is.
-export function keepOthers(synced: Drawing[], mine: Drawing[], saved: Drawing[]): Drawing[] {
-  const before = countDrawings(synced);
-  const now = countDrawings(saved);
-  const removed = new Map<string, number>();
-  for (const [key, count] of before) {
-    const gone = count - (now.get(key) ?? 0);
-    if (gone > 0) removed.set(key, gone);
+export function sameDrawings(a: Drawing[], b: Drawing[]) {
+  return a === b || (a.length === b.length && a.every((drawing, index) => (
+    drawing.id === b[index].id && sameDrawing(drawing, b[index])
+  )));
+}
+
+// Keep local edits and take changes from other tabs where this tab left a drawing alone.
+export function mergeDrawings(base: Drawing[], mine: Drawing[], theirs: Drawing[]): Drawing[] {
+  if (sameDrawings(base, theirs)) return mine;
+  const before = new Map(base.map(drawing => [drawing.id, drawing]));
+  const saved = new Map(theirs.map(drawing => [drawing.id, drawing]));
+  const local = new Set(mine.map(drawing => drawing.id));
+  const merged: Drawing[] = [];
+  for (const drawing of mine) {
+    const original = before.get(drawing.id);
+    const other = saved.get(drawing.id);
+    if (!original || !sameDrawing(original, drawing)) merged.push(drawing);
+    else if (other) merged.push(sameDrawing(original, other) ? drawing : other);
   }
-  const seen = new Map<string, number>();
-  const added = saved.filter(drawing => {
-    const key = drawingKey(drawing);
-    const nth = (seen.get(key) ?? 0) + 1;
-    seen.set(key, nth);
-    return nth > (before.get(key) ?? 0);
-  });
-  if (!removed.size && !added.length) return mine;
-  const kept = mine.filter(drawing => {
-    const key = drawingKey(drawing);
-    const gone = removed.get(key) ?? 0;
-    if (gone) removed.set(key, gone - 1);
-    return !gone;
-  });
-  return [...kept, ...added];
+  for (const drawing of theirs) {
+    if (!before.has(drawing.id) && !local.has(drawing.id)) merged.push(drawing);
+  }
+  return merged;
 }
 
 export function readDrawings(document: unknown): Drawing[] {
-  if (typeof document !== "object" || document === null
-    || !("schema_version" in document) || document.schema_version !== drawingVersion
-    || !("content" in document) || !Array.isArray(document.content) || !document.content.every(isDrawing)) {
-    throw new Error("The saved drawings for this game could not be read.");
+  if (typeof document === "object" && document !== null && "schema_version" in document
+    && "content" in document && Array.isArray(document.content)) {
+    const { schema_version, content } = document;
+    if (schema_version === 1 && content.every(isDrawingContent)) {
+      return content.map((drawing, index) => ({ ...drawing, id: `v1-${index}` }));
+    }
+    if (schema_version === drawingVersion && content.every(isDrawing)
+      && new Set(content.map(drawing => drawing.id)).size === content.length) return content;
   }
-  return document.content;
+  throw new Error("The saved drawings for this game could not be read.");
 }

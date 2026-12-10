@@ -34,12 +34,18 @@ export function outline(drawing: Drawing, points: GamePoint[]) {
 export const markerRadius = 12;
 const markerGap = 7;
 
+export function markerCentre(point: GamePoint, unit: number) {
+  const edge = markerRadius * unit;
+  return { x: Math.max(edge, Math.min(MAP_SIZE - edge, point.x)), y: Math.max(edge, Math.min(MAP_SIZE - edge, point.y)) };
+}
+
 export function drawingFontSize(drawing: Drawing) {
   return drawing.kind === "Text" ? { Thin: 13, Medium: 15, Thick: 18 }[drawing.size] : 13;
 }
 
-export function labelBox(drawing: Drawing & { label: string }, anchor: GamePoint, unit: number) {
+export function labelBox(drawing: Drawing & { label: string }, point: GamePoint, unit: number) {
   const text = drawing.kind === "Text";
+  const anchor = text ? point : markerCentre(point, unit);
   const gap = text ? 0 : (markerRadius + markerGap) * unit;
   const right = anchor.x <= MAP_SIZE / 2;
   const available = (right ? MAP_SIZE - anchor.x : anchor.x) - gap;
@@ -85,7 +91,7 @@ export function pickDistance(drawing: Drawing, points: GamePoint[], point: GameP
     if (point.x >= plate.x && point.x <= plate.x + plate.width && point.y >= plate.y && point.y <= plate.y + plate.height) {
       return 0;
     }
-    const icon = drawing.kind === "Text" ? Infinity : Math.max(0, distance(from, point) - markerRadius * unit);
+    const icon = drawing.kind === "Text" ? Infinity : Math.max(0, distance(markerCentre(from, unit), point) - markerRadius * unit);
     return icon <= 4 * unit ? icon : Infinity;
   }
   let centre: number;

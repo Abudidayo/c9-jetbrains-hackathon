@@ -3,22 +3,19 @@ import type { KeyboardEvent } from "react";
 import { ApiError, getGameWork, saveGameWork } from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
-import { drawingVersion, drawTools, isMarker, keepOthers, readDrawings } from "./drawings";
+import { drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings } from "./drawings";
 import type { Colour, Drawing, DrawTool, Size, Tool } from "./drawings";
 
-type FailedSave = { drawings: Drawing[]; message: string };
+type History = { past: Drawing[][]; present: Drawing[]; future: Drawing[][] };
+type DrawingState = { synced: Drawing[]; latest: Drawing[]; revision: number };
+type Rebase = (base: Drawing[], theirs: Drawing[]) => void;
 
+const drawingStates = new Map<string, DrawingState>();
 const pendingSaves = new Map<string, Promise<void>>();
-// The drawings of each game whose latest save failed. They outlive Replay, so reopening the
-// game shows them with the error instead of the older saved copy, and the save can be retried.
-const failedSaves = new Map<string, FailedSave>();
-const latestSaves = new Map<string, number>();
+// The error and latest drawings outlive Replay so the coach can retry after reopening a game.
+const failedSaves = new Map<string, string>();
 const failureListeners = new Set<() => void>();
-// What each game showed in this tab when it last matched the saved copy: loaded, reloaded or saved.
-const syncedDrawings = new Map<string, Drawing[]>();
-// Games whose last save kept drawings saved elsewhere, so this tab reloads to show them.
-const changedElsewhere = new Set<string>();
-const changeListeners = new Set<(gameId: string) => void>();
+const rebaseListeners = new Map<string, Set<Rebase>>();
 const historyLimit = 50;
 
 async function readSaved(gameId: string, signal?: AbortSignal) {
@@ -32,32 +29,38 @@ async function readSaved(gameId: string, signal?: AbortSignal) {
 
 async function loadDrawings(gameId: string, signal: AbortSignal) {
   // A review reopened while its previous save is finishing must read after that save.
-  await pendingSaves.get(gameId);
+  while (pendingSaves.has(gameId)) {
+    await pendingSaves.get(gameId);
+    signal.throwIfAborted();
+  }
   signal.throwIfAborted();
-  const failed = failedSaves.get(gameId);
-  if (failed) return failed.drawings;
+  const state = drawingStates.get(gameId);
+  if (state && failedSaves.has(gameId)) return state.latest;
   const saved = await readSaved(gameId, signal);
-  syncedDrawings.set(gameId, saved);
+  signal.throwIfAborted();
+  drawingStates.set(gameId, { synced: saved, latest: saved, revision: 0 });
   return saved;
 }
 
-// Each save replaces the whole document, so it first reads the saved copy and keeps what another tab
-// or window saved since this tab last matched it. Only two saves at the very same moment can still
-// lose one of them.
-async function saveOver(gameId: string, drawings: Drawing[]) {
-  let content = drawings;
-  const synced = syncedDrawings.get(gameId);
-  if (synced) {
-    const saved = await readSaved(gameId).catch((error: unknown) => {
-      // A saved copy that can't be read is replaced, as before.
-      if (error instanceof ApiError && error.status === 503) return undefined;
-      throw error;
-    });
-    if (saved) content = keepOthers(synced, drawings, saved);
-  }
+function rebase(gameId: string, state: DrawingState, base: Drawing[], theirs: Drawing[]) {
+  state.latest = mergeDrawings(base, state.latest, theirs);
+  rebaseListeners.get(gameId)?.forEach(listener => listener(base, theirs));
+}
+
+// The caller holds the tab lock through both requests so it can safely replace the whole document.
+async function saveOver(gameId: string, state: DrawingState) {
+  const { synced: base, latest: mine } = state;
+  const theirs = await readSaved(gameId).catch((cause: unknown) => {
+    // Without the saved copy this save could replace drawings it never saw, so nothing is written.
+    // A service that can't be reached, or a sign-in that ended, keeps its own message.
+    if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
+    throw new Error("The saved drawings for this game could not be read, so they were not replaced. Your latest changes are not saved yet.", { cause });
+  });
+  const content = mergeDrawings(base, mine, theirs);
   await saveGameWork(gameId, "drawings", { schema_version: drawingVersion, updated_at: new Date().toISOString(), content });
-  syncedDrawings.set(gameId, drawings);
-  if (content !== drawings) changedElsewhere.add(gameId);
+  state.synced = content;
+  // Only the other tab's changes belong in every Undo and Redo step.
+  if (content !== mine) rebase(gameId, state, base, theirs);
 }
 
 // Each save replaces the whole document, so saves run one after another. A drawing still
@@ -77,38 +80,45 @@ function watchFailures(listener: () => void) {
   return () => { failureListeners.delete(listener); };
 }
 
-function setFailedSave(gameId: string, failure?: FailedSave) {
-  if (failure) failedSaves.set(gameId, failure);
+function setFailedSave(gameId: string, message?: string) {
+  if (message) failedSaves.set(gameId, message);
   else if (!failedSaves.delete(gameId)) return;
   guardLeaving();
   failureListeners.forEach(listener => listener());
 }
 
-function queueSave(gameId: string, drawings: Drawing[]) {
-  const version = (latestSaves.get(gameId) ?? 0) + 1;
-  latestSaves.set(gameId, version);
-  setFailedSave(gameId);
-  const previous = pendingSaves.get(gameId) ?? Promise.resolve();
-  // Only the latest save decides: a later full replacement can succeed even if this one fails.
-  const settled = previous.then(() => saveOver(gameId, drawings)).then(
-    () => { if (latestSaves.get(gameId) === version) setFailedSave(gameId); },
-    (error: unknown) => {
-      if (latestSaves.get(gameId) !== version) return;
-      const message = error instanceof Error ? error.message : "Could not reach the local match service.";
-      setFailedSave(gameId, { drawings, message });
-    },
-  );
-  pendingSaves.set(gameId, settled);
+async function flushSaves(gameId: string, state: DrawingState) {
+  let revision: number;
+  do {
+    revision = state.revision;
+    function save() {
+      revision = state.revision;
+      return saveOver(gameId, state);
+    }
+    try {
+      if (navigator.locks) await navigator.locks.request(`team-scouter-drawings:${gameId}`, save);
+      else await save();
+    } catch (error) {
+      if (state.revision === revision) {
+        setFailedSave(gameId, error instanceof Error ? error.message : "Could not reach the local match service.");
+      }
+    }
+    // Edits made during the save can all go in the next full document.
+  } while (state.revision !== revision);
+  pendingSaves.delete(gameId);
   guardLeaving();
-  void settled.then(() => {
-    const last = pendingSaves.get(gameId) === settled;
-    if (last) pendingSaves.delete(gameId);
-    guardLeaving();
-    if (last && changedElsewhere.delete(gameId)) changeListeners.forEach(listener => listener(gameId));
-  });
 }
 
-type History = { past: Drawing[][]; present: Drawing[]; future: Drawing[][] };
+function queueSave(gameId: string, drawings: Drawing[]) {
+  const state = drawingStates.get(gameId);
+  if (!state) return;
+  state.latest = drawings;
+  state.revision++;
+  if (!pendingSaves.has(gameId)) pendingSaves.set(gameId, Promise.resolve().then(() => flushSaves(gameId, state)));
+  setFailedSave(gameId);
+  guardLeaving();
+}
+
 export const redoShortcut = "Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y";
 export const undoShortcut = "Control+Z Meta+Z";
 
@@ -120,7 +130,7 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   }, [gameId, attempt]);
   const { data, error, loading } = useApi(load);
   const [history, setHistory] = useState<History>();
-  const saveError = useSyncExternalStore(watchFailures, () => failedSaves.get(gameId))?.message ?? null;
+  const saveError = useSyncExternalStore(watchFailures, () => failedSaves.get(gameId)) ?? null;
   const [tool, setTool] = useState<Tool>("Move");
   const [colour, setColour] = useState<Colour>("White");
   const [size, setSize] = useState<Size>("Medium");
@@ -129,38 +139,40 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   const current = history ?? { past: [], present: data ?? [], future: [] };
   const enabled = data !== null && available;
 
-  // Coming back to this tab, or saving here over drawings saved elsewhere, reloads what another tab or
-  // window saved, unless a change made here is still being saved or failed to save. The reload starts
-  // a fresh undo history, so Undo only takes back what was done here after it.
+  // Bring in other tabs' changes on focus or save without losing this tab's Undo and Redo steps.
   useEffect(() => {
-    if (data == null) return;
+    const state = drawingStates.get(gameId);
+    if (data == null || !state) return;
     let reload: AbortController | undefined;
-    function refresh() {
+    const refresh = () => {
       if (document.visibilityState === "hidden" || pendingSaves.has(gameId) || failedSaves.has(gameId)) return;
       reload?.abort();
       const controller = new AbortController();
       reload = controller;
-      const version = latestSaves.get(gameId);
+      const revision = state.revision;
       readSaved(gameId, controller.signal).then((saved) => {
-        // A change made here during the reload is newer, and it is already being saved.
-        if (controller.signal.aborted || latestSaves.get(gameId) !== version) return;
-        syncedDrawings.set(gameId, saved);
-        setHistory((shown) => {
-          const present = shown?.present ?? data ?? [];
-          return JSON.stringify(saved) === JSON.stringify(present) ? shown : { past: [], present: saved, future: [] };
-        });
+        if (controller.signal.aborted || state.revision !== revision || sameDrawings(state.synced, saved)) return;
+        const base = state.synced;
+        state.synced = saved;
+        rebase(gameId, state, base, saved);
       }, () => {}); // A failed reload keeps the drawings on screen; a later save reports any problem.
-    }
-    function changed(game: string) {
-      if (game === gameId) refresh();
-    }
+    };
+    const applyRebase: Rebase = (base, theirs) => {
+      const merge = (snapshot: Drawing[]) => mergeDrawings(base, snapshot, theirs);
+      setHistory(shown => ({
+        past: shown?.past.map(merge) ?? [], present: merge(shown?.present ?? data), future: shown?.future.map(merge) ?? [],
+      }));
+    };
+    const listeners = rebaseListeners.get(gameId) ?? new Set<Rebase>();
+    listeners.add(applyRebase);
+    rebaseListeners.set(gameId, listeners);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
-    changeListeners.add(changed);
     return () => {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
-      changeListeners.delete(changed);
+      listeners.delete(applyRebase);
+      if (!listeners.size) rebaseListeners.delete(gameId);
       reload?.abort();
     };
   }, [gameId, data]);
@@ -170,9 +182,12 @@ export function useDrawingEditor(gameId: string, available: boolean) {
     queueSave(gameId, next.present);
   }
 
-  function commit(drawings: Drawing[]) {
-    if (!enabled || drawings === current.present) return;
-    update({ past: [...current.past, current.present].slice(-historyLimit), present: drawings, future: [] });
+  // A gesture that began before another tab's change arrived puts its own change on top of what the
+  // map shows now, so that change stays. Where both changed one drawing, the gesture wins.
+  function commit(drawings: Drawing[], from = current.present) {
+    if (!enabled || drawings === from) return;
+    const present = from === current.present ? drawings : mergeDrawings(from, drawings, current.present);
+    update({ past: [...current.past, current.present].slice(-historyLimit), present, future: [] });
   }
 
   function undo() {
@@ -195,7 +210,9 @@ export function useDrawingEditor(gameId: string, available: boolean) {
 
   function submitText(value: string) {
     const label = value.trim();
-    if (textPoint && label) commit([...current.present, { kind: "Text", points: [textPoint], colour, size, label }]);
+    if (textPoint && label) {
+      commit([...current.present, { id: crypto.randomUUID(), kind: "Text", points: [textPoint], colour, size, label }]);
+    }
     setTextPoint(null);
   }
 

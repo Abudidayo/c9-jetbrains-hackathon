@@ -4,9 +4,9 @@ import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { DrawGlyph } from "./DrawIcon";
-import { distance, drawingFontSize, labelBox, markerRadius, outline, pickDistance } from "./drawingGeometry";
+import { distance, drawingFontSize, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
-import { colours, isLabel, isMarker, sizes } from "./drawings";
+import { colours, isLabel, isMarker, mergeDrawings, sizes } from "./drawings";
 import type { Drawing, Tool } from "./drawings";
 import type { DrawingEditor } from "./useDrawingEditor";
 
@@ -23,9 +23,10 @@ function DrawingMark({ drawing, project, unit, plateRef }: {
   if (isLabel(drawing)) {
     const { x, y, width, height, right } = labelBox(drawing, from, unit);
     const fontSize = drawingFontSize(drawing);
+    const centre = markerCentre(from, unit);
     return (
       <g data-drawing={drawing.kind} color={colour}>
-        {drawing.kind !== "Text" && <g data-marker-icon transform={`translate(${from.x} ${from.y}) scale(${unit})`}>
+        {drawing.kind !== "Text" && <g data-marker-icon transform={`translate(${centre.x} ${centre.y}) scale(${unit})`}>
           <circle r={markerRadius} fill="var(--color-canvas)" stroke="currentColor" />
           <g transform={drawing.kind === "Vision" && to
             ? `rotate(${Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI + 90})` : undefined}>
@@ -139,13 +140,10 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
   function erase(active: Gesture & { kind: "erase" }, point: GamePoint) {
     const index = hit(active.before, point, drawing => active.plates.get(drawing));
     if (index >= 0) active.erased.add(index);
-    return active.before.filter((_, item) => !active.erased.has(item));
   }
 
-  // A marker's whole icon stays on the map.
-  function onMap(point: GamePoint) {
-    const edge = markerRadius * unit;
-    return { x: Math.max(edge, Math.min(MAP_SIZE - edge, point.x)), y: Math.max(edge, Math.min(MAP_SIZE - edge, point.y)) };
+  function remainingDrawings({ before, erased }: Gesture & { kind: "erase" }) {
+    return erased.size ? before.filter((_, index) => !erased.has(index)) : before;
   }
 
   function pointerDown(event: PointerEvent<SVGGElement>) {
@@ -166,12 +164,14 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     } else if (tool === "Eraser") {
       const plates = new Map(drawings.map(drawing => [drawing, measuredPlate(drawing)]));
       const erasing = { ...base, kind: "erase" as const, erased: new Set<number>(), plates };
-      setPreview({ before: drawings, tool, drawings: erase(erasing, start) });
+      erase(erasing, start);
+      setPreview({ before: drawings, tool, drawings: remainingDrawings(erasing) });
       next = erasing;
     } else {
+      const style = { id: crypto.randomUUID(), colour, size };
       const drawing: Drawing = isMarker(tool)
-        ? { kind: tool, colour, size, points: [unproject(onMap(start))], label: markerLabel.trim() || tool }
-        : { kind: tool, colour, size, points: tool === "Pen" ? [point] : [point, point] };
+        ? { ...style, kind: tool, points: [unproject(markerCentre(start, unit))], label: markerLabel.trim() || tool }
+        : { ...style, kind: tool, points: tool === "Pen" ? [point] : [point, point] };
       next = { ...base, kind: "add", drawing };
       setPreview({ before: drawings, tool, drawings: [...drawings, drawing] });
     }
@@ -185,34 +185,34 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     if (active.kind === "erase") {
       // Sample between events so a quick swipe still reaches drawings it passes over.
       const steps = Math.min(512, Math.ceil(distance(active.last, next) / (5 * unit)));
-      let remaining = active.before.filter((_, item) => !active.erased.has(item));
       for (let step = 1; step <= steps; step++) {
         const fraction = step / steps;
-        remaining = erase(active, {
+        erase(active, {
           x: active.last.x + (next.x - active.last.x) * fraction,
           y: active.last.y + (next.y - active.last.y) * fraction,
         });
       }
       active.last = next;
-      return remaining;
+      return remainingDrawings(active);
     }
     if (active.kind === "edit") {
       if (distance(next, active.start) === 0) return active.before;
-      // The drag stops at the edge of the map, so what the coach sees stays on it, even when the
-      // drawing is held by a label away from its marker: every point of a line or shape, a text's
-      // anchor and a marker's whole icon. A Vision marker's aim only turns its icon, so it can't hold
-      // the marker back.
+      // Use the visible circle or icon, even when the pointer grabbed its edge or label.
       const drawing = active.before[active.index];
-      const placed = (isLabel(drawing) ? drawing.points.slice(0, 1) : drawing.points).map(project);
-      const edge = isLabel(drawing) && drawing.kind !== "Text" ? markerRadius * unit : 0;
+      const points = drawing.points.map(project);
+      const [from, to] = points;
+      const marker = isMarker(drawing.kind);
+      const anchor = marker ? markerCentre(from, unit) : from;
+      const placed = isLabel(drawing) || drawing.kind === "Circle" ? [anchor] : points;
+      const edge = marker ? markerRadius * unit : drawing.kind === "Circle" ? distance(from, to) : 0;
       const xs = placed.map(point => point.x);
       const ys = placed.map(point => point.y);
       const along = (change: number, low: number, high: number) => Math.max(Math.min(0, -low), Math.min(Math.max(0, MAP_SIZE - high), change));
-      const start = unproject(active.start);
-      const end = unproject({
-        x: active.start.x + along(next.x - active.start.x, Math.min(...xs) - edge, Math.max(...xs) + edge),
-        y: active.start.y + along(next.y - active.start.y, Math.min(...ys) - edge, Math.max(...ys) + edge),
-      });
+      const dx = along(next.x - active.start.x, Math.min(...xs) - edge, Math.max(...xs) + edge);
+      const dy = along(next.y - active.start.y, Math.min(...ys) - edge, Math.max(...ys) + edge);
+      if (dx === 0 && dy === 0) return active.before;
+      const start = unproject(from);
+      const end = unproject({ x: anchor.x + dx, y: anchor.y + dy });
       return active.before.map((drawing, index): Drawing => {
         if (index !== active.index) return drawing;
         const [first, ...rest] = drawing.points;
@@ -237,9 +237,9 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
 
   function pointerMove(event: PointerEvent<SVGGElement>) {
     const active = gesture.current;
-    if (!active || active.pointerId !== event.pointerId || active.before !== drawings || active.tool !== tool) return;
+    if (!active || active.pointerId !== event.pointerId || active.tool !== tool) return;
     const next = readPoint(event, true);
-    if (next) setPreview({ before: drawings, tool, drawings: update(active, next) });
+    if (next) setPreview({ before: active.before, tool, drawings: update(active, next) });
   }
 
   function cancel(event: PointerEvent<SVGGElement>) {
@@ -253,22 +253,24 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     if (!active || active.pointerId !== event.pointerId) return;
     const next = readPoint(event, true);
     cancel(event);
-    if (!next || active.before !== drawings || active.tool !== tool) return;
+    if (!next || active.tool !== tool) return;
     if (active.kind === "add" && !isLabel(active.drawing) && active.drawing.kind !== "Pen") {
       if (distance(active.start, next) < 3 * unit) return;
       if (active.drawing.kind === "Rectangle"
         && Math.min(Math.abs(active.start.x - next.x), Math.abs(active.start.y - next.y)) < 2 * unit) return;
     }
-    editor.commit(update(active, next));
+    editor.commit(update(active, next), active.before);
   }
 
-  const visible = preview?.before === drawings && preview.tool === tool ? preview.drawings : drawings;
+  // Another tab's change can arrive mid-gesture; it shows under the gesture, as it will be saved.
+  const visible = preview?.tool !== tool ? drawings
+    : preview.before === drawings ? preview.drawings : mergeDrawings(preview.before, preview.drawings, drawings);
   return (
     <g className="coach-drawings" data-move={enabled && tool === "Move"}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
       onPointerCancel={cancel} onLostPointerCapture={cancel}>
-      {visible.map((drawing, index) => (
-        <DrawingMark key={index} drawing={drawing} project={project} unit={unit}
+      {visible.map(drawing => (
+        <DrawingMark key={drawing.id} drawing={drawing} project={project} unit={unit}
           plateRef={(plate) => { if (plate) plates.current.set(drawing, plate); }} />
       ))}
       <rect ref={surface} className="draw-surface" aria-label="Drawing area" role="group" tabIndex={enabled ? 0 : undefined}
