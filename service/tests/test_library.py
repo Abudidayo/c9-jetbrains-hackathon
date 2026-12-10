@@ -494,6 +494,24 @@ def test_reject_final_score_with_wins_assigned_to_wrong_team(client, pick, tmp_p
     assert not list((tmp_path / "added-games").glob("*"))
 
 
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
+def test_list_and_detail_report_a_library_whose_folder_cannot_be_searched(pick, tmp_path):
+    parent = tmp_path / "data"
+    client = signed_in_client(SAMPLE, library_dir=parent / "added-games")
+    assert start(client, pick)["status"] == "done"
+    mode = parent.stat().st_mode
+    try:
+        # The added game is still there, but the folder above the Library can't be searched.
+        parent.chmod(0o600)
+        unreadable = {"detail": "The Library folders could not be read."}
+        for path in ("/games", f"/games/{ADDED}"):
+            response = client.get(path)
+            assert (response.status_code, response.json()) == (503, unreadable)
+    finally:
+        parent.chmod(mode)
+    assert ADDED in [game["id"] for game in client.get("/games").json()["games"]]
+
+
 def test_added_game_keeps_its_saved_evaluation_after_removal(pick, tmp_path):
     client = signed_in_client(SAMPLE, tmp_path / "coach-work", library_dir=tmp_path / "library")
     assert start(client, pick)["status"] == "done"

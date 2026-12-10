@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -546,6 +546,22 @@ it("still offers to check progress when the Library can't be read after losing t
   await user.click(screen.getByRole("button", { name: "Check progress again" }));
   expect(await screen.findByText("Added to your Library")).toBeVisible();
   expect(requestsFor("/library/imports")).toHaveLength(1);
+});
+
+it("reads the review statuses again for Find games", async () => {
+  openAddPage();
+  const user = userEvent.setup();
+  const input = await screen.findByRole("textbox", { name: "Game file or folder" });
+  await waitFor(() => expect(requestsFor("/work/evaluation-statuses")).toHaveLength(1));
+  // Another tab adds the game again after this page opened, and its kept review is Done.
+  respond("/work/evaluation-statuses", { [game.id]: "Done" });
+  checked({ already_in_library: true });
+  await user.type(input, selectedPath);
+  await user.keyboard("{Enter}");
+
+  const card = within(await screen.findByRole("list", { name: "Games found" })).getByRole("listitem");
+  expect(within(card).getByText("In your Library")).toBeVisible();
+  expect(await within(card).findByText("Done")).toBeVisible();
 });
 
 it("shows the saved review status of a game added again", async () => {

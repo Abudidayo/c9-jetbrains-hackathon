@@ -94,8 +94,8 @@ function savedCopyUnknown(error: unknown) {
   return outcomeUnknown(error) || (error instanceof ApiError && error.status === 503);
 }
 
-// A game added again keeps its saved review, so the review statuses are read again after each add. The
-// cards keep the last answer until the new one arrives.
+// A game added again keeps its saved review, so the review statuses are read again for Find games and
+// after each add. The cards keep the last answer until the new one arrives.
 function useReviewStatuses(version: number) {
   const load = useCallback((signal: AbortSignal) => {
     void version; // Give useApi a new request identity after an add.
@@ -200,6 +200,8 @@ export function AddGamePage() {
     const { signal } = controller;
     request.current = controller;
     setStep({ kind: "checking" });
+    // Another tab may have added or reviewed a game since the statuses were read.
+    setStatusVersion((version) => version + 1);
     try {
       const result = await checkLibraryGame({ path: picked }, signal);
       if (signal.aborted) return;

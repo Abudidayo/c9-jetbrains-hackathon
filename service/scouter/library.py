@@ -343,16 +343,21 @@ class Library:
     @cached_property
     def games(self) -> Catalog:
         games = Catalog(self.originals.entries.copy(), self.originals.unreadable.copy())
-        if self.directory.exists():
-            for folder in sorted(self.directory.iterdir()):
-                if not re.fullmatch(r"game-[0-9a-f]{64}", folder.name) or not folder.is_dir(follow_symlinks=False):
-                    continue
-                stored = read_added_game(folder)
-                if isinstance(stored, UnreadableGame):
-                    if stored.id is None or not self.originals.contains(stored.id):
-                        games.unreadable.append(stored)
-                elif not self.originals.contains(stored.game.id):
-                    games.entries[stored.game.id] = stored
+        try:
+            folders = sorted(self.directory.iterdir())
+        except FileNotFoundError:
+            # No game has been added yet. Any other error, such as a folder above it that can't be searched,
+            # means the Library can't be read, not that it is empty.
+            folders = []
+        for folder in folders:
+            if not re.fullmatch(r"game-[0-9a-f]{64}", folder.name) or not folder.is_dir(follow_symlinks=False):
+                continue
+            stored = read_added_game(folder)
+            if isinstance(stored, UnreadableGame):
+                if stored.id is None or not self.originals.contains(stored.id):
+                    games.unreadable.append(stored)
+            elif not self.originals.contains(stored.game.id):
+                games.entries[stored.game.id] = stored
         return games
 
     def catalog(self, *, refresh: bool = False) -> Catalog:
