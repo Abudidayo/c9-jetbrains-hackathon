@@ -400,6 +400,29 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   expect(economyRequests()).toBe(1);
 });
 
+it("keeps the round's winner out of the Economy view, and shows it on the other views", async () => {
+  const { user } = await openStatsTab();
+  const details = screen.getByRole("complementary", { name: "Round details" });
+  expect(within(details).getByText("Winner")).toBeVisible();
+  expect(within(details).getByText("North")).toBeVisible();
+
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  await screen.findByRole("group", { name: "Choose a round on the chart" });
+  expect(within(details).getByRole("heading", { name: "Round 12" })).toBeVisible();
+  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+  expect(within(details).queryByText("North")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(within(details).getByRole("heading", { name: "Round 13" })).toBeVisible();
+  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  expect(within(details).getByText("Winner")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(within(details).getByText("Winner")).toBeVisible();
+});
+
 it("explains a failed Economy request", async () => {
   const { user } = await openStatsTab();
   await screen.findByRole("table");

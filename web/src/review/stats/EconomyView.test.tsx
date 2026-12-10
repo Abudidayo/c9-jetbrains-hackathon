@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { EconomyView } from "./EconomyView";
@@ -64,19 +64,24 @@ function open(response: Economy | Error | "loading", options: Options = {}) {
   const result = response === "loading" ? { loading: true, error: null, data: null }
     : response instanceof Error ? { loading: false, error: response, data: null }
     : { loading: false, error: null, data: response };
-  const props = {
+  const props = (selected: number | undefined) => ({
     gameId: inventedGame.id,
     rounds: roundNumbers.map((number) => ({
       number, started_at: null, ended_at: null, winner_team_id: null, end_reason: null, teams: [], missing: {},
     })),
-    coachTeam: coach, opponentTeam: opponent, selectedRound, selectRound, watch: vi.fn(),
+    coachTeam: coach, opponentTeam: opponent, selectedRound: selected, selectRound, watch: vi.fn(),
     state: {
       view: "Economy", setView: vi.fn(), openPair: undefined, setOpenPair: vi.fn(),
       duels: { loading: true, error: null, data: null }, economy: result,
     },
-  } as unknown as StatsViewProps;
-  render(<EconomyView {...props} />);
-  return { selectRound, user: userEvent.setup() };
+  }) as unknown as StatsViewProps;
+  const { rerender } = render(<EconomyView {...props(selectedRound)} />);
+  return {
+    selectRound,
+    user: userEvent.setup(),
+    /** The round bar chose another round. */
+    choose: (next: number | undefined) => rerender(<EconomyView {...props(next)} />),
+  };
 }
 
 const chart = () => screen.getByRole("group", { name: "Choose a round on the chart" });
@@ -136,6 +141,32 @@ it("keeps an empty column for a round with no entries and never joins the line a
   // Round 4 is the fourth column of five, so its point sits 70% along, not 50%.
   const points = [...document.querySelectorAll('.economy-line[data-team="coach"]')].map((line) => line.getAttribute("points"));
   expect(points).toEqual([expect.stringMatching(/^10,/), expect.stringMatching(/^70,/)]);
+});
+
+it("marks a round whose entries have no value for either team as not recorded, like a round with no entries", () => {
+  open(economy([
+    buy(1, "a", 20000, "full buy"), buy(1, "b", 19000, "full buy"),
+    buy(2, "a", null, null), buy(2, "b", null, null),
+    buy(3, "a", 20000, "full buy"), buy(3, "b", 19000, "full buy"),
+  ]), { roundNumbers: [1, 2, 3], selectedRound: 2 });
+  const empty = round(2);
+  expect(empty).toHaveAttribute("data-gap");
+  expect(empty.querySelector(".economy-gap")).toHaveTextContent("Not recorded");
+  expect(empty.querySelector(".economy-point")).toBeNull();
+  // The column can still be chosen, and its block says what is known: both values are not recorded.
+  expect(empty).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getAllByText("Not recorded").length).toBeGreaterThan(1);
+  // One team's value is missing: no label, only the point of the team that has one.
+  cleanup();
+  open(economy([buy(1, "a", 20000, "full buy"), buy(1, "b", null, null)]), { roundNumbers: [1] });
+  expect(round(1)).not.toHaveAttribute("data-gap");
+  expect(round(1).querySelector(".economy-gap")).toBeNull();
+});
+
+it("keeps the Pistol tag on a pistol round with no value, beside the Not recorded label", () => {
+  open(economy([buy(1, "a", null, "pistol"), buy(1, "b", null, "pistol")]), { roundNumbers: [1] });
+  expect(within(round(1)).getByText("Pistol")).toBeInTheDocument();
+  expect(round(1).querySelector(".economy-gap")).toHaveTextContent("Not recorded");
 });
 
 it("keeps a column for rounds before the first one recorded and after the last the round bar lists", () => {
@@ -278,6 +309,64 @@ it("colours the coach's team blue and the other team red, and shows each one's l
   expect(northItem.querySelector("svg line")).toBeInTheDocument();
   expect(northItem.querySelector("svg rect")).toBeInTheDocument();
   expect(document.querySelectorAll('.economy-point[data-team="coach"]').length).toBeGreaterThan(0);
+});
+
+describe("following the round bar", () => {
+  // jsdom does no layout. Each column is 20px wide in a 100px window onto a chart that is scrolled by `scrollLeft`.
+  const many = Array.from({ length: 12 }, (_, index) => index + 1);
+  const rows = many.flatMap((number) => [buy(number, "a", 20000, "full buy"), buy(number, "b", 19000, "full buy")]);
+  let scrollIntoView: ReturnType<typeof vi.fn>;
+  let pageScroll: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    scrollIntoView = vi.fn();
+    pageScroll = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView as unknown as typeof Element.prototype.scrollIntoView;
+    vi.stubGlobal("scrollTo", pageScroll);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("economy-scroll")) return { left: 0, right: 100 } as DOMRect;
+      const number = Number(this.dataset.round);
+      const left = (number - 1) * 20 - (this.closest(".economy-scroll") as HTMLElement).scrollLeft;
+      return { left, right: left + 20 } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    // @ts-expect-error The test added it.
+    delete Element.prototype.scrollIntoView;
+  });
+
+  const scroller = () => document.querySelector<HTMLElement>(".economy-scroll")!;
+
+  it("scrolls the chart sideways to a chosen round that is out of view, and nothing else", () => {
+    const { choose } = open(economy(rows), { roundNumbers: many, selectedRound: 1 });
+    expect(scroller().scrollLeft).toBe(0);
+    choose(10);
+    // Round 10 spans 180 to 200 of 240, so the window moves just far enough to show its right edge.
+    expect(scroller().scrollLeft).toBe(100);
+    choose(1);
+    expect(scroller().scrollLeft).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(pageScroll).not.toHaveBeenCalled();
+  });
+
+  it("leaves the chart where it is while the chosen round is fully in view, and on a click inside the chart", async () => {
+    const { choose, user } = open(economy(rows), { roundNumbers: many, selectedRound: 1 });
+    choose(4);
+    expect(scroller().scrollLeft).toBe(0);
+    scroller().scrollLeft = 60;
+    choose(5);
+    expect(scroller().scrollLeft).toBe(60);
+    await user.click(round(6));
+    expect(scroller().scrollLeft).toBe(60);
+  });
+
+  it("does not move the chart when the chosen round does not change", () => {
+    const { choose } = open(economy(rows), { roundNumbers: many, selectedRound: 2 });
+    scroller().scrollLeft = 140;
+    choose(2);
+    expect(scroller().scrollLeft).toBe(140);
+  });
 });
 
 it("never shows who won a round, and gives the round numbers no won or lost styling", () => {

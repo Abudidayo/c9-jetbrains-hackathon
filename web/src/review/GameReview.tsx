@@ -64,6 +64,8 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
   const stats = useStatsState(detail.game.id, tab === "Stats");
   const focusReplayTab = useRef(false);
+  // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
+  const showWinner = !(tab === "Stats" && stats.view === "Economy");
 
   // Open the Replay at a moment in a round, never past the recorded end of that round.
   function watch(roundNumber: number, seconds: number) {
@@ -105,7 +107,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         <aside className="review-side" aria-label="Round details">
           <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-          {round && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
+          {round && showWinner && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
         </aside>
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}

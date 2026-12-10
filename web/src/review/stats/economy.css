@@ -128,7 +128,7 @@
 }
 .economy-round[aria-pressed="true"] .economy-round-number { font-weight: 700; }
 
-/* A round with no entries: an empty hatched column, so the line visibly stops. */
+/* A round with nothing to draw (no entries, or no value for either team): a hatched column, so the line visibly stops. */
 .economy-round[data-gap] .economy-round-plot {
   background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--color-ink) 7%, transparent) 5px 6px);
 }
@@ -144,6 +144,8 @@
   writing-mode: vertical-rl;
 }
 .economy-gap { font-weight: 500; letter-spacing: .06em; }
+/* A pistol round with no value: the tag keeps the top, the label moves to the foot of the column. */
+.economy-pistol ~ .economy-gap { top: auto; bottom: 3px; }
 
 .economy-point {
   position: absolute;
