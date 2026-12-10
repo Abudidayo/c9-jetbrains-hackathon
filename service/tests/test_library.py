@@ -60,7 +60,27 @@ def test_check_returns_the_single_game_card_before_and_after_add(client, pick):
     added = client.get("/games/" + ADDED).json()["game"]
     assert duplicate["already_in_library"]
     assert duplicate["library_copy_problem"] is None
-    assert duplicate["game"] == result["game"] == {**added, "added": False}
+    assert duplicate["game"] == added
+    assert result["game"] == {**added, "added": False}
+
+
+def test_check_returns_saved_game_details_after_source_stage_changes(client, pick):
+    assert start(client, pick)["status"] == "done"
+    series = pick / "val/series.csv"
+    series.write_text(series.read_text().replace("Two-round drill", "Invented playoffs"))
+
+    result = check(client, pick)
+    assert result["readable"] and result["already_in_library"]
+    assert result["game"]["stage"] == "Two-round drill"
+    assert result["game"] == client.get("/games/" + ADDED).json()["game"]
+
+    games = pick / "meta/games.csv"
+    row = games.read_text().splitlines()[1]
+    with games.open("a") as stream:
+        stream.write(row.replace(",ascent,", ",other,") + "\n")
+    existing, other = check(client, pick)["choices"]
+    assert existing["game"] == result["game"]
+    assert other["game"]["stage"] == "Invented playoffs"
 
 
 def test_add_reopen_remove_and_readd(client, pick, tmp_path):
@@ -285,6 +305,37 @@ def test_concurrent_adds_publish_once_and_show_copying(client, pick, monkeypatch
     assert len(list((tmp_path / "added-games").iterdir())) == 1
 
 
+def test_repeat_start_reuses_only_the_running_job_for_the_selected_game(client, pick, monkeypatch):
+    entered, release = Event(), Event()
+    check_pick = library.Library.check
+    selection = {"path": str(pick), "game_id": ADDED}
+
+    def paused_check(instance, pick, *, read_replay):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(5)
+        return check_pick(instance, pick, read_replay=read_replay)
+
+    monkeypatch.setattr(library.Library, "check", paused_check)
+    with ThreadPoolExecutor() as pool:
+        first_request = pool.submit(client.post, "/library/imports", json=selection)
+        try:
+            assert entered.wait(5)
+            repeated = client.post("/library/imports", json=selection)
+        finally:
+            release.set()
+        first = first_request.result()
+
+    assert first.status_code == repeated.status_code == 202
+    assert repeated.json() == first.json()
+    job_id = first.json()["job_id"]
+    assert first.json()["game_id"] == ADDED
+    assert client.get(f"/library/imports/{job_id}").json()["status"] == "done"
+    fresh = start(client, pick, game_id=ADDED)
+    assert fresh["job_id"] != job_id
+    assert fresh["status"] == "done"
+
+
 def test_truncated_game_with_readable_rounds(client, pick):
     feed = pick / "val/practice.json"
     events = json.loads(feed.read_bytes())
@@ -459,6 +510,22 @@ def test_check_does_not_read_an_unchanged_library_copy_twice(client, pick, monke
     assert check(client, pick)["library_copy_problem"] is None
     assert check(client, pick)["library_copy_problem"] is None
     assert len(saved_reads) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
+def test_check_reports_library_round_records_that_lose_read_permission(client, pick, tmp_path):
+    assert start(client, pick)["status"] == "done"
+    assert check(client, pick)["library_copy_problem"] is None
+
+    saved_feed = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
+    mode = saved_feed.stat().st_mode
+    try:
+        saved_feed.chmod(0)
+        result = check(client, pick)
+        assert result["already_in_library"]
+        assert result["library_copy_problem"] == "The game's round records could not be read."
+    finally:
+        saved_feed.chmod(mode)
 
 
 def test_check_reads_changed_library_round_records_again(client, pick, tmp_path):

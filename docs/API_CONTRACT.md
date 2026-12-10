@@ -133,10 +133,15 @@ Both POST calls accept a JSON object with a local `path` and an optional `game_i
 containing `meta/games.csv` and `val/series.csv`, or to a game feed referenced by those indexes in the same folder
 tree. A standalone feed needs its indexes. Use an absolute path from the coach's machine.
 
+If an add request includes a `game_id` and an add for that game is still checking or copying, the service returns
+HTTP 202 with the same job. Once that job finishes, a new request starts a new job. A request without a
+`game_id` always starts a new job.
+
 The check returns `readable`, `already_in_library`, the identified `game_id` if available, and a plain `message`.
 When it identifies a single game, `game` contains its game card, even if it is already in the Library or its files
-fail validation. The field is null when a single game card could not be identified. A path with no games index,
-or with no game matching the selection, returns the message "No games found here. Check the path and try again."
+fail validation. When saved game details are readable, the card uses those details. The field is null when a
+single game card could not be identified. A path with no games index, or with no game matching the selection,
+returns the message "No games found here. Check the path and try again."
 The service skips unreadable index rows when finding choices. A malformed row for another game does not block
 checking or importing the selected game. When the selection covers several games, each item in `choices` contains
 a game card and its `already_in_library` flag. The top-level result and each choice include

@@ -238,6 +238,53 @@ it("shows the job failure and starts a new job on Try again", async () => {
   expect(requestsFor("/library/imports")).toHaveLength(2);
 });
 
+it.each(["network error", "proxy 502"])("checks progress after losing the start response (%s)", async (failure) => {
+  checked({
+    game: null,
+    game_id: null,
+    choices: [
+      { game, already_in_library: false },
+      { game: existingGame, already_in_library: false },
+    ],
+  });
+  if (failure === "network error") {
+    replies.set("/api/library/imports", () => Promise.reject(new TypeError("Failed to fetch")));
+  } else {
+    respond("/library/imports", null, 502);
+  }
+
+  const user = await findGames();
+  const [card, other] = within(await screen.findByRole("list", { name: "Games found" })).getAllByRole("listitem");
+  checked();
+  await user.click(within(card).getByRole("button", { name: "Add to Library" }));
+
+  const retry = await within(card).findByRole("button", { name: "Check progress again" });
+  expect(within(card).getByText(/^Could not tell whether adding this game started\./)).toBeVisible();
+  expect(within(card).queryByText(/^Could not start adding this game\./)).toBeNull();
+  expect(within(other).getByRole("button", { name: "Add to Library" })).toBeDisabled();
+  respond("/library/imports", job("checking"), 202);
+  respond(jobPath, job("done"));
+  await user.click(retry);
+
+  expect(await within(card).findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/check").map((request) => JSON.parse(String(request?.body)))).toEqual([
+    { path: selectedPath },
+    { path: selectedPath, game_id: game.id },
+    { path: selectedPath, game_id: game.id },
+  ]);
+  expect(requestsFor("/library/imports")).toHaveLength(2);
+  expect(requestsFor(jobPath)).toHaveLength(1);
+});
+
+it("still shows the service error when it rejects the start request", async () => {
+  respond("/library/imports", { detail: reason }, 422);
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  expect(await screen.findByText(`Could not start adding this game. ${reason}`)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+});
+
 it("offers to retry the add when the job and Library copy are both missing", async () => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
   respond(reviewPath, { detail: "Game not found." }, 404);

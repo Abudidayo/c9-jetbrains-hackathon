@@ -15,6 +15,7 @@ type AddState =
   | { phase: "existing"; copyProblem: string | null }
   | { phase: "added"; gameId: string | null }
   | { phase: "failed"; message: string }
+  | { phase: "retry-start"; message: string }
   | { phase: "retry-progress"; message: string; job: ImportJob | null };
 
 type Step =
@@ -48,6 +49,7 @@ function Progress({ message }: { message: string }) {
 
 function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; onAdd: () => void }) {
   const phase = state?.phase;
+  const retry = state?.phase === "retry-start" || state?.phase === "retry-progress";
   return (
     <div className="add-game-card-actions">
       <div role="status">
@@ -57,7 +59,7 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
         {phase === "checking" && <Progress message="Checking the game..." />}
         {phase === "copying" && <Progress message="Copying it into your Library..." />}
         {phase === "added" && <p>Added to your Library</p>}
-        {(state?.phase === "failed" || state?.phase === "retry-progress") && (
+        {(state?.phase === "failed" || retry) && (
           <p className="add-game-error">{state.message}</p>
         )}
       </div>
@@ -70,9 +72,9 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
           <Link className="add-game-text-link" to="/library">Go to Library</Link>
         </div>
       )}
-      {(phase === undefined || phase === "failed" || phase === "retry-progress") && (
+      {(phase === undefined || phase === "failed" || retry) && (
         <button className="add-game-button" type="button" disabled={busy} onClick={onAdd}>
-          {phase === "retry-progress" ? "Check progress again" : phase === "failed" ? "Try again" : "Add to Library"}
+          {retry ? "Check progress again" : phase === "failed" ? "Try again" : "Add to Library"}
         </button>
       )}
     </div>
@@ -132,7 +134,7 @@ export function AddGamePage() {
   const team = useApi(getMyTeam);
   const evaluations = useApi(listEvaluationStatuses);
   const busy = [...adds.values()].some(({ phase }) => phase === "checking" || phase === "copying");
-  const hasPendingJob = [...adds.values()].some(({ phase }) => phase === "retry-progress");
+  const hasPendingJob = [...adds.values()].some(({ phase }) => phase === "retry-start" || phase === "retry-progress");
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -189,6 +191,7 @@ export function AddGamePage() {
     if (previous?.phase === "added" || previous?.phase === "existing") return;
 
     let job = previous?.phase === "retry-progress" ? previous.job : undefined;
+    let startingJob = false;
     const controller = new AbortController();
     const { signal } = controller;
     request.current = controller;
@@ -216,7 +219,10 @@ export function AddGamePage() {
         }
       }
 
-      job ??= await addLibraryGame(pick, signal);
+      if (!job) {
+        startingJob = true;
+        job = await addLibraryGame(pick, signal);
+      }
       while (!signal.aborted && (job.status === "checking" || job.status === "copying")) {
         update({ phase: job.status });
         await waitForPoll(signal);
@@ -235,6 +241,8 @@ export function AddGamePage() {
         update(await recoverAdd(pick, signal));
       } else if (job) {
         update({ phase: "retry-progress", job, message: `Could not check progress. ${reason}` });
+      } else if (startingJob && error instanceof ApiError && (error.status === null || error.status === 502)) {
+        update({ phase: "retry-start", message: `Could not tell whether adding this game started. ${reason}` });
       } else {
         update({ phase: "failed", message: `Could not start adding this game. ${reason}` });
       }
@@ -281,7 +289,7 @@ export function AddGamePage() {
                   />
                   <GameActions
                     state={state}
-                    busy={busy || (hasPendingJob && state?.phase !== "retry-progress")}
+                    busy={busy || (hasPendingJob && state?.phase !== "retry-start" && state?.phase !== "retry-progress")}
                     onAdd={() => void addGame(choice)}
                   />
                 </li>

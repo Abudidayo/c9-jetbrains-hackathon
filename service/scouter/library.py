@@ -13,7 +13,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
 from tempfile import TemporaryDirectory
-from threading import RLock
+from threading import Lock, RLock
 from typing import Literal
 from uuid import uuid4
 
@@ -221,7 +221,7 @@ def read_added_game(folder: Path) -> Entry | UnreadableGame:
     return UnreadableGame(id=None, added=True, reason=reason)
 
 
-FileVersion = tuple[Path, int, int]
+FileVersion = tuple[Path, int, int, int]
 
 
 def file_version(path: Path) -> FileVersion:
@@ -229,7 +229,9 @@ def file_version(path: Path) -> FileVersion:
     info = resolved.stat()
     if not S_ISREG(info.st_mode):
         raise OSError("Expected a regular file")
-    return resolved, info.st_size, info.st_mtime_ns
+    # Access can change without changing the file's timestamps.
+    with resolved.open("rb"):
+        return resolved, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 @dataclass(frozen=True)
@@ -266,6 +268,7 @@ def library_choice(listing: Catalog, game: Game) -> LibraryChoice:
     if entry is None:
         problem = next((item.reason for item in listing.unreadable if item.id == game.id), None)
     else:
+        game = entry.game
         problem = copy_problem(entry)
     return LibraryChoice(
         game=game, already_in_library=entry is not None or problem is not None, library_copy_problem=problem
@@ -339,6 +342,7 @@ class Library:
             candidate = matches[0]
             game = candidate.entry.game
             choice = library_choice(listing, game)
+            game = choice.game
             duplicate = choice.already_in_library
             copy_problem = choice.library_copy_problem
             candidate.check_files()
@@ -411,6 +415,7 @@ class Library:
 def library_router(library: Library) -> APIRouter:
     router = APIRouter(prefix="/library", tags=["Library"])
     jobs: dict[str, ImportJob] = {}
+    jobs_lock = Lock()
 
     @router.post("/check", operation_id="checkLibraryGame")
     def check_game(pick: GamePick) -> GameCheck:
@@ -418,7 +423,8 @@ def library_router(library: Library) -> APIRouter:
 
     def add(job_id: str, pick: GamePick):
         def update(status, message, game_id=None):
-            jobs[job_id] = ImportJob(job_id=job_id, status=status, game_id=game_id, message=message)
+            with jobs_lock:
+                jobs[job_id] = ImportJob(job_id=job_id, status=status, game_id=game_id, message=message)
 
         try:
             check, candidate = library.check(pick, read_replay=False)
@@ -440,16 +446,23 @@ def library_router(library: Library) -> APIRouter:
 
     @router.post("/imports", operation_id="addLibraryGame", status_code=202)
     def start(pick: GamePick, background: BackgroundTasks) -> ImportJob:
-        job = ImportJob(job_id=uuid4().hex, status="checking", message="Checking the game.")
-        jobs[job.job_id] = job
+        with jobs_lock:
+            if pick.game_id is not None:
+                for job in jobs.values():
+                    if job.game_id == pick.game_id and job.status in ("checking", "copying"):
+                        return job
+            job = ImportJob(job_id=uuid4().hex, status="checking", game_id=pick.game_id, message="Checking the game.")
+            jobs[job.job_id] = job
         background.add_task(add, job.job_id, pick)
         return job
 
     @router.get("/imports/{job_id}", operation_id="getLibraryImport", responses={404: {"model": ErrorResponse}})
     def progress(job_id: str) -> ImportJob:
-        if job_id not in jobs:
+        with jobs_lock:
+            job = jobs.get(job_id)
+        if job is None:
             raise HTTPException(404, "This add request could not be found.")
-        return jobs[job_id]
+        return job
 
     @router.delete(
         "/games/{game_id}",
