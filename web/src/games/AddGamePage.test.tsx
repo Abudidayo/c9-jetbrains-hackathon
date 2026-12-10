@@ -564,6 +564,50 @@ it("reads the review statuses again for Find games", async () => {
   expect(await within(card).findByText("Done")).toBeVisible();
 });
 
+it("reads the review statuses for Find games after the game check, so both see another tab's add", async () => {
+  openAddPage();
+  const user = userEvent.setup();
+  const input = await screen.findByRole("textbox", { name: "Game file or folder" });
+  await waitFor(() => expect(requestsFor("/work/evaluation-statuses")).toHaveLength(1));
+  // Another tab finishes adding the game again while the check runs, and its kept review is Done.
+  let finishCheck!: () => void;
+  replies.set("/api/library/check", () => new Promise<Response>((resolve) => {
+    finishCheck = () => {
+      respond("/work/evaluation-statuses", { [game.id]: "Done" });
+      resolve(Response.json({
+        readable: true, already_in_library: true, game_id: game.id, game, message: "This game is ready to add.",
+      } satisfies components["schemas"]["GameCheck"]));
+    };
+  }));
+  await user.type(input, selectedPath);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(requestsFor("/library/check")).toHaveLength(1));
+  expect(requestsFor("/work/evaluation-statuses")).toHaveLength(1);
+  finishCheck();
+
+  const card = within(await screen.findByRole("list", { name: "Games found" })).getByRole("listitem");
+  expect(within(card).getByText("In your Library")).toBeVisible();
+  expect(await within(card).findByText("Done")).toBeVisible();
+  expect(within(card).queryByText("Not started")).toBeNull();
+});
+
+it("keeps a finished add in the Library when its saved copy can't be found or read afterwards", async () => {
+  respond(jobPath, job("done"));
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  // The new copy's folder can't be opened, so the listing can't tell which game it is.
+  respond("/games", { games: [], unreadable: [{ id: null, added: true, reason: "The stored game details could not be read." }] });
+  const user = await findGames();
+  const card = within(await screen.findByRole("list", { name: "Games found" })).getByRole("listitem");
+  await user.click(within(card).getByRole("button", { name: "Add to Library" }));
+
+  expect(await within(card).findByText(
+    "In your Library, but its copy can't be opened. The Library can't find or read it now.",
+  )).toBeVisible();
+  expect(within(card).queryByText(/restarted/)).toBeNull();
+  expect(within(card).queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(within(card).getByRole("button", { name: "Added" })).toBeDisabled();
+});
+
 it("shows the saved review status of a game added again", async () => {
   respond(jobPath, job("done"));
   const user = await findGames();

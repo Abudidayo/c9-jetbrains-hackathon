@@ -141,7 +141,8 @@ async function findSavedGame(gameId: string, signal: AbortSignal): Promise<AddSt
   }
 }
 
-async function recoverAdd(pick: { path: string; game_id: string }, signal: AbortSignal): Promise<AddState> {
+// `done` is true when the service reported the add finished, so the game was saved.
+async function recoverAdd(pick: { path: string; game_id: string }, signal: AbortSignal, done = false): Promise<AddState> {
   const stopped = "The add stopped because the local match service restarted. Your Library has not changed.";
   try {
     const saved = await findSavedGame(pick.game_id, signal);
@@ -154,6 +155,9 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
         ? { phase: "existing", copyProblem: result.library_copy_problem, game }
         : { phase: "added", gameId: pick.game_id, game };
     }
+    // A finished add is in the Library even when its copy can't be found or read now, such as when its folder
+    // can't be opened.
+    if (done) return { phase: "existing", copyProblem: "The Library can't find or read it now." };
     return {
       phase: "failed",
       message: result.readable ? stopped : `${stopped} The original file or folder can't be reached now.`,
@@ -200,11 +204,12 @@ export function AddGamePage() {
     const { signal } = controller;
     request.current = controller;
     setStep({ kind: "checking" });
-    // Another tab may have added or reviewed a game since the statuses were read.
-    setStatusVersion((version) => version + 1);
     try {
       const result = await checkLibraryGame({ path: picked }, signal);
       if (signal.aborted) return;
+      // Another tab may have added or reviewed a game since the statuses were read. Reading them after the check
+      // means they include any game the check found in the Library.
+      setStatusVersion((version) => version + 1);
       const listed = result.choices ?? [];
       const choices = result.game
         ? [{
@@ -293,7 +298,7 @@ export function AddGamePage() {
         update(failedAdd(job.message));
       } else if (job.status === "done") {
         // Show the saved copy's details, which differ from what Find games read if the original changed since.
-        update(await recoverAdd(pick, signal));
+        update(await recoverAdd(pick, signal, true));
       }
     } catch (error) {
       if (signal.aborted) return;
