@@ -258,8 +258,17 @@
   text-transform: uppercase;
 }
 
-.my-team-game-count {
+/* The count and Sort and filter wrap together and stay on the right, so the panel, which lines up
+   with the button's right edge, opens over the games instead of off the left of the page. */
+.my-team-games-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
   margin-left: auto;
+  min-width: 0;
+}
+
+.my-team-game-count {
   font-size: 13px;
 }
 

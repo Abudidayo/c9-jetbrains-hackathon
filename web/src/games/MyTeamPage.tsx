@@ -104,7 +104,9 @@ function TeamHeader({ team, coach, overview, children }: {
                 </ul>
                 <p className="text-muted">
                   {recent.undated_games > 0
-                    ? `${recent.shown_games} of ${gameCount(recent.dated_games)} with a date, ${recent.undated_games} without a date`
+                    ? `${recent.shown_games} of ${gameCount(recent.total_games)}, ${
+                      recent.shown_games === recent.dated_games ? "every game" : `the latest of the ${recent.dated_games}`
+                    } with a date; ${recent.undated_games} without a date ${recent.undated_games === 1 ? "is" : "are"} left out`
                     : `${recent.shown_games} of ${gameCount(recent.total_games)}`}
                 </p>
               </>

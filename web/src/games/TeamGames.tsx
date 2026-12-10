@@ -113,6 +113,29 @@ function nameOnly(team: Opponent, opponents: Opponent[]) {
   return !team.id && opponents.some((other) => other.id && other.name === team.name);
 }
 
+type OpponentLabel = { name: string; note?: string };
+
+function labelText({ name, note }: OpponentLabel) {
+  return note ? `${name} (${note})` : name;
+}
+
+// Opponents that would still read the same, such as two teams with no recorded name, are numbered
+// in list order, so each choice can be told apart from the others.
+function opponentLabels(opponents: Opponent[]) {
+  const labels = opponents.map((team): OpponentLabel => ({
+    name: team.name || "Unknown team",
+    note: nameOnly(team, opponents) ? "name only" : undefined,
+  }));
+  const texts = labels.map(labelText);
+  return new Map(opponents.map((team, index) => {
+    const label = labels[index];
+    const text = texts[index];
+    if (texts.indexOf(text) === texts.lastIndexOf(text)) return [opponentKey(team), label];
+    const number = String(texts.slice(0, index + 1).filter((other) => other === text).length);
+    return [opponentKey(team), { ...label, note: label.note ? `${label.note}, ${number}` : number }];
+  }));
+}
+
 export function TeamGames({ overview, source, coachTeamId, hosted }: {
   overview: TeamOverview;
   source: TeamGameQuery["source"];
@@ -142,11 +165,10 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
   const matches = useApi(loadGames);
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
+  const labels = opponentLabels(overview.opponents);
+  const opponentLabel = opponent && labels.get(opponent);
   const tags = [
-    opponentTeam && {
-      label: `${opponentTeam.name || "Unknown team"}${nameOnly(opponentTeam, overview.opponents) ? " (name only)" : ""}`,
-      remove: () => setOpponent(undefined),
-    },
+    opponentLabel && { label: labelText(opponentLabel), remove: () => setOpponent(undefined) },
     map && { label: map, remove: () => setMap(undefined) },
     result !== "all" && { label: resultTags[result], remove: () => setResult("all") },
     order !== "newest" && { label: "Oldest first", remove: () => setOrder("newest") },
@@ -185,76 +207,79 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
             ))}
           </ul>
         )}
-        <p className="my-team-game-count text-muted" role="status">
-          {games && (filtered
-            ? `${games.matching_games} of ${games.total_games} games`
-            : `${games.total_games} ${games.total_games === 1 ? "game" : "games"}`)}
-          {custom && matches.loading && "Loading games…"}
-        </p>
-        <TeamDisclosure label="Sort and filter" className="my-team-filters" active={custom}>
-          {(close) => (
-            <>
-              <fieldset className="my-team-opponents">
-                <legend className="my-team-label">Opponent</legend>
-                <div className="my-team-opponent-list">
-                  <button type="button" aria-pressed={!opponent} onClick={() => setOpponent(undefined)}>
-                    <span>All opponents</span><span>{overview.game_list.total_games}<span className="sr-only"> games</span></span>
-                  </button>
-                  {overview.opponents.map((team) => {
-                    const key = opponentKey(team);
-                    return (
-                      <button
-                        type="button" key={key} aria-pressed={key === opponent}
-                        onClick={() => setOpponent(key === opponent ? undefined : key)}
-                      >
-                        <TeamInitials team={team} />
-                        <span>
-                          {team.name || "Unknown team"}
-                          {nameOnly(team, overview.opponents) && <small className="text-muted"> (name only)</small>}
-                        </span>
-                        <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
-                      </button>
-                    );
-                  })}
+        <div className="my-team-games-actions">
+          <p className="my-team-game-count text-muted" role="status">
+            {games && (filtered
+              ? `${games.matching_games} of ${games.total_games} games`
+              : `${games.total_games} ${games.total_games === 1 ? "game" : "games"}`)}
+            {custom && matches.loading && "Loading games…"}
+          </p>
+          <TeamDisclosure label="Sort and filter" className="my-team-filters" active={custom}>
+            {(close) => (
+              <>
+                <fieldset className="my-team-opponents">
+                  <legend className="my-team-label">Opponent</legend>
+                  <div className="my-team-opponent-list">
+                    <button type="button" aria-pressed={!opponent} onClick={() => setOpponent(undefined)}>
+                      <span>All opponents</span><span>{overview.game_list.total_games}<span className="sr-only"> games</span></span>
+                    </button>
+                    {overview.opponents.map((team) => {
+                      const key = opponentKey(team);
+                      const label = labels.get(key);
+                      return (
+                        <button
+                          type="button" key={key} aria-pressed={key === opponent}
+                          onClick={() => setOpponent(key === opponent ? undefined : key)}
+                        >
+                          <TeamInitials team={team} />
+                          <span>
+                            {label?.name}
+                            {label?.note && <small className="text-muted"> ({label.note})</small>}
+                          </span>
+                          <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+                <div className="my-team-filter-options">
+                  <fieldset>
+                    <legend className="my-team-label">Map</legend>
+                    <div className="my-team-map-buttons">
+                      <button type="button" aria-pressed={!map} onClick={() => setMap(undefined)}>All maps</button>
+                      {overview.maps.map((name) => (
+                        <button type="button" key={name} aria-pressed={name === map}
+                          onClick={() => setMap(name === map ? undefined : name)}>{name}</button>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend className="my-team-label">Result</legend>
+                    <div className="my-team-segment">
+                      {resultChoices.map(([value, label]) => (
+                        <button type="button" key={value} aria-pressed={result === value}
+                          onClick={() => setResult(value)}>{label}</button>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend className="my-team-label">Order</legend>
+                    <div className="my-team-segment">
+                      {orders.map(([value, label]) => (
+                        <button type="button" key={value} aria-pressed={order === value}
+                          onClick={() => setOrder(value)}>{label}</button>
+                      ))}
+                    </div>
+                  </fieldset>
                 </div>
-              </fieldset>
-              <div className="my-team-filter-options">
-                <fieldset>
-                  <legend className="my-team-label">Map</legend>
-                  <div className="my-team-map-buttons">
-                    <button type="button" aria-pressed={!map} onClick={() => setMap(undefined)}>All maps</button>
-                    {overview.maps.map((name) => (
-                      <button type="button" key={name} aria-pressed={name === map}
-                        onClick={() => setMap(name === map ? undefined : name)}>{name}</button>
-                    ))}
-                  </div>
-                </fieldset>
-                <fieldset>
-                  <legend className="my-team-label">Result</legend>
-                  <div className="my-team-segment">
-                    {resultChoices.map(([value, label]) => (
-                      <button type="button" key={value} aria-pressed={result === value}
-                        onClick={() => setResult(value)}>{label}</button>
-                    ))}
-                  </div>
-                </fieldset>
-                <fieldset>
-                  <legend className="my-team-label">Order</legend>
-                  <div className="my-team-segment">
-                    {orders.map(([value, label]) => (
-                      <button type="button" key={value} aria-pressed={order === value}
-                        onClick={() => setOrder(value)}>{label}</button>
-                    ))}
-                  </div>
-                </fieldset>
-              </div>
-              <div className="my-team-filter-footer">
-                <button type="button" onClick={reset}>Reset filters</button>
-                <button type="button" onClick={close}>Done</button>
-              </div>
-            </>
-          )}
-        </TeamDisclosure>
+                <div className="my-team-filter-footer">
+                  <button type="button" onClick={reset}>Reset filters</button>
+                  <button type="button" onClick={close}>Done</button>
+                </div>
+              </>
+            )}
+          </TeamDisclosure>
+        </div>
       </div>
       {custom && matches.error && <p role="alert">{matches.error.message}</p>}
       {games?.matching_games === 0 && (

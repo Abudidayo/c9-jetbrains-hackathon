@@ -569,6 +569,30 @@ it("tells apart a team recorded by name only from a team with an ID and the same
   expect(screen.getByRole("button", { name: "Remove Practice Red (name only)" })).toBeVisible();
 });
 
+it("numbers opponents that would otherwise read the same", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  overview.opponents = [
+    { id: "invented-unnamed-a", name: null, games: 1, missing: { name: "Team name not recorded." } },
+    { id: "invented-unnamed-b", name: null, games: 1, missing: { name: "Team name not recorded." } },
+    { ...red, games: 1 },
+  ];
+  overview.game_list.total_games = 3;
+  respondWithTeam(overview);
+  respond("/teams/invented-blue/games?source=invented&opponent=invented-unnamed-b&result=all&order=newest", {
+    games: [blueGame], matching_games: 1, total_games: 3,
+  });
+
+  const user = await openApp("/", true);
+  await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
+  expect(screen.getByRole("button", { name: /^Unknown team\s*\(1\)\s*1\s*game$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(2\)\s*1\s*game$/ }));
+  expect(await screen.findByText("1 of 3 games")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove Unknown team (2)" })).toBeVisible();
+});
+
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red, green]);
@@ -670,7 +694,7 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
     `/library/games/${encodeURIComponent(inventedGame.id)}`,
     `/library/games/${encodeURIComponent(lateGame.id)}`,
   ]);
-  expect(screen.getByText("2 of 3 games with a date, 1 without a date")).toBeVisible();
+  expect(screen.getByText("2 of 4 games, the latest of the 3 with a date; 1 without a date is left out")).toBeVisible();
   const lateCard = within(screen.getByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
   expect(screen.getByLabelText("draws")).toBeInTheDocument();
