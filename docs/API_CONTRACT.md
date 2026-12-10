@@ -34,9 +34,9 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
-with a UTC offset. Every nullable match observation has a reason in the same object's `missing` map, keyed by field name.
-For example, an unknown team balance gives `credits: null` and a `missing.credits` explanation. Zero is a recorded
-value. Counts belong to the enclosing game, round, team or player as described below.
+with a UTC offset. A game time recorded without one is read as UTC by both the service and the web app. Every
+nullable match observation has a reason in the same object's `missing` map, keyed by field name. For example, an
+unknown team balance gives `credits: null` and a `missing.credits` explanation. Zero is a recorded value. Counts belong to the enclosing game, round, team or player as described below.
 
 ## Game cards and round results
 
@@ -77,7 +77,9 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   rounds with both start and end records and identifiable participants for every kill. Reversed events are excluded.
   `rounds` and `games` give the K/D scope. Zero recorded deaths means the ratio is undefined. A player with no usable
   rounds has a null K/D object. An unreadable feed can still supply its index result and card.
-- Filter with `opponent` (team ID), `map_name`, and `result` (`all`, `win`, or `loss`). `order` is `newest` by default
+- A final score counts even when the other team's ID was not recorded. That game then has no opponent, so it is left
+  out of the opponent counts and the opponent filter.
+- Filter with `opponent` (team ID), `map_name`, and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default
   or `oldest`. Games without a date appear after the dated games in both orders. Each entry wraps the same `Game`
   used in the Library with the selected team's outcome. Opponent counts cover all of that team's cards before filtering.
 

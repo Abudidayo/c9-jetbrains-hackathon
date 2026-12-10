@@ -17,7 +17,7 @@ from .models import Game, GameDetail, Kill, Observation
 
 type Source = Literal["invented", "local"]
 type Outcome = Literal["win", "loss", "draw"]
-type ResultFilter = Literal["all", "win", "loss"]
+type ResultFilter = Literal["all", "win", "loss", "draw"]
 type GameOrder = Literal["newest", "oldest"]
 
 
@@ -194,14 +194,16 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
         team = next((team for team in game.teams if team.id == team_id), None)
         if team is None:
             continue
-        opponent = next((other for other in game.teams if other.id and other.id != team_id), None)
+        # The other team's score decides the result even when its ID was not recorded.
+        other = next((other for other in game.teams if other is not team and other.id != team_id), None)
         outcome: Outcome | None = None
-        if opponent and team.rounds_won is not None and opponent.rounds_won is not None:
-            if team.rounds_won == opponent.rounds_won:
+        if other and team.rounds_won is not None and other.rounds_won is not None:
+            if team.rounds_won == other.rounds_won:
                 outcome = "draw"
             else:
-                outcome = "win" if team.rounds_won > opponent.rounds_won else "loss"
-        result.append(TeamGame(entry, LibraryTeam(id=opponent.id, name=opponent.name) if opponent else None, outcome))
+                outcome = "win" if team.rounds_won > other.rounds_won else "loss"
+        opponent = LibraryTeam(id=other.id, name=other.name) if other and other.id else None
+        result.append(TeamGame(entry, opponent, outcome))
     return result
 
 

@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, getMyTeam, getTeamOverview, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
+import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, type LibraryTeam } from "./TeamGames";
@@ -85,7 +86,7 @@ function TeamHeader({ team, coach, overview, children }: {
                 <ul className="my-team-form" aria-label="Recent results" role="list">
                   {recent.games.map(({ game_id, started_at, opponent, outcome }) => {
                     const { label, mark } = formMarks[outcome ?? "unknown"];
-                    const date = shortDate.format(new Date(started_at));
+                    const date = shortDate.format(apiDate(started_at));
                     const description = `${label} · ${opponent ? (opponent.name || "Unknown opponent") : "Unknown opponent"} · ${date}`;
                     return (
                       <li key={game_id}>
@@ -256,7 +257,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
                   ))}
                 </ul>
               </section>
-            ) : <TeamEmpty hosted={hosted}>Your Library is empty.</TeamEmpty>}
+            ) : <TeamEmpty hosted={hosted}>No teams in your Library yet.</TeamEmpty>}
         </>
       ) : (
         <TeamView

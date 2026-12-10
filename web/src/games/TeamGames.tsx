@@ -96,7 +96,8 @@ export function TeamDisclosure({ label, className, children, active, disabled }:
   );
 }
 
-const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"]] as const;
+const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ["draw", "Draws"]] as const;
+const resultTags = { win: "Wins only", loss: "Losses only", draw: "Draws only" } as const;
 const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
 
 export function TeamGames({ overview, source, coachTeamId, hosted }: {
@@ -124,14 +125,17 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
   const tags = [
     opponentTeam && { label: opponentTeam.name || "Unknown team", remove: () => setOpponent(undefined) },
     map && { label: map, remove: () => setMap(undefined) },
-    result !== "all" && { label: result === "win" ? "Wins only" : "Losses only", remove: () => setResult("all") },
+    result !== "all" && { label: resultTags[result], remove: () => setResult("all") },
     order !== "newest" && { label: "Oldest first", remove: () => setOrder("newest") },
   ];
+  // Draws are rare, so the choice only appears for a team that has drawn a game.
+  const resultChoices = results.filter(([value]) => value !== "draw" || overview.record.draws || result === "draw");
 
   function reset() {
     setOpponent(undefined);
     setMap(undefined);
     setResult("all");
+    setOrder("newest");
   }
 
   if (overview.game_list.total_games === 0) {
@@ -199,7 +203,7 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
                 <fieldset>
                   <legend className="my-team-label">Result</legend>
                   <div className="my-team-segment">
-                    {results.map(([value, label]) => (
+                    {resultChoices.map(([value, label]) => (
                       <button type="button" key={value} aria-pressed={result === value}
                         onClick={() => setResult(value)}>{label}</button>
                     ))}

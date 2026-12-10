@@ -188,7 +188,7 @@ it("opens My team by default and moves between both pages by mouse", async () =>
 
   expect(await screen.findByRole("heading", { name: "My team" })).toBeInTheDocument();
   expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
-  expect(await screen.findByText("Your Library is empty.")).toBeVisible();
+  expect(await screen.findByText("No teams in your Library yet.")).toBeVisible();
   expect(fetchApi.mock.calls.map(([path]) => path)).toEqual([
     "/api/auth/session", "/api/teams?source=local", "/api/work/my-team",
   ]);
@@ -203,7 +203,7 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   await user.click(team);
   expect(screen.getByRole("heading", { name: "My team" })).toBeInTheDocument();
   expect(team).toHaveAttribute("aria-current", "page");
-  await screen.findByText("Your Library is empty.");
+  await screen.findByText("No teams in your Library yet.");
 });
 
 it("tabs to both navigation links and opens them with Enter", async () => {
@@ -228,7 +228,7 @@ it("tabs to both navigation links and opens them with Enter", async () => {
   expect(team).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("heading", { name: "My team" })).toBeInTheDocument();
-  await screen.findByText("Your Library is empty.");
+  await screen.findByText("No teams in your Library yet.");
 });
 
 it("loads a game card and opens its review with Enter", async () => {
@@ -440,7 +440,7 @@ it("opens a game card's review URL on Replay and keeps Library selected", async 
 
 it.each([false, true])("shows the sample data note when sampleDataLoaded is %s", async (loaded) => {
   await openApp("/my-team", loaded);
-  await screen.findByText("Your Library is empty.");
+  await screen.findByText("No teams in your Library yet.");
   const note = screen.queryByText("Sample data, invented results");
 
   if (loaded) {
@@ -513,7 +513,7 @@ it("browses another team and makes it the saved team from the screen", async () 
 
 it("points to Add a game with an empty Library, including when a saved team has no games", async () => {
   const user = await openApp("/");
-  expect(await screen.findByText("Your Library is empty.")).toBeVisible();
+  expect(await screen.findByText("No teams in your Library yet.")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Choose your team" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("link", { name: "Add a game" }));
   expect(screen.getByRole("heading", { name: "Add a game" })).toBeVisible();
@@ -563,6 +563,7 @@ it("uses service filters, removes individual tags, resets and opens the shared c
   expect(await screen.findByText("1 of 2 games")).toBeVisible();
 
   await user.click(trigger);
+  expect(screen.queryByRole("button", { name: "Draws" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Wins" }));
   expect(await screen.findByText("0 of 2 games")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Done" }));
@@ -573,7 +574,67 @@ it("uses service filters, removes individual tags, resets and opens the shared c
   await user.click(screen.getByRole("button", { name: "Oldest first" }));
   const gameList = await screen.findByRole("list", { name: "Games" });
   expect(within(gameList).getAllByRole("link")[0]).toHaveTextContent("Haven");
+  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  expect(screen.queryByRole("button", { name: "Remove Oldest first" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Newest first", pressed: true })).toBeVisible();
+  expect(trigger).toHaveAttribute("data-active", "false");
+  expect(within(screen.getByRole("list", { name: "Games" })).getAllByRole("link")[0]).toHaveTextContent("Ascent");
   await user.click(screen.getByRole("button", { name: "Done" }));
-  await user.click(within(gameList).getByRole("link", { name: /Ascent/ }));
+  await user.click(within(screen.getByRole("list", { name: "Games" })).getByRole("link", { name: /Ascent/ }));
   expect(await screen.findByRole("tab", { name: "Replay", selected: true })).toBeVisible();
+});
+
+it("shows recent results oldest to newest, dated like the cards in any time zone, and filters draws", async () => {
+  vi.stubEnv("TZ", "Europe/Paris");
+  // Recorded without a zone, so the service reads it as 00:30 UTC on 2 January.
+  const lateGame: Game = { ...inventedGame, id: "invented-late", started_at: "2030-01-02T00:30:00" };
+  const drawGame = { game: lateGame, outcome: "draw", missing: {} } satisfies TeamGames["games"][number];
+  const overview = teamOverview(blue, [drawGame, blueGame]);
+  overview.record = { wins: 1, losses: 0, draws: 1, scored_games: 2, missing: {} };
+  overview.recent = {
+    games: [
+      { game_id: inventedGame.id, started_at: "2026-09-10T12:00:00Z", opponent: red, outcome: "win", missing: {} },
+      {
+        game_id: lateGame.id, started_at: "2030-01-02T00:30:00Z", opponent: null, outcome: "draw",
+        missing: { opponent: "The opposing team was not recorded." },
+      },
+    ],
+    shown_games: 2,
+    dated_games: 2,
+    missing: {},
+  };
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  respondWithTeam(overview);
+  respond("/teams/invented-blue/games?source=invented&result=draw&order=newest", {
+    games: [drawGame], matching_games: 1, total_games: 2,
+  });
+  respond(`/games/${encodeURIComponent(lateGame.id)}`, {
+    game: lateGame, rounds: null, missing: { rounds: "Round records unavailable." },
+  } satisfies components["schemas"]["GameDetail"]);
+
+  const user = await openApp("/", true);
+  const strip = await screen.findByRole("list", { name: "Recent results" });
+  const results = within(strip).getAllByRole("link");
+  expect(results.map((link) => link.getAttribute("aria-label"))).toEqual([
+    expect.stringMatching(/^Won · Practice Red · 10 Sept? 2026$/),
+    "Draw · Unknown opponent · 2 Jan 2030",
+  ]);
+  expect(results.map((link) => link.getAttribute("href"))).toEqual([
+    `/library/games/${encodeURIComponent(inventedGame.id)}`,
+    `/library/games/${encodeURIComponent(lateGame.id)}`,
+  ]);
+  expect(screen.getByText("2 of 2 games with a date")).toBeVisible();
+  const lateCard = within(screen.getByRole("list", { name: "Games" })).getAllByRole("link")[0];
+  expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
+  expect(screen.getByLabelText("draws")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Sort and filter" }));
+  await user.click(screen.getByRole("button", { name: "Draws" }));
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove Draws only" })).toBeVisible();
+
+  await user.click(results[1]);
+  expect(await screen.findByRole("tab", { name: "Replay", selected: true })).toBeVisible();
+  expect(screen.getByText("2 Jan 2030")).toHaveAttribute("datetime", lateGame.started_at);
 });

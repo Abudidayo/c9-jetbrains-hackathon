@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
 import type { components } from "../api/schema";
+import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
@@ -38,7 +39,7 @@ function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
       <p className="review-metadata">
         <strong title={game.missing.map}>{game.map ?? "Map unknown"}</strong>
         {game.started_at
-          ? <time dateTime={game.started_at}>{matchDate.format(new Date(game.started_at))}</time>
+          ? <time dateTime={game.started_at}>{matchDate.format(apiDate(game.started_at))}</time>
           : <span title={game.missing.started_at}>Date unknown</span>}
         <span className="review-event">
           <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{" "}

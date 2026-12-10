@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
+import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
 import "./games.css";
 
@@ -64,7 +65,7 @@ export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) 
   const firstScore = first?.rounds_won ?? null;
   const secondScore = second?.rounds_won ?? null;
   const hasScore = firstScore !== null && secondScore !== null;
-  const date = game.started_at ? new Date(game.started_at) : null;
+  const date = game.started_at ? apiDate(game.started_at) : null;
   const recordedStage = game.stage?.trim() || null;
   const stage = stageLabel(recordedStage);
   const picture = mapImageUrl(game.map, "card");

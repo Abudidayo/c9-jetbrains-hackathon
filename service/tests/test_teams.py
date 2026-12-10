@@ -126,6 +126,31 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
     assert overview.opponents[0].games == 13
 
 
+def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_filtered():
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+
+    def game(game_id, blue_score, red_score, red_id):
+        teams = [
+            blue.model_copy(update={"rounds_won": blue_score}),
+            red.model_copy(update={"id": red_id, "rounds_won": red_score}),
+        ]
+        return replace(sample, game=sample.game.model_copy(update={"id": game_id, "teams": teams}))
+
+    matches = team_games([game("example-win", 13, 8, ""), game("example-draw", 12, 12, red.id)], blue.id)
+    assert [(match.opponent, match.outcome) for match in matches] == [
+        (None, "win"),
+        (LibraryTeam(id=red.id, name=red.name), "draw"),
+    ]
+    overview = summarize_team(LibraryTeam(id=blue.id, name=blue.name), matches, lambda entry: {})
+    record = overview.record
+    assert (record.wins, record.losses, record.draws, record.scored_games) == (1, 0, 1, 2)
+    assert [(team.id, team.games) for team in overview.opponents] == [(red.id, 1)]
+    draws = filter_games(matches, None, None, "draw", "newest")
+    assert [item.game.id for item in draws.games] == ["example-draw"]
+    assert (draws.matching_games, draws.total_games) == (1, 2)
+
+
 def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
     matches = make_matches()
     selected = filter_games(matches, "red", "Haven", "loss", "oldest")

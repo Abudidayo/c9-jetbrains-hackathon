@@ -1708,7 +1708,7 @@ export interface operations {
                 source: "invented" | "local";
                 opponent?: string | null;
                 map_name?: string | null;
-                result?: "all" | "win" | "loss";
+                result?: "all" | "win" | "loss" | "draw";
                 order?: "newest" | "oldest";
             };
             header?: never;
