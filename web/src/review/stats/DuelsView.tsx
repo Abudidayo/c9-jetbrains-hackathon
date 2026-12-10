@@ -36,8 +36,8 @@ function ownScope(cell: Cell, gameRounds: number) {
 }
 
 function missingExplanation(cell: Extract<Cell, { kind: "missing" }>, row: Contender, col: Contender) {
-  return cell.reason === "never_met"
-    ? `${playerName(row)} and ${playerName(col)} played ${plural(cell.roundsCounted, "round")} together but never fought.`
+  return cell.reason === "never_met" && cell.roundsCounted
+    ? `No fight between ${playerName(row)} and ${playerName(col)} was recorded in the ${plural(cell.roundsCounted, "round")} they both played.`
     : `No round recorded both ${playerName(row)} and ${playerName(col)}, so there is nothing to count.`;
 }
 
@@ -191,8 +191,15 @@ function notesFor(grid: DuelsGrid) {
   for (const { text, numbers } of byReason) {
     parts.push(`${numbers.length === 1 ? "Round" : "Rounds"} ${numbers.join(", ")} left out: ${text}.`);
   }
-  if (grid.excludedKills) {
-    parts.push(`${plural(grid.excludedKills, "kill")} left out because a player's team could not be confirmed.`);
+  if (grid.excludedKillRounds.length) {
+    const byRound = new Map<number, number>();
+    for (const round of grid.excludedKillRounds) byRound.set(round, (byRound.get(round) ?? 0) + 1);
+    const where = [...byRound].sort(([a], [b]) => a - b);
+    const reason = "because a player's team could not be confirmed";
+    parts.push(where.length === 1
+      ? `${plural(where[0][1], "kill")} in round ${where[0][0]} left out ${reason}.`
+      : `${plural(grid.excludedKillRounds.length, "kill")} left out ${reason}: ${
+        where.map(([round, count]) => `${count} in round ${round}`).join(", ")}.`);
   }
   return parts;
 }
