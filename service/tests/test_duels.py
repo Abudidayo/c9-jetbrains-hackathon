@@ -312,6 +312,56 @@ def test_one_player_filter_and_game_route_report_unassigned_kills_instead_of_dro
         assert stats["pairs"] == [] and stats["excluded_kills"] == [excluded]
 
 
+@pytest.mark.parametrize("roster", ["unknown_victim", "opposing_teams"])
+def test_a_kill_the_feed_labels_a_teamkill_is_never_a_fight_or_an_excluded_kill(starter, roster):
+    root, envelopes = starter
+    if roster == "unknown_victim":
+        without_team_members(envelopes)
+    # The feed's own label wins over the roster: fern and kite are opponents here, and still this is no fight.
+    event(envelopes[find_event(envelopes, "player-killed-player")])["type"] = "player-teamkilled-player"
+    write_feed(root, envelopes)
+
+    client = signed_in_client(root)
+    replay = client.get(f"/games/{GAME}/rounds/2").json()
+    assert [(e["killer_id"], e["victim_id"]) for e in replay["events"]] == [("fern", "kite")]
+    stats = get_stats(client)
+    assert stats["excluded_kills"] == []
+    assert all(pair["fight_count"] is None and pair["fights"] == [] for pair in stats["pairs"])
+
+
+def test_a_selfkill_label_between_two_players_is_not_a_fight(starter):
+    root, envelopes = starter
+    event(envelopes[find_event(envelopes, "player-killed-player")])["type"] = "player-selfkilled-player"
+    write_feed(root, envelopes)
+
+    stats = get_stats(signed_in_client(root))
+    assert stats["excluded_kills"] == []
+    assert all(pair["fight_count"] is None and pair["fights"] == [] for pair in stats["pairs"])
+
+
+@pytest.mark.parametrize(
+    "players",
+    [[None], ["kite"], [3], [{"name": "No id"}], {"id": "kite"}, 3, "kite"],
+    ids=["null", "string", "number", "missing_id", "object", "scalar", "text"],
+)
+def test_malformed_player_observations_return_feed_error(starter, players):
+    root, envelopes = starter
+    first = event(envelopes[find_event(envelopes, "game-started-round")])
+    first["seriesState"]["games"][0]["teams"][0]["players"] = players
+    write_feed(root, envelopes)
+
+    client = signed_in_client(root)
+    for path, params in [
+        (f"/games/{GAME}", {}),
+        (PATH, {}),
+        (MULTI_PATH, {"game_id": GAME}),
+        (f"/games/{GAME}/rounds/1", {}),
+    ]:
+        response = client.get(path, params=params)
+        assert response.status_code == 503, path
+        assert response.json() == {"detail": "The local match feed could not be read."}
+
+
 def test_unreadable_player_observation_returns_feed_error(starter):
     root, envelopes = starter
     first = event(envelopes[find_event(envelopes, "game-started-round")])

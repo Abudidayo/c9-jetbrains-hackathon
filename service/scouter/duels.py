@@ -104,8 +104,8 @@ def collect_duel_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
 
         round_pairs = set(opposing_pairs(round_players[number] & teams_by_player.keys(), teams_by_player))
         for kill in kills:
-            if kill.killer_id == kill.victim_id:
-                continue
+            if kill.label != "kill" or kill.killer_id == kill.victim_id:
+                continue  # The feed labels teamkills and self-kills itself, so no roster is needed.
             left, right = sorted((kill.killer_id, kill.victim_id))
             left_team, right_team = teams_by_player.get(left), teams_by_player.get(right)
             fight = {
