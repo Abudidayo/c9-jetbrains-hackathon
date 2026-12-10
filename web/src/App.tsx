@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
+import { AddGamePage } from "./games/AddGamePage";
 import { LibraryPage, MyTeamPage } from "./games/GamePages";
 import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
@@ -64,7 +65,7 @@ export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
             path="add"
             element={hosted
               ? <Navigate to="/library" replace />
-              : <Page title="Add a game" description="Game selection is coming soon." />}
+              : <AddGamePage />}
           />
           <Route path="games/:gameId" element={<GameReview />} />
         </Route>

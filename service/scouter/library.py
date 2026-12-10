@@ -65,6 +65,7 @@ class GameCheck(BaseModel):
     readable: bool
     already_in_library: bool
     game_id: str | None = None
+    game: Game | None = None
     choices: list[LibraryChoice] = Field(default_factory=list)
     message: str
 
@@ -78,6 +79,9 @@ class ImportJob(BaseModel):
 
 class PickError(Exception):
     """Safe to show the coach."""
+
+
+NO_GAMES = "No games found here. Check the path and try again."
 
 
 def local_file(root: Path, path: Path) -> Path:
@@ -127,11 +131,14 @@ def candidates(pick: GamePick) -> list[Candidate]:
         root = path
     else:
         root = next((p for p in path.parents if (p / "meta/games.csv").is_file()), path.parent)
+    # Without a games index there is nothing here to add.
+    if not (root / "meta/games.csv").exists():
+        raise PickError(NO_GAMES)
     for name in ("meta/games.csv", "val/series.csv"):
         local_file(root, root / name)
     games = indexed_games(root, game_id=pick.game_id, feed=path if path != root else None)
     matches = []
-    reason = "No indexed VALORANT game matches this selection."
+    reason = NO_GAMES
     for item in games:
         if isinstance(item, UnreadableGame):
             reason = item.reason
@@ -246,7 +253,7 @@ class Library:
                 raise HTTPException(503, "The Library folders could not be read.") from None
 
     def check(self, pick: GamePick, *, read_replay: bool) -> tuple[GameCheck, Candidate | None]:
-        game_id = None
+        game = None
         duplicate = False
         try:
             matches = candidates(pick)
@@ -262,22 +269,25 @@ class Library:
                     message="Choose one game from this selection.",
                 ), None
             candidate = matches[0]
-            game_id = candidate.entry.game.id
-            duplicate = listing.contains(game_id)
+            game = candidate.entry.game
+            duplicate = listing.contains(game.id)
             candidate.check_files()
             if read_replay or duplicate:
                 validate_replay(candidate.entry)
             return GameCheck(
                 readable=True,
                 already_in_library=duplicate,
-                game_id=game_id,
+                game_id=game.id,
+                game=game,
                 message="This game is already in the Library." if duplicate else "This game is ready to add.",
             ), candidate
         except PickError as exc:
             reason = str(exc)
         except READ_ERRORS:
             reason = "The game files could not be read. Choose an indexed game folder or its game file."
-        return GameCheck(readable=False, already_in_library=duplicate, game_id=game_id, message=reason), None
+        return GameCheck(
+            readable=False, already_in_library=duplicate, game_id=game.id if game else None, game=game, message=reason
+        ), None
 
     def copy(self, candidate: Candidate):
         game_id = candidate.entry.game.id

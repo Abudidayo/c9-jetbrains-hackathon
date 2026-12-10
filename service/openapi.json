@@ -339,6 +339,16 @@
             "title": "Choices",
             "type": "array"
           },
+          "game": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Game"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "game_id": {
             "anyOf": [
               {

@@ -46,6 +46,19 @@ def check(client, path, **selection):
     return response.json()
 
 
+def test_check_returns_the_single_game_card_before_and_after_add(client, pick):
+    result = check(client, pick)
+    assert result["readable"] and not result["already_in_library"]
+    assert result["game"]["id"] == result["game_id"] == ADDED
+    assert result["choices"] == []
+
+    assert start(client, pick)["status"] == "done"
+    duplicate = check(client, pick)
+    added = client.get("/games/" + ADDED).json()["game"]
+    assert duplicate["already_in_library"]
+    assert duplicate["game"] == result["game"] == {**added, "added": False}
+
+
 def test_add_reopen_remove_and_readd(client, pick, tmp_path):
     feed = pick / "val/practice.json"
     assert check(client, feed)["readable"]
@@ -107,6 +120,10 @@ def test_incomplete_or_unreadable(client, pick, name, replacement, tmp_path):
         path.write_text(replacement)
     result = check(client, pick)
     assert not result["readable"] and result["message"]
+    if name in ("meta/games.csv", "val/series.csv"):
+        assert result["game"] is None
+    else:
+        assert result["game"]["id"] == result["game_id"] == ADDED
     failed = start(client, pick)
     assert failed["status"] == "failed" and failed["message"]
     assert not list((tmp_path / "added-games").glob("*"))
@@ -118,6 +135,7 @@ def test_missing_files_on_duplicate_still_reports_identity(client, tmp_path):
     (root / "val/practice.json").unlink()
     result = check(client, root)
     assert not result["readable"] and result["already_in_library"] and result["game_id"] == ORIGINAL
+    assert result["game"]["id"] == ORIGINAL
 
 
 def test_copy_failure_leaves_nothing_and_can_retry(client, monkeypatch, pick, tmp_path):
@@ -133,6 +151,26 @@ def test_copy_failure_leaves_nothing_and_can_retry(client, monkeypatch, pick, tm
         assert result["status"] == "failed" and "copied" in result["message"]
     assert list((tmp_path / "added-games").iterdir()) == []
     assert start(client, pick)["status"] == "done"
+
+
+def test_a_place_without_games_says_so(client, pick, tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    stray = tmp_path / "stray.json"
+    stray.write_text("[]")
+    unlisted = pick / "val/unlisted.json"
+    unlisted.write_text("[]")
+    for path in (empty, stray, unlisted):
+        assert check(client, path) == {
+            "readable": False,
+            "already_in_library": False,
+            "game_id": None,
+            "game": None,
+            "choices": [],
+            "message": "No games found here. Check the path and try again.",
+        }
+    (pick / "val/series.csv").unlink()
+    assert check(client, pick)["message"] == "A file listed for this game is missing from its folder."
 
 
 def test_file_must_stay_in_selected_folder(client, pick, tmp_path):
@@ -163,6 +201,8 @@ def test_multiple_maps_require_selection_and_only_one_is_indexed(client, pick):
         "another-drill.1.other",
     }
     assert all(not choice["already_in_library"] for choice in result["choices"])
+    assert result["game"] is None
+    assert check(client, pick, game_id=ADDED)["game"]["id"] == ADDED
     assert start(client, pick, game_id=ADDED)["status"] == "done"
     assert {g["id"] for g in client.get("/games").json()["games"]} == {ORIGINAL, ADDED}
 

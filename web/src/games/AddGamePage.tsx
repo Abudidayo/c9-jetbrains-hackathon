@@ -1,0 +1,279 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { addLibraryGame, ApiError, checkLibraryGame, getLibraryImport, getMyTeam, listEvaluationStatuses } from "../api/client";
+import type { components } from "../api/schema";
+import { useApi } from "../api/useApi";
+import { GameCard } from "./GameCard";
+import "./add-game.css";
+
+type Choice = components["schemas"]["LibraryChoice"];
+type ImportJob = components["schemas"]["ImportJob"];
+type AddState =
+  | { phase: "checking" | "copying" | "existing" }
+  | { phase: "added"; gameId: string | null }
+  | { phase: "failed"; message: string }
+  | { phase: "retry-progress"; message: string; job: ImportJob };
+
+type Step =
+  | { kind: "pick"; error?: string }
+  | { kind: "checking" }
+  | { kind: "results"; path: string; choices: Choice[]; multiple: boolean };
+
+const noGames = "No games found here. Check the path and try again.";
+
+function waitForPoll(signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const timer = window.setTimeout(finish, 500);
+    signal.addEventListener("abort", finish, { once: true });
+
+    function finish() {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    }
+  });
+}
+
+function Progress({ message }: { message: string }) {
+  return (
+    <div className="add-game-progress">
+      <p>{message}</p>
+      <div aria-hidden="true" className="add-game-progress-bar" />
+    </div>
+  );
+}
+
+function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; onAdd: () => void }) {
+  const phase = state?.phase;
+  return (
+    <div className="add-game-card-actions">
+      <div role="status">
+        {phase === "existing" && <p>In your Library</p>}
+        {phase === "checking" && <Progress message="Checking the game..." />}
+        {phase === "copying" && <Progress message="Copying it into your Library..." />}
+        {phase === "added" && <p>Added to your Library</p>}
+        {(state?.phase === "failed" || state?.phase === "retry-progress") && (
+          <p className="add-game-error">{state.message}</p>
+        )}
+      </div>
+      {phase === "existing" && <button className="add-game-button" disabled>Added</button>}
+      {state?.phase === "added" && (
+        <div className="add-game-links">
+          {state.gameId && (
+            <Link className="add-game-text-link" to={`/library/games/${encodeURIComponent(state.gameId)}`}>Open game</Link>
+          )}
+          <Link className="add-game-text-link" to="/library">Go to Library</Link>
+        </div>
+      )}
+      {(phase === undefined || phase === "failed" || phase === "retry-progress") && (
+        <button className="add-game-button" type="button" disabled={busy} onClick={onAdd}>
+          {phase === "retry-progress" ? "Check progress again" : phase === "failed" ? "Try again" : "Add to Library"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function failedAdd(reason: string): AddState {
+  return { phase: "failed", message: `Could not add this game. ${reason} Your Library has not changed.` };
+}
+
+export function AddGamePage() {
+  const [path, setPath] = useState("");
+  const [step, setStep] = useState<Step>({ kind: "pick" });
+  const [adds, setAdds] = useState(() => new Map<string, AddState>());
+  const request = useRef<AbortController | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step.kind);
+  const team = useApi(getMyTeam);
+  const evaluations = useApi(listEvaluationStatuses);
+  const busy = [...adds.values()].some(({ phase }) => phase === "checking" || phase === "copying");
+  const hasPendingJob = [...adds.values()].some(({ phase }) => phase === "retry-progress");
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  useEffect(() => {
+    if (step.kind === "results") heading.current?.focus();
+    if (step.kind === "pick" && previousStep.current !== "pick") input.current?.focus();
+    previousStep.current = step.kind;
+  }, [step.kind]);
+
+  async function findGames(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    // A pasted path often carries spaces or a line break at either end.
+    const picked = path.trim();
+    if (!picked || request.current) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    request.current = controller;
+    setStep({ kind: "checking" });
+    try {
+      const result = await checkLibraryGame({ path: picked }, signal);
+      if (signal.aborted) return;
+      const listed = result.choices ?? [];
+      const choices = result.game
+        ? [{ game: result.game, already_in_library: result.already_in_library }]
+        : listed;
+      if (!choices.length) {
+        setStep({ kind: "pick", error: result.message || noGames });
+        return;
+      }
+
+      const initial = new Map<string, AddState>();
+      if (result.game && !result.readable && !result.already_in_library) {
+        initial.set(result.game.id, failedAdd(result.message));
+      }
+      setAdds(initial);
+      setStep({ kind: "results", path: picked, choices, multiple: listed.length > 0 });
+    } catch (error) {
+      if (!signal.aborted) setStep({ kind: "pick", error: error instanceof ApiError ? error.message : noGames });
+    } finally {
+      request.current = null;
+    }
+  }
+
+  async function addGame(choice: Choice) {
+    if (step.kind !== "results" || request.current || choice.already_in_library) return;
+
+    const gameId = choice.game.id;
+    const previous = adds.get(gameId);
+    if (previous?.phase === "added" || previous?.phase === "existing") return;
+
+    let job = previous?.phase === "retry-progress" ? previous.job : undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    request.current = controller;
+    const update = (state: AddState) => {
+      if (!signal.aborted) setAdds((current) => new Map(current).set(gameId, state));
+    };
+
+    update({ phase: job?.status === "copying" ? "copying" : "checking" });
+    try {
+      const pick = { path: step.path, game_id: gameId };
+      if (!job && step.multiple) {
+        const result = await checkLibraryGame(pick, signal);
+        signal.throwIfAborted();
+        if (result.already_in_library) {
+          update({ phase: "existing" });
+          return;
+        }
+        if (!result.readable) {
+          update(failedAdd(result.message));
+          return;
+        }
+      }
+
+      job ??= await addLibraryGame(pick, signal);
+      while (!signal.aborted && (job.status === "checking" || job.status === "copying")) {
+        update({ phase: job.status });
+        await waitForPoll(signal);
+        signal.throwIfAborted();
+        job = await getLibraryImport(job.job_id, signal);
+      }
+      if (job.status === "failed") {
+        update(failedAdd(job.message));
+      } else if (job.status === "done") {
+        update({ phase: "added", gameId: job.game_id ?? null });
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      const reason = error instanceof ApiError ? error.message : "Something went wrong.";
+      if (job && error instanceof ApiError && error.status === 404) {
+        update({ phase: "failed", message: "The add stopped because the local match service restarted." });
+      } else if (job) {
+        update({ phase: "retry-progress", job, message: `Could not check progress. ${reason}` });
+      } else {
+        update({ phase: "failed", message: `Could not start adding this game. ${reason}` });
+      }
+    } finally {
+      request.current = null;
+    }
+  }
+
+  return (
+    <>
+      <title>Add a game | Team Scouter</title>
+      {step.kind === "results" ? (
+        <>
+          <div className="add-game-results-header">
+            <div role="status">
+              <h1 ref={heading} tabIndex={-1} className="page-title">
+                {step.choices.length} {step.choices.length === 1 ? "game found" : "games found"}
+              </h1>
+              <p className="mt-2 text-muted">{step.path}</p>
+            </div>
+            <button
+              className="add-game-text-link"
+              type="button"
+              disabled={busy || hasPendingJob}
+              onClick={() => setStep({ kind: "pick" })}
+            >
+              Pick another file or folder
+            </button>
+          </div>
+          <ul className="game-grid" aria-label="Games found" role="list">
+            {step.choices.map((choice) => {
+              const { game, already_in_library: existing } = choice;
+              const state: AddState | undefined = existing ? { phase: "existing" } : adds.get(game.id);
+              const inLibrary = state?.phase === "existing" || state?.phase === "added";
+              return (
+                <li key={game.id}>
+                  <GameCard
+                    game={game}
+                    linked={inLibrary}
+                    coachTeamId={team.data?.team_id ?? null}
+                    status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
+                  />
+                  <GameActions
+                    state={state}
+                    busy={busy || (hasPendingJob && state?.phase !== "retry-progress")}
+                    onAdd={() => void addGame(choice)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <>
+          <h1 className="page-title">Add a game</h1>
+          {step.kind === "pick" && (
+            <>
+              <p className="mt-2 text-muted">Bring in a game from a file or folder on this computer. It then shows up in your Library like the others.</p>
+              <form className="add-game-pick" onSubmit={findGames}>
+                <label htmlFor="game-path">Game file or folder</label>
+                <div className="add-game-path-row">
+                  <input
+                    ref={input}
+                    id="game-path"
+                    type="text"
+                    value={path}
+                    placeholder="Full path to a file or folder"
+                    required
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    aria-describedby={step.error ? "game-path-help game-path-error" : "game-path-help"}
+                    aria-invalid={Boolean(step.error)}
+                    onChange={(event) => {
+                      setPath(event.target.value);
+                      if (step.error) setStep({ kind: "pick" });
+                    }}
+                  />
+                  <button className="add-game-button" type="submit">Find games</button>
+                </div>
+                <p className="text-muted" id="game-path-help">Paste the full path of a game file, or of the folder it came in.</p>
+                {step.error && <p role="status" className="add-game-error" id="game-path-error">{step.error}</p>}
+              </form>
+            </>
+          )}
+          <div role="status" className="add-game-path-progress">
+            {step.kind === "checking" && <Progress message="Looking for games in this folder..." />}
+          </div>
+        </>
+      )}
+    </>
+  );
+}

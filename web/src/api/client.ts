@@ -79,6 +79,20 @@ export function listGames(signal?: AbortSignal) {
   return request<"listGames">("/games", { signal });
 }
 
+type GamePick = operations["checkLibraryGame"]["requestBody"]["content"]["application/json"];
+
+export function checkLibraryGame(pick: GamePick, signal?: AbortSignal) {
+  return request<"checkLibraryGame">("/library/check", postJson(pick, signal));
+}
+
+export function addLibraryGame(pick: GamePick, signal?: AbortSignal) {
+  return request<"addLibraryGame">("/library/imports", postJson(pick, signal));
+}
+
+export function getLibraryImport(jobId: string, signal?: AbortSignal) {
+  return request<"getLibraryImport">(`/library/imports/${encodeURIComponent(jobId)}`, { signal });
+}
+
 export function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
   return request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
 }
@@ -158,8 +172,8 @@ export async function saveGameWork<Kind extends WorkKind>(
 type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =
   operations[Operation]["requestBody"]["content"]["application/json"];
 
-function postJson(body: unknown): RequestInit {
-  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+function postJson(body: unknown, signal?: AbortSignal): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal };
 }
 
 export function getSession(signal?: AbortSignal) {

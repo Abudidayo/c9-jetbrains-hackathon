@@ -442,6 +442,7 @@ export interface components {
             already_in_library: boolean;
             /** Choices */
             choices?: components["schemas"]["LibraryChoice"][];
+            game?: components["schemas"]["Game"] | null;
             /** Game Id */
             game_id?: string | null;
             /** Message */
