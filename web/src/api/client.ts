@@ -112,7 +112,8 @@ function usesTabWork() {
 
 function readTabWork<T>(document: T | undefined, signal?: AbortSignal): T {
   signal?.throwIfAborted();
-  if (document === undefined) throw new ApiError("No saved work here yet.", 404);
+  // The tab's own store stands in for the service, so its answer counts as the service's.
+  if (document === undefined) throw new ApiError("No saved work here yet.", 404, true);
   return structuredClone(document);
 }
 

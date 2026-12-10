@@ -309,7 +309,7 @@ it("shows the service error when the game is unavailable", async () => {
 
 type WorkDocument = components["schemas"]["WorkDocument"];
 function noDrawings() {
-  return new Response(null, { status: 404 });
+  return Response.json({ detail: "No saved work here yet." }, { status: 404 });
 }
 
 function drawingStore() {
@@ -742,6 +742,35 @@ it("keeps the drawing on screen and offers a retry when the saved version keeps 
   changing = false;
   await user.click(screen.getByRole("button", { name: "Try saving again" }));
   await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("does not erase again a Star that another browser erased and then brought back before this save", async () => {
+  const store = drawingStore();
+  let beforeNextSave: (() => void) | undefined;
+  const work = vi.fn<DrawingRequest>(options => {
+    if (options?.method === "PUT" && beforeNextSave) {
+      beforeNextSave();
+      beforeNextSave = undefined;
+    }
+    return store(options);
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!;
+  // Another browser erases the Star, then brings it back with Undo just before this tab's erase is saved.
+  store({ method: "PUT", body: JSON.stringify({ ...placed, content: [] }) });
+  beforeNextSave = () => store({ method: "PUT", body: JSON.stringify(placed) });
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+
+  // The service refuses the first save. The retry finds the Star back and leaves it, as the Undo came last.
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(3));
+  expect(lastSave(work)?.content).toEqual(placed.content);
+  expect(await store().json()).toMatchObject({ content: placed.content });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument());
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -1198,14 +1227,20 @@ it("asks before the page closes while a drawing is still waiting to be saved", a
   await waitFor(() => expect(leave()).toBe(false));
 });
 
-it("blocks writes after a failed load and restores saved work after a retry", async () => {
+it.each([
+  { kind: "the service can't read them", failure: () => Response.json({ detail: "Storage unavailable." }, { status: 503 }),
+    message: "Could not load drawings. Storage unavailable." },
+  // A 404 without the service's own answer does not show that nothing is saved.
+  { kind: "a plain 404 answers instead of the service", failure: () => new Response("Not Found", { status: 404 }),
+    message: "Could not load drawings. The match service request failed (HTTP 404)." },
+])("blocks writes after a failed load when $kind and restores saved work after a retry", async ({ failure, message }) => {
   const stored = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
     content: [{ kind: "Pen", colour: "White", size: "Medium", points: [{ x: 100, y: 200 }] }] };
   const work = vi.fn<(options?: RequestInit) => Response>()
-    .mockImplementationOnce(() => Response.json({ detail: "Storage unavailable." }, { status: 503 }))
+    .mockImplementationOnce(failure)
     .mockImplementation(() => Response.json(stored, { headers: { ETag: '"1"' } }));
   const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load drawings. Storage unavailable.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
   const surface = screen.getByRole("group", { name: "Drawing area" });
   vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
   expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();

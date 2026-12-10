@@ -175,8 +175,9 @@ it("keeps hosted work in the current tab without using the work API or browser s
   await expect(newTab.getMyTeam()).rejects.toMatchObject({ status: 404 });
   await expect(newTab.listEvaluationStatuses()).resolves.toEqual({});
   for (const kind of ["evaluation", "drawings", "questions"] as const) {
-    await expect(newTab.getGameWork(inventedGame.id, kind)).rejects.toMatchObject({ status: 404 });
+    await expect(newTab.getGameWork(inventedGame.id, kind)).rejects.toMatchObject({ status: 404, fromService: true });
   }
+  await expect(newTab.getDrawings(inventedGame.id)).rejects.toMatchObject({ status: 404, fromService: true });
   await newTab.saveMyTeam({ team_id: "another-invented-team" });
   await newTab.saveGameWork(inventedGame.id, "evaluation", { ...evaluation, status: "In progress" });
   await expect(firstTab.getMyTeam()).resolves.toEqual(team);

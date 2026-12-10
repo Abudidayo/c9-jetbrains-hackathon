@@ -24,7 +24,9 @@ async function readSaved(gameId: string, signal?: AbortSignal) {
     const { document, etag } = await getDrawings(gameId, signal);
     return { drawings: readDrawings(document), etag };
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return { drawings: [], etag: null };
+    // Only the service's own answer that nothing is saved means no drawings yet. A plain 404 from something
+    // in between must not open an empty map for editing.
+    if (error instanceof ApiError && error.status === 404 && error.fromService) return { drawings: [], etag: null };
     throw error;
   }
 }
@@ -51,7 +53,7 @@ function rebase(gameId: string, state: DrawingState, base: Drawing[], theirs: Dr
 
 // The caller holds the tab lock through the read and write. The service checks for saves from other browsers.
 async function saveOver(gameId: string, state: DrawingState) {
-  const { latest: mine } = state;
+  let mine = state.latest;
   for (let attempt = 0; attempt < saveAttempts; attempt++) {
     const { drawings: theirs, etag } = await readSaved(gameId).catch((cause: unknown) => {
       // Without the saved copy this save could replace drawings it never saw, so nothing is written.
@@ -65,7 +67,16 @@ async function saveOver(gameId: string, state: DrawingState) {
     try {
       await saveDrawings(gameId, document, etag);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 412) continue;
+      if (error instanceof ApiError && error.status === 412) {
+        // Another browser saved after this read. What the read found now counts as saved, as when the tab
+        // reloads the drawings, so the next try puts only this tab's own changes on top of the newer ones.
+        // A change the read already showed, such as an erase another browser then undid, is not made again.
+        state.synced = theirs;
+        state.unanswered = [];
+        if (content !== mine) rebase(gameId, state, base, theirs);
+        mine = content;
+        continue;
+      }
       // Only an error answer from the service itself shows that nothing was written. Without an answer, or
       // with one that can't be read or came from something in between, such as the development server's
       // proxy after losing the connection, the save may have been written, so the saved drawings are read
