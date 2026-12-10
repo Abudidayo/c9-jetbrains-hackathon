@@ -68,7 +68,8 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
 
 - The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
   only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
-  shown first, including games with unknown results. Undated games are excluded from form.
+  shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
+  `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
 - Player IDs, names and agents come from the observed round timelines. Agent counts are distinct games in which an
   agent was seen for that player. An agent recorded by Riot's agent ID and the same agent recorded by name count as
   one agent, under its name. The main agent has the largest such count, with ties broken alphabetically.
@@ -76,14 +77,15 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   the feed records more than one. Player data coverage can be lower than the team's Library game count.
 - K/D counts recorded enemy kills divided by recorded deaths (including team kills and self-kills) over observed
   rounds with both start and end records, identifiable participants for every kill, and a kill event for every death
-  seen in the player states. Reversed events are excluded. `rounds` and `games` give the K/D scope. Zero recorded
+  seen in the player states. A player only ever seen dead in a round counts as one death there, because the feed may
+  have missed them dying. Reversed events are excluded. `rounds` and `games` give the K/D scope. Zero recorded
   deaths means the ratio is undefined. A player with no usable rounds has a null K/D object. A game whose feed or
   rounds can't be read still supplies its index result and card, without its players.
 - A final score counts even when the other team's ID was not recorded. That opponent keeps its recorded name in
-  recent form, with an empty `id` like the game card's team, and it is left out of the opponent counts and the
-  opponent filter.
-- Filter with `opponent` (team ID), `map_name`, and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default
-  or `oldest`. Games without a date appear after the dated games in both orders. Each entry wraps the same `Game`
+  recent form and the opponent counts, with an empty `id` like the game card's team. Its games stay a separate
+  opponent from any team with an ID, even one with the same name, because a name alone doesn't prove it is that team.
+- Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
+  and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date appear after the dated games in both orders. Each entry wraps the same `Game`
   used in the Library with the selected team's outcome. Opponent counts cover all of that team's cards before filtering.
 
 ## One round over time

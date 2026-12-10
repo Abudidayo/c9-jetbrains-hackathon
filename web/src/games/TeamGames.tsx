@@ -100,6 +100,13 @@ const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ["draw", "
 const resultTags = { win: "Wins only", loss: "Losses only", draw: "Draws only" } as const;
 const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
 
+type Opponent = TeamOverview["opponents"][number];
+
+// An opponent recorded without an ID is known only by its recorded name.
+function opponentKey(team: Opponent) {
+  return team.id ? `id:${team.id}` : `name:${team.name ?? ""}`;
+}
+
 export function TeamGames({ overview, source, coachTeamId, hosted }: {
   overview: TeamOverview;
   source: TeamGameQuery["source"];
@@ -113,15 +120,22 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
   const teamId = overview.team.id;
   const filtered = Boolean(opponent || map || result !== "all");
   const custom = filtered || order !== "newest";
+  const opponentTeam = overview.opponents.find((team) => opponentKey(team) === opponent);
   const loadGames = useCallback((signal: AbortSignal) => (
     custom
-      ? listTeamGames(teamId, { source, opponent, map_name: map, result, order }, signal)
+      ? listTeamGames(teamId, {
+        source,
+        opponent: opponentTeam?.id || undefined,
+        opponent_name: opponentTeam && !opponentTeam.id ? (opponentTeam.name ?? undefined) : undefined,
+        map_name: map,
+        result,
+        order,
+      }, signal)
       : Promise.resolve(overview.game_list)
-  ), [custom, teamId, source, opponent, map, result, order, overview.game_list]);
+  ), [custom, teamId, source, opponentTeam, map, result, order, overview.game_list]);
   const matches = useApi(loadGames);
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
-  const opponentTeam = overview.opponents.find((team) => team.id === opponent);
   const tags = [
     opponentTeam && { label: opponentTeam.name || "Unknown team", remove: () => setOpponent(undefined) },
     map && { label: map, remove: () => setMap(undefined) },
@@ -177,16 +191,19 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
                   <button type="button" aria-pressed={!opponent} onClick={() => setOpponent(undefined)}>
                     <span>All opponents</span><span>{overview.game_list.total_games}<span className="sr-only"> games</span></span>
                   </button>
-                  {overview.opponents.map((team) => (
-                    <button
-                      type="button" key={team.id} aria-pressed={team.id === opponent}
-                      onClick={() => setOpponent(team.id === opponent ? undefined : team.id)}
-                    >
-                      <TeamInitials team={team} />
-                      <span>{team.name || "Unknown team"}</span>
-                      <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
-                    </button>
-                  ))}
+                  {overview.opponents.map((team) => {
+                    const key = opponentKey(team);
+                    return (
+                      <button
+                        type="button" key={key} aria-pressed={key === opponent}
+                        onClick={() => setOpponent(key === opponent ? undefined : key)}
+                      >
+                        <TeamInitials team={team} />
+                        <span>{team.name || "Unknown team"}</span>
+                        <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
+                      </button>
+                    );
+                  })}
                 </div>
               </fieldset>
               <div className="my-team-filter-options">

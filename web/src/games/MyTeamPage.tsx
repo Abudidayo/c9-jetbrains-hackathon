@@ -102,7 +102,10 @@ function TeamHeader({ team, coach, overview, children }: {
                     );
                   })}
                 </ul>
-                <p className="text-muted">{recent.shown_games} of {gameCount(recent.dated_games)} with a date</p>
+                <p className="text-muted">
+                  {recent.shown_games} of {gameCount(recent.total_games)}
+                  {recent.undated_games > 0 && `, ${recent.undated_games} without a date`}
+                </p>
               </>
             ) : <p className="text-muted">{recent?.missing.games}</p>}
           </div>

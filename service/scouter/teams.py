@@ -65,6 +65,8 @@ class TeamForm(Observation):
     games: list[RecentGame] | None = Field(description="No games with a recorded date are available.")
     shown_games: int
     dated_games: int
+    undated_games: int
+    total_games: int
 
 
 class AgentGames(BaseModel):
@@ -117,6 +119,7 @@ def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerG
         timeline = round_data.timeline(game_id)
         round_teams = {}
         alive: dict[str, bool] = {}
+        seen_alive, seen_dead = set(), set()
         deaths_seen = Counter()
         for sample in timeline.players or ():
             player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))
@@ -129,6 +132,9 @@ def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerG
                 deaths_seen[sample.player_id] += 1
             if sample.alive is not None:
                 alive[sample.player_id] = sample.alive
+                (seen_alive if sample.alive else seen_dead).add(sample.player_id)
+        # A player never seen alive this round may have died before the feed showed them, so that needs a kill too.
+        deaths_seen.update(seen_dead - seen_alive)
 
         if not round_data.ended_at or timeline.events is None:
             continue
@@ -215,7 +221,7 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
                 outcome = "draw"
             else:
                 outcome = "win" if team.rounds_won > other.rounds_won else "loss"
-        # An opponent recorded by name only keeps its name; without an ID it is left out of the opponent counts.
+        # An opponent recorded by name only keeps its name, with an empty ID like the game card's team.
         opponent = LibraryTeam(id=other.id, name=other.name) if other and (other.id or other.name) else None
         result.append(TeamGame(entry, opponent, outcome))
     return result
@@ -232,13 +238,25 @@ def by_date(games: Iterable[TeamGame], order: GameOrder = "newest") -> list[Team
     return dated + undated
 
 
+def is_opponent(team: LibraryTeam | None, opponent: str | None, opponent_name: str | None) -> bool:
+    if opponent is not None and (team is None or team.id != opponent):
+        return False
+    # Without an ID the recorded name is all that names the opponent.
+    return opponent_name is None or (team is not None and not team.id and team.name == opponent_name)
+
+
 def filter_games(
-    games: list[TeamGame], opponent: str | None, map_name: str | None, result: ResultFilter, order: GameOrder
+    games: list[TeamGame],
+    opponent: str | None,
+    map_name: str | None,
+    result: ResultFilter,
+    order: GameOrder,
+    opponent_name: str | None = None,
 ) -> TeamGames:
     matches = [
         match
         for match in games
-        if (opponent is None or (match.opponent and match.opponent.id == opponent))
+        if is_opponent(match.opponent, opponent, opponent_name)
         and (map_name is None or match.entry.game.map == map_name)
         and (result == "all" or match.outcome == result)
     ]
@@ -274,13 +292,15 @@ def summarize_team(
 
     players = [player_summary(player_id, reports) for player_id, reports in roster.items()]
     players.sort(key=lambda player: ((player.name or "").casefold(), player.id))
-    opponents = {}
+    opponents: dict[tuple[str, str | None], OpponentGames] = {}
     for match in ordered:
-        opponent = match.opponent
-        if opponent and opponent.id:
-            count = opponents.setdefault(opponent.id, OpponentGames(id=opponent.id, name=opponent.name, games=0))
-            count.games += 1
-            count.name = count.name or opponent.name
+        if (opponent := match.opponent) is None:
+            continue
+        # Games against a name with no ID stay apart from that ID's games: a name alone doesn't prove it's that team.
+        key = (opponent.id, None) if opponent.id else ("", opponent.name)
+        count = opponents.setdefault(key, OpponentGames(id=opponent.id, name=opponent.name, games=0))
+        count.games += 1
+        count.name = count.name or opponent.name
 
     outcomes = Counter(match.outcome for match in games if match.outcome is not None)
     scored = outcomes.total()
@@ -298,7 +318,13 @@ def summarize_team(
             draws=outcomes["draw"] if scored else None,
             scored_games=scored,
         ),
-        recent=TeamForm(games=recent or None, shown_games=len(recent), dated_games=len(dated)),
+        recent=TeamForm(
+            games=recent or None,
+            shown_games=len(recent),
+            dated_games=len(dated),
+            undated_games=len(ordered) - len(dated),
+            total_games=len(ordered),
+        ),
         players=players or None,
         games_with_players=games_with_players,
         opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
@@ -339,10 +365,12 @@ def teams_router(
         team_id: str,
         source: Source,
         opponent: str | None = None,
+        opponent_name: str | None = None,
         map_name: str | None = None,
         result: ResultFilter = "all",
         order: GameOrder = "newest",
     ) -> TeamGames:
-        return filter_games(team_games(source_entries(source), team_id), opponent, map_name, result, order)
+        matches = team_games(source_entries(source), team_id)
+        return filter_games(matches, opponent, map_name, result, order, opponent_name)
 
     return router

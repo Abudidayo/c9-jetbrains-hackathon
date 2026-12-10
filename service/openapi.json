@@ -1212,12 +1212,22 @@
           "shown_games": {
             "title": "Shown Games",
             "type": "integer"
+          },
+          "total_games": {
+            "title": "Total Games",
+            "type": "integer"
+          },
+          "undated_games": {
+            "title": "Undated Games",
+            "type": "integer"
           }
         },
         "required": [
           "games",
           "shown_games",
           "dated_games",
+          "undated_games",
+          "total_games",
           "missing"
         ],
         "title": "TeamForm",
@@ -2597,6 +2607,22 @@
                 }
               ],
               "title": "Opponent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "opponent_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Opponent Name"
             }
           },
           {

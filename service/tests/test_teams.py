@@ -127,6 +127,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
     assert (record.wins, record.losses, record.draws, record.scored_games) == (6, 6, 0, 12)
     assert overview.recent.shown_games == 10
     assert overview.recent.dated_games == 12
+    assert (overview.recent.undated_games, overview.recent.total_games) == (1, 13)
     assert [game.game_id for game in overview.recent.games] == [f"example-{day:02}" for day in range(3, 13)]
     unknown = overview.recent.games[-2]
     assert unknown.outcome is None
@@ -159,7 +160,10 @@ def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_fil
     overview = summarize_team(LibraryTeam(id=blue.id, name=blue.name), matches, lambda entry: {})
     record = overview.record
     assert (record.wins, record.losses, record.draws, record.scored_games) == (1, 0, 1, 2)
-    assert [(team.id, team.games) for team in overview.opponents] == [(red.id, 1)]
+    assert [(team.id, team.name, team.games) for team in overview.opponents] == [
+        ("", red.name, 1),
+        (red.id, red.name, 1),
+    ]
     draws = filter_games(matches, None, None, "draw", "newest")
     assert [item.game.id for item in draws.games] == ["example-draw"]
     assert (draws.matching_games, draws.total_games) == (1, 2)
@@ -233,6 +237,27 @@ def test_a_round_with_a_death_but_no_kill_event_is_left_out_of_kd():
     assert (kd.ratio, kd.games, kd.rounds) == (1.0, 1, 2)
 
 
+def test_a_round_where_someone_is_only_ever_seen_dead_needs_their_kill_event():
+    # Kite's kill of Lark is missing and Lark is never seen alive, then Wren kills Kite.
+    missing_kill = InventedRound(
+        [
+            seen("kite", "blue", 0),
+            seen("wren", "red", 0),
+            seen("lark", "red", 3, alive=False),
+            seen("kite", "blue", 6, alive=False),
+        ],
+        [kill("wren", "kite", 6)],
+    )
+    kite = game_players("example-kd", [missing_kill])["kite"]
+    assert (kite.kills, kite.deaths, kite.rounds) == (0, 0, 0)
+    assert player_summary("kite", [kite]).kd is None
+
+    # With Lark's kill event the same round counts.
+    complete = replace(missing_kill, events=[kill("kite", "lark", 3), kill("wren", "kite", 6)])
+    kite = game_players("example-kd", [complete])["kite"]
+    assert (kite.kills, kite.deaths, kite.rounds) == (1, 1, 1)
+
+
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
     def game(agent):
         return game_players("example-agents", [InventedRound([seen("kite", "blue", 0, agent=agent)], None)])["kite"]
@@ -266,13 +291,23 @@ def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp
     assert (overview["players"], overview["games_with_players"]) == (None, 0)
 
 
-def test_the_recent_strip_keeps_an_opponent_name_recorded_without_an_id():
-    sample = catalog(SAMPLE).entries[PRACTICE_ID]
-    blue, red = sample.game.teams
-    unnamed = sample.game.model_copy(update={"id": "example-no-id", "teams": [blue, red.model_copy(update={"id": ""})]})
-    matches = team_games([replace(sample, game=unnamed)], blue.id)
-    overview = summarize_team(LibraryTeam(id=blue.id, name=blue.name), matches, lambda entry: {})
-    (recent,) = overview.recent.games
-    assert recent.opponent.name == red.name
-    assert overview.opponents == []
-    assert filter_games(matches, red.id, None, "all", "newest").games == []
+def test_an_opponent_recorded_without_an_id_keeps_its_name_in_recent_form_and_the_filter(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    index = games / "meta/games.csv"
+    index.write_text(index.read_text().replace(",red,Team Liquid,", ",,Team Liquid,", 1))
+    api = signed_in_client(games, tmp_path / "work")
+    local = {"source": "local"}
+
+    overview = api.get("/teams/blue", params=local).json()
+    (recent,) = overview["recent"]["games"]
+    assert recent["opponent"] == {"id": "", "name": "Team Liquid", "missing": {}}
+    assert [(team["id"], team["name"], team["games"]) for team in overview["opponents"]] == [("", "Team Liquid", 1)]
+
+    def matching(**query):
+        return api.get("/teams/blue/games", params=local | query).json()["matching_games"]
+
+    assert matching(opponent_name="Team Liquid") == 1
+    assert matching(opponent_name="Invented other name") == 0
+    assert matching(opponent="red") == 0
+    assert matching(opponent="red", opponent_name="Team Liquid") == 0

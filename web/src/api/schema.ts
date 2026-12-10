@@ -793,6 +793,10 @@ export interface components {
             };
             /** Shown Games */
             shown_games: number;
+            /** Total Games */
+            total_games: number;
+            /** Undated Games */
+            undated_games: number;
         };
         /** TeamGameResult */
         TeamGameResult: {
@@ -1707,6 +1711,7 @@ export interface operations {
             query: {
                 source: "invented" | "local";
                 opponent?: string | null;
+                opponent_name?: string | null;
                 map_name?: string | null;
                 result?: "all" | "win" | "loss" | "draw";
                 order?: "newest" | "oldest";
