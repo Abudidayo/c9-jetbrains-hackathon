@@ -707,7 +707,7 @@ it("shows the service error when the game is unavailable", async () => {
 
 type WorkDocument = components["schemas"]["WorkDocument"];
 function noDrawings() {
-  return new Response(null, { status: 404 });
+  return Response.json({ detail: "No saved work here yet." }, { status: 404 });
 }
 
 function drawingStore() {
@@ -1143,6 +1143,67 @@ it("keeps the drawing on screen and offers a retry when the saved version keeps 
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+it("does not erase again a Star that another browser erased and then brought back before this save", async () => {
+  const store = drawingStore();
+  let beforeNextSave: (() => void) | undefined;
+  const work = vi.fn<DrawingRequest>(options => {
+    if (options?.method === "PUT" && beforeNextSave) {
+      beforeNextSave();
+      beforeNextSave = undefined;
+    }
+    return store(options);
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!;
+  // Another browser erases the Star, then brings it back with Undo just before this tab's erase is saved.
+  store({ method: "PUT", body: JSON.stringify({ ...placed, content: [] }) });
+  beforeNextSave = () => store({ method: "PUT", body: JSON.stringify(placed) });
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+
+  // The service refuses the first save. The retry finds the Star back and leaves it, as the Undo came last.
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(3));
+  expect(lastSave(work)?.content).toEqual(placed.content);
+  expect(await store().json()).toMatchObject({ content: placed.content });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("does not erase again on a retry a Star that another browser erased and brought back while this save failed", async () => {
+  const store = drawingStore();
+  let refuse = false;
+  const work = vi.fn<DrawingRequest>(options => {
+    if (options?.method === "PUT" && refuse) {
+      refuse = false;
+      return Response.json({ detail: "Storage unavailable." }, { status: 503 });
+    }
+    return store(options);
+  });
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!;
+  // Another browser erases the Star. This tab erases it too and reads that it is gone, but the save fails.
+  store({ method: "PUT", body: JSON.stringify({ ...placed, content: [] }) });
+  refuse = true;
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+
+  // The other browser brings the Star back with Undo before the coach tries saving again here.
+  store({ method: "PUT", body: JSON.stringify(placed) });
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(3));
+  expect(lastSave(work)?.content).toEqual(placed.content);
+  expect(await store().json()).toMatchObject({ content: placed.content });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("rebases Undo and Redo when focus reloads another tab's drawing", async () => {
   const store = drawingStore();
   const work = vi.fn<DrawingRequest>(options => store(options));
@@ -1317,6 +1378,23 @@ it("removes with Undo a Star whose save went unanswered as the service stopped, 
   store({ method: "PUT", body: JSON.stringify({ ...saved, content: [moved] }) });
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("removes with Undo a Star whose save got a plain refusal from something in between as the service stopped", async () => {
+  const store = drawingStore();
+  // Only the service's own refusal shows that nothing was written. The service saved this Star.
+  const { work, loseNextAnswer } = losingAnswers(store, () => new Response("Precondition Failed", { status: 412 }));
+  const { choose, layer, surface, user } = await openEditor(work);
+  loseNextAnswer(true);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings.");
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  expect(await store().json()).toMatchObject({ content: [] });
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
@@ -1596,14 +1674,23 @@ it("asks before the page closes while a drawing is still waiting to be saved", a
   await waitFor(() => expect(leave()).toBe(false));
 });
 
-it("blocks writes after a failed load and restores saved work after a retry", async () => {
+it.each([
+  { kind: "the service can't read them", failure: () => Response.json({ detail: "Storage unavailable." }, { status: 503 }),
+    message: "Could not load drawings. Storage unavailable." },
+  // A 404 without the service's own answer does not show that nothing is saved.
+  { kind: "a plain 404 answers instead of the service", failure: () => new Response("Not Found", { status: 404 }),
+    message: "Could not load drawings. The match service request failed (HTTP 404)." },
+  // Nor does the service's answer for a path it doesn't know, such as from an older service.
+  { kind: "the service does not know the path", failure: () => Response.json({ detail: "Not Found" }, { status: 404 }),
+    message: "Could not load drawings. Not Found" },
+])("blocks writes after a failed load when $kind and restores saved work after a retry", async ({ failure, message }) => {
   const stored = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
     content: [{ kind: "Pen", colour: "White", size: "Medium", points: [{ x: 100, y: 200 }] }] };
   const work = vi.fn<(options?: RequestInit) => Response>()
-    .mockImplementationOnce(() => Response.json({ detail: "Storage unavailable." }, { status: 503 }))
+    .mockImplementationOnce(failure)
     .mockImplementation(() => Response.json(stored, { headers: { ETag: '"1"' } }));
   const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load drawings. Storage unavailable.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
   const surface = screen.getByRole("group", { name: "Drawing area" });
   vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
   expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();
@@ -1664,9 +1751,10 @@ it("says the service can't be reached when the read before a save fails for that
 it("keeps a stroke drawn while another tab's drawing arrives", async () => {
   const store = drawingStore();
   let release: (() => void) | undefined;
+  let reads = 0;
   const work = vi.fn<DrawingRequest>(options => {
-    if (options?.method !== "PUT" || release) return store(options);
-    // Hold this tab's first save until the next stroke is under way.
+    if (options?.method === "PUT" || ++reads !== 2) return store(options);
+    // Hold the read for this tab's first save until the next stroke is under way.
     return new Promise<Response>(resolve => { release = () => resolve(store(options)); });
   });
   const { choose, layer, surface } = await openEditor(work);
@@ -1683,7 +1771,7 @@ it("keeps a stroke drawn while another tab's drawing arrives", async () => {
   const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
   fireEvent.pointerDown(surface, pointer([200, 300]));
   fireEvent.pointerMove(surface, pointer([260, 320]));
-  // The held save lands mid-stroke and brings in the other tab's line.
+  // The held read lands mid-stroke and brings in the other tab's line.
   await act(async () => { release?.(); });
   await waitFor(() => expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument());
   expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument();
