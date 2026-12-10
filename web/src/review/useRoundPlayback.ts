@@ -32,8 +32,13 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
     return getRound(gameId, number, signal);
   }, [gameId, number]);
   const request = useApi(load);
+  const loaded = request.data !== null;
+  const failed = request.error !== null;
   const frameAt = useMemo(() => request.data && indexRound(request.data), [request.data]);
   const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
+  // A round that failed to load has nothing to play, so playback stops there instead of running the clock over an
+  // empty map into the next round.
+  if (failed && playing) setPosition(current => ({ ...current, playing: false }));
 
   const pause = useCallback(() => {
     setPosition(current => current.playing ? { ...current, playing: false } : current);
@@ -41,7 +46,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
   }, []);
 
   function toggle() {
-    if (!duration || document.hidden) return;
+    if (!duration || failed || document.hidden) return;
     setPosition(current => current.playing
       ? { ...current, playing: false }
       : { ...current, playing: true, seconds: current.seconds >= duration ? 0 : current.seconds });
@@ -80,7 +85,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
   }, [scrubbing]);
 
   useEffect(() => {
-    if (!playing || !duration || request.loading || scrubbing) return;
+    if (!playing || !duration || !loaded || scrubbing) return;
     const end = duration;
     let previous: number | undefined;
     let animation: number;
@@ -104,7 +109,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
     }
     animation = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animation);
-  }, [clocks, duration, index, playing, request.loading, scrubbing, speed]);
+  }, [clocks, duration, index, loaded, playing, scrubbing, speed]);
 
   return {
     index, round, start, duration, seconds, playing, speed, scrubbing, frame, request,

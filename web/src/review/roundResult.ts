@@ -8,14 +8,15 @@ export function roundResult(round: Round, teams: Team[]) {
   const other = teams.find(team => team.id !== winner?.id)?.name?.trim();
   const name = winner?.name?.trim();
   const reason = round.end_reason?.trim().toLowerCase() || null;
+  // "Overtime" says when the round was played, not how it ended, so its "time" is not time running out.
+  const cause = reason?.replace(/overtime/g, "") ?? "";
   let how = "how it ended unavailable";
-  if (reason?.includes("elimin")) how = other && winner ? `all of ${other} killed` : "all opponents killed";
-  else if (reason?.includes("defus")) how = "spike defused";
-  else if (reason?.includes("explo") || reason?.includes("detonat")) how = "spike exploded";
-  else if (reason?.includes("time")) how = "time ran out";
-  else if (reason?.includes("surrender") || reason?.includes("forfeit")) {
+  if (cause.includes("elimin")) how = other && winner ? `all of ${other} killed` : "all opponents killed";
+  else if (cause.includes("defus")) how = "spike defused";
+  else if (cause.includes("explo") || cause.includes("detonat")) how = "spike exploded";
+  else if (cause.includes("surrender") || cause.includes("forfeit")) {
     how = other && winner ? `${other} surrendered` : "opponents surrendered";
-  }
+  } else if (cause.includes("time")) how = "time ran out";
   return {
     winner,
     how,

@@ -182,7 +182,7 @@ export function RoundBar({ detail, colours, playback, active }: {
             <button type="button" aria-label="Previous round" title="Previous round" disabled={!active || index === 0}
               onClick={() => selectRound(index - 1)}><PlaybackGlyph kind="previous" /></button>
             <button type="button" className="review-play-toggle" aria-label={playLabel} title={playLabel}
-              aria-keyshortcuts="Space" disabled={!active || !duration} onClick={playback.toggle}>
+              aria-keyshortcuts="Space" disabled={!active || !duration || request.error !== null} onClick={playback.toggle}>
               <PlaybackGlyph kind={playing ? "pause" : "play"} />
             </button>
             <button type="button" aria-label="Next round" title="Next round" disabled={!active || index === (rounds?.length ?? 1) - 1}

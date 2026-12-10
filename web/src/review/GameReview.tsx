@@ -8,7 +8,7 @@ import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
-import { useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
+import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
@@ -81,9 +81,11 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
 
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("input, textarea, select, [contenteditable], [role='tab'], [role='radio']")) return;
+    if (target?.closest(typingFields)) return;
     editor.onKeyDown(event);
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    // Tabs and radios keep their own Space and arrow keys, and the time slider handles the playback keys itself.
+    if (target?.closest("input, [role='tab'], [role='radio']")) return;
     switch (event.key) {
       case " ": case "Spacebar":
         if (event.repeat || target?.closest("button, a, [role='button'], [role='link']")) return;

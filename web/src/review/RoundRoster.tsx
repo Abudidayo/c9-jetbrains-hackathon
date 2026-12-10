@@ -13,12 +13,13 @@ type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 type Player = components["schemas"]["PlayerSample"];
 
+// The match data names a side in its own codes. Only attack and defense mean something to a coach; any other code
+// shows as unknown rather than as the code.
 function sideName(side?: string | null) {
-  switch (side?.trim().toLowerCase()) {
-    case "attack": case "attacker": return "Attack";
-    case "defense": case "defender": case "defence": return "Defense";
-    default: return side?.trim() || "Side unknown";
-  }
+  const code = side?.trim().toLowerCase() ?? "";
+  if (code.includes("attack")) return "Attack";
+  if (code.includes("defen")) return "Defense";
+  return "Side unknown";
 }
 
 function abilityName(id: string, agent: ReturnType<typeof getAgentByName>) {

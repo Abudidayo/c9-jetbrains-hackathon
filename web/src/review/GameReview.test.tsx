@@ -364,6 +364,27 @@ it("shows the end of a round, keeps playing from zero in the next, and stops at 
   expect(scrubber()).toHaveValue("1");
 });
 
+it("stops at a round whose timeline fails to load instead of playing on into the next round", async () => {
+  const rounds = [1, 2, 3].map(number => ({
+    ...detail.rounds[0], number, started_at: `2030-01-01T1${number}:00:00Z`, ended_at: `2030-01-01T1${number}:00:01Z`,
+  }));
+  const unavailable = () => Response.json({ detail: "The match data can't be read right now." }, { status: 503 });
+  openReview(Response.json({ ...detail, rounds }), undefined, number => number === 2 ? unavailable() : emptyTimeline(number));
+  const second = await screen.findByRole("radio", { name: "Round 2, North" });
+  await waitForTimeline();
+  const frame = mockFrames();
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  for (let step = 0; step < 5; step++) await frame(62.5);
+  expect(second).toBeChecked();
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load round 2.");
+  expect(playbackButton("Play")).toBeDisabled();
+  for (let step = 0; step < 8; step++) await frame(62.5);
+  expect(second).toBeChecked();
+  expect(scrubber()).toHaveValue("0");
+});
+
 it("goes to the start of the previous or next round and disables the control at each end", async () => {
   const user = openReview(Response.json(detail));
   const previous = await screen.findByRole("button", { name: "Previous round" });
@@ -457,6 +478,34 @@ it("switches rounds and steps five seconds from the focused slider after a drag"
   expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
   expect(slider).toHaveValue("0");
   await waitForTimeline();
+});
+
+it("takes the drawing shortcuts from the time slider after a drag, a chosen round and the Replay tab", async () => {
+  const { tools, user } = await openEditor();
+  const pressed = (name: string) => expect(tools.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+  const slider = scrubber();
+  await user.pointer({ keys: "[MouseLeft>]", target: slider });
+  fireEvent.change(slider, { target: { value: "12" } });
+  await user.pointer("[/MouseLeft]");
+  expect(slider).toHaveFocus();
+  await user.keyboard("p");
+  pressed("Pen");
+  expect(slider).toHaveFocus();
+  expect(slider).toHaveValue("12");
+
+  const round = screen.getByRole("radio", { name: "Round 13, North" });
+  await user.click(round);
+  expect(round).toHaveFocus();
+  await user.keyboard("e");
+  pressed("Eraser");
+  expect(round).toBeChecked();
+
+  const replay = screen.getByRole("tab", { name: "Replay" });
+  replay.focus();
+  await user.keyboard("l");
+  pressed("Line");
+  expect(replay).toHaveFocus();
+  expect(replay).toHaveAttribute("aria-selected", "true");
 });
 
 it("leaves keyboard input, review tabs and round radios in control of their own keys", async () => {
@@ -614,6 +663,17 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(screen.getByTitle("0:08 Spike defused")).toHaveAttribute("data-kind", "defused");
   expect(screen.getByTitle("0:10 Round over, spike exploded")).toHaveAttribute("data-kind", "end");
   expect(load.mock.calls).toEqual([[round.number]]);
+});
+
+it("names each side in the roster in a coach's words, and a side code it doesn't know as unknown", async () => {
+  const rounds = detail.rounds.map(round => ({
+    ...round, teams: round.teams.map(team => ({ ...team, side: team.team_id === "a" ? "SIDE_UNSPECIFIED" : "SIDE_DEFENDER" })),
+  }));
+  openReview(Response.json({ ...detail, rounds }));
+  const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
+  expect(await roster.findByRole("heading", { name: "North Side unknown" })).toBeInTheDocument();
+  expect(roster.getByRole("heading", { name: "South Defense" })).toBeInTheDocument();
+  expect(screen.queryByText(/SIDE_/)).not.toBeInTheDocument();
 });
 
 it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {
@@ -1534,7 +1594,7 @@ it("uses shortcuts inside Replay and lets the coach type them as map text", asyn
   const time = screen.getByRole("slider", { name: "Time in round" });
   time.focus();
   await user.keyboard("p");
-  expect(tools.getByRole("button", { name: "Text" })).toHaveAttribute("aria-pressed", "true");
+  expect(tools.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("drops all six marker types and leaves a readable label clear of its marker after a resize", async () => {
