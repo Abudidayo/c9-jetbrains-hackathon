@@ -35,6 +35,47 @@
         "title": "Ability",
         "type": "object"
       },
+      "BuyKind": {
+        "enum": [
+          "pistol",
+          "full buy",
+          "half buy",
+          "eco"
+        ],
+        "type": "string"
+      },
+      "BuyRule": {
+        "description": "The one rule that names the kind of round (DECISIONS D-032).",
+        "properties": {
+          "full_buy_from": {
+            "title": "Full Buy From",
+            "type": "integer"
+          },
+          "half_buy_from": {
+            "title": "Half Buy From",
+            "type": "integer"
+          },
+          "pistol_rounds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Pistol Rounds",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pistol_rounds",
+          "full_buy_from",
+          "half_buy_from",
+          "summary"
+        ],
+        "title": "BuyRule",
+        "type": "object"
+      },
       "Cast": {
         "properties": {
           "ability_id": {
@@ -497,6 +538,72 @@
           "excluded_kills"
         ],
         "title": "DuelStats",
+        "type": "object"
+      },
+      "Economy": {
+        "properties": {
+          "buys": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeamBuy"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No round records were available for this game.",
+            "title": "Buys"
+          },
+          "counted_over": {
+            "const": "each team's total at the end of the buy phase, one entry per team per round",
+            "default": "each team's total at the end of the buy phase, one entry per team per round",
+            "title": "Counted Over",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "kinds": {
+            "description": "The kinds of round this list was limited to; all four when not filtered.",
+            "items": {
+              "$ref": "#/components/schemas/BuyKind"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/BuyRule"
+          },
+          "team_ids": {
+            "description": "The teams this list was limited to; both teams when not filtered.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Team Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "game_id",
+          "rule",
+          "kinds",
+          "team_ids",
+          "buys",
+          "missing"
+        ],
+        "title": "Economy",
         "type": "object"
       },
       "EmailInput": {
@@ -1310,6 +1417,83 @@
         "title": "Team",
         "type": "object"
       },
+      "TeamBuy": {
+        "properties": {
+          "credits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Team credits at the end of the buy phase were not recorded.",
+            "title": "Credits"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuyKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind of round cannot be named without the team's loadout value."
+          },
+          "loadout_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Team loadout value at the end of the buy phase was not recorded.",
+            "title": "Loadout Value"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "side",
+          "credits",
+          "loadout_value",
+          "round_number",
+          "kind",
+          "missing"
+        ],
+        "title": "TeamBuy",
+        "type": "object"
+      },
       "Timeline": {
         "properties": {
           "events": {
@@ -2032,6 +2216,114 @@
           }
         },
         "summary": "Get Game Duels"
+      }
+    },
+    "/games/{game_id}/stats/economy": {
+      "get": {
+        "operationId": "getEconomy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only these kinds of round.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/BuyKind"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these kinds of round.",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "Only this team.",
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this team.",
+              "title": "Team Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Economy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Game Economy"
       }
     },
     "/library/check": {

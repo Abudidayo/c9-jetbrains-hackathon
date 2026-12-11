@@ -62,6 +62,34 @@ class Round(Observation):
     teams: list[RoundTeam]
 
 
+type BuyKind = Literal["pistol", "full buy", "half buy", "eco"]
+
+
+class BuyRule(BaseModel):
+    """The one rule that names the kind of round (DECISIONS D-032)."""
+
+    pistol_rounds: list[int]
+    full_buy_from: int
+    half_buy_from: int
+    summary: str
+
+
+class TeamBuy(RoundTeam):
+    round_number: int
+    kind: BuyKind | None = Field(description="The kind of round cannot be named without the team's loadout value.")
+
+
+class Economy(Observation):
+    game_id: str
+    counted_over: Literal["each team's total at the end of the buy phase, one entry per team per round"] = (
+        "each team's total at the end of the buy phase, one entry per team per round"
+    )
+    rule: BuyRule
+    kinds: list[BuyKind] = Field(description="The kinds of round this list was limited to; all four when not filtered.")
+    team_ids: list[str] = Field(description="The teams this list was limited to; both teams when not filtered.")
+    buys: list[TeamBuy] | None = Field(description="No round records were available for this game.")
+
+
 class ErrorResponse(BaseModel):
     detail: str
 

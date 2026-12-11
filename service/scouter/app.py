@@ -13,9 +13,10 @@ from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .duels import collect_duel_evidence, count_duels
+from .economy import economy
 from .feed import read_game
 from .library import Library, default_library, library_router
-from .models import DuelStats, ErrorResponse, GameDetail, GameList, Timeline
+from .models import BuyKind, DuelStats, Economy, ErrorResponse, GameDetail, GameList, Timeline
 from .store import DEFAULT_STORE, CoachStore, work_router
 
 
@@ -147,6 +148,17 @@ def create_app(
         ] = None,
     ) -> DuelStats:
         return duels_for_games(game_id, player_id)
+
+    @app.get("/games/{game_id}/stats/economy", operation_id="getEconomy", responses={404: {"model": ErrorResponse}})
+    def game_economy(
+        game_id: str,
+        kind: Annotated[list[BuyKind] | None, Query(description="Only these kinds of round.")] = None,
+        team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+    ) -> Economy:
+        detail, _ = load(game_id)
+        if team_id is not None and team_id not in {team.id for team in detail.game.teams}:
+            raise HTTPException(404, "Team not found.")
+        return economy(detail, set(kind or ()), team_id)
 
     if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
