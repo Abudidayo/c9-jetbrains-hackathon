@@ -1099,6 +1099,56 @@ def test_a_skipped_round_boundary_still_reports_teams(tmp_path, skipped):
     assert [player["id"] for player in red["players"]] == ["fern"]
 
 
+def test_a_map_restart_report_gives_the_new_attempt_no_results(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    old_results = next(
+        event["seriesState"]["games"][0]["segments"]
+        for event in (record["events"][0] for record in reversed(records))
+        if event.get("includesFullState") and event["seriesState"]["games"][0].get("segments")
+    )
+    # The restart's own full report still lists the results of the attempt it discards.
+    restart = game_end("series-started-game")
+    restart["events"][0].update(
+        includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": old_results}]}
+    )
+    (games / "val/practice.json").write_text(json.dumps([*records, restart]))
+
+    # The new attempt hasn't started a round, so Replay has no rounds or results for it yet.
+    detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert rounds == {}
+    assert detail.rounds is None
+
+
+def test_a_round_end_gives_its_id_to_a_round_started_without_one(tmp_path):
+    records = practice_records()
+    start = next(
+        record["events"][0]
+        for record in records
+        if record["events"][0]["type"] == "game-started-round" and record["events"][0]["target"]["id"] == "drill-2"
+    )
+    del start["target"]["id"]
+    end = round_end(records, 2)["events"][0]
+    end["target"]["id"] = "final-round"
+    # The reversal names round 2 by the ID its end gave, without repeating the sequence number.
+    reversal = {
+        "occurredAt": "2026-01-01T12:01:48Z",
+        "events": [
+            {"type": "game-!ended-round", "actor": end["actor"], "target": {"type": "round", "id": "final-round"}}
+        ],
+    }
+    records += [reversal, game_update(post={"kills": 4, "deaths": 2})]
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert (rounds[2].round_id, rounds[2].ended_at) == ("final-round", None)
+    # The last round is open again and no game end follows, so K/D can't be known.
+    assert blue_player(tmp_path / "kd", records)["kd"] is None
+
+
 def test_a_repeated_round_end_keeps_newer_results(tmp_path):
     def replay_rounds(records):
         games = tmp_path / f"games-{len(records)}"

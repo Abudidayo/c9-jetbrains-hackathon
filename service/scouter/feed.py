@@ -830,7 +830,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         kind = event["type"]
         if check_rounds:
             check_reports(event)
-        if kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id:
+        starts_attempt = kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id
+        if starts_attempt:
             rounds.clear()
             current = None
             final_segments = []
@@ -887,7 +888,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     doubt_totals(player_totals)
                 continue
         full = event.get("includesFullState", False)
-        if full and "segments" in game:
+        # A new attempt has no results yet, even ones reported with its start, as a round start has none. A later
+        # report can give them.
+        if full and "segments" in game and not starts_attempt:
             final_segments = game["segments"] or []
         if observed is None:
             doubt_totals(player_totals)
@@ -958,6 +961,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if kind == "game-ended-round":
             ended.add(current.number)
             current.ended_at = at
+            # A round keeps the ID from its start, or the first one an end gives it when its start gave none, so a
+            # later reversal can name it.
+            if current.round_id is None:
+                current.round_id = round_id
             current = None
 
     result_numbers = set()

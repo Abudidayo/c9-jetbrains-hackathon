@@ -65,15 +65,16 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   `null`, every later round's score is `null` too.
 - A missing round list is null. A known round with no recoverable timeline still has a round summary. A round
   start needs a readable round number. One without it is ignored along with its results and team and player
-  reports, and the round in progress stays open. A round keeps the ID from its start. An end or reversal matches
-  by ID when both give one, or by number when either ID is missing. An
-  ID that more than one round has names the latest of them. A round ID that is given must be text. An end or
-  reversal whose sequence number is given but can't be read matches no round. An end or reversal with no matching
-  round is ignored along with its results and team and player reports. So is an end for a round that is not open,
-  which may repeat an earlier report, but that round counts as ended.
+  reports, and the round in progress stays open. A round keeps the ID from its start, or the first ID an end gives
+  it when its start gave none. An end or reversal matches by ID when both give one, or by number when either ID is
+  missing. An ID that more than one round has names the latest of them. A round ID that is given must be text. An
+  end or reversal whose sequence number is given but can't be read matches no round. An end or reversal with no
+  matching round is ignored along with its results and team and player reports. So is an end for a round that is
+  not open, which may repeat an earlier report, but that round counts as ended.
   A game start that names its own map begins a new attempt and switches to that map. Before reading the start's
-  report, the service discards all earlier rounds, results and events for that map. Results on the start or later
-  belong to the new attempt. The start itself is outside a round. Replay skips player observations while no round
+  report, the service discards all earlier rounds, results and events for that map. The new attempt has no results
+  yet, even ones reported with its start, as a round start has none. Later reports give them. The start itself is
+  outside a round. Replay skips player observations while no round
   is open. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay,
   and undoing an end reopens it, unless a later round has started since. Rounds are played in order, so such a late
   undo is ignored along with its results and team and player reports, and its round stays as it was. A start, an
