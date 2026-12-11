@@ -22,7 +22,10 @@ export interface HeatAnswer {
   error: Error | null;
   /** Pick rounds is on and no round is picked: nothing is asked and nothing is drawn until the coach picks. */
   waitingForPicks: boolean;
-  /** The last answer, whatever its filters. Only for who plays in each team, never for a number. */
+  /**
+   * The last answer drawn, whatever its filters. Only for who plays in each team, never for a number. It is the last
+   * one on screen, not the last one fetched, so going back to an answer already counted makes it the one kept.
+   */
   roster: HeatStats | null;
 }
 
@@ -33,11 +36,11 @@ export interface HeatAnswer {
 export interface HeatmapState {
   teamId: string | undefined;
   setTeamId: (teamId: string) => void;
-  /** One player, or null for the whole team. */
+  /** The player shown, or null for the whole team. */
   playerId: string | null;
   /**
-   * The player who was picked but is not in the games now shown, so the whole team is shown instead. Cleared when the
-   * coach picks a team or player.
+   * The name of the player the coach picked when that player is not in the answer drawn, so the whole team is shown
+   * instead, or null. Worked out from the answer drawn each time, so the player is shown again once back in it.
    */
   droppedPlayer: string | null;
   setPlayerId: (playerId: string | null) => void;
@@ -82,8 +85,8 @@ const sideOf = (round: Round, teamId: string | undefined): HeatSide | null => {
 export function useHeatmapState(gameId: string, rounds: Round[] | null | undefined, coachTeamId: string | undefined,
   active: boolean): HeatmapState {
   const [teamId, setTeam] = useState(coachTeamId);
-  const [playerId, setPlayer] = useState<string | null>(null);
-  const [droppedPlayer, setDroppedPlayer] = useState<string | null>(null);
+  // The player the coach picked. The player shown is this one only while the answer drawn has them.
+  const [pickedPlayer, setPlayerId] = useState<string | null>(null);
   const [side, setSide] = useState<HeatSide>("attacker");
   const [part, setPart] = useState<HeatPart>("whole");
   const [kind, setKind] = useState<HeatKind>("positions");
@@ -93,6 +96,8 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   // Other games are kept per team, as the games offered are the team's own.
   const [gamesByTeam, setGamesByTeam] = useState<Record<string, string[]>>({});
   const [answers, setAnswers] = useState<{ key: string; result: { data: HeatStats } | { error: Error } }[]>([]);
+  // The last answer on screen. While a new answer is counted it stays drawn, dimmed.
+  const [lastDrawn, setLastDrawn] = useState<HeatStats | null>(null);
 
   const shownTeam = teamId ?? coachTeamId;
   const otherGames = gamesByTeam[shownTeam ?? ""] ?? [];
@@ -138,19 +143,9 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     return () => controller.abort();
   }, [wanted, settled, key]);
 
-  // A player picked who is not in the answer for these filters (a substitute in a game no longer added) is let go,
-  // so the screen shows the whole team as the whole team, and says why.
-  const counted = settled && "data" in settled.result ? settled.result.data : null;
-  const team = counted?.teams.find((item) => item.team_id === shownTeam);
-  if (playerId !== null && team && !team.players.some((player) => player.player_id === playerId)) {
-    const known = answers.flatMap((answer) => "data" in answer.result ? answer.result.data.teams : [])
-      .flatMap((item) => item.players).find((player) => player.player_id === playerId);
-    setPlayer(null);
-    setDroppedPlayer(known ? playerName(known) : "The player picked");
-  }
-
-  const latest = [...answers].reverse().find((answer) => "data" in answer.result);
-  const roster = latest && "data" in latest.result ? latest.result.data : null;
+  const counted = !waitingForPicks && settled && "data" in settled.result ? settled.result.data : null;
+  if (counted && counted !== lastDrawn) setLastDrawn(counted);
+  const roster = counted ?? lastDrawn;
   const answer: HeatAnswer = waitingForPicks
     ? { data: null, stale: false, loading: false, error: null, waitingForPicks, roster }
     : settled
@@ -159,16 +154,21 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
         : { data: null, stale: false, loading: false, error: settled.result.error, waitingForPicks, roster }
       : { data: roster, stale: Boolean(roster), loading: wanted, error: null, waitingForPicks, roster };
 
+  // A player picked who is not in the answer drawn (a substitute in a game no longer added) is not shown: the screen
+  // shows the whole team as the whole team, and says why. Once an answer with the player is drawn, they are shown again.
+  const team = (answer.data ?? roster)?.teams.find((item) => item.team_id === shownTeam);
+  const absent = pickedPlayer !== null && team !== undefined
+    && !team.players.some((player) => player.player_id === pickedPlayer);
+  const known = absent ? answers.flatMap((item) => "data" in item.result ? item.result.data.teams : [])
+    .flatMap((item) => item.players).find((player) => player.player_id === pickedPlayer) : undefined;
+  const playerId = absent ? null : pickedPlayer;
+  const droppedPlayer = absent ? known ? playerName(known) : "The player picked" : null;
+
   function setPicks(roundNumbers: number[]) {
     const team = shownTeam ?? "";
     // Picks on the other side are kept, so each side keeps its own picks.
     const otherSide = (picks[team] ?? []).filter((number) => !rounds?.some((round) => round.number === number && canPick(round)));
     setPicksByTeam({ ...picks, [team]: [...otherSide, ...roundNumbers] });
-  }
-
-  function setPlayerId(id: string | null) {
-    setPlayer(id);
-    setDroppedPlayer(null);
   }
 
   return {

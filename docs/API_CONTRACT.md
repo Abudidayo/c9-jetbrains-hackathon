@@ -272,7 +272,8 @@ Players and abilities with the same IDs and the same agent are combined across g
 `GET /games/{game_id}/stats/heatmap` and `GET /stats/heatmap?game_id=…&game_id=…` count where players were, drawn
 over the same game coordinates and the same corrected round replay as the Replay map, so a heat cell is a place
 Replay shows that player. Repeated games are counted once, in first-requested order, and counts for the same player
-are added across games. The multi-game route needs at least one `game_id`.
+are added across games. The multi-game route needs at least one `game_id`. How the screen draws a thin picture, and
+why it draws heat only on the map picture, is DECISIONS D-035.
 
 The response names the `map` the games were played on. One grid is never built from two maps: when the selected games
 are on different maps, or the map of one of them is not recorded, the request returns 422 with
@@ -365,6 +366,10 @@ An unreadable feed returns 503.
   kill and death of a `no_player_records` round. It is counted
   only for the `kills` and `deaths` layers that are shown (`0` when neither is), and it is not split by team or side:
   a player with no team has neither, so `team_id` and `side` do not narrow it. `player_id` does.
+- `unassigned_by_kind` splits `unassigned` by layer: one entry for each of `kills` and `deaths` that has any, with its
+  `count` and the `rounds` (`games` with their `round_numbers`, and `round_count`) they happened in. It is narrowed the
+  same way as `unassigned`. A screen uses it to say that a layer with nothing placed may still have some, never that
+  it has none.
 - `counted_over` at the top lists every requested game with the rounds that counted, so a game that contributed
   nothing is visible.
 
@@ -381,6 +386,7 @@ An invented example from the practice game (`side=attacker&player_id=kite`, shor
   "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1]}], "round_count": 1},
   "excluded_rounds": [],
   "unassigned": 0,
+  "unassigned_by_kind": [],
   "teams": [
     {
       "team_id": "blue",

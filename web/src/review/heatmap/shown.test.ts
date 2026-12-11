@@ -25,20 +25,25 @@ describe("miniPictures", () => {
   const steady = player("steady", 8, [[0, 0, 12], [2, 2, 12], [4, 4, 12]]);
   const thin = player("thin", 2, [[3, 3, 2]]);
 
-  it("draws every full player on one scale, which a thin player does not lower", () => {
-    const alone = miniPictures([busy, steady], "positions", 400, project, 40);
-    const withThin = miniPictures([busy, steady, thin], "positions", 400, project, 40);
-    expect(withThin[0].spots).toEqual(alone[0].spots);
-    expect(withThin[1].spots).toEqual(alone[1].spots);
-    expect(withThin.map((picture) => picture.thin)).toEqual([false, false, true]);
+  it("draws every player on one scale, so the same count is as bright on every small map", () => {
+    const drawn = miniPictures([busy, steady, thin], "positions", 400, project, 40);
+    expect(drawn.map((picture) => picture.thin)).toEqual([false, false, true]);
+    // A square of 12 alone, on its own and in another player's map, is as bright wherever it is drawn.
+    const twelve = miniPictures([steady, player("other", 8, [[9, 9, 12]])], "positions", 400, project, 40);
+    expect(twelve[1].spots[0].o).toBe(twelve[0].spots[1].o);
+    // A thin player is marked, not drawn on a scale of its own.
+    const alone = miniPictures([thin], "positions", 400, project, 40)[0].spots[0].o;
+    expect(drawn[2].spots[0].o).toBeLessThan(alone);
   });
 
-  it("draws a thin player fainter than the shared scale would", () => {
-    const [, , drawn] = miniPictures([busy, steady, thin], "positions", 400, project, 40);
-    const [, , shared] = miniPictures([busy, steady, { ...thin, counted_over: scope(8), positions: moments([[3, 3, 30]], 8) }],
-      "positions", 400, project, 40);
-    expect(drawn.spots[0].o).toBeGreaterThan(0);
-    expect(drawn.spots[0].o).toBeLessThan(shared.spots[0].o);
+  it("does not give two thin players the same brightness for different counts", () => {
+    // Two thin players, with 4 and 20 moments in one square each, beside a full player spread thinly over the map.
+    const four = player("four", 2, [[0, 0, 4]]);
+    const twenty = player("twenty", 2, [[0, 0, 20]]);
+    const spread = player("spread", 8, Array.from({ length: 30 }, (_, index): [number, number, number] => [index * 5, 0, 1]));
+    const [few, many] = miniPictures([four, twenty, spread], "positions", 400, project, 40);
+    expect(few.thin && many.thin).toBe(true);
+    expect(many.spots[0].o).toBeGreaterThan(few.spots[0].o);
   });
 });
 

@@ -101,6 +101,7 @@
 .heat-foot p { margin: 0; font-size: 12.5px; line-height: 1.35; text-align: center; }
 .heat-foot p + p:not(.heat-note) { margin-top: -4px; }
 .heat-foot .heat-note { color: #b7c1c8; }
+.heat-foot .heat-places { color: var(--color-ink); }
 .heat-legend {
   display: flex;
   align-items: center;

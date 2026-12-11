@@ -349,6 +349,14 @@ class HeatExcludedRound(BaseModel):
     ]
 
 
+class HeatUnassigned(BaseModel):
+    """Kills or deaths of players with no recorded team in their round, so on neither team's map."""
+
+    kind: Literal["kills", "deaths"]
+    count: int
+    rounds: HeatScope  # The rounds they happened in.
+
+
 class HeatStats(BaseModel):
     game_ids: list[str]
     map: str
@@ -358,6 +366,7 @@ class HeatStats(BaseModel):
     counted_over: HeatScope
     excluded_rounds: list[HeatExcludedRound]
     unassigned: int
+    unassigned_by_kind: list[HeatUnassigned]
     teams: list[HeatTeam]
 
 

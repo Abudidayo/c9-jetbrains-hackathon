@@ -42,7 +42,8 @@ const turnedBack = (rotation: Rotation) => ((360 - rotation) % 360) as Rotation;
 
 /**
  * Whether a point on the board, in map units, is where heat is drawn: on the picture's floor as the map is turned, or,
- * with no picture to tell the floor, anywhere on the map's square, which is all the heat is kept to then.
+ * when the browser cannot read the picture's pixels, anywhere on the map's square. Without a picture no heat is drawn,
+ * so the screen does not ask.
  */
 export function onFloor(point: { x: number; y: number }, floor: Floor | null, rotation: Rotation): boolean {
   if (point.x < 0 || point.y < 0 || point.x >= MAP_SIZE || point.y >= MAP_SIZE) return false;

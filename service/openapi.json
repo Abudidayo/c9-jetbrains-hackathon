@@ -1536,6 +1536,13 @@
           "unassigned": {
             "title": "Unassigned",
             "type": "integer"
+          },
+          "unassigned_by_kind": {
+            "items": {
+              "$ref": "#/components/schemas/HeatUnassigned"
+            },
+            "title": "Unassigned By Kind",
+            "type": "array"
           }
         },
         "required": [
@@ -1547,6 +1554,7 @@
           "counted_over",
           "excluded_rounds",
           "unassigned",
+          "unassigned_by_kind",
           "teams"
         ],
         "title": "HeatStats",
@@ -1620,6 +1628,33 @@
           "missing"
         ],
         "title": "HeatTeam",
+        "type": "object"
+      },
+      "HeatUnassigned": {
+        "description": "Kills or deaths of players with no recorded team in their round, so on neither team's map.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "kills",
+              "deaths"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "rounds": {
+            "$ref": "#/components/schemas/HeatScope"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "rounds"
+        ],
+        "title": "HeatUnassigned",
         "type": "object"
       },
       "ImportJob": {

@@ -74,22 +74,19 @@ export function isThin(layer: HeatLayer | null) {
 }
 
 /**
- * The small map of each player. The players are drawn on one scale so they can be compared: the faintest of their own
- * scales, so the busiest player is not dimmed to match the others. A thin player is left out of that choice, so one
- * player with too little to show does not dim everyone, and is drawn at its own fainter scale when that is lower.
+ * The small map of each player, all on one scale, so the same count is as bright on every small map: the faintest of
+ * the players' own scales, which brings the brightest place of any small map to the peak. A thin player is marked
+ * "Too few" by the screen (DECISIONS D-035), never drawn on a scale of its own, which would make its few moments look
+ * as bright as another player's many.
  */
 export function miniPictures(players: HeatPlayer[], kind: HeatKind, cellSize: number, project: Project, cellSide: number) {
-  const own = players.map((player) => {
-    const options = { thin: isThin(player[kind]), radiusScale: 1.2 };
-    return { player, options, k: drawnSpots(player[kind], kind, cellSize, project, cellSide, options).k };
-  });
-  const scales = (thin: boolean) => own.filter((item) => item.options.thin === thin && item.k > 0).map((item) => item.k);
-  const full = scales(false);
-  const shared = full.length ? Math.min(...full) : Math.min(...scales(true), Infinity);
-  return own.map(({ player, options, k }) => ({
+  const options = { thin: false, radiusScale: 1.2 };
+  const own = players.map((player) => drawnSpots(player[kind], kind, cellSize, project, cellSide, options).k)
+    .filter((k) => k > 0);
+  const k = Math.min(...own, Infinity);
+  return players.map((player) => ({
     player,
-    thin: options.thin,
-    spots: drawnSpots(player[kind], kind, cellSize, project, cellSide,
-      { ...options, k: options.thin ? Math.min(k, shared) : shared }).spots,
+    thin: isThin(player[kind]),
+    spots: own.length ? drawnSpots(player[kind], kind, cellSize, project, cellSide, { ...options, k }).spots : [],
   }));
 }

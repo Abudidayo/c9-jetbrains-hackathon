@@ -69,9 +69,8 @@ Heatmap (`src/review/heatmap/`) draws the service's counted squares from `getGam
 same map added, `getHeatmap`. Each square's centre goes through the same projection as Replay, and the web app only
 smooths it into heat: it never counts. One answer holds every team, player and layer, so only a new side, part of the
 round, set of rounds or set of games asks the service again, and answers already given are kept for the visit. Every
-label is built from the filters the answer drawn was counted for. A picture built from fewer than 5 rounds, or fewer
-than 30 moments (10 kills or deaths), says it is too thin to read much into and is drawn fainter (`THIN` in
-`heatDrawing.ts`). With Pick rounds on, the round bar picks rounds instead of choosing one to replay.
+label is built from the filters the answer drawn was counted for. When a picture is thin, and why heat is drawn only
+on the map picture, is DECISIONS D-035. With Pick rounds on, the round bar picks rounds instead of choosing one to replay.
 
 ## API
 

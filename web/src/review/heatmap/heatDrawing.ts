@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 
 type HeatCell = components["schemas"]["HeatCell"];
 type HeatExcludedRound = components["schemas"]["HeatExcludedRound"];
+type HeatUnassigned = components["schemas"]["HeatUnassigned"];
 export type HeatKind = components["schemas"]["HeatLayerKind"];
 export type HeatUnit = components["schemas"]["HeatLayer"]["unit"];
 
@@ -171,4 +172,40 @@ export function leftOutNote(excluded: HeatExcludedRound[], teamId: string, kind:
   const parts = [...byReason].map(([reason, rounds]) =>
     `${listed([...new Set(rounds.map((round) => round.round_number))].sort((a, b) => a - b))} (${reason})`);
   return `Left out: ${parts.join(", ")}${severalGames ? ", in one or more of the games" : ""}.`;
+}
+
+/**
+ * "1 death in round 3 has no recorded team", for the kills or deaths of the layer shown whose player had no recorded
+ * team in the round, or null when there are none. The service counts them by kind; this only names them.
+ */
+export function noTeamNote(unassigned: HeatUnassigned[], kind: HeatKind, severalGames: boolean) {
+  const found = unassigned.find((item) => item.kind === kind && item.count > 0);
+  if (!found) return null;
+  const rounds = [...new Set(found.rounds.games.flatMap((game) => game.round_numbers))].sort((a, b) => a - b);
+  const where = rounds.length ? ` in ${listed(rounds)}${severalGames ? " of one or more of the games" : ""}` : "";
+  const one = found.count === 1;
+  return { text: `${unitWord(found.count, found.kind)}${where} ${one ? "has" : "have"} no recorded team`, one };
+}
+
+/**
+ * Whether a round left out of this team's layer could have held some of it, so a zero over the counted rounds is not
+ * the whole story. A round with no plant has no part after the plant, and a round with no player records has none of
+ * this team's positions, and its kills and deaths are all in `unassigned`, so neither can. A round without its barrier
+ * drop still counts its kills and deaths, so it can only hold positions.
+ */
+export function leftOutMayHold(excluded: HeatExcludedRound[], teamId: string, kind: HeatKind): boolean {
+  return excluded.some((round) => {
+    if (round.team_id !== null && round.team_id !== teamId) return false;
+    switch (round.reason) {
+      case "no_timeline":
+      case "side_not_recorded":
+        return true;
+      case "no_barrier_time":
+      case "no_barrier_time_positions_only":
+        return kind === "positions";
+      case "no_plant":
+      case "no_player_records":
+        return false;
+    }
+  });
 }

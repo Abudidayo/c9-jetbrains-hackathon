@@ -5,7 +5,9 @@ import { getMapByName, mapImageUrl, MapView, type MapLayer } from "../../map";
 import { mapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "./floor";
-import { busiestPlaces, heatAt, heatStyle, leftOutNote, placeNotRecorded, plural, thinPicture, unitWord } from "./heatDrawing";
+import {
+  busiestPlaces, heatAt, heatStyle, leftOutMayHold, leftOutNote, noTeamNote, placeNotRecorded, plural, thinPicture, unitWord,
+} from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
 import { drawnSpots, partWords, pictureKey, shownOf, sideWords } from "./shown";
 import type { HeatmapState } from "./useHeatmapState";
@@ -38,7 +40,10 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const { data, stale, loading, error } = state.answer;
   const map = getMapByName(game.map);
   const view = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  // Heat is drawn only on the map picture, kept to its floor. With no picture there is no floor to keep it to, so no
+  // heat is drawn, and the counts and busiest places are written out instead (DECISIONS D-035).
   const art = useMapImage(mapImageUrl(game.map));
+  const pictureMissing = art.status === "failed";
   // Where the floor is, from the same picture that keeps the heat to the floor.
   const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
   const board = useRef<HTMLDivElement>(null);
@@ -80,7 +85,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   function point(event: PointerEvent<HTMLDivElement>) {
     const svg = board.current?.querySelector<SVGSVGElement>(".map-board");
     const screen = svg?.getScreenCTM?.();
-    if (!svg || !screen || !view || !layer?.cells.length) return setHover(null);
+    if (!svg || !screen || !view || !art.image || !layer?.cells.length) return setHover(null);
     const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
     if (!onFloor(local, floor, view.rotation)) return setHover(null);
     const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
@@ -109,6 +114,11 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const unplaced = layer?.unplaced ?? 0;
   // What the count shown was counted for, from the answer's own filters: the side, the part and the rounds.
   const counted = (count: number, unit: NonNullable<typeof layer>["unit"]) => `${unitWord(count, unit)} on ${side}${part}`;
+  // Kills or deaths with no recorded team, and rounds left out, could hold some of this layer: then a zero over the
+  // rounds counted is never written as none at all.
+  const noTeam = data && state.kind !== "positions" ? noTeamNote(data.unassigned_by_kind, state.kind, several) : null;
+  const leftOutHolds = Boolean(data && leftOutMayHold(data.excluded_rounds, state.teamId ?? "", state.kind));
+  const nonePlaced = total === 0 && unplaced === 0 && Boolean(noTeam || leftOutHolds);
   let message: string | null = null;
   if (error) message = null;
   else if (state.answer.waitingForPicks) message = "Pick rounds in the round bar below.";
@@ -116,31 +126,40 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   else if (!layer) message = "Not recorded.";
   else if (total === null) message = `Not recorded: ${who} played no counted rounds on ${side} in ${scope}.`;
   else if (total === 0 && unplaced > 0) {
-    message = `${who} ${shown.player ? "has" : "have"} ${counted(unplaced, layer.unit)} in ${scope}, ${placeNotRecorded(unplaced)}.`;
-  } else if (total === 0) message = `${who} ${shown.player ? "has" : "have"} no ${layer.unit}${part} on ${side} in ${scope}.`;
+    message = `${who} ${shown.player ? "has" : "have"} ${counted(unplaced, layer.unit)} over ${builtFrom}, ${placeNotRecorded(unplaced)}.`;
+  } else if (nonePlaced) {
+    message = [
+      `No ${layer.unit}${part} on ${side} were placed for ${who} over ${builtFrom}.`,
+      noTeam && `${noTeam.text}.`,
+      leftOutHolds && "Rounds left out (below) may hold some.",
+    ].filter(Boolean).join(" ");
+  } else if (total === 0) message = `${who} ${shown.player ? "has" : "have"} no ${layer.unit}${part} on ${side} over ${builtFrom}.`;
+  const showHeat = Boolean(layer?.total);
+  const drawHeat = showHeat && Boolean(art.image);
 
   const notes = [
     data && leftOutNote(data.excluded_rounds, state.teamId ?? "", state.kind, several),
-    layer?.unplaced && total ? `${unitWord(layer.unplaced, layer.unit)} had no recorded position, so ${layer.unplaced === 1 ? "it is" : "they are"} not drawn.` : null,
-    state.droppedPlayer && `${state.droppedPlayer} is not in ${several ? "these games" : "this game"}, so the whole team is shown.`,
-    data?.unassigned && state.kind !== "positions"
-      ? `${plural(data.unassigned, "kill or death", "kills or deaths")} are on neither team's map, as the player's team was not recorded in that round.`
+    layer?.unplaced && total
+      ? `${unitWord(layer.unplaced, layer.unit).replace(" ", " more ")} on ${side}${part} over ${builtFrom} had no recorded position, so ${layer.unplaced === 1 ? "it is" : "they are"} not drawn.`
       : null,
+    state.droppedPlayer && `${state.droppedPlayer} is not in ${several ? "these games" : "this game"}, so the whole team is shown.`,
+    // Said in the message when the layer has nothing placed, so only said here otherwise.
+    noTeam && !nonePlaced ? `${noTeam.text}, so ${noTeam.one ? "it is" : "they are"} on neither team's map.` : null,
   ].filter((note): note is string => Boolean(note));
   const places = layer && map ? busiestPlaces(layer.cells, cellSize, map.callouts, 3) : [];
-  const showHeat = Boolean(layer?.total);
+  const placesText = layer ? places.map((place) => `${place.name ? `near ${place.name}` : "a square"}, ${unitWord(place.count, layer.unit)}`).join("; ") : "";
   // Games that cannot be counted together are refused. Asking again gives the same answer, so the way out is back.
   const refused = error instanceof ApiError && error.status === 422;
   const heatKey = pictureKey(data, state, String(Boolean(thin)));
-  const heat = useMemo(() => showHeat && view
-    ? <HeatSpots layerKey={heatKey} spots={spots} mask={art.image ? { href: art.image.src, rotation: view.rotation } : undefined} />
+  const heat = useMemo(() => showHeat && view && art.image
+    ? <HeatSpots layerKey={heatKey} spots={spots} mask={{ href: art.image.src, rotation: view.rotation }} />
     : null, [showHeat, view, heatKey, spots, art.image]);
 
   return (
     <div className="heat-map" aria-busy={loading}>
       <p className="heat-key" role="status">
         {showHeat && layer && total
-          ? <>{counted(total, layer.unit)} over {builtFrom}. Point at a bright area to see how many there.</>
+          ? <>{counted(total, layer.unit)} over {builtFrom}.{drawHeat && " Point at a bright area to see how many there."}</>
           : <span aria-hidden="true">&nbsp;</span>}
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>
@@ -159,6 +178,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
           </MapView>
         ) : <p className="heat-missing">{game.map ? `Map unavailable for ${game.map}.` : "Map name unavailable."}</p>}
         {message && <p className="heat-empty">{message}</p>}
+        {!message && !error && showHeat && pictureMissing && <p className="heat-empty">Heat needs the map picture.</p>}
         {error && (
           <div className="heat-empty" role="alert">
             <p>Could not count where players were. {error.message}</p>
@@ -172,21 +192,22 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
         {hover && hovered && layer && (
           <div className="heat-tip" style={{ left: hover.left, top: hover.top }} aria-hidden="true">
             {hoveredName && <b>Near {hoveredName}</b>}
-            <span>{unitWord(hovered, layer.unit)}{part} in this square</span>
+            <span>{unitWord(hovered, layer.unit)}{part} in this square, over {builtFrom}</span>
           </div>
         )}
       </div>
       <div className="heat-foot">
-        {showHeat && (
+        {drawHeat && (
           <p className="heat-legend" aria-hidden="true"><span>Less</span><i /><span>More</span></p>
         )}
+        {showHeat && pictureMissing && layer && <p className="heat-places" aria-hidden="true">{`Busiest places: ${placesText}.`}</p>}
         {data && footnotes[state.kind](data.rule.lead_seconds).map((line) => <p key={line}>{line}</p>)}
         {notes.map((note) => <p key={note} className="heat-note">{note}</p>)}
       </div>
       {showHeat && layer && total ? (
         <p className="sr-only">
           {`Heat map of ${who}: ${counted(total, layer.unit)} over ${builtFrom}. `}
-          {`Busiest places: ${places.map((place) => `${place.name ? `near ${place.name}` : "a square"}, ${unitWord(place.count, layer.unit)}`).join("; ")}.`}
+          {`Busiest places: ${placesText}.`}
         </p>
       ) : null}
     </div>
