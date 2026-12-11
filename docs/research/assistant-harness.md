@@ -483,7 +483,8 @@ Not looked at: Sentinels on other maps                          [Include - weake
 - Ask the organisers whether the online version may send small lookup results from GRID games to a hosted model with
   a user's own key, with training and retention off.
 - How much memory the laptop has, which decides the model size.
-- The minimum number of rounds before a count is shown, and where a small sample starts. The examples use 4 and 10.
+- The number of rounds under which an answer says it is only a few rounds, and where a small sample starts. The
+  examples use 4 and 10.
 - Whether "Little homie" can be the face of it. The name is what Gekko calls his creature; the creature itself is
   Riot's character.
 - How many other games a wider look reads at most, and which come first.
