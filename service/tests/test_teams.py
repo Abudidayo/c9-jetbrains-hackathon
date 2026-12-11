@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from scouter.agents import AGENT_NAMES
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, Catalog, catalog
-from scouter.feed import GameReplay, InvalidRounds, RoundData, read_game, round_number
+from scouter.feed import GameReplay, InvalidRounds, RoundData, map_id, read_game, round_number
 from scouter.library import PickError, validate_replay
 from scouter.models import GameDetail, PlayerSample, Timeline
 from scouter.teams import (
@@ -1059,6 +1059,59 @@ def test_adding_a_game_needs_a_round_id_from_any_event_to_name_one_round(tmp_pat
         validate_replay(entry)
 
 
+def test_a_late_start_for_an_earlier_round_leaves_the_rounds_as_they_were(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    # After round 2 has started, a delayed start for round 1 arrives.
+    delayed = first_round_of_restarted_map()
+    delayed["occurredAt"] = "2026-01-01T12:01:40Z"
+    position = next(index for index, record in enumerate(records) if record["occurredAt"] > delayed["occurredAt"])
+    records.insert(position, delayed)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    rounds = read_game(entry)[1]
+    assert [(round_.number, round_.started_at, round_.ended_at) for round_ in rounds.values()] == [
+        (1, "2026-01-01T12:00:05Z", "2026-01-01T12:01:01Z"),
+        (2, "2026-01-01T12:01:30Z", "2026-01-01T12:01:46Z"),
+    ]
+    with pytest.raises(InvalidRounds, match="same round more than once"):
+        read_game(entry, check_rounds=True)
+
+
+@pytest.mark.parametrize("before", ["buy-phase-end", "player-update"])
+def test_any_event_that_names_a_round_makes_a_later_start_of_the_map_a_restart(tmp_path, before):
+    games = tmp_path / "games"
+    local_copy(games)
+    opening = practice_records()[:2]
+    assert [record["events"][0]["type"] for record in opening] == ["grid-started-feed", "series-started-game"]
+    if before == "buy-phase-end":
+        # Round 1's buy phase ends, though the feed sent no start for that round, and its report gives no results.
+        earlier = next(
+            record for record in practice_records() if record["events"][0]["type"] == "round-ended-freezetime"
+        )
+        assert "segments" not in earlier["events"][0]["seriesState"]["games"][0]
+    else:
+        # An update that names no round.
+        earlier = game_update(post={"kills": 0, "deaths": 0})
+        earlier["occurredAt"] = "2026-01-01T12:00:10Z"
+    # Once the map has started again, a full report lists round 1's result while no round is being played.
+    result = round_end(practice_records(), 1)["events"][0]["seriesState"]["games"][0]["segments"]
+    report = game_update()
+    report["occurredAt"] = "2026-01-01T12:02:30Z"
+    report["events"][0].update(includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": result}]})
+    (games / "val/practice.json").write_text(json.dumps([*opening, earlier, game_end("series-started-game"), report]))
+
+    detail, _ = read_game(catalog(games).entries[PRACTICE_ID])
+    if before == "buy-phase-end":
+        # The start after it restarts the map, so the result left over from the abandoned attempt gives no round.
+        assert detail.rounds is None
+    else:
+        (round_,) = detail.rounds
+        assert round_.winner_team_id == "blue"
+
+
 @pytest.mark.parametrize("view", ["replay", "kd", "import"])
 def test_an_abandoned_round_id_cannot_end_a_new_round_started_without_one(tmp_path, restarted_one_round_map, view):
     games, records, start, _ = restarted_one_round_map
@@ -1639,18 +1692,25 @@ def test_undoing_the_end_of_a_restarted_round_reopens_it(tmp_path):
     games = tmp_path / "games"
     local_copy(games)
     records = practice_records()
-    # Round 1 starts again after round 2 and ends, then that end is undone.
-    restart = copy.deepcopy(next(record for record in records if record["events"][0]["type"] == "game-started-round"))
+    # The last round, round 2, starts again after its end and ends, then that end is undone.
+    restart = copy.deepcopy(
+        next(
+            record
+            for record in records
+            if record["events"][0]["type"] == "game-started-round"
+            and record["events"][0]["target"]["state"]["sequenceNumber"] == 2
+        )
+    )
     restart["occurredAt"] = "2026-01-01T12:01:50Z"
-    end = copy.deepcopy(round_end(records, 1))
+    end = copy.deepcopy(round_end(records, 2))
     end["occurredAt"] = "2026-01-01T12:01:55Z"
-    reversal = end_reversal(records, 1)
+    reversal = end_reversal(records, 2)
     reversal["occurredAt"] = "2026-01-01T12:01:56Z"
     (games / "val/practice.json").write_text(json.dumps([*records, restart, end, reversal]))
 
     _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
-    assert (rounds[1].started_at, rounds[1].ended_at) == ("2026-01-01T12:01:50Z", None)
-    assert rounds[2].ended_at == "2026-01-01T12:01:46Z"
+    assert (rounds[2].started_at, rounds[2].ended_at) == ("2026-01-01T12:01:50Z", None)
+    assert rounds[1].ended_at == "2026-01-01T12:01:01Z"
 
 
 def test_a_repeated_round_end_changes_nothing_in_replay(tmp_path):
@@ -3234,6 +3294,50 @@ def test_kd_keeps_the_current_map_after_a_late_event_names_an_earlier_map(tmp_pa
     ascent_kills = 3 if late_kind == "series-ended-game" else 4
     assert (ascent.kills, ascent.deaths) == (ascent_kills, 1)
     assert (bind.kills, bind.deaths) == (8, 2)
+
+
+@pytest.mark.parametrize("late_start", ["round", "game"])
+def test_a_late_start_for_an_earlier_map_leaves_the_next_maps_events_with_it(tmp_path, late_start):
+    # Invented two-map practice feed: while Bind is in progress, a delayed start for Ascent arrives, then a kill that
+    # names no map.
+    games = tmp_path / "games"
+    local_copy(games)
+    with (games / "meta/games.csv").open("a") as rows:
+        rows.write(BIND_ROW)
+    bind_rounds = []
+    for record in practice_records():
+        event = record["events"][0]
+        if event["type"] in {"game-started-round", "game-ended-round"}:
+            event["actor"]["id"] = "bind"
+            event["seriesState"]["games"][0]["id"] = "bind"
+            record["occurredAt"] = record["occurredAt"].replace("T12:", "T13:")
+            bind_rounds.append(record)
+    bind_start = {
+        "occurredAt": "2026-01-01T13:00:00Z",
+        "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
+    }
+    bind_report = game_update(post={"kills": 2, "deaths": 2})
+    bind_report["occurredAt"] = "2026-01-01T13:01:40Z"
+    bind_report["events"][0]["seriesState"]["games"][0]["id"] = "bind"
+    delayed = first_round_of_restarted_map() if late_start == "round" else game_end("series-started-game")
+    assert map_id(delayed["events"][0]["actor" if late_start == "round" else "target"]) == "ascent"
+    delayed["occurredAt"] = "2026-01-01T13:01:41Z"
+    kill = {
+        "occurredAt": "2026-01-01T13:01:42Z",
+        "events": [
+            {
+                "type": "player-killed-player",
+                "actor": {"type": "player", "id": "fern"},
+                "target": {"type": "player", "id": "kite"},
+            }
+        ],
+    }
+    records = [*practice_records(), bind_start, *bind_rounds[:3], bind_report, delayed, kill, bind_rounds[3]]
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    # The kill goes to Bind, the map in progress, so Kite's totals there are unknown after it.
+    bind = read_game(catalog(games).entries["practice-copy.1.bind"]).player_totals["kite"]
+    assert (bind.kills, bind.deaths) == (None, None)
 
 
 @pytest.mark.parametrize(

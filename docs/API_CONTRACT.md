@@ -76,34 +76,37 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   can't be read matches no round. An end or reversal with no matching round is ignored along with its results and
   team and player reports. So is an end for a round that is not open, which may repeat an earlier report, but that
   round counts as ended.
-  A game start that names its own map begins a new attempt and switches to that map. Before reading the start's
-  report, the service discards all earlier rounds, results and events for that map. The new attempt has no results
-  yet, even ones reported with its start, as a round start has none. If round events or results were reported
-  before the start, even ones undone since, later reports can still list the abandoned attempt's results, so the
-  new attempt takes a result only for a round whose own end report names its winner, or one the game end's own full
-  report names a winner for, until that end is undone or the round starts again. An entry for the round that names
-  no winner gives no result, so it doesn't count. Each full report's results replace the earlier ones,
-  so a later one can still change or drop such a result. Results given as null, or as anything other than a list,
-  leave the earlier ones in place; within a list, an entry Replay can't read gives that round no result.
-  An event that names a round of the abandoned attempt and none of the new one, such as a round end, a reversal or the
-  end of that round's buy phase, is a late report from the abandoned attempt, so nothing it reports counts, not even
-  its teams. A round ID that any event of an attempt gives names a round of that attempt, even when only the end of
-  the round's buy phase gives it. A round start brings its round into the new attempt, and the new attempt's start for
-  its next round can give an ID the abandoned attempt used, so a start is such a late report only when the new attempt
-  has already started that round number or a later one. The start itself is outside a round. Replay skips player
-  observations while no round is open, and after a game end that stands, even when the last round never had an end of
-  its own; the game end's own report still counts for that round, as a round end's does, and so do round events. A
-  round start opens the round and clears its earlier end. Undoing a start removes the round from Replay, and undoing
-  an end reopens it, unless a later round has started since. Rounds are played in order, so such a late undo is
-  ignored along with its results and team and player reports, and its round stays as it was. A start, an undone start
-  and a reopened round also lose the round's result, including one reported with them, and a later report can give it
-  again. A round being played has no result yet, so a report made during it gives it none, such as a result left over
-  from an abandoned attempt; only the report with its end, or the game end's own report, can give it one. Once the
-  game has ended, no round is being played. A game end that a later reversal undoes counts as never having happened:
-  the round it left open was still being played, so the game end's own report and later ones made during that round
-  can't give it a result, and the events after it count as part of that round. A round still open at the end of the
-  feed never ended, so it has no result unless the game end stands. Adding a game still checks that such a result can
-  be read, but doesn't use it.
+  A game start that names its own map begins a new attempt and switches to that map. An event that names no map
+  belongs to the map in progress. Only a game start or a round start with a readable number changes the map in
+  progress, and never back to a map the feed has moved on from, since maps are played one after another; such a late
+  start still belongs to the map it names. Before reading the start's report, the service discards all earlier rounds,
+  results and events for that map. The new attempt has no results yet, even ones reported with its start, as a round
+  start has none. If any event that names a round, such as a round start or the end of a buy phase, or any results
+  were reported before the start, even ones undone since, later reports can still list the abandoned attempt's
+  results, so the new attempt takes a result only for a round whose own end report names its winner, or one the game
+  end's own full report names a winner for, until that end is undone or the round starts again. An entry for the round
+  that names no winner gives no result, so it doesn't count. Each full report's results replace the earlier ones, so a
+  later one can still change or drop such a result. Results given as null, or as anything other than a list, leave the
+  earlier ones in place; within a list, an entry Replay can't read gives that round no result. An event that names a
+  round of the abandoned attempt and none of the new one, such as a round end, a reversal or the end of that round's
+  buy phase, is a late report from the abandoned attempt, so nothing it reports counts, not even its teams. A round ID
+  that any event of an attempt gives names a round of that attempt, even when only the end of the round's buy phase
+  gives it. A round start brings its round into the new attempt, and the new attempt's start for its next round can
+  give an ID the abandoned attempt used, so a start is such a late report only when the new attempt has already
+  started that round number or a later one. The start itself is outside a round. Replay skips player observations
+  while no round is open, and after a game end that stands, even when the last round never had an end of its own; the
+  game end's own report still counts for that round, as a round end's does, and so do round events. A round start
+  opens the round and clears its earlier end. Undoing a start removes the round from Replay, and undoing an end
+  reopens it, unless a later round has started since. Rounds are played in order, so such a late undo is ignored along
+  with its results and team and player reports, and its round stays as it was. So is a start for an earlier round than
+  the latest one the attempt has started. A start, an undone start and a reopened round also lose the round's result,
+  including one reported with them, and a later report can give it again. A round being played has no result yet, so a
+  report made during it gives it none, such as a result left over from an abandoned attempt; only the report with its
+  end, or the game end's own report, can give it one. Once the game has ended, no round is being played. A game end
+  that a later reversal undoes counts as never having happened: the round it left open was still being played, so the
+  game end's own report and later ones made during that round can't give it a result, and the events after it count as
+  part of that round. A round still open at the end of the feed never ended, so it has no result unless the game end
+  stands. Adding a game still checks that such a result can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
