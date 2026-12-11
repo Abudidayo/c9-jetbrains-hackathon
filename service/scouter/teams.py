@@ -183,10 +183,6 @@ class TeamGame:
     outcome: Outcome | None
 
 
-def is_final_score(score: int | None) -> bool:
-    return score is not None and score >= 0
-
-
 def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
     if nonblank_text(team_id) is None:
         return []
@@ -199,8 +195,7 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
         # The other team's score decides the result even when its ID was not recorded.
         other = next((other for other in game.teams if other is not team and other.id != team_id), None)
         outcome: Outcome | None = None
-        # A final score counts only as whole numbers of rounds won, so a negative score gives no result.
-        if other and is_final_score(team.rounds_won) and is_final_score(other.rounds_won):
+        if other and team.rounds_won is not None and other.rounds_won is not None:
             if team.rounds_won == other.rounds_won:
                 outcome = "draw"
             else:
