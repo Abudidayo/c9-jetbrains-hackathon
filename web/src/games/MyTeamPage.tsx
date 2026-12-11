@@ -214,9 +214,8 @@ function TeamView({ current, label, source, coachTeamId, hosted, controls }: {
               </>
             ) : (
               <p className="text-muted">
-                {data.missing.players}
-                {data.game_list.total_games > 0
-                  && ` Players recorded in ${data.games_with_players} of ${gameCount(data.game_list.total_games)}.`}
+                {data.missing.players}{" "}
+                Players recorded in {data.games_with_players} of {gameCount(data.game_list.total_games)}.
               </p>
             )}
           </section>

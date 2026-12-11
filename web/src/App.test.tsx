@@ -710,6 +710,16 @@ it("points to Add a game with an empty Library, including when a saved team has 
   expect(screen.getByText("Record unavailable")).toBeVisible();
 });
 
+it("shows player coverage for a saved team with no games in the Library", async () => {
+  const removed = { id: "invented-removed", name: null, missing: { name: "Team unavailable." } };
+  respond("/work/my-team", { team_id: removed.id });
+  respondWithTeam(teamOverview(removed), "local");
+
+  await openApp("/");
+  const players = await screen.findByRole("region", { name: "Players" });
+  expect(within(players).getByText(/Players recorded in 0 of 0 games\./)).toBeVisible();
+});
+
 it("filters by an opponent recorded by name only", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);

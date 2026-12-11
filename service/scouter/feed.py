@@ -671,21 +671,21 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         full = event.get("includesFullState", False)
         if full and "segments" in game:
             final_segments = game["segments"] or []
-        if player_totals is not None:
-            try:
-                if full is not None and type(full) is not bool:
-                    raise ValueError("The full state flag is not a boolean.")
-                touched = event_total_players(event)
-                posts = total_reports(event.get("seriesState"), game)
-                changes = total_reports(event.get("seriesStateDelta"), delta)
-                for player_id in touched | posts.keys() | changes.keys():
-                    post = posts.get(player_id, {})
-                    change = changes.get(player_id, {})
-                    if player_id in touched or TOTAL_FIELDS & (post.keys() | change.keys()):
-                        player_totals.setdefault(player_id, PlayerTotals()).observe(post, full)
-            except KeyError, TypeError, ValueError:
-                # An unreadable report leaves the game's totals unknown.
-                player_totals = None
+        try:
+            if full is not None and type(full) is not bool:
+                raise ValueError("The full state flag is not a boolean.")
+            touched = event_total_players(event)
+            posts = total_reports(event.get("seriesState"), game)
+            changes = total_reports(event.get("seriesStateDelta"), delta)
+            for player_id in touched | posts.keys() | changes.keys():
+                post = posts.get(player_id, {})
+                change = changes.get(player_id, {})
+                if player_id in touched or TOTAL_FIELDS & (post.keys() | change.keys()):
+                    player_totals.setdefault(player_id, PlayerTotals()).observe(post, full)
+        except KeyError, TypeError, ValueError:
+            # A missed update makes every player's earlier totals unreliable.
+            for totals in player_totals.values():
+                totals.observe({}, False)
         if kind in {"series-ended-game", "series-!ended-game"}:
             game_ended = kind == "series-ended-game"
         if check_rounds:

@@ -116,17 +116,19 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   K/D checks a player's state and change objects, their series, game and round parts, and their kill and death
   fields. Actor and target types and player IDs must be text when read. Null or missing values are absent.
   A kill or reversal with a missing player leaves totals unknown. A count given as null proves no total, but the
-  player's totals then need a new full report. The full-state flag must be a boolean when present. Series reports and
-  changes and their game, team and player entries must be objects when present. Their game, team and player lists
-  must be lists. Each player entry needs a nonblank text ID, and a game that reports any player needs a nonblank
-  text map ID. Game IDs must be text when present. K/D does not use team IDs. Kill and death counts must be whole
-  numbers when present, including in changes. A wrong type leaves the game's totals unknown. Valid changes
-  alongside a complete full report do not change its totals. A game is left out rather than counted as zero when
-  the last report does not give both totals, or when there is no game end and the final score is unknown or 0-0,
-  or some round up to that score's last round has not ended. `kills` and `deaths` are the summed totals and `games`
-  counts the games used. A player with no such game has a null K/D object. If the counted games have zero deaths,
-  the ratio is null and the kills still count. A game whose feed or rounds can't be read still supplies its index
-  result and card, without its players.
+  player's totals then need a new full report. A null or missing full-state flag means the report isn't full.
+  Any other value for that flag must be true or false. Series reports and changes and their game, team and player
+  entries must be objects when present. Their game, team and player lists must be lists. Each player entry needs a
+  nonblank text ID, and a game that reports any player needs a nonblank text map ID. Game IDs must be text when
+  present. K/D does not use team IDs. Kill and death counts must be whole numbers when present, including in
+  changes. An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
+  in that game unknown. A later full report restores totals only for the players it gives both counts for. Valid
+  changes alongside a complete full report do not change its totals. A game is left out rather than counted as
+  zero when the last report does not give both totals, or when there is no game end and the final score is unknown
+  or 0-0, or some round up to that score's last round has not ended. `kills` and `deaths` are the summed totals and
+  `games` counts the games used. A player with no such game has a null K/D object. If the counted games have zero
+  deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still supplies
+  its index result and card, without its players.
 - A final score counts even when the other team's ID was not recorded. That opponent keeps its recorded name in
   recent form and the opponent counts, with an empty `id` like the game card's team. Its games stay a separate
   opponent from any team with an ID, even one with the same name, because a name alone doesn't prove it is that team.

@@ -411,7 +411,13 @@ def test_wrong_types_in_player_event_fields_invalidate_the_games_totals(tmp_path
     records = [*practice_records(), full, update]
 
     assert blue_player(tmp_path / "first", records)["kd"] is None
-    assert blue_player(tmp_path / "later", [*records, full])["kd"] is None
+    assert blue_player(tmp_path / "later", [*records, full])["kd"] == {
+        "ratio": 2.0,
+        "kills": 4,
+        "deaths": 2,
+        "games": 1,
+        "missing": {},
+    }
 
 
 def test_kd_treats_null_parts_as_absent_and_reads_counts_in_a_part(tmp_path):
@@ -548,6 +554,53 @@ def test_kd_needs_a_full_report_after_a_kill_reversal_reported_as_a_change(tmp_p
 
     records.append(game_update(post={"kills": 4, "deaths": 2}))
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+
+
+def test_kd_stays_unknown_after_an_unreadable_count_until_a_complete_report(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 5, "deaths": 2}),
+        game_update(post={"kills": "four", "deaths": 2}),
+    ]
+    assert blue_player(tmp_path / "unreadable", records)["kd"] is None
+
+    records.extend([game_update(delta={"kills": 1}), game_update(post={"kills": 4})])
+    assert blue_player(tmp_path / "incomplete", records)["kd"] is None
+
+    totals = {"kills": 4, "deaths": 2}
+    records.append(game_update(post=totals))
+    assert blue_player(tmp_path / "complete", records)["kd"] == {"ratio": 2.0, **totals, "games": 1, "missing": {}}
+
+
+@pytest.mark.parametrize("other_player", [None, {"id": "fern", "kills": 5}], ids=["absent", "partial"])
+def test_kd_recovers_only_players_with_both_totals_in_a_later_full_report(tmp_path, other_player):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    initial = game_update(post={"kills": 5, "deaths": 2})
+    initial["events"][0]["seriesState"]["games"][0]["teams"][0]["players"].append(
+        {"id": "fern", "kills": 3, "deaths": 1}
+    )
+    recovery = game_update(post={"kills": 4, "deaths": 2})
+    if other_player is not None:
+        recovery["events"][0]["seriesState"]["games"][0]["teams"][0]["players"].append(other_player)
+    records = [*practice_records(), initial, game_update(post={"kills": "four", "deaths": 2}), recovery]
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    totals = read_game(catalog(games).entries[PRACTICE_ID]).player_totals
+    assert {player: (total.kills, total.deaths) for player, total in totals.items()} == {
+        "kite": (4, 2),
+        "fern": (None, None),
+    }
+
+
+def test_kd_does_not_treat_a_null_full_state_flag_as_a_full_report(tmp_path):
+    report = game_update(post={"kills": 4, "deaths": 2})
+    report["events"][0]["includesFullState"] = None
+    records = [*practice_records(), game_update(post={"kills": 5, "deaths": 2}), report]
+
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
 
 
 def test_kd_stays_unknown_after_an_explicit_null_until_both_totals_are_reported(tmp_path):
