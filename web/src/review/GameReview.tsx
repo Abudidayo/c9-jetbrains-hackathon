@@ -85,12 +85,20 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
   const stats = useStatsState(detail.game.id, tab === "Stats");
   const focusReplayTab = useRef(false);
+  // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
+  const showWinner = !(tab === "Stats" && stats.view === "Economy");
 
   // Open the Replay at a moment in a round, never past the recorded end of that round.
   function watch(roundNumber: number, seconds: number) {
     playback.jumpTo(detail.rounds?.findIndex((item) => item.number === roundNumber) ?? -1, seconds);
     focusReplayTab.current = true;
     setTab("Replay");
+  }
+
+  // The Economy chart picks a round by its number. It goes through the playback, as the round bar does, so both
+  // choose rounds the same way.
+  function selectRound(roundNumber: number) {
+    playback.selectRound(detail.rounds?.findIndex((item) => item.number === roundNumber) ?? -1);
   }
 
   // The button that was pressed is gone. Land on the Replay tab, so the next Tab key reaches the map.
@@ -136,7 +144,8 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
         </aside>
         {tab === "Stats" ? (
           <StatsPanel gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
-            opponentTeam={opponentTeam} watch={watch} state={stats} />
+            opponentTeam={opponentTeam} selectedRound={round?.number} selectRound={selectRound}
+            watch={watch} state={stats} />
         ) : active ? (
           <section className="review-map" aria-label="Replay map">
             <ReplayMap game={detail.game} round={round} frame={frame} hasStart={Number.isFinite(start)}
@@ -150,12 +159,12 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
             seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
             : <>
               <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-              {round && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
+              {round && showWinner && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
             </>}
         </aside>
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-      <RoundBar detail={detail} colours={colours} playback={playback} active={active} />
+      <RoundBar detail={detail} colours={colours} playback={playback} active={active} showResult={showWinner} />
     </div>
   );
 }

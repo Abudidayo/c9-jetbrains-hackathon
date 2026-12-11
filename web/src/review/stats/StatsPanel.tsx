@@ -1,12 +1,13 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { DuelsView } from "./DuelsView";
+import { EconomyView } from "./EconomyView";
 import { statsViewNames, type StatsViewName, type StatsViewProps } from "./useStatsState";
 import "./stats.css";
 
-// One entry per view. The Economy view replaces its placeholder by changing only its entry here.
+// One entry per view. The switch above names the view, so a view has no heading of its own.
 const statsViews: Record<StatsViewName, (props: StatsViewProps) => ReactNode> = {
   Duels: (props) => <DuelsView {...props} />,
-  Economy: () => <p className="stats-placeholder">Economy is coming soon.</p>,
+  Economy: (props) => <EconomyView {...props} />,
 };
 
 export function StatsPanel(props: StatsViewProps) {

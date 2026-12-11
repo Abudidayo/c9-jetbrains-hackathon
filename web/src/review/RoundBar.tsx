@@ -163,8 +163,8 @@ function PlaybackGlyph({ kind }: { kind: "play" | "pause" | "previous" | "next" 
   return <svg viewBox="0 0 18 18" aria-hidden="true" fill="currentColor"><path d={paths[kind]} /></svg>;
 }
 
-export function RoundBar({ detail, colours, playback, active }: {
-  detail: GameDetail; colours: TeamColours; playback: RoundPlayback; active: boolean;
+export function RoundBar({ detail, colours, playback, active, showResult = true }: {
+  detail: GameDetail; colours: TeamColours; playback: RoundPlayback; active: boolean; showResult?: boolean;
 }) {
   const { game, rounds } = detail;
   const { index, round, start, duration, seconds, playing, speed, selectRound, request } = playback;
@@ -206,7 +206,7 @@ export function RoundBar({ detail, colours, playback, active }: {
             Kills and spike events unavailable
           </p>}
         </div>
-        {result && <p className="review-round-result" title={result.title} data-team={result.winner && colours.get(result.winner.id)}>
+        {result && showResult && <p className="review-round-result" title={result.title} data-team={result.winner && colours.get(result.winner.id)}>
           {result.label}
         </p>}
       </div>}
