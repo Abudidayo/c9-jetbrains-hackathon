@@ -93,9 +93,10 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   undone start and a reopened round also lose the round's result, including one reported with them, and a later
   report can give it again. A round being played has no result yet, so a report made during it gives it none,
   such as a result left over from an abandoned attempt; only the report with its end, or the game end's own
-  report, can give it one. Once the game has ended, no round is being played. A round still open at the end of the
-  feed never ended, so it has no result unless the game end stands. Adding a game still checks that such a result
-  can be read, but doesn't use it.
+  report, can give it one. Once the game has ended, no round is being played. Undoing the game end puts the round
+  it left open back into play, so the results reported until then can't give that round one. A round still open at
+  the end of the feed never ended, so it has no result unless the game end stands. Adding a game still checks that
+  such a result can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
@@ -139,10 +140,11 @@ team ID matches no games. A team ID can hold any text, such as a slash or `..`, 
 dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's hosted
 team choice lives in tab memory.
 
-- The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
-  only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
-  shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
-  `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
+- The record counts wins, losses and draws over cards with both final scores; a negative score is not a final score. A
+  tie has outcome `draw` and counts only as a draw. With no scored games, all three values are null. Recent form
+  includes up to ten dated games, oldest shown first, including games with unknown results. Undated games are excluded
+  from form. `shown_games`, `dated_games`, `undated_games` and `total_games` say what the form covers out of all of
+  the team's games.
 - My team uses only the latest map attempt for player observations and team reports, as Replay does.
   Player IDs, names and agents come from the observed round timelines. For each player name and agent, the
   service uses the report's state when usable and falls back to its change. Blank or whitespace-only text is
@@ -188,8 +190,9 @@ team choice lives in tab memory.
   or the game has no confirmed finish. A game end must name this map in its own target record. A game-end
   reversal routed to the map clears that end. A start that names this map in its own target record begins a new
   attempt and clears the earlier game end, round ends and player totals. A full report on the start or later can
-  establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
-  0-0, every round up to that score's last round must be closed, and the feed must show no round after it.
+  establish player totals for the new attempt. Without a confirmed end, the final score must be known, with no
+  negative score, and above 0-0, every round up to that score's last round must be closed, and the feed must show no
+  round after it.
   A round that starts again or has its end reversed needs another end. Undoing a round's start takes back the play
   since it started, so each player whose totals changed since then has unknown totals until a full report gives
   both again, which may be the undo's own. `kills` and `deaths` are the summed totals

@@ -1198,6 +1198,58 @@ def test_a_report_after_the_game_end_adds_no_player_to_the_open_last_round(tmp_p
     assert [player["id"] for player in overview["players"]] == ["kite"]
 
 
+def test_an_undone_game_end_gives_the_round_it_left_open_no_result(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    last_end = round_end(records, 2)
+    results = last_end["events"][0]["seriesState"]["games"][0]["segments"]
+    records.remove(last_end)
+    # The game end names a winner for the open last round, then it is undone and the round ends without a result.
+    end = game_end()
+    end["events"][0].update(includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": results}]})
+    undo = game_end("series-!ended-game")
+    undo["occurredAt"] = "2026-01-01T12:02:10Z"
+    later_end = copy.deepcopy(last_end)
+    later_end["occurredAt"] = "2026-01-01T12:02:20Z"
+    later_end["events"][0]["seriesState"]["games"][0]["segments"] = None
+    records.extend([end, undo, later_end])
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert rounds[2].ended_at is not None
+    assert rounds[2].winner is None
+    assert detail.rounds[1].score_after is None
+
+
+@pytest.mark.parametrize(
+    ("blue", "red", "scored", "kd"),
+    [
+        pytest.param(
+            "1", "1", 1, {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}, id="whole-numbers"
+        ),
+        pytest.param("-1", "3", 0, None, id="negative-score"),
+    ],
+)
+def test_a_negative_index_score_is_not_a_final_score(tmp_path, blue, red, scored, kd):
+    games = tmp_path / "games"
+    local_copy(games)
+    index = games / "meta/games.csv"
+    text = index.read_text()
+    assert text.count("blue,Cloud9,1,red,Team Liquid,1") == 1
+    index.write_text(text.replace("blue,Cloud9,1,red,Team Liquid,1", f"blue,Cloud9,{blue},red,Team Liquid,{red}"))
+    # Without a game end in the feed, K/D needs the final score to show how many rounds were played.
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    assert overview["record"]["scored_games"] == scored
+    assert (overview["recent"]["games"][0]["outcome"] is None) is (scored == 0)
+    (player,) = overview["players"]
+    assert player["kd"] == kd
+
+
 @pytest.mark.parametrize("unreadable", [{}, "1-1", 7], ids=["object", "text", "number"])
 def test_results_that_are_not_a_list_leave_the_earlier_ones_in_place(tmp_path, unreadable):
     games = tmp_path / "games"
