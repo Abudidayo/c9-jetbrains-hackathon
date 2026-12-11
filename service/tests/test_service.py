@@ -714,6 +714,44 @@ def test_skipped_cast_target_only_refund_stays_unknown_until_a_new_reading():
     assert [p.abilities[0].charges for p in record.timeline("invented-test").players] == [2, None, 3]
 
 
+def kite_charges(charges):
+    return [{"id": "blue", "players": [{"id": "kite", "abilities": [{"id": "C", "charges": charges}]}]}]
+
+
+def test_an_undo_before_the_clock_pairs_with_the_cast_it_undoes():
+    # Invented: two casts and an undo of the second before the first readable time, then a timed undo of the first.
+    record = RoundData(1)
+    actor = {"type": "player", "id": "kite"}
+
+    def cast(kind, cost=None):
+        target = {"type": "ability", "id": "C"} | ({"stateDelta": {"charges": -cost}} if cost else {})
+        return {"type": kind, "actor": actor, "target": target}
+
+    for event in (cast("player-used-ability", 1), cast("player-used-ability", 2), cast("player-!used-ability")):
+        record.observe_event(event, None, [], [], {}, recorded_at=None)
+    for second, (event, post, delta) in enumerate(
+        [({"type": "player-updated-player"}, kite_charges(1), []), (cast("player-!used-ability"), [], kite_charges(1))],
+        start=1,
+    ):
+        moment = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
+        record.observe_event(event, moment, post, delta, {}, recorded_at=moment)
+    # The first cast's one-charge refund is all the timed undo changes, so the balance stays at the reading.
+    assert [p.abilities[0].charges for p in record.timeline("invented-test").players] == [1]
+
+
+def test_a_left_out_cast_undo_reads_a_count_given_only_on_the_ability():
+    record = RoundData(1)
+    actor = {"type": "player", "id": "kite"}
+    target = {"type": "ability", "id": "C"}
+    cast = {"type": "player-used-ability", "actor": actor, "target": {**target, "stateDelta": {"charges": -1}}}
+    record.observe_event(cast, None, [], [], {}, recorded_at=None)
+    undo = {**cast, "type": "player-!used-ability", "target": {**target, "state": {"charges": 2}}}
+    for second, (event, post) in enumerate([({"type": "player-updated-player"}, kite_charges(1)), (undo, [])], start=1):
+        moment = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
+        record.observe_event(event, moment, post, [], {}, recorded_at=moment)
+    assert [p.abilities[0].charges for p in record.timeline("invented-test").players] == [1, 2]
+
+
 def test_left_out_kill_undo_keeps_independent_changes_to_both_players():
     players = replay_undo_of_skipped_action(
         "player-killed-player",

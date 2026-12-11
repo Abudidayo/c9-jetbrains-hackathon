@@ -127,11 +127,13 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   The usual `times_unusable` rule applies. If the next round starts, or the game starts again or ends, before the
   undo, those events are discarded.
   Playback continues from the undo's placement.
-  Before the first readable time, the replay skips the event but remembers it for reversal pairing. Undoing
-  such an event skips only changes that reverse that action. For a skipped cast, Replay subtracts its measured
+  Before the first readable time, the replay skips the event but remembers it for reversal pairing. An undo
+  there also skips and takes the action it undoes out of the pairing, as a timed undo does, so a later undo pairs
+  with the action before it. Undoing such an event skips only changes that reverse that action. For a skipped cast, Replay subtracts its measured
   refund from the undo's total charge change. Any remaining spend or gain applies, including one on the same
   ability. If the cast's cost was not recorded and the undo changes that ability's charges, its balance is
-  unknown until a new balance is reported.
+  unknown until a new balance is reported. A charge count the undo reports, on the player or only on the
+  ability, sets the balance like any reading.
   The undo's reported state and independent changes to any player are kept.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
   When only balances are available, two known readings establish the net change. The reader pairs the observed

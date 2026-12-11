@@ -472,10 +472,12 @@ class RoundData:
         if moment is None:
             self.times_unusable = True
             # Before the feed clock starts, there is nowhere to put this event. Reserve its place in the
-            # pairing stack so a later undo cannot remove a different action. The round is then missing an event,
-            # so Stats leave it out.
+            # pairing stack so a later undo cannot remove a different action, and let an undo here take the action
+            # it undoes off the stack, as a timed undo does. The round is then missing an event, so Stats leave it out.
             if not reverse:
                 self.reversals.setdefault(key, []).append(SkippedAction.from_event(event, delta_teams, supplement))
+            elif self.reversals.get(key):
+                self.reversals[key].pop()
             return
         if moment != self.event_at:
             # Events reported together share the same previous event time.
@@ -512,12 +514,17 @@ class RoundData:
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
             target_reading = (cast.player_id, cast.ability_id, cast.charges_left)
             target_change = cost
-        elif skipped and skipped.cast_ability and "charges" in (target.get("stateDelta") or {}):
-            # A refund can be recorded only on the ability target. A broader player delta takes precedence.
+        elif (
+            skipped
+            and skipped.cast_ability
+            and any("charges" in (target.get(part) or {}) for part in ("state", "stateDelta"))
+        ):
+            # A refund can be recorded only on the ability target, as a count or a change, as for a cast. A count
+            # sets the balance like any reading. A broader player delta takes precedence.
             caster = actor["id"]
             caster_team = (actor.get("state") or {}).get("teamId") or self.states.get(caster, {}).get("team_id")
             target_reading = (caster, skipped.cast_ability, (target.get("state") or {}).get("charges"))
-            target_change = target["stateDelta"]["charges"]
+            target_change = (target.get("stateDelta") or {}).get("charges")
         edits_by_player = {}
         victim = action.victim_id if isinstance(action, Kill) else None
         if victim is not None:
