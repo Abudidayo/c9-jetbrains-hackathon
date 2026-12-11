@@ -474,14 +474,33 @@ The service checks the condition before replacing the file. If the condition fai
 Drawings saves without either header are still accepted.
 
 A document carries a positive integer `schema_version` chosen by the feature, an `updated_at` timestamp with a
-UTC offset supplied by the client, and an opaque JSON `content` value. An evaluation also requires `status`
-with one of the exact values `Not started`, `In progress` or `Done`. An invented evaluation request body follows.
+UTC offset supplied by the client, and a JSON `content` value. Drawings and questions keep their `content` opaque.
+An evaluation also requires `status` with one of the exact values `Not started`, `In progress` or `Done`.
+
+An evaluation's `content` is `EvaluationContent`: a `title` and its `blocks` in the order the coach set (DECISIONS
+D-036). Each block has an `id` of its own (1 to 64 characters, unique in the document) and a `kind`:
+
+| `kind` | Fields | Added by |
+|---|---|---|
+| `heading` | `text` | the coach |
+| `text` | `text`, body text | the coach |
+| `snapshot` | `title`, `note`, `note_by_little_homie` | the camera, from C9-54 |
+| `little_homie` | `text` that little homie wrote and the coach kept | little homie, after C9-46 |
+
+A block of another kind, a missing field, an extra field or a repeated ID is refused with 422 and the saved
+evaluation is left as it was. An invented evaluation request body follows.
 
 ```json
 {
   "schema_version": 1,
   "updated_at": "2026-01-01T12:00:00Z",
-  "content": [{"heading": "Practice review"}],
+  "content": {
+    "title": "Invented practice review",
+    "blocks": [
+      {"id": "b1", "kind": "heading", "text": "Practice review"},
+      {"id": "b2", "kind": "text", "text": "Invented notes on the practice round."}
+    ]
+  },
   "status": "In progress"
 }
 ```

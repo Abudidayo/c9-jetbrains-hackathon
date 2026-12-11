@@ -1,0 +1,370 @@
+/* Evaluations: the coach's write-up, a page that slides in from the right under the review tabs (prototype board
+   "Evaluations"). The review shows through a dimmed scrim to its left. */
+@keyframes evaluation-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes evaluation-slide { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes evaluation-pop {
+  from { opacity: 0; transform: translate(-50%, 6px) scale(.98); }
+  to { opacity: 1; transform: translateX(-50%); }
+}
+
+.evaluation-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: rgba(5, 9, 13, .6);
+  animation: evaluation-fade .22s ease-out;
+  transition: opacity .18s ease-in;
+}
+.evaluation-scrim.is-closing { opacity: 0; }
+
+.evaluation-page {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  border-left: 1px solid var(--color-border-strong);
+  background: var(--color-header);
+  box-shadow: -24px 0 48px rgba(0, 0, 0, .35);
+  animation: evaluation-slide .22s ease-out;
+  transition: transform .18s ease-in;
+}
+.evaluation-page.is-closing { transform: translateX(100%); }
+.evaluation-page:focus { outline: none; }
+
+.evaluation-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 20px 0 24px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Whether the document is saved, quiet at the left of the bar. */
+.evaluation-saved {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--color-faint);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.evaluation-saved > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.evaluation-saved:not(:has(> span)) { overflow: hidden; text-overflow: ellipsis; }
+.evaluation-saved.is-failed { color: #ff8a93; }
+.evaluation-saved button {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  color: var(--color-accent);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The status the coach sets: three plain options. */
+.evaluation-status { display: flex; align-items: center; margin-right: 10px; }
+.evaluation-status-label { margin-right: 10px; color: var(--color-faint); font-size: 12px; }
+.evaluation-status button {
+  height: 32px;
+  margin-left: -1px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-muted);
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+  transition: color .15s ease-out, background-color .15s ease-out;
+}
+.evaluation-status button:first-of-type { margin-left: 0; }
+.evaluation-status button:hover { color: var(--color-ink); }
+.evaluation-status button[aria-checked="true"] {
+  position: relative;
+  z-index: 1;
+  border-color: #3a4a59;
+  background: var(--color-border);
+  color: var(--color-ink);
+}
+.evaluation-status button:focus-visible { position: relative; z-index: 2; outline-offset: -2px; }
+
+.evaluation-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 13.5px;
+  white-space: nowrap;
+  transition: border-color .15s ease-out;
+}
+.evaluation-button svg { flex: none; width: 16px; height: 16px; }
+.evaluation-button:hover { border-color: var(--color-border-hover); }
+
+.evaluation-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+/* The column leaves room on its left for the drag handle and on its right for the block's buttons. */
+.evaluation-column {
+  position: relative;
+  width: min(640px, calc(100% - 112px));
+  margin: 0 auto;
+  padding: 30px 0 72px;
+}
+
+.evaluation-eyebrow {
+  display: block;
+  color: var(--color-muted);
+  font: 600 12px/1.4 var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+/* Text is edited where it stands: a box shows only on hover and while typing. */
+.evaluation-text {
+  display: block;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  outline: none;
+  background: none;
+  color: var(--color-ink);
+  resize: none;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+.evaluation-text:hover { border-color: var(--color-border); }
+/* The box itself shows where the cursor is, so the focus ring is left off, as on the prototype. */
+.evaluation-text:focus, .evaluation-text:focus-visible {
+  border-color: var(--color-border-strong);
+  outline: none;
+  background: var(--color-canvas);
+}
+.evaluation-text::placeholder { color: var(--color-faint); }
+.evaluation-text.is-title { margin-top: 6px; font: 600 32px/1.15 var(--font-display); letter-spacing: .02em; }
+.evaluation-text.is-heading { font: 600 23px/1.2 var(--font-display); letter-spacing: .03em; }
+.evaluation-text.is-text, .evaluation-text.is-little_homie { color: #d5d9dc; font: 400 15px/1.55 var(--font-sans); }
+.evaluation-text.is-snapshot { color: #d5d9dc; font: 400 14.5px/1.5 var(--font-sans); }
+
+.evaluation-blocks { position: relative; margin-top: 12px; }
+.evaluation-block { position: relative; padding-top: 20px; }
+.evaluation-block.is-dragging { z-index: 8; }
+.evaluation-block.is-dragging .evaluation-block-body {
+  background: var(--color-raised);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .5);
+}
+
+/* Between two blocks: add a heading or body text right there. */
+.evaluation-insert {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 20px;
+  opacity: 0;
+  transition: opacity .12s ease-out;
+}
+.evaluation-insert::before {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  content: "";
+}
+.evaluation-insert:hover, .evaluation-insert:focus-within { opacity: 1; }
+
+.evaluation-add {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-header);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 13px;
+  transition: border-color .15s ease-out;
+}
+.evaluation-add svg { width: 14px; height: 14px; color: var(--color-accent); }
+.evaluation-add:hover { border-color: var(--color-accent); }
+
+.evaluation-block-body { position: relative; }
+/* The gutters keep the block hovered on the way to its handle and its buttons. */
+.evaluation-block-body::before, .evaluation-block-body::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 52px;
+  content: "";
+}
+.evaluation-block-body::before { right: 100%; }
+.evaluation-block-body::after { left: 100%; }
+
+.evaluation-grip {
+  position: absolute;
+  top: 0;
+  left: -44px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--color-border-hover);
+  cursor: grab;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity .12s ease-out, color .12s ease-out;
+}
+.evaluation-grip:hover { color: var(--color-ink); }
+
+.evaluation-tools {
+  position: absolute;
+  top: 0;
+  right: -46px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s ease-out;
+}
+.evaluation-block-body:hover > .evaluation-grip,
+.evaluation-block-body:focus-within > .evaluation-grip,
+.evaluation-block-body:hover > .evaluation-tools,
+.evaluation-block-body:focus-within > .evaluation-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.evaluation-tool {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: color .12s ease-out, border-color .12s ease-out;
+}
+.evaluation-tool:hover { border-color: var(--color-border-strong); color: var(--color-ink); }
+.evaluation-tool.is-remove:hover { color: #ff4655; }
+.evaluation-tool[aria-disabled="true"] { cursor: default; opacity: .3; }
+.evaluation-tool[aria-disabled="true"]:hover { border-color: transparent; color: var(--color-muted); }
+
+.evaluation-homie {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 12.5px;
+}
+.evaluation-homie .little-homie-face { flex: none; }
+.evaluation-homie-head { margin: 0 0 4px; }
+
+.evaluation-snapshot { padding-top: 6px; }
+.evaluation-snapshot-title {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--color-ink);
+  font: 600 18px/1.2 var(--font-display);
+  letter-spacing: .03em;
+}
+.evaluation-snapshot-foot { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 4px; }
+
+/* Where a dragged block will land. */
+.evaluation-drop {
+  position: absolute;
+  right: -10px;
+  left: -10px;
+  z-index: 9;
+  display: none;
+  height: 2px;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+.evaluation-drop.is-shown { display: block; }
+
+.evaluation-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+.evaluation-end .evaluation-add { background: none; }
+
+.evaluation-empty, .evaluation-message { padding: 48px 0 8px; text-align: center; }
+.evaluation-empty b, .evaluation-message b {
+  display: block;
+  color: var(--color-ink);
+  font: 600 20px var(--font-display);
+  letter-spacing: .04em;
+}
+.evaluation-empty p, .evaluation-message p { margin: 4px 0 0; color: var(--color-muted); font-size: 14px; }
+.evaluation-message { color: var(--color-muted); }
+.evaluation-message .evaluation-button { margin-top: 18px; }
+
+.evaluation-undo {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-selected);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  color: var(--color-ink);
+  font-size: 14px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: evaluation-pop .18s ease-out;
+}
+.evaluation-undo button {
+  height: 32px;
+  padding: 0 12px;
+  color: var(--color-accent);
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evaluation-page, .evaluation-scrim, .evaluation-undo { animation: none; transition: none; }
+  .evaluation-text, .evaluation-insert, .evaluation-grip, .evaluation-tools, .evaluation-tool, .evaluation-add,
+  .evaluation-status button, .evaluation-button { transition: none; }
+}

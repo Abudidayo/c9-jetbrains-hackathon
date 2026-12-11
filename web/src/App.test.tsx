@@ -115,7 +115,7 @@ it("shows the hosted tab's work while moving between Library and My team without
   await saveGameWork(inventedGame.id, "evaluation", {
     schema_version: 1,
     updated_at: "2026-01-01T12:00:00Z",
-    content: ["Invented practice review"],
+    content: { title: "Invented practice review", blocks: [] },
     status: "Done",
   });
   const user = await openApp("/", true, true);
@@ -396,4 +396,40 @@ it.each([false, true])("shows the sample data note when sampleDataLoaded is %s",
   } else {
     expect(note).not.toBeInTheDocument();
   }
+});
+
+it("shows the status on the game's card as soon as it is changed on the Evaluations page", async () => {
+  respondWithGames([{ ...inventedGame, source: "local" }]);
+  respond(`/work${reviewPath}/evaluation`, { detail: "No saved work here yet." }, 404);
+  let saved: components["schemas"]["EvaluationDocument"] | undefined;
+  let finishSave = () => {};
+  const order: string[] = [];
+  const answer = fetchApi.getMockImplementation()!;
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path === `/api/work${reviewPath}/evaluation` && options?.method === "PUT") {
+      // The save is slow: the coach is back on the Library before it is written.
+      await new Promise<void>(resolve => { finishSave = resolve; });
+      saved = JSON.parse(String(options.body));
+      order.push("save");
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/api/work/evaluation-statuses") {
+      order.push("statuses");
+      return Response.json({ [inventedGame.id]: saved?.status ?? "Not started" });
+    }
+    return answer(path, options);
+  });
+  const user = await openApp(`/library${reviewPath}`);
+
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  await user.click(await screen.findByRole("radio", { name: "Done" }));
+  await user.click(screen.getByRole("link", { name: "Library" }));
+  expect(await screen.findByRole("heading", { name: "Library" })).toBeVisible();
+  // The cards wait for the save, so they never show the status from before it.
+  expect(order).toEqual([]);
+  finishSave();
+
+  const card = await screen.findByRole("link", { name: /Long Practice Team/ });
+  expect(within(card).getByText("Done")).toBeVisible();
+  expect(order).toEqual(["save", "statuses"]);
 });

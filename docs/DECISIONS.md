@@ -163,3 +163,25 @@ and nothing else may repeat it.
 - **Heat only on the map picture:** heat is kept to the floor the map picture shows. With no picture (pictures turned
   off or missing) no heat is drawn on the main map or the small maps, and the screen says "Heat needs the map
   picture". The counts, the busiest places and the text summary are still shown.
+
+## D-036 Where an evaluation is kept - Proposed
+
+Proposed on 2026-12-11 (C9-51), for Abudi to confirm.
+
+- **On this machine, with the coach's other work:** the local service keeps each game's evaluation as one JSON file in
+  the coach-work folder (`data/coach-work/` at the repository root, git-ignored, or `SCOUTER_STORE_DIR`), next to the
+  game's drawings. It is read with `GET` and saved whole with `PUT /work/games/{game_id}/evaluation`. It never holds
+  match data, so it can stay after the hackathon data is gone.
+- **One shape, owned by the service:** the evaluation is a title and a list of blocks: heading, body text, snapshot and
+  little homie's text, each with its own ID. The service refuses a block it can't show. Snapshots (C9-54) and little
+  homie's text (after C9-46) are in the shape already, so the page shows them when they are there, but nothing adds
+  them yet.
+- **Saved as the coach writes:** typing is saved after a short pause and every other change straight away, one save
+  after another, so the last change wins. Leaving the review sends what is waiting. The game cards wait for a save on
+  its way, so a card always shows the status the coach just set.
+- **The status is the coach's:** Not started, In progress or Done. It moves to In progress on the first save of an edit
+  and never moves to Done by itself. Once the coach has chosen a status, or an evaluation is saved, it only changes
+  when the coach changes it.
+- **The hosted sample site keeps nothing:** its service has no coach-work routes and takes no writes from visitors
+  (D-030). The page keeps the evaluation in the tab's memory and says so: "Kept in this tab only. Reloading the page
+  clears it." Nothing is written to browser storage.

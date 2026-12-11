@@ -157,7 +157,7 @@ it("reads and writes game work through the local API", async () => {
   const evaluation = {
     schema_version: 1,
     updated_at: "2026-01-01T12:00:00Z",
-    content: ["Invented review"],
+    content: { title: "Invented review", blocks: [{ id: "invented-block", kind: "heading" as const, text: "Invented" }] },
     status: "Done" as const,
   };
   const path = "/api/work/games/invented%3Apractice%23one/evaluation";
@@ -176,7 +176,7 @@ it("keeps hosted work in the current tab without using the work API or browser s
   const firstTab = await import("./client");
   const team = { team_id: "invented-practice-team" };
   const work = { schema_version: 1, updated_at: "2026-01-01T12:00:00Z" };
-  const evaluation = { ...work, content: ["Invented review"], status: "Done" as const };
+  const evaluation = { ...work, content: { title: "Invented review", blocks: [] }, status: "Done" as const };
   const drawings = { ...work, content: ["Invented drawing"] };
   const questions = { ...work, content: ["What happened in the invented round?"] };
   const browserStorage = vi.spyOn(Storage.prototype, "setItem");

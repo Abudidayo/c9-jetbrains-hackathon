@@ -114,10 +114,25 @@
   text-transform: uppercase;
   transition: color .18s ease-out, border-color .18s ease-out;
 }
-.review-tabs button:last-child { margin-left: auto; }
-.review-tabs button:hover, .review-tabs button[aria-selected="true"] { color: var(--color-ink); }
-.review-tabs button[aria-selected="true"] { border-color: var(--color-accent); }
+.review-tab-list { display: flex; flex: none; align-items: center; gap: 28px; }
+/* Evaluations, at the right end of the row, opens its page over the review. */
+.review-tabs .review-evaluations { flex: none; margin-left: auto; }
+.review-tabs button:hover, .review-tabs button[aria-selected="true"], .review-tabs button[aria-expanded="true"] {
+  color: var(--color-ink);
+}
+.review-tabs button[aria-selected="true"], .review-tabs button[aria-expanded="true"] { border-color: var(--color-accent); }
 .review-tabs button:focus-visible, .review-grid:focus-visible { outline-offset: -3px; }
+
+/* Everything under the tabs. The Evaluations page slides in over it, from the right. */
+.review-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.review-covered { display: contents; }
 
 .review-grid {
   flex: 1;
@@ -167,12 +182,11 @@
 .review-map-content > .map-view { grid-row: 1; }
 .review-map-notices { grid-row: 2; padding: 4px 12px; font-size: 12.5px; }
 .review-map > p { padding: 12px; }
-.review-map, .review-placeholder {
+.review-map {
   display: grid;
   place-items: center;
   color: var(--color-muted);
 }
-.review-placeholder h2 { font-size: 15px; }
 
 /* The round bar: who is which colour, the rounds by half, then the chosen round's clock. */
 .review-round-bar {
@@ -347,7 +361,7 @@
 
 @media (max-width: 52rem) {
   .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
-  .review-map, .review-placeholder { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
+  .review-map { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
   .review-tools, .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-top: 1px solid var(--color-border); }
   .review-draw-tools { contain: none; overflow-y: visible; }
   .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-left: 0; }

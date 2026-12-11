@@ -292,7 +292,12 @@ def test_added_game_keeps_its_saved_evaluation_after_removal(pick, tmp_path):
     statuses = "/work/evaluation-statuses"
     evaluation = f"/work/games/{ADDED}/evaluation"
     assert client.get(statuses).json()[ADDED] == "Not started"
-    draft = {"schema_version": 1, "updated_at": "2026-01-01T12:00:00Z", "content": "Practice round", "status": "Done"}
+    draft = {
+        "schema_version": 1,
+        "updated_at": "2026-01-01T12:00:00Z",
+        "content": {"title": "Practice round", "blocks": [{"id": "b1", "kind": "text", "text": "Invented note"}]},
+        "status": "Done",
+    }
     assert client.put(evaluation, json=draft).status_code == 204
     assert client.get(statuses).json()[ADDED] == "Done"
     assert client.delete(f"/library/games/{ADDED}").status_code == 204

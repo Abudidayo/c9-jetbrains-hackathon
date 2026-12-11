@@ -16,9 +16,13 @@ GAME_ID = "practice.1.ascent"
 WORK = f"/work/games/{GAME_ID}"
 STATUS = "/work/evaluation-statuses"
 TEAM = "/work/my-team"
+EMPTY = {"title": "", "blocks": []}
 EDITS = {
     "drawings": {"markers": [{"text": "Practice spot"}], "lines": []},
-    "evaluation": [{"heading": "Practice review"}],
+    "evaluation": {
+        "title": "Invented practice review",
+        "blocks": [{"id": "invented-heading", "kind": "heading", "text": "Practice review"}],
+    },
     "questions": ["What happened in the practice round?"],
 }
 
@@ -77,7 +81,7 @@ def test_work_survives_restart_and_overwrite(tmp_path, monkeypatch):
     assert restarted.get(STATUS).json() == {GAME_ID: "In progress"}
     for path, saved in expected.items():
         assert restarted.get(path).json() == saved
-    final = document({"notes": []}, status="Done", schema_version=2)
+    final = document({"title": "", "blocks": []}, status="Done", schema_version=2)
     assert restarted.put(f"{WORK}/evaluation", json=final).status_code == 204
     assert restarted.put(TEAM, json={"team_id": "practice-red"}).status_code == 204
     assert first.get(TEAM).json() == {"team_id": "practice-red"}
@@ -149,7 +153,7 @@ def test_remove_only_this_games_work_and_allow_retry(tmp_path):
 def test_bad_autosave_preserves_previous_evaluation(tmp_path, edit):
     api = client(tmp_path)
     path = f"{WORK}/evaluation"
-    saved = document([], status="Not started")
+    saved = document(EMPTY, status="Not started")
     assert api.put(path, json=saved).status_code == 204
     assert api.put(path, json=saved | edit).status_code == 422
     assert api.get(path).json() == saved
@@ -159,7 +163,7 @@ def test_bad_autosave_preserves_previous_evaluation(tmp_path, edit):
 def test_corrupt_evaluation_is_reported_and_can_be_removed(tmp_path, broken):
     api = client(tmp_path)
     path = f"{WORK}/evaluation"
-    assert api.put(path, json=document([], status="Done")).status_code == 204
+    assert api.put(path, json=document(EMPTY, status="Done")).status_code == 204
     on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
     on_disk.write_bytes(broken)
     for route in (path, STATUS):
@@ -206,3 +210,65 @@ def test_concurrent_independent_writers_and_reader_see_whole_documents(tmp_path)
         for future in writes:
             future.result()
     assert client(tmp_path).get(path).json() in documents
+
+
+# An invented write-up with one block of each kind, in the order the coach set them.
+EVERY_KIND = {
+    "title": "Invented practice review - Ascent",
+    "blocks": [
+        {"id": "b-heading", "kind": "heading", "text": "How the invented red team holds B"},
+        {"id": "b-text", "kind": "text", "text": "Invented notes.\nA second line, kept as written."},
+        {
+            "id": "b-snapshot",
+            "kind": "snapshot",
+            "title": "Invented snapshot",
+            "note": "An invented note on the snapshot.",
+            "note_by_little_homie": True,
+        },
+        {"id": "b-homie", "kind": "little_homie", "text": "Invented text little homie wrote."},
+    ],
+}
+
+
+def test_evaluation_blocks_come_back_in_order_after_a_restart(tmp_path):
+    path = f"{WORK}/evaluation"
+    saved = document(EVERY_KIND, status="In progress")
+    assert client(tmp_path).put(path, json=saved).status_code == 204
+
+    restarted = client(tmp_path)
+    assert restarted.get(path).json() == saved
+    reordered = EVERY_KIND | {"blocks": EVERY_KIND["blocks"][::-1]}
+    assert restarted.put(path, json=saved | {"content": reordered}).status_code == 204
+    assert client(tmp_path).get(path).json()["content"]["blocks"] == EVERY_KIND["blocks"][::-1]
+    assert client(tmp_path).get(STATUS).json() == {GAME_ID: "In progress"}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        ["Invented text with no blocks"],
+        {"blocks": []},
+        {"title": "Invented", "blocks": [{"id": "b1", "kind": "picture", "text": "Not a kind of block"}]},
+        {"title": "Invented", "blocks": [{"id": "b1", "kind": "heading"}]},
+        {"title": "Invented", "blocks": [{"id": "", "kind": "heading", "text": "No ID"}]},
+        {"title": "Invented", "blocks": [{"id": "b1", "kind": "text", "text": "Invented", "colour": "red"}]},
+        {
+            "title": "Invented",
+            "blocks": [{"id": "b1", "kind": "snapshot", "title": "Invented", "note": ""}],
+        },
+        {
+            "title": "Invented",
+            "blocks": [
+                {"id": "b1", "kind": "heading", "text": "Invented"},
+                {"id": "b1", "kind": "text", "text": "The same ID twice"},
+            ],
+        },
+    ],
+)
+def test_evaluation_refuses_blocks_it_cannot_show(tmp_path, content):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    saved = document(EVERY_KIND, status="Done")
+    assert api.put(path, json=saved).status_code == 204
+    assert api.put(path, json=saved | {"content": content}).status_code == 422
+    assert api.get(path).json() == saved

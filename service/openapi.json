@@ -184,6 +184,15 @@
         "title": "AbilityUse",
         "type": "object"
       },
+      "BlockId": {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "BlockText": {
+        "maxLength": 20000,
+        "type": "string"
+      },
       "BuyKind": {
         "enum": [
           "pistol",
@@ -783,11 +792,59 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "EvaluationBlock": {
+        "discriminator": {
+          "mapping": {
+            "heading": "#/components/schemas/HeadingBlock",
+            "little_homie": "#/components/schemas/LittleHomieBlock",
+            "snapshot": "#/components/schemas/SnapshotBlock",
+            "text": "#/components/schemas/TextBlock"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/HeadingBlock"
+          },
+          {
+            "$ref": "#/components/schemas/TextBlock"
+          },
+          {
+            "$ref": "#/components/schemas/SnapshotBlock"
+          },
+          {
+            "$ref": "#/components/schemas/LittleHomieBlock"
+          }
+        ]
+      },
+      "EvaluationContent": {
+        "additionalProperties": false,
+        "description": "The coach's write-up of one game: a title, then its blocks in the order the coach set.",
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationBlock"
+            },
+            "maxItems": 500,
+            "title": "Blocks",
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/BlockText"
+          }
+        },
+        "required": [
+          "title",
+          "blocks"
+        ],
+        "title": "EvaluationContent",
+        "type": "object"
+      },
       "EvaluationDocument": {
         "additionalProperties": false,
         "properties": {
           "content": {
-            "$ref": "#/components/schemas/JsonValue"
+            "$ref": "#/components/schemas/EvaluationContent"
           },
           "schema_version": {
             "minimum": 1.0,
@@ -1057,6 +1114,29 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeadingBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/BlockId"
+          },
+          "kind": {
+            "const": "heading",
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/BlockText"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text"
+        ],
+        "title": "HeadingBlock",
         "type": "object"
       },
       "HeatBounds": {
@@ -1763,6 +1843,30 @@
         "title": "LibraryChoice",
         "type": "object"
       },
+      "LittleHomieBlock": {
+        "additionalProperties": false,
+        "description": "Text little homie wrote and the coach kept. Little homie never puts a number of its own in it.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/BlockId"
+          },
+          "kind": {
+            "const": "little_homie",
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/BlockText"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text"
+        ],
+        "title": "LittleHomieBlock",
+        "type": "object"
+      },
       "MyTeam": {
         "properties": {
           "team_id": {
@@ -2333,6 +2437,40 @@
         "title": "SignIn",
         "type": "object"
       },
+      "SnapshotBlock": {
+        "additionalProperties": false,
+        "description": "A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54).",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/BlockId"
+          },
+          "kind": {
+            "const": "snapshot",
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "$ref": "#/components/schemas/BlockText"
+          },
+          "note_by_little_homie": {
+            "description": "Little homie wrote the note, at the coach's request.",
+            "title": "Note By Little Homie",
+            "type": "boolean"
+          },
+          "title": {
+            "$ref": "#/components/schemas/BlockText"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "note",
+          "note_by_little_homie"
+        ],
+        "title": "SnapshotBlock",
+        "type": "object"
+      },
       "Spike": {
         "properties": {
           "action": {
@@ -2520,6 +2658,30 @@
           "rounds_won"
         ],
         "title": "TeamScore",
+        "type": "object"
+      },
+      "TextBlock": {
+        "additionalProperties": false,
+        "description": "Body text the coach writes.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/BlockId"
+          },
+          "kind": {
+            "const": "text",
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/BlockText"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text"
+        ],
+        "title": "TextBlock",
         "type": "object"
       },
       "Timeline": {

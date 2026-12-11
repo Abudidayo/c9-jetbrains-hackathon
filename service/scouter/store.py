@@ -9,7 +9,7 @@ from threading import Lock
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
 
 from .models import ErrorResponse
 
@@ -28,7 +28,65 @@ class WorkDocument(BaseModel):
     content: JsonValue
 
 
+type BlockId = Annotated[str, Field(min_length=1, max_length=64)]
+type BlockText = Annotated[str, Field(max_length=20_000)]
+
+
+class Block(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: BlockId
+
+
+class HeadingBlock(Block):
+    kind: Literal["heading"]
+    text: BlockText
+
+
+class TextBlock(Block):
+    """Body text the coach writes."""
+
+    kind: Literal["text"]
+    text: BlockText
+
+
+class SnapshotBlock(Block):
+    """A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54)."""
+
+    kind: Literal["snapshot"]
+    title: BlockText
+    note: BlockText
+    note_by_little_homie: bool = Field(description="Little homie wrote the note, at the coach's request.")
+
+
+class LittleHomieBlock(Block):
+    """Text little homie wrote and the coach kept. Little homie never puts a number of its own in it."""
+
+    kind: Literal["little_homie"]
+    text: BlockText
+
+
+type EvaluationBlock = Annotated[
+    HeadingBlock | TextBlock | SnapshotBlock | LittleHomieBlock, Field(discriminator="kind")
+]
+
+
+class EvaluationContent(BaseModel):
+    """The coach's write-up of one game: a title, then its blocks in the order the coach set."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: BlockText
+    blocks: Annotated[list[EvaluationBlock], Field(max_length=500)]
+
+    @field_validator("blocks")
+    @classmethod
+    def distinct_ids(cls, blocks: list[Block]) -> list[Block]:
+        if len({block.id for block in blocks}) != len(blocks):
+            raise ValueError("Each block needs its own ID.")
+        return blocks
+
+
 class EvaluationDocument(WorkDocument):
+    content: EvaluationContent
     status: EvaluationStatus
 
 

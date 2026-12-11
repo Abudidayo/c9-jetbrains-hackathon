@@ -512,6 +512,8 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        BlockId: string;
+        BlockText: string;
         /** @enum {string} */
         BuyKind: "pistol" | "full buy" | "half buy" | "eco";
         /**
@@ -735,9 +737,19 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        EvaluationBlock: components["schemas"]["HeadingBlock"] | components["schemas"]["TextBlock"] | components["schemas"]["SnapshotBlock"] | components["schemas"]["LittleHomieBlock"];
+        /**
+         * EvaluationContent
+         * @description The coach's write-up of one game: a title, then its blocks in the order the coach set.
+         */
+        EvaluationContent: {
+            /** Blocks */
+            blocks: components["schemas"]["EvaluationBlock"][];
+            title: components["schemas"]["BlockText"];
+        };
         /** EvaluationDocument */
         EvaluationDocument: {
-            content: components["schemas"]["JsonValue"];
+            content: components["schemas"]["EvaluationContent"];
             /** Schema Version */
             schema_version: number;
             status: components["schemas"]["EvaluationStatus"];
@@ -828,6 +840,16 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeadingBlock */
+        HeadingBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "heading";
+            text: components["schemas"]["BlockText"];
         };
         /**
          * HeatBounds
@@ -1073,6 +1095,19 @@ export interface components {
             already_in_library: boolean;
             game: components["schemas"]["Game"];
         };
+        /**
+         * LittleHomieBlock
+         * @description Text little homie wrote and the coach kept. Little homie never puts a number of its own in it.
+         */
+        LittleHomieBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "little_homie";
+            text: components["schemas"]["BlockText"];
+        };
         /** MyTeam */
         MyTeam: {
             /** Team Id */
@@ -1266,6 +1301,25 @@ export interface components {
              */
             password: string;
         };
+        /**
+         * SnapshotBlock
+         * @description A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54).
+         */
+        SnapshotBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "snapshot";
+            note: components["schemas"]["BlockText"];
+            /**
+             * Note By Little Homie
+             * @description Little homie wrote the note, at the coach's request.
+             */
+            note_by_little_homie: boolean;
+            title: components["schemas"]["BlockText"];
+        };
         /** Spike */
         Spike: {
             /** Action */
@@ -1337,6 +1391,19 @@ export interface components {
             rounds_won: number;
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * TextBlock
+         * @description Body text the coach writes.
+         */
+        TextBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            text: components["schemas"]["BlockText"];
         };
         /** Timeline */
         Timeline: {

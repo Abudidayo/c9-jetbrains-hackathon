@@ -178,6 +178,25 @@ function usesTabWork() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
 
+/** The hosted sample site saves no coach work on the service. Work is kept in this tab's memory and a reload clears it. */
+export function keepsWorkInTab() {
+  return usesTabWork();
+}
+
+// Evaluation saves still on their way. The game cards wait for them, so a card shows the status the coach just set.
+const evaluationSaves = new Set<Promise<unknown>>();
+
+/** Counts an evaluation save, including the saves queued behind it, until it settles. */
+export function trackEvaluationSave(save: Promise<unknown>) {
+  evaluationSaves.add(save);
+  void save.catch(() => {}).finally(() => evaluationSaves.delete(save));
+}
+
+/** Waits until no evaluation save is on its way, so a read finds the coach's latest save. */
+export async function evaluationSavesSettled() {
+  while (evaluationSaves.size) await Promise.allSettled(evaluationSaves);
+}
+
 function readTabWork<T>(document: T | undefined, signal?: AbortSignal): T {
   signal?.throwIfAborted();
   // The tab's own store stands in for the service, so its answer counts as the service's.
@@ -200,6 +219,7 @@ export async function getMyTeam(signal?: AbortSignal) {
 }
 
 export async function listEvaluationStatuses(signal?: AbortSignal): Promise<EvaluationStatuses> {
+  await evaluationSavesSettled();
   if (usesTabWork()) {
     signal?.throwIfAborted();
     return Object.fromEntries(Array.from(tabDocuments.evaluation, ([gameId, { status }]) => [gameId, status]));

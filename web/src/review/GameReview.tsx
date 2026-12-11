@@ -8,6 +8,8 @@ import { HeaderSlot } from "../headerSlot";
 import { getMapByName } from "../map";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
+import { EvaluationPage } from "./evaluation/EvaluationPage";
+import { useEvaluation } from "./evaluation/useEvaluation";
 import { useDrawingEditor } from "./draw/useDrawingEditor";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
@@ -30,6 +32,18 @@ type GameDetail = components["schemas"]["GameDetail"];
 const matchDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
+
+// The page slides away before it is gone, unless the coach asked for less motion.
+const closeTime = 180;
+
+// A new evaluation is titled with the match, as "North vs South - Ascent, 1 Jan 2030".
+function matchTitle({ game }: GameDetail) {
+  const [first, second] = game.teams;
+  const teams = `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
+  const date = game.started_at ? matchDate.format(new Date(game.started_at)) : null;
+  const where = [game.map, date].filter(Boolean).join(", ");
+  return where ? `${teams} - ${where}` : teams;
+}
 
 const recorded = (count: number) => `${count} round${count === 1 ? "" : "s"} recorded`;
 
@@ -77,13 +91,16 @@ function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamCol
 function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<typeof useCoachTeam> }) {
   const { colours, blueTeamId, error: teamError } = team;
   const [tab, setTab] = useState<ReviewTab>("Replay");
+  const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
+  const evaluation = useEvaluation(detail.game.id, matchTitle(detail), evaluationView !== "closed");
+  const evaluationButton = useRef<HTMLButtonElement>(null);
+  const closingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
   const round = detail.rounds?.find((item) => item.number === position.roundNumber);
   const drawingSurface = useRef<SVGRectElement>(null);
   const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
   const duration = roundDuration(round?.started_at, round?.ended_at);
-  // Replay, Utility, Stats and Heatmap show the map with the coach's drawings. Utility, Stats and Heatmap use the side panel.
-  const mapTab = tab === "Replay" || tab === "Utility" || tab === "Stats" || tab === "Heatmap";
+  // Every view shows the map with the coach's drawings. Utility, Stats and Heatmap use the side panel.
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
@@ -120,6 +137,31 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
     editor.onKeyDown(event);
   }
 
+  function openEvaluation() {
+    clearTimeout(closingTimer.current);
+    setEvaluationView("open");
+  }
+
+  // Closing sends any typing still waiting to be saved. The focus goes back to the Evaluations button, unless the
+  // page was closed by choosing a view.
+  function closeEvaluation(returnFocus = true) {
+    if (evaluationView !== "open") return;
+    evaluation.flush();
+    setEvaluationView("closing");
+    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    closingTimer.current = setTimeout(() => {
+      setEvaluationView("closed");
+      if (returnFocus) evaluationButton.current?.focus();
+    }, reduced ? 0 : closeTime);
+  }
+
+  function selectTab(next: ReviewTab) {
+    setTab(next);
+    closeEvaluation(false);
+  }
+
+  useEffect(() => () => clearTimeout(closingTimer.current), []);
+
   // The button that was pressed is gone. Land on the Replay tab, so the next Tab key reaches the map.
   useEffect(() => {
     if (tab !== "Replay" || !focusReplayTab.current) return;
@@ -130,13 +172,16 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   return (
     <div className="game-review">
       <MatchHeader detail={detail} colours={colours} />
-      <ReviewTabs active={tab} select={setTab} />
+      <ReviewTabs active={tab} select={selectTab} evaluationOpen={evaluationView === "open"}
+        evaluationButton={evaluationButton}
+        toggleEvaluation={() => evaluationView === "open" ? closeEvaluation() : openEvaluation()} />
+      <div className="review-body">
+      {/* Under the Evaluations page the review can't be reached, so the keyboard stays on the page. */}
+      <div className="review-covered" inert={evaluationView !== "closed"}>
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid"
-        onKeyDown={mapTab ? drawingKeys : undefined}>
-        <aside className={mapTab ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
-          {mapTab
-            ? <DrawingTools editor={editor} returnToMap={() => drawingSurface.current?.focus()} />
-            : <h2>Tools</h2>}
+        onKeyDown={drawingKeys}>
+        <aside className="review-tools review-draw-tools" aria-label="Tools">
+          <DrawingTools editor={editor} returnToMap={() => drawingSurface.current?.focus()} />
         </aside>
         {tab === "Heatmap" ? (
           <section className="review-map" aria-label="Heat map">
@@ -144,7 +189,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
               {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
             </HeatmapMap>
           </section>
-        ) : mapTab ? (
+        ) : (
           <section className="review-map" aria-label={`${tab} map`}>
             {tab === "Utility" ? (
               <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
@@ -157,7 +202,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
               </ReplayMap>
             )}
           </section>
-        ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
+        )}
         {tab === "Heatmap" ? (
           <aside ref={heatPanel} className="review-heat-side" aria-label="Heatmap filters">
             <HeatmapPanel game={detail.game} colours={colours} state={heat} />
@@ -181,6 +226,11 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
       <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds} showResult={showWinner}
         selectRound={selectRound} pick={picking ? heat : undefined}
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
+      </div>
+      {evaluationView !== "closed" && (
+        <EvaluationPage editor={evaluation} closing={evaluationView === "closing"} close={() => closeEvaluation()} />
+      )}
+      </div>
     </div>
   );
 }

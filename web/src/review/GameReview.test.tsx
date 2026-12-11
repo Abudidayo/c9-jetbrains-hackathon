@@ -280,7 +280,7 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   fireEvent.change(clock, { target: { value: 42 } });
 
   screen.getByRole("tab", { name: "Replay" }).focus();
-  for (const name of ["Utility", "Stats", "Heatmap", "Evaluations", "Replay"]) {
+  for (const name of ["Utility", "Stats", "Heatmap", "Replay"]) {
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name, selected: true })).toHaveFocus();
     // The round bar names the round on every view. Utility, Stats and Heatmap show their numbers in the side panel, so
@@ -1260,14 +1260,12 @@ it("holds the same world coordinates after resizing, seeking and changing round 
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
-  // Utility and Heatmap show the same drawings on their maps. A view with no map has none.
+  // Utility and Heatmap show the same drawings on their maps.
   for (const name of ["Utility", "Heatmap"]) {
     await user.click(screen.getByRole("tab", { name }));
     expect(screen.getByRole("group", { name: "Drawing area" }).parentElement!.querySelectorAll('[data-drawing="Line"]'))
       .toHaveLength(2);
   }
-  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
-  expect(screen.queryByRole("group", { name: "Drawing area" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   const reopened = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
   for (const line of reopened.querySelectorAll('[data-drawing="Line"]')) {

@@ -1,0 +1,428 @@
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import { inventedGame } from "../../api/fixtures";
+import type { components } from "../../api/schema";
+import { GameReview } from "../GameReview";
+
+type EvaluationDocument = components["schemas"]["EvaluationDocument"];
+type EvaluationBlock = components["schemas"]["EvaluationBlock"];
+
+// An invented practice game between two invented teams, with one recorded round.
+const detail = {
+  game: {
+    ...inventedGame,
+    teams: [
+      { id: "north", name: "North", rounds_won: 1, missing: {} },
+      { id: "south", name: "South", rounds_won: 0, missing: {} },
+    ],
+  },
+  rounds: [{
+    number: 1,
+    started_at: "2030-01-01T12:00:00Z",
+    ended_at: "2030-01-01T12:01:30Z",
+    winner_team_id: "north",
+    end_reason: null,
+    score_after: [{ team_id: "north", rounds_won: 1 }, { team_id: "south", rounds_won: 0 }],
+    teams: ["north", "south"].map(team_id => ({
+      team_id, side: team_id === "north" ? "attack" : "defense", credits: null, loadout_value: null, missing: {},
+    })),
+    missing: {},
+  }],
+  missing: {},
+} satisfies components["schemas"]["GameDetail"];
+
+const gamePath = `/games/${encodeURIComponent(inventedGame.id)}`;
+const evaluationPath = `/api/work${gamePath}/evaluation`;
+const nothingSaved = () => Response.json({ detail: "No saved work here yet." }, { status: 404 });
+
+// Invented blocks of every kind, as the service would send them back.
+const everyKind: EvaluationBlock[] = [
+  { id: "b-heading", kind: "heading", text: "Invented heading" },
+  { id: "b-text", kind: "text", text: "Invented body text." },
+  { id: "b-snapshot", kind: "snapshot", title: "Invented snapshot", note: "Invented note.", note_by_little_homie: true },
+  { id: "b-homie", kind: "little_homie", text: "Invented words from little homie." },
+];
+
+function savedEvaluation(blocks: EvaluationBlock[], status: EvaluationDocument["status"] = "In progress") {
+  return {
+    schema_version: 1,
+    updated_at: "2030-01-02T12:00:00Z",
+    content: { title: "Invented title", blocks },
+    status,
+  } satisfies EvaluationDocument;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+interface ServiceOptions {
+  saved?: EvaluationDocument;
+  load?: () => Response | Promise<Response>;
+  save?: (document: EvaluationDocument) => Response | Promise<Response>;
+}
+
+/** A pretend local service that keeps the evaluation in memory, and the review open on the invented game. */
+function openReview({ saved, load, save }: ServiceOptions = {}) {
+  const service = { saved, saves: [] as EvaluationDocument[], requests: [] as string[] };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    service.requests.push(`${options?.method ?? "GET"} ${url}`);
+    if (url === `/api${gamePath}`) return Response.json(detail);
+    if (url === "/api/work/my-team") return Response.json({ team_id: "north" });
+    if (url === `/api/work${gamePath}/drawings`) return nothingSaved();
+    if (url.startsWith(`/api${gamePath}/rounds/`)) {
+      return Response.json({ game_id: inventedGame.id, round_number: 1, players: [], events: [], missing: {} });
+    }
+    if (url === evaluationPath && options?.method === "PUT") {
+      const document = JSON.parse(String(options.body)) as EvaluationDocument;
+      service.saves.push(document);
+      const reply = await (save?.(document) ?? new Response(null, { status: 204 }));
+      if (reply.status === 204) service.saved = document;
+      return reply;
+    }
+    if (url === evaluationPath) {
+      if (load) return load();
+      return service.saved ? Response.json(service.saved) : nothingSaved();
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  }));
+  render(
+    <MemoryRouter initialEntries={[`/library${gamePath}`]}>
+      <Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes>
+    </MemoryRouter>,
+  );
+  return { service, user: userEvent.setup() };
+}
+
+async function openEvaluation(options?: ServiceOptions) {
+  const opened = openReview(options);
+  await opened.user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  const page = screen.getByRole("dialog", { name: "Evaluations" });
+  return { ...opened, page };
+}
+
+const blockTexts = () => screen.queryAllByRole("group", { name: /block \d+ of \d+/ })
+  .map(block => (block.querySelector("[data-block-text]") as HTMLTextAreaElement).value);
+
+const lastSave = (service: { saves: EvaluationDocument[] }) => service.saves.at(-1);
+
+it("opens at the right end of the tab row as a page over the review, and closes back to the button", async () => {
+  const { user, page } = await openEvaluation();
+  const button = screen.getByRole("button", { name: "Evaluations" });
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(screen.queryByRole("tab", { name: "Evaluations" })).not.toBeInTheDocument();
+  expect(page).toHaveFocus();
+  // The review stays where it was underneath: the chosen view is still Replay.
+  expect(screen.getByRole("tab", { name: "Replay", selected: true })).toBeVisible();
+  expect(await within(page).findByRole("textbox", { name: "Title" })).toHaveValue("North vs South - Ascent, 1 Jan 2030");
+  expect(within(page).getByText("Evaluation - 0 blocks")).toBeVisible();
+  expect(within(page).getByText("Nothing here yet")).toBeVisible();
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+  expect(button).toHaveFocus();
+  expect(button).toHaveAttribute("aria-expanded", "false");
+
+  await user.click(button);
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+
+  // Choosing a view closes the page and shows that view.
+  await user.click(button);
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+  expect(screen.getByRole("tab", { name: "Stats", selected: true })).toBeVisible();
+});
+
+it("adds a heading and body text, saves them in place and moves the status to In progress on the first save", async () => {
+  const { user, page, service } = await openEvaluation();
+  const status = await within(page).findByRole("radiogroup", { name: "Status" });
+  expect(within(status).getByRole("radio", { name: "Not started" })).toBeChecked();
+  expect(within(page).getByText("Saves on this machine as you write")).toBeVisible();
+  // Only headings and body text can be added for now.
+  const end = within(page).getAllByRole("button", { name: /Heading|Body text/ });
+  expect(end.map(button => button.textContent)).toEqual(["Heading", "Body text"]);
+
+  await user.click(within(page).getByRole("button", { name: "Heading" }));
+  const heading = within(page).getByRole("textbox", { name: "Heading" });
+  expect(heading).toHaveFocus();
+  expect(within(status).getByRole("radio", { name: "In progress" })).toBeChecked();
+  await user.type(heading, "Invented plan");
+  await user.click(within(page).getAllByRole("button", { name: "Body text" }).at(-1)!);
+  await user.type(within(page).getByRole("textbox", { name: "Body text" }), "Invented note");
+
+  await waitFor(() => expect(lastSave(service)?.content.blocks).toEqual([
+    { id: expect.any(String), kind: "heading", text: "Invented plan" },
+    { id: expect.any(String), kind: "text", text: "Invented note" },
+  ]));
+  expect(service.saves[0].status).toBe("In progress");
+  expect(service.saves.every(save => save.status === "In progress")).toBe(true);
+  expect(lastSave(service)).toMatchObject({ schema_version: 1, content: { title: "North vs South - Ascent, 1 Jan 2030" } });
+  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(within(page).getByText("Evaluation - 2 blocks")).toBeVisible();
+
+  // Edits in place: a heading changed later is saved as it now reads.
+  await user.clear(heading);
+  await user.type(heading, "A better invented plan");
+  await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "A better invented plan" }));
+  expect(lastSave(service)?.status).toBe("In progress");
+});
+
+it("adds a block between two blocks", async () => {
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 2)) });
+  const second = await within(page).findByRole("group", { name: "Body text, block 2 of 2" });
+  await user.click(within(second).getByRole("button", { name: "Heading" }));
+  expect(blockTexts()).toEqual(["Invented heading", "", "Invented body text."]);
+  expect(within(page).getByRole("group", { name: "Heading, block 2 of 3" })
+    .querySelector("textarea")).toHaveFocus();
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.kind))
+    .toEqual(["heading", "heading", "text"]));
+});
+
+it("never moves the status by itself once the coach has chosen one", async () => {
+  const { user, page, service } = await openEvaluation();
+  await user.click(await within(page).findByRole("button", { name: "Body text" }));
+  await user.click(within(page).getByRole("radio", { name: "Not started" }));
+  await waitFor(() => expect(lastSave(service)?.status).toBe("Not started"));
+  await user.type(within(page).getByRole("textbox", { name: "Body text" }), "Invented");
+  await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "Invented" }));
+  expect(lastSave(service)?.status).toBe("Not started");
+
+  // The arrow keys move the choice, and each choice is saved straight away. Only the coach sets Done.
+  within(page).getByRole("radio", { name: "Not started" }).focus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  expect(within(page).getByRole("radio", { name: "Done" })).toBeChecked();
+  expect(within(page).getByRole("radio", { name: "Done" })).toHaveFocus();
+  await waitFor(() => expect(lastSave(service)?.status).toBe("Done"));
+  await user.type(within(page).getByRole("textbox", { name: "Body text" }), " text");
+  await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "Invented text" }));
+  expect(lastSave(service)?.status).toBe("Done");
+});
+
+it("keeps the saved status of an evaluation that exists when it is edited", async () => {
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 1), "Not started") });
+  await user.type(await within(page).findByRole("textbox", { name: "Heading" }), "!");
+  await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "Invented heading!" }));
+  expect(lastSave(service)?.status).toBe("Not started");
+});
+
+it("reorders with the arrow buttons and with Alt and the arrow keys, keeping the focus", async () => {
+  const blocks = everyKind.slice(0, 2).concat({ id: "b-third", kind: "text", text: "Invented third." });
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(blocks) });
+  const first = await within(page).findByRole("group", { name: "Heading, block 1 of 3" });
+  expect(within(first).getByRole("button", { name: "Move up" })).toHaveAttribute("aria-disabled", "true");
+
+  // By mouse.
+  await user.click(within(first).getByRole("button", { name: "Move down" }));
+  expect(blockTexts()).toEqual(["Invented body text.", "Invented heading", "Invented third."]);
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.id))
+    .toEqual(["b-text", "b-heading", "b-third"]));
+
+  // By keyboard on the buttons: the focus stays on the button that was pressed.
+  const down = within(within(page).getByRole("group", { name: "Heading, block 2 of 3" }))
+    .getByRole("button", { name: "Move down" });
+  down.focus();
+  await user.keyboard("{Enter}");
+  expect(blockTexts()).toEqual(["Invented body text.", "Invented third.", "Invented heading"]);
+  const moved = within(page).getByRole("group", { name: "Heading, block 3 of 3" });
+  expect(within(moved).getByRole("button", { name: "Move down" })).toHaveFocus();
+  expect(within(moved).getByRole("button", { name: "Move down" })).toHaveAttribute("aria-disabled", "true");
+
+  // By keyboard while writing: Alt with an arrow key, the cursor staying in the text.
+  const third = within(page).getByRole("textbox", { name: "Heading" }) as HTMLTextAreaElement;
+  third.focus();
+  third.setSelectionRange(3, 3);
+  await user.keyboard("{Alt>}{ArrowUp}{ArrowUp}{/Alt}");
+  expect(blockTexts()).toEqual(["Invented heading", "Invented body text.", "Invented third."]);
+  expect(third).toHaveFocus();
+  expect(third.selectionStart).toBe(3);
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.id))
+    .toEqual(["b-heading", "b-text", "b-third"]));
+});
+
+it("reorders by dragging a block by its handle", async () => {
+  const blocks = everyKind.slice(0, 2).concat({ id: "b-third", kind: "text", text: "Invented third." });
+  const { page, service } = await openEvaluation({ saved: savedEvaluation(blocks) });
+  await within(page).findByRole("group", { name: "Heading, block 1 of 3" });
+  // Each block is 60 pixels tall, one under the other from 100 pixels down.
+  const order = () => Array.from(page.querySelectorAll<HTMLElement>("[data-id]"), element => element.dataset.id);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const index = this.dataset.id ? order().indexOf(this.dataset.id) : -1;
+    return index < 0 ? new DOMRect(0, 100, 640, 180) : new DOMRect(0, 100 + index * 60, 640, 60);
+  });
+
+  const grip = within(within(page).getByRole("group", { name: "Heading, block 1 of 3" }))
+    .getByRole("button", { name: "Drag to reorder" });
+  fireEvent.pointerDown(grip, { button: 0, clientY: 130 });
+  fireEvent.pointerMove(document, { clientY: 200 });
+  const line = page.querySelector(".evaluation-drop") as HTMLElement;
+  expect(line).toHaveClass("is-shown");
+  fireEvent.pointerMove(document, { clientY: 262 });
+  fireEvent.pointerUp(document, { clientY: 262 });
+
+  expect(line).not.toHaveClass("is-shown");
+  expect(blockTexts()).toEqual(["Invented body text.", "Invented third.", "Invented heading"]);
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.id))
+    .toEqual(["b-text", "b-third", "b-heading"]));
+
+  // Let go where it started, nothing moves and nothing is saved.
+  const saves = service.saves.length;
+  const handle = within(within(page).getByRole("group", { name: "Body text, block 1 of 3" }))
+    .getByRole("button", { name: "Drag to reorder" });
+  fireEvent.pointerDown(handle, { button: 0, clientY: 130 });
+  fireEvent.pointerMove(document, { clientY: 140 });
+  fireEvent.pointerUp(document, { clientY: 140 });
+  expect(blockTexts()).toEqual(["Invented body text.", "Invented third.", "Invented heading"]);
+  expect(service.saves).toHaveLength(saves);
+});
+
+it("removes a block with Undo, by mouse and by keyboard", async () => {
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 2)) });
+  const heading = await within(page).findByRole("group", { name: "Heading, block 1 of 2" });
+
+  await user.click(within(heading).getByRole("button", { name: "Remove" }));
+  expect(blockTexts()).toEqual(["Invented body text."]);
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.id)).toEqual(["b-text"]));
+  expect(within(page).getByText("Block removed")).toBeVisible();
+  // The focus is on Undo, so one more key press puts the block back where it was.
+  expect(within(page).getByRole("button", { name: "Undo" })).toHaveFocus();
+  await user.click(within(page).getByRole("button", { name: "Undo" }));
+  expect(blockTexts()).toEqual(["Invented heading", "Invented body text."]);
+  expect(within(page).getByRole("textbox", { name: "Heading" })).toHaveFocus();
+  expect(within(page).queryByText("Block removed")).not.toBeInTheDocument();
+  await waitFor(() => expect(lastSave(service)?.content.blocks).toEqual(everyKind.slice(0, 2)));
+
+  // By keyboard.
+  const body = within(page).getByRole("group", { name: "Body text, block 2 of 2" });
+  within(body).getByRole("button", { name: "Remove" }).focus();
+  await user.keyboard("{Enter}");
+  expect(blockTexts()).toEqual(["Invented heading"]);
+  expect(within(page).getByRole("button", { name: "Undo" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(blockTexts()).toEqual(["Invented heading", "Invented body text."]);
+  await waitFor(() => expect(lastSave(service)?.content.blocks).toEqual(everyKind.slice(0, 2)));
+});
+
+it("stops offering Undo after a while unless the pointer or the keyboard is on it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { page } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 2)) });
+    const heading = await within(page).findByRole("group", { name: "Heading, block 1 of 2" });
+    fireEvent.click(within(heading).getByRole("button", { name: "Remove" }));
+    const undo = within(page).getByRole("button", { name: "Undo" });
+    expect(undo).toHaveFocus();
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(within(page).getByText("Block removed")).toBeVisible();
+    act(() => undo.blur());
+    await act(() => vi.advanceTimersByTimeAsync(4900));
+    expect(within(page).getByText("Block removed")).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(within(page).queryByText("Block removed")).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows snapshots and little homie's text that are saved, without offering to add them", async () => {
+  const { page } = await openEvaluation({ saved: savedEvaluation(everyKind) });
+  expect(await within(page).findByRole("textbox", { name: "Title" })).toHaveValue("Invented title");
+  expect(within(page).getByText("Evaluation - 4 blocks")).toBeVisible();
+  const snapshot = within(page).getByRole("group", { name: "Snapshot, block 3 of 4" });
+  expect(within(snapshot).getByText("Invented snapshot")).toBeVisible();
+  expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+  expect(within(snapshot).getByText("Written by little homie")).toBeVisible();
+  const homie = within(page).getByRole("group", { name: "Little homie's text, block 4 of 4" });
+  expect(within(homie).getByText("Written by little homie")).toBeVisible();
+  expect(within(homie).getByRole("textbox", { name: "Little homie's text" })).toHaveValue("Invented words from little homie.");
+  expect(within(page).queryByRole("button", { name: /snapshot|little homie/i })).not.toBeInTheDocument();
+  expect(within(page).getByRole("radio", { name: "In progress" })).toBeChecked();
+});
+
+it("does not start an empty evaluation when the saved one can't be read", async () => {
+  let fail = true;
+  const { user, page, service } = await openEvaluation({
+    load: () => fail
+      ? Response.json({ detail: "The saved work could not be read." }, { status: 503 })
+      : Response.json(savedEvaluation(everyKind.slice(0, 1))),
+  });
+  const alert = await within(page).findByRole("alert");
+  expect(alert).toHaveTextContent("Your evaluation could not be opened");
+  expect(alert).toHaveTextContent("The saved work could not be read. Nothing has been changed.");
+  expect(within(page).queryByRole("textbox")).not.toBeInTheDocument();
+  expect(within(page).queryByRole("radiogroup")).not.toBeInTheDocument();
+
+  fail = false;
+  await user.click(within(alert).getByRole("button", { name: "Try again" }));
+  expect(await within(page).findByRole("textbox", { name: "Heading" })).toHaveValue("Invented heading");
+  expect(service.saves).toHaveLength(0);
+});
+
+it("says when a save failed, keeps the change and saves it on Try again", async () => {
+  let fail = true;
+  const { user, page, service } = await openEvaluation({
+    save: () => fail
+      ? Response.json({ detail: "The saved work could not be written." }, { status: 503 })
+      : new Response(null, { status: 204 }),
+  });
+  await user.click(await within(page).findByRole("button", { name: "Heading" }));
+  const alert = await within(page).findByRole("alert");
+  expect(alert).toHaveTextContent("Not saved. The saved work could not be written.");
+  expect(blockTexts()).toEqual([""]);
+
+  fail = false;
+  await user.click(within(alert).getByRole("button", { name: "Try again" }));
+  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(service.saved?.content.blocks).toHaveLength(1);
+});
+
+it("sends saves one after another, the last change last", async () => {
+  const held: (() => void)[] = [];
+  const { user, page, service } = await openEvaluation({
+    save: () => new Promise(resolve => held.push(() => resolve(new Response(null, { status: 204 })))),
+  });
+  await user.click(await within(page).findByRole("button", { name: "Heading" }));
+  await waitFor(() => expect(held).toHaveLength(1));
+  await user.click(within(page).getAllByRole("button", { name: "Body text" }).at(-1)!);
+  await user.click(within(page).getByRole("radio", { name: "Done" }));
+  expect(within(page).getByText("Saving...")).toBeVisible();
+  // Nothing else is sent while the first save is on its way.
+  expect(service.saves).toHaveLength(1);
+  held[0]();
+  await waitFor(() => expect(held).toHaveLength(2));
+  expect(service.saves[1]).toMatchObject({ status: "Done", content: { blocks: [{ kind: "heading" }, { kind: "text" }] } });
+  held[1]();
+  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(service.saves).toHaveLength(2);
+});
+
+it("is the same after the review is closed and opened again", async () => {
+  const first = openReview();
+  await first.user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  await first.user.click(await screen.findByRole("button", { name: "Body text" }));
+  await first.user.type(screen.getByRole("textbox", { name: "Body text" }), "Invented words");
+  // Leaving the review straight away still sends what was typed.
+  cleanup();
+  await waitFor(() => expect(first.service.saved?.content.blocks).toEqual([
+    { id: expect.any(String), kind: "text", text: "Invented words" },
+  ]));
+
+  const again = openReview({ saved: first.service.saved });
+  await again.user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  expect(await screen.findByRole("textbox", { name: "Body text" })).toHaveValue("Invented words");
+  expect(screen.getByRole("radio", { name: "In progress" })).toBeChecked();
+});
+
+it("keeps the evaluation in the tab on the hosted sample site and says so", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const { user, page, service } = await openEvaluation();
+  await user.click(await within(page).findByRole("button", { name: "Heading" }));
+  await user.type(within(page).getByRole("textbox", { name: "Heading" }), "Invented");
+  expect(await within(page).findByText("Kept in this tab only. Reloading the page clears it.")).toBeVisible();
+  expect(service.requests.filter(request => request.includes("/evaluation"))).toEqual([]);
+});
