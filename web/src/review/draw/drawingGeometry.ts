@@ -36,18 +36,10 @@ export function inset(point: GamePoint, edge: number): GamePoint {
   return { x: Math.max(edge, Math.min(MAP_SIZE - edge, point.x)), y: Math.max(edge, Math.min(MAP_SIZE - edge, point.y)) };
 }
 
-// A new shape keeps its whole line on the map, as a moved one does: its ends stay half the line's
-// width inside the edges, a circle stops growing at the nearest edge, and an arrow whose head would
-// cross an edge moves back by that much.
+// A new arrow keeps its whole line on the map, as a moved one does: its ends stay half the line's
+// width inside the edges, and an arrow whose head would cross an edge moves back by that much.
 export function keepOnMap(drawing: Drawing, [start, end]: [GamePoint, GamePoint]): [GamePoint, GamePoint] {
   const edge = sizes[drawing.size] / 2;
-  if (drawing.kind === "Circle") {
-    const room = Math.max(0, Math.min(start.x, start.y, MAP_SIZE - start.x, MAP_SIZE - start.y) - edge);
-    const radius = distance(start, end);
-    if (radius <= room) return [start, end];
-    const scale = room / radius;
-    return [start, { x: start.x + (end.x - start.x) * scale, y: start.y + (end.y - start.y) * scale }];
-  }
   const from = inset(start, edge);
   const to = inset(end, edge);
   const placed = outline(drawing, [from, to]);

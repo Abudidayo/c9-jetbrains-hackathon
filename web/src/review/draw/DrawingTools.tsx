@@ -1,7 +1,7 @@
 import { colours, drawTools, isMarker, markerLabelLimit, markerTools, sizes, textLimit } from "./drawings";
 import type { Colour, DrawTool, Size, Tool } from "./drawings";
 import { DrawIcon } from "./DrawIcon";
-import { redoShortcut, undoShortcut } from "./useDrawingEditor";
+import { undoShortcut } from "./useDrawingEditor";
 import type { DrawingEditor } from "./useDrawingEditor";
 import "./draw.css";
 
@@ -46,10 +46,6 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
         <button type="button" disabled={!editor.enabled || !editor.canUndo} onClick={editor.undo}
           aria-keyshortcuts={undoShortcut} title="Undo (Ctrl/⌘+Z)">
           <DrawIcon name="Undo" />Undo
-        </button>
-        <button type="button" disabled={!editor.enabled || !editor.canRedo} onClick={editor.redo}
-          aria-keyshortcuts={redoShortcut} title="Redo (Ctrl/⌘+Shift+Z or Ctrl/⌘+Y)">
-          <DrawIcon name="Redo" />Redo
         </button>
         <button type="button" disabled={!editor.enabled || !editor.drawings.length} onClick={editor.clear}>
           <DrawIcon name="Clear" />Clear
