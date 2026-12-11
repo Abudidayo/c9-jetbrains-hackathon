@@ -7,7 +7,7 @@ import { SpikeIcon } from "../map/SpikeIcon";
 import { clockLabel, secondsFrom } from "./roundClock";
 import { roundResult } from "./roundResult";
 import type { ReviewTab } from "./ReviewTabs";
-import { RoundChoices } from "./RoundChoices";
+import { RoundChoices, type RoundPicks } from "./RoundChoices";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 import type { useRoundPlayback } from "./useRoundPlayback";
@@ -75,14 +75,14 @@ const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) 
   ));
 });
 
-function RoundScrubber({ playback, duration, marks, tab, describedBy }: {
-  playback: RoundPlayback; duration: number; marks: Mark[]; tab: ReviewTab; describedBy?: string;
+function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }: {
+  playback: RoundPlayback; duration: number; marks: Mark[]; tab: ReviewTab; picking: boolean; describedBy?: string;
 }) {
   const { seconds, seek, setScrubbing, scrubbing } = playback;
   const slider = useRef<HTMLInputElement>(null);
   const [hovered, setHovered] = useState<[Mark, ...Mark[]]>();
   const replay = tab === "Replay" && duration > 0;
-  const stats = tab === "Stats";
+  const nativeSteps = tab !== "Replay";
   if (!replay && hovered) setHovered(undefined);
 
   useLayoutEffect(() => {
@@ -147,10 +147,10 @@ function RoundScrubber({ playback, duration, marks, tab, describedBy }: {
         <div className="review-scrubber-fill" style={{ transform: `scaleX(${progress / 100})` }} />
         <ScrubberMarks marks={marks} />
       </div>
-      {/* Stats uses the native one-second steps. The last tick seeks to the exact recorded end. */}
+      {/* Outside Replay the slider uses the native one-second steps. The last tick seeks to the exact recorded end. */}
       <input ref={slider} id="review-time" type="range" aria-label="Time in round" aria-valuetext={label} aria-describedby={describedBy}
-        min={0} max={stats ? Math.ceil(duration) : duration} step={stats ? 1 : "any"}
-        value={stats ? Math.ceil(seconds) : seconds} disabled={!replay && !stats}
+        min={0} max={nativeSteps ? Math.ceil(duration) : duration} step={nativeSteps ? 1 : "any"}
+        value={nativeSteps ? Math.ceil(seconds) : seconds} disabled={picking || (tab === "Replay" && duration === 0)}
         onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={replay ? onKeyDown : undefined}
         onPointerDown={event => { if (replay && event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
       {replay && !scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
@@ -168,9 +168,11 @@ function PlaybackGlyph({ kind }: { kind: "play" | "pause" | "previous" | "next" 
   return <svg viewBox="0 0 18 18" aria-hidden="true" fill="currentColor"><path d={paths[kind]} /></svg>;
 }
 
-export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, showResult = true }: {
+export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, showResult = true, pick }: {
   detail: GameDetail; colours: TeamColours; playback: RoundPlayback; selectRoundNumber: (number: number) => void;
   tab: ReviewTab; showResult?: boolean;
+  /** The Heatmap's Pick rounds: the round cells pick rounds for the heat, and the clock is set aside. */
+  pick?: RoundPicks;
 }) {
   const active = tab === "Replay";
   const { game, rounds } = detail;
@@ -191,9 +193,10 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
   }, [active, duration, index, request.error, rounds]);
 
   return (
-    <section ref={strip} className="review-round-bar" aria-label="Round selection">
+    <section ref={strip} className="review-round-bar" aria-label={pick ? "Pick rounds for the heat map" : "Round selection"}
+      data-picking={pick ? true : undefined}>
       <TeamLegend teams={game.teams} colours={colours} />
-      <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber} showScore={showResult} />
+      <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber} showScore={showResult && !pick} pick={pick} />
       {round && <>
         <div className="review-clock-lead">
           <div className="review-playback-buttons">
@@ -215,7 +218,7 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
         </div>
         <div className="review-clock">
           {duration !== null
-            ? <RoundScrubber playback={playback} duration={duration} marks={marks} tab={tab}
+            ? <RoundScrubber playback={playback} duration={duration} marks={marks} tab={tab} picking={Boolean(pick)}
                 describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
             : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
           {eventsUnavailable && <p id="review-events-unavailable" className="review-events-unavailable" title={timeline.missing.events}>

@@ -146,7 +146,7 @@
 }
 
 /* The side panel scrolls on its own, so a long list never pushes the round bar off the screen. */
-.review-side, .review-grid > .stats-panel {
+.review-side, .review-grid > .stats-panel, .review-grid > .utility-panel {
   min-width: 0;
   border-left: 1px solid var(--color-border);
   overflow-y: auto;
@@ -464,9 +464,9 @@
 @media (max-width: 52rem) {
   .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
   .review-map, .review-placeholder { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
-  .review-tools, .review-side, .review-grid > .stats-panel { border-top: 1px solid var(--color-border); }
+  .review-tools, .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-top: 1px solid var(--color-border); }
   .review-draw-tools { contain: none; overflow-y: visible; }
-  .review-side, .review-grid > .stats-panel { border-left: 0; }
+  .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-left: 0; }
   .review-round-bar {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: none;

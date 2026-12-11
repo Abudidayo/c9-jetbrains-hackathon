@@ -1,9 +1,9 @@
 import { memo, useMemo, useState } from "react";
 import type { components } from "../api/schema";
-import { getAgentByName } from "../map/catalog";
+import { agentDisplayName, getAgentByName } from "../map/catalog";
 import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
-import { agentName, playerName, weaponUnavailable } from "../map/playerDisplay";
+import { playerName, weaponUnavailable } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { clockLabel } from "./roundClock";
 import { TeamName } from "./TeamName";
@@ -40,7 +40,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
   name: Player["name"]; agent: Player["agent"]; alive: Player["alive"];
   abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean;
 }) {
-  const displayAgent = agentName(agent);
+  const displayAgent = agentDisplayName(agent);
   const portrait = agentPortraitUrl(agent);
   const [failedPortrait, setFailedPortrait] = useState<string>();
   const catalogAgent = getAgentByName(agent);

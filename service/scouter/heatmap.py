@@ -27,6 +27,7 @@ from .models import (
     HeatScope,
     HeatStats,
     HeatTeam,
+    HeatUnassigned,
     Kill,
     Position,
     Side,
@@ -355,7 +356,9 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
     chosen = set(query.player_ids)
     tallies: dict[tuple[str, str], Tally] = {}
     excluded: list[HeatExcludedRound] = []
-    unassigned = 0
+    # Kills and deaths of a player with no recorded team in the round, by kind, with the rounds they happened in.
+    unassigned: Counter[str] = Counter()
+    unassigned_rounds: dict[str, Rounds] = {"kills": {}, "deaths": {}}
 
     for game in games:
         for number, heat in game.rounds.items():
@@ -415,9 +418,9 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
                     if strike.player_id in admitted:
                         tallies[admitted[strike.player_id], strike.player_id].layers[kind].add(strike.cell)
                     elif strike.player_id not in heat.teams and (not chosen or strike.player_id in chosen):
-                        unassigned += (
-                            1  # The player has no recorded team in this round, so no side or team to place it on.
-                        )
+                        # The player has no recorded team in this round, so no side or team to place it on.
+                        unassigned[kind] += 1
+                        unassigned_rounds[kind].setdefault(game.game_id, set()).add(number)
 
     team_order = list(dict.fromkeys(team_id for game in games for team_id in game.team_ids))
     roster: dict[tuple[str, str], tuple[str | None, str | None]] = {}
@@ -478,7 +481,12 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
             round_count=sum(len(n) for n in game_rounds.values()),
         ),
         excluded_rounds=excluded,
-        unassigned=unassigned,
+        unassigned=unassigned.total(),
+        unassigned_by_kind=[
+            HeatUnassigned(kind=kind, count=unassigned[kind], rounds=scope_of(rounds, game_order))
+            for kind, rounds in unassigned_rounds.items()
+            if unassigned[kind]
+        ],
         teams=teams,
     )
 

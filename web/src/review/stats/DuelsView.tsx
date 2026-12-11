@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { components } from "../../api/schema";
-import { agentPortraitUrl } from "../../map";
+import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
 import type { StatsViewProps } from "./useStatsState";
 
@@ -64,13 +64,13 @@ function cellLabel(cell: Cell, row: Contender, col: Contender, scope: string | n
 }
 
 function PlayerLabel({ player }: { player: Contender }) {
-  const portrait = player.agent ? agentPortraitUrl(player.agent) : undefined;
+  const portrait = agentPortraitUrl(player.agent);
   return (
     <span className="duels-player">
       {portrait && <img className="duels-portrait" src={portrait} alt="" />}
       <span>
         <b>{playerName(player)}</b>
-        <small>{player.agent ?? "Agent unknown"}</small>
+        <small>{agentDisplayName(player.agent) ?? "Agent unknown"}</small>
       </span>
     </span>
   );

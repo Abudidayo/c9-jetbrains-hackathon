@@ -2,7 +2,7 @@ import type { MapInfo } from "./types";
 
 type Catalog = {
   maps: MapInfo[];
-  agents: { id: string; name: string; abilities?: readonly { slot: string; name: string }[] }[];
+  agents: { id: string; name: string; abilities?: { slot: string; name: string }[] }[];
   missingImages?: string[];
   mapPictures?: { id: string; name: string }[];
 };

@@ -4,11 +4,11 @@ import { areaLabels, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { glideMarkers } from "./glide";
 import type { GlideState } from "./glide";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
-import { getAgentByName, getMapByName } from "./catalog";
+import { agentDisplayName, getAgentByName, getMapByName } from "./catalog";
 import { emptyFrame, indexRound } from "./frame";
 import type { RoundFrame, Timeline } from "./frame";
 import type { Side } from "./orientation";
-import { agentName, playerName, weaponUnavailable } from "./playerDisplay";
+import { playerName, weaponUnavailable } from "./playerDisplay";
 import { MAP_SIZE, mapProjection } from "./projection";
 import type { MapProjection } from "./projection";
 import { SpikeIcon } from "./SpikeIcon";
@@ -33,6 +33,8 @@ export type MapViewProps = {
   underlay?: MapLayer;
   /** Marks above the players (e.g. a drawing or a cast). */
   children?: MapLayer;
+  /** A line in the notices row above the map, before the map's own notices (e.g. a key to the marks). */
+  notices?: ReactNode;
 } & (
   | { timeline: Timeline; at: string; frame?: never; hasSamples?: never }
   | { frame: RoundFrame; hasSamples: boolean; timeline?: never; at?: never }
@@ -43,7 +45,7 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
   broken: boolean; onError: (url: string) => void;
   onHover: (id: string | null) => void; onFocus: (id: string | null) => void;
 }) {
-  const agent = agentName(player.agent);
+  const agent = agentDisplayName(player.agent);
   const url = agentPortraitUrl(player.agent);
   const label = [playerName(player.name), agent || "Unknown agent", weaponUnavailable,
     player.alive === false && "Dead", player.alive === null && "Unknown whether this player was alive",
@@ -68,7 +70,7 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, side = "attacker", showPlayers = true,
-  glide = false, underlay, children }: MapViewProps) {
+  glide = false, underlay, children, notices }: MapViewProps) {
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
   const art = useMapImage(mapImageUrl(mapName));
@@ -159,13 +161,14 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         </g>
       </svg>
       {showPlayers && selected && <div className="map-tip" role="tooltip">
-        <strong>{playerName(selected.name)}</strong><span>{agentName(selected.agent) || "Unknown agent"}</span>
+        <strong>{playerName(selected.name)}</strong><span>{agentDisplayName(selected.agent) ?? "Unknown agent"}</span>
         <small>{weaponUnavailable}</small>
         {selected.alive === false && <small>Dead</small>}
         {selected.alive === null && <small>Unknown whether this player was alive</small>}
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">
+        {notices}
         {mapMissing && <span>Map picture not installed yet.</span>}
         {portraitMissing && <span>Agent portraits not installed yet.</span>}
         {showPlayers && players.length === 0 && <span>{(hasSamples ?? Boolean(timeline?.players?.length))

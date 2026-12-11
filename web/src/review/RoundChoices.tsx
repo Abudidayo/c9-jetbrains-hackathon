@@ -8,6 +8,15 @@ type GameDetail = components["schemas"]["GameDetail"];
 type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 
+/** Rounds picked for the Heatmap. Only rounds the team shown played on the side shown can be picked. */
+export interface RoundPicks {
+  picked: number[];
+  canPick: (round: Round) => boolean;
+  /** Why a round cannot be picked, in a few words, or null when it can. */
+  whyNot: (round: Round) => string | null;
+  togglePick: (roundNumber: number) => void;
+}
+
 interface RoundChoicesProps {
   detail: GameDetail;
   colours: TeamColours;
@@ -15,9 +24,11 @@ interface RoundChoicesProps {
   /** The score after the chosen round. Off where the round's result is kept out of view. */
   showScore: boolean;
   selectRound: (number: number) => void;
+  /** Picking rounds for the Heatmap: each round is a check box instead of a choice of one. */
+  pick?: RoundPicks;
 }
 
-export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound }: RoundChoicesProps) {
+export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound, pick }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
   const list = useRef<HTMLFieldSetElement>(null);
@@ -42,7 +53,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     <>
       {rounds?.length ? (
         <fieldset ref={list} className="review-rounds">
-          <legend className="sr-only">Choose a round</legend>
+          <legend className="sr-only">{pick ? "Pick rounds for the heat map" : "Choose a round"}</legend>
           {roundHalves(rounds, coachTeam).map((half, index) => (
             <div key={half.key} role="group" aria-labelledby={`${id}-${index}`} className="review-half"
               style={{ "--rounds": half.rounds.length } as CSSProperties}>
@@ -53,6 +64,18 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const winner = result.winner;
                   const label = `Round ${item.number}, ${winner?.name?.trim() || "winner unknown"}`;
                   const checked = selected === item.number;
+                  if (pick) {
+                    const allowed = pick.canPick(item);
+                    const why = allowed ? label : `Round ${item.number}: ${pick.whyNot(item) ?? "not on the side shown"}`;
+                    return (
+                      <label key={item.number} className="review-round review-pick" title={why}
+                        data-team={winner && colours.get(winner.id)} data-blocked={!allowed || undefined}>
+                        <input type="checkbox" aria-label={why} disabled={!allowed}
+                          checked={allowed && pick.picked.includes(item.number)} onChange={() => pick.togglePick(item.number)} />
+                        <span>{item.number}</span>
+                      </label>
+                    );
+                  }
                   return (
                     <label key={item.number} className="review-round"
                       title={showScore ? `Round ${item.number}, ${result.label}` : label}

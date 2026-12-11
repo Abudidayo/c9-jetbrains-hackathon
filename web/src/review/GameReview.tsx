@@ -11,6 +11,9 @@ import type { MapLayer } from "../map";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
+import { HeatmapMap } from "./heatmap/HeatmapMap";
+import { HeatmapPanel } from "./heatmap/HeatmapPanel";
+import { useHeatmapState } from "./heatmap/useHeatmapState";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
@@ -22,6 +25,9 @@ import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
 import { useRoundPlayback } from "./useRoundPlayback";
+import { UtilityMap } from "./utility/UtilityMap";
+import { UtilityPanel } from "./utility/UtilityPanel";
+import { useUtilityState } from "./utility/useUtilityState";
 import "./review.css";
 
 type GameDetail = components["schemas"]["GameDetail"];
@@ -78,9 +84,11 @@ const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: Gam
   return slot ? createPortal(match, slot) : <header className="review-match-bar">{match}</header>;
 });
 
-function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEditor }) {
+function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }: ReviewProps & {
+  editor: DrawingEditor; tab: ReviewTab; setTab: (tab: ReviewTab) => void;
+  stats: ReturnType<typeof useStatsState>; utility: ReturnType<typeof useUtilityState>; heat: ReturnType<typeof useHeatmapState>;
+}) {
   const { colours, blueTeamId, error: teamError } = team;
-  const [tab, setTab] = useState<ReviewTab>("Replay");
   const active = tab === "Replay";
   const playback = useRoundPlayback(detail.game.id, detail.rounds);
   const { round, index, seconds, duration, request, start, pause } = playback;
@@ -91,15 +99,16 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
   const selectTab = useCallback((next: ReviewTab) => {
     if (next !== "Replay") pause();
     setTab(next);
-  }, [pause]);
-  // Replay and Stats both show the map with the coach's drawings. Stats shows its numbers in the side panel.
-  const mapTab = tab === "Replay" || tab === "Stats";
+  }, [pause, setTab]);
+  // Replay, Utility, Stats and Heatmap show the map with the coach's drawings. Utility, Stats and Heatmap use the side panel.
+  const mapTab = tab === "Replay" || tab === "Utility" || tab === "Stats" || tab === "Heatmap";
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
-  // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
-  const stats = useStatsState(detail.game.id, tab === "Stats");
+  // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
+  const picking = tab === "Heatmap" && heat.picking;
   const focusReplayTab = useRef(false);
   const statsPanel = useRef<HTMLElement>(null);
+  const heatPanel = useRef<HTMLElement>(null);
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
   const showWinner = !(tab === "Stats" && stats.view === "Economy");
 
@@ -154,7 +163,9 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
   }
 
   function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
-    if (event.target instanceof Node && statsPanel.current?.contains(event.target)) return;
+    // The drawing shortcuts belong to the map and its tools. Keys pressed in the Stats or Heatmap panel are the panel's own.
+    if (event.target instanceof Node
+      && (statsPanel.current?.contains(event.target) || heatPanel.current?.contains(event.target))) return;
     editor.onKeyDown(event);
     if (active) onPlaybackKeyDown(event);
   }
@@ -174,21 +185,40 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
       <MatchHeader detail={detail} colours={colours} />
       <StableTabs active={tab} select={selectTab} />
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid"
-        onKeyDown={tab === "Stats" ? onKeyDown : undefined}>
+        onKeyDown={mapTab && !active ? onKeyDown : undefined}>
         <aside className={mapTab ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
           {mapTab
             ? <StableDrawingTools editor={editor} returnToMap={returnToMap} />
             : <h2>Tools</h2>}
         </aside>
-        {mapTab ? (
-          <section className="review-map" aria-label={`${tab} map`}>
-            <ReplayMap game={detail.game} round={round} frame={frame} hasStart={Number.isFinite(start)}
-              request={request} blueTeamId={blueTeamId} glide={playback.playing && !playback.scrubbing}>
+        {tab === "Heatmap" ? (
+          <section className="review-map" aria-label="Heat map">
+            <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
               {drawingLayer}
-            </ReplayMap>
+            </HeatmapMap>
+          </section>
+        ) : mapTab ? (
+          <section className="review-map" aria-label={`${tab} map`}>
+            {tab === "Utility" ? (
+              <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
+                watch={watch}>
+                {drawingLayer}
+              </UtilityMap>
+            ) : (
+              <ReplayMap game={detail.game} round={round} frame={frame} hasStart={Number.isFinite(start)}
+                request={request} blueTeamId={blueTeamId} glide={playback.playing && !playback.scrubbing}>
+                {drawingLayer}
+              </ReplayMap>
+            )}
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
-        {tab === "Stats" ? (
+        {tab === "Heatmap" ? (
+          <aside ref={heatPanel} className="review-heat-side" aria-label="Heatmap filters">
+            <HeatmapPanel game={detail.game} colours={colours} state={heat} />
+          </aside>
+        ) : tab === "Utility" ? (
+          <UtilityPanel coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} />
+        ) : tab === "Stats" ? (
           <StatsPanel ref={statsPanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
             opponentTeam={opponentTeam} selectedRound={round?.number} selectRound={selectRound}
             watch={watch} state={stats} />
@@ -204,15 +234,23 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
         )}
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-      <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab} showResult={showWinner} />
+      <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab}
+        showResult={showWinner} pick={picking ? heat : undefined} />
     </div>
   );
 }
 
 function ReviewWithDrawings({ detail, team }: ReviewProps) {
-  // Playback updates the child every frame. The drawing editor only updates for drawing work.
+  // The playback clock updates the child without re-running the drawing editor or the other tabs' filters.
   const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
-  return <ReviewFrame detail={detail} team={team} editor={editor} />;
+  const [tab, setTab] = useState<ReviewTab>("Replay");
+  // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
+  const stats = useStatsState(detail.game.id, tab === "Stats");
+  const utility = useUtilityState(detail.game.id, tab === "Utility");
+  // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
+  const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap");
+  return <ReviewFrame detail={detail} team={team} editor={editor} tab={tab} setTab={setTab}
+    stats={stats} utility={utility} heat={heat} />;
 }
 
 export function GameReview() {
