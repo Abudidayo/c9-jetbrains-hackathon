@@ -408,10 +408,21 @@ def saved_copy_health(version: CopyVersion) -> tuple[str | None, str | None]:
     try:
         detail, rounds = read_version(version)
     except CONTENT_READ_ERRORS:
-        return ROUNDS_UNREADABLE, None
+        return failed_records(version), None
     if not version.entry.game.added and rounds:
         return None, original_timeline_warning(version, rounds)
     return replay_health(detail, rounds)
+
+
+def failed_records(version: CopyVersion) -> str:
+    """Name the ability file only when the rounds and their timelines read without it."""
+    if version.supplement is None:
+        return ROUNDS_UNREADABLE
+    try:
+        read_playable_game(replace(version.entry, supplement=None))
+    except CONTENT_READ_ERRORS:
+        return ROUNDS_UNREADABLE
+    return ABILITIES_UNREADABLE
 
 
 def original_timeline_warning(version: CopyVersion, rounds: dict[int, RoundData]) -> str | None:
@@ -419,13 +430,7 @@ def original_timeline_warning(version: CopyVersion, rounds: dict[int, RoundData]
     try:
         validate_timelines(version.entry, rounds)
     except CONTENT_READ_ERRORS:
-        if version.supplement is not None:
-            try:
-                read_playable_game(replace(version.entry, supplement=None))
-            except CONTENT_READ_ERRORS:
-                return ROUNDS_UNREADABLE
-            return ABILITIES_UNREADABLE
-        return ROUNDS_UNREADABLE
+        return failed_records(version)
     return None
 
 

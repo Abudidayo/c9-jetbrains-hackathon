@@ -311,6 +311,21 @@ def test_check_names_ability_records_in_a_folder_that_cannot_be_searched(client,
         folder.chmod(mode)
 
 
+@pytest.mark.parametrize("broken", ["abilities", "both"])
+def test_find_games_names_the_file_that_stops_an_original_from_opening(tmp_path, pick, broken):
+    # Review reads an original with its listed files, as on main, so a damaged ability file stops it opening.
+    original = shutil.copytree(pick, tmp_path / "original")
+    (original / "val/casts.json").write_text("{")
+    if broken == "both":
+        (original / "val/practice.json").write_text("[")
+    client = signed_in_client(original, library_dir=tmp_path / "added-games")
+    result = check(client, pick)
+    assert result["already_in_library"] and not result["game"]["added"]
+    reason = library.ABILITIES_UNREADABLE if broken == "abilities" else library.ROUNDS_UNREADABLE
+    assert result["library_copy_problem"] == reason
+    assert result["library_records_missing"] is None
+
+
 @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
 def test_an_original_opens_without_an_ability_file_in_a_folder_that_cannot_be_searched(tmp_path, pick):
     # Review reads an original game as on main, which leaves out an ability file it can't look up.

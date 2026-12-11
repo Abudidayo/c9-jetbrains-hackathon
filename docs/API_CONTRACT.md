@@ -532,7 +532,8 @@ the same reason as `missing.rounds` in game detail for added copies. For an orig
 a timeline fails, Find games keeps the review link and puts the warning in `library_records_missing`. It names
 the ability file only if the rounds replay without it. Review still uses the original files and reports a
 failure when opening a broken round. As on `main`, an original game opens without a listed ability file that
-can't be found or looked up. Repeat the check with the chosen card's ID.
+can't be found or looked up. When an original game can't be opened, `library_copy_problem` names the ability
+file the same way: only if the rounds and their timelines read without it. Repeat the check with the chosen card's ID.
 A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
 A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
 "The game's ability records could not be read.", or "This game is marked as unfinished." for a copy marked unfinished.
