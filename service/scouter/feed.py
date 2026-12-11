@@ -106,26 +106,42 @@ def event_total_players(event: dict) -> set[str]:
     return players
 
 
+def as_object(value):
+    """A record that should be an object. Anything else can't be read and is empty."""
+    return value if isinstance(value, dict) else {}
+
+
+def event_object(event, role, part=None):
+    """The event's actor or target, or a part of it such as its state or change, read as an object."""
+    entity = as_object(event.get(role))
+    return entity if part is None else as_object(entity.get(part))
+
+
+def text_id(entity):
+    """An actor's or target's ID when it is text. Any other ID can't be read and counts as missing."""
+    entity_id = entity.get("id")
+    return entity_id if isinstance(entity_id, str) else None
+
+
 def reported_event(event, at, supplement):
     kind = event["type"]
-    actor = event.get("actor") or {}
-    target = event.get("target") or {}
+    actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind == "player-used-ability":
-        state = actor.get("state") or {}
+        state = event_object(event, "actor", "state")
         precise, _ = supplement.get(event["id"], (None, None))
-        point = precise or position(state.get("position") or (state.get("game") or {}).get("position"))
+        point = precise or position(state.get("position") or as_object(state.get("game")).get("position"))
         return Cast(
             at=at,
             player_id=actor["id"],
             ability_id=target["id"],
-            charges_left=(target.get("state") or {}).get("charges"),
+            charges_left=event_object(event, "target", "state").get("charges"),
             cast_position=point,
             position_source="supplement" if precise else "feed" if point else None,
         )
     if kind in KILL_EVENTS:
         return Kill(at=at, killer_id=actor["id"], victim_id=target["id"], label=KILL_EVENTS[kind])
     if "Bomb" in kind:
-        return Spike(at=at, action=kind, player_id=actor.get("id") if actor.get("type") == "player" else None)
+        return Spike(at=at, action=kind, player_id=text_id(actor) if actor.get("type") == "player" else None)
     return None
 
 
@@ -357,8 +373,7 @@ def player_state(old, post, delta, full, feed_state, *, cast=None, measured_cast
 def event_effects(event, player_id, delta):
     """Identify which replay fields this action owns inside a broader player observation."""
     kind = event["type"]
-    actor = event.get("actor") or {}
-    target = event.get("target") or {}
+    actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind in KILL_EVENTS or kind in {"game-respawned-player", "player-respawned-player"}:
         return ({"alive"} if player_id == target.get("id") else set()), set()
     if kind == "player-used-ability":
@@ -369,7 +384,7 @@ def event_effects(event, player_id, delta):
     # For other actions, only explicitly changed fields of a player involved in the action are attributable.
     for entity in (actor, target):
         if entity.get("type") == "player" and entity.get("id") == player_id:
-            changed = ((entity.get("stateDelta") or {}).get("game") or {}) | delta
+            changed = as_object(as_object(entity.get("stateDelta")).get("game")) | delta
             fields = {"name", "position", "alive"} & changed.keys()
             if "character" in changed:
                 fields.add("agent")
@@ -384,7 +399,7 @@ def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None,
     _, consumed = supplement.get(event["id"], (None, None))
     if consumed is not None:
         return -consumed, True
-    change = (event["target"].get("stateDelta") or {}).get("charges")
+    change = event_object(event, "target", "stateDelta").get("charges")
     if change is not None:
         return change, True
     if earlier is not None and cast.charges_left is not None:
@@ -429,7 +444,7 @@ class RoundData:
         cast = frame.action
         if frame.measured_cost or not isinstance(cast, Cast):
             return
-        inverse = (event.get("target", {}).get("stateDelta") or {}).get("charges")
+        inverse = event_object(event, "target", "stateDelta").get("charges")
         if inverse is not None:
             frame.cast_increment = -inverse
             return
@@ -457,7 +472,8 @@ class RoundData:
 
     def observe_event(self, event, at, teams, delta_teams, supplement):
         kind = event["type"]
-        key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
+        # An undo pairs with the latest action of its kind by the same actor on the same target.
+        key = (kind.replace("-!", "-"), text_id(event_object(event, "actor")), text_id(event_object(event, "target")))
         reverse = "-!" in kind
         feed_states = self.states
         if reverse and self.reversals.get(key):
@@ -479,7 +495,7 @@ class RoundData:
         caster_team, cost, measured = None, None, False
         if cast:
             previous = self.states.get(cast.player_id, {})
-            reported_team = nonblank_text((event["actor"].get("state") or {}).get("teamId"))
+            reported_team = nonblank_text(event_object(event, "actor", "state").get("teamId"))
             caster_team = reported_team or previous.get("team_id")
             previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)

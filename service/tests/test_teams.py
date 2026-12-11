@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from scouter.agents import AGENT_NAMES
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, Catalog, catalog
-from scouter.feed import GameReplay, InvalidRounds, read_game, round_number
+from scouter.feed import GameReplay, InvalidRounds, RoundData, read_game, round_number
 from scouter.library import PickError, validate_replay
 from scouter.models import GameDetail, PlayerSample, Timeline
 from scouter.teams import (
@@ -1481,6 +1481,98 @@ def test_a_null_event_entity_after_the_last_round_keeps_kd(tmp_path, role):
     totals = {"kills": 3, "deaths": 1}
     records = [*practice_records(), game_update(post=totals), update]
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, **totals, "games": 1, "missing": {}}
+
+
+ABSENT = object()
+
+
+def replayed_entity_steps(case, value):
+    """Replay invented events with value as an actor or target, its state or change, or its ID. ABSENT leaves it out."""
+
+    def put(record, key):
+        return {k: v for k, v in record.items() if k != key} | ({} if value is ABSENT else {key: value})
+
+    kite = {"type": "player", "id": "kite", "state": {"teamId": "blue"}}
+    ability = {"type": "ability", "id": "C"}
+    cast = {
+        "id": "invented-cast",
+        "type": "player-used-ability",
+        "actor": kite,
+        "target": {**ability, "state": {"charges": 1}},
+    }
+    undo = {"type": "player-!used-ability", "actor": kite, "target": ability}
+    update = {"type": "player-updated-player"}
+
+    def charges(count):
+        return [{"id": "blue", "players": [{"id": "kite", "abilities": [{"id": "C", "charges": count}]}]}]
+
+    before = [(update, charges(2), []), (cast, [], [])]
+    steps = {
+        "cast-caster-state": [(update, charges(2), []), ({**cast, "actor": put(kite, "state")}, [], [])],
+        "undo-caster": [*before, (put(undo, "actor"), [], [])],
+        "undo-ability": [*before, (put(undo, "target"), [], [])],
+        "undo-caster-id": [*before, ({**undo, "actor": put(kite, "id")}, [], [])],
+        "undo-ability-id": [*before, ({**undo, "target": put(ability, "id")}, [], [])],
+        "update-player-change": [
+            (update, charges(2), []),
+            ({**update, "actor": put(kite, "stateDelta")}, [], charges(-1)),
+        ],
+        "spike-player-id": [({"type": "player-completed-plantBomb", "actor": put({"type": "player"}, "id")}, [], [])],
+    }[case]
+    record = RoundData(1, started_at="2030-01-01T12:00:00Z")
+    for second, (event, teams, delta_teams) in enumerate(steps):
+        record.observe_event(event, f"2030-01-01T12:00:0{second}Z", teams, delta_teams, {})
+    return record.timeline("invented-test")
+
+
+@pytest.mark.parametrize(
+    "case,value",
+    [
+        pytest.param(case, value, id=f"{case}-{name}")
+        for cases, values in (
+            (
+                ["cast-caster-state", "undo-caster", "undo-ability", "update-player-change"],
+                {"text": "text", "number": 7, "list": ["kite"]},
+            ),
+            (
+                ["undo-caster-id", "undo-ability-id", "spike-player-id"],
+                {"list": ["C"], "object": {"id": "C"}, "number": 7},
+            ),
+        )
+        for case in cases
+        for name, value in values.items()
+    ],
+)
+def test_an_actor_or_target_that_cannot_be_read_counts_as_missing_in_replay(case, value):
+    # An actor, target, state or change that isn't an object, or an ID that isn't text, is the same as none.
+    assert replayed_entity_steps(case, value) == replayed_entity_steps(case, ABSENT)
+
+
+@pytest.mark.parametrize(
+    "actor", [{"id": []}, {"id": {"id": "ascent"}}, ["ascent"], "ascent"], ids=["list-id", "object-id", "list", "text"]
+)
+def test_a_round_end_with_an_unreadable_actor_ends_the_round_and_keeps_the_review(tmp_path, actor):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    # Round 2's own end, while the round is open.
+    round_end(records, 2)["events"][0]["actor"] = actor
+    records.append(game_update(post={"kills": 3, "deaths": 1}))
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
+    assert api.get(f"/games/{PRACTICE_ID}/rounds/2").status_code == 200
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert rounds[2].ended_at is not None
+
+    response = api.get("/teams/blue", params={"source": "local"})
+    assert response.status_code == 200
+    (player,) = response.json()["players"]
+    # The end's unreadable actor leaves K/D unknown until the later full report gives both totals.
+    assert player["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
 
 
 @pytest.mark.parametrize("actor", [[{"id": "ascent"}], {"id": []}], ids=["non-object", "non-text-id"])

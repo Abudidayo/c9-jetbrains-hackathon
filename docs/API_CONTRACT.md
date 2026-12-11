@@ -79,6 +79,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   them, and a later report can give it again.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
+  An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
+  actor and target, and their states and changes, only as objects, and their IDs only as text. Anything else can't
+  be read and counts as missing.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
   with no ID, including a blank or whitespace-only ID. A non-text team or player ID in an observation makes
   Replay unreadable.
