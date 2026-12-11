@@ -139,6 +139,9 @@ class GameDetail(Observation):
 
 
 class Position(BaseModel):
+    # A position that isn't a finite number can't be placed, so it is unreadable, like one given as text.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     x: float
     y: float
 

@@ -111,7 +111,8 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503, on every game route and for every failure that Find games reports as records that could not be
-read, such as a round whose updates give times both with and without a time zone. After changing the contract, update this document, export the schema and regenerate existing
+read, such as a round whose updates give times both with and without a time zone, or a player position that isn't a
+finite number (such as `"NaN"`), which counts as unreadable like a position given as text. After changing the contract, update this document, export the schema and regenerate existing
 web types in the same pull request.
 
 ## Duels

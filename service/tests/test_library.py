@@ -260,6 +260,25 @@ def test_incomplete_or_unreadable(client, pick, name, replacement, tmp_path):
     assert client.get("/games/" + ADDED).status_code == 404
 
 
+def place_opening_player(path, x):
+    envelopes = json.loads(path.read_text())
+    started = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-started-round")
+    started["seriesState"]["games"][0]["teams"][0]["players"][0]["position"]["x"] = x
+    path.write_text(json.dumps(envelopes))
+
+
+@pytest.mark.parametrize("x", ["NaN", "Infinity", "-Infinity"])
+def test_check_refuses_a_position_that_is_not_a_finite_number(client, pick, tmp_path, x):
+    # The invented game's opening position can't be placed on the map or the heat map grid.
+    place_opening_player(pick / "val/practice.json", x)
+    result = check(client, pick)
+    assert not result["readable"]
+    assert result["message"] == library.ROUNDS_UNREADABLE
+    failed = start(client, pick)
+    assert failed["status"] == "failed"
+    assert not list((tmp_path / "added-games").glob("*"))
+
+
 def test_check_names_unreadable_ability_records(client, pick, monkeypatch):
     # Simulate read denial on the invented game's ability file.
     ability = pick / "val/casts.json"
@@ -1343,7 +1362,7 @@ def test_saved_copy_with_a_broken_round_timeline_cannot_be_opened(client, pick, 
     assert client.get(f"/games/{ADDED}/rounds/1").status_code == 503
 
 
-@pytest.mark.parametrize("broken_file", ["rounds", "round-times", "abilities"])
+@pytest.mark.parametrize("broken_file", ["rounds", "round-times", "round-positions", "abilities"])
 def test_find_games_keeps_an_originals_link_and_names_the_broken_records(tmp_path, pick, broken_file):
     original = shutil.copytree(pick, tmp_path / "original")
     source = original / "val/practice.json"
@@ -1356,6 +1375,9 @@ def test_find_games_keeps_an_originals_link_and_names_the_broken_records(tmp_pat
         cast = next(env for env in envelopes if env["events"][0]["type"] == "player-used-ability")
         cast["occurredAt"] = cast["occurredAt"].removesuffix("Z")
         source.write_text(json.dumps(envelopes))
+        reason = library.ROUNDS_UNREADABLE
+    elif broken_file == "round-positions":
+        place_opening_player(source, "NaN")
         reason = library.ROUNDS_UNREADABLE
     else:
         reverse_sample_cast(source)
