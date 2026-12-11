@@ -4,6 +4,7 @@ The position of a use is where the player stood when casting. The feed has no la
 Times are kept unrounded while they are compared and are rounded only when they are put in the response.
 """
 
+import math
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -17,11 +18,15 @@ from .models import (
     GameDetail,
     PartRule,
     PartUsage,
+    PlaceRule,
+    PlaceUsage,
     RoundRef,
     Side,
     SideUsage,
     Spike,
+    UsualTime,
     UtilityAbility,
+    UtilityCount,
     UtilityExcludedRound,
     UtilityExcludedUse,
     UtilityFilters,
@@ -30,6 +35,7 @@ from .models import (
     UtilityScope,
     UtilityStats,
 )
+from .places import PLACE_RADIUS, nearest_place, places_for_map
 from .round_parts import RoundPart, round_part
 
 SIDES: tuple[Side, ...] = get_args(Side.__value__)
@@ -44,6 +50,17 @@ RULE = PartRule(
         "A round with no plant is all before the plant. Times are seconds since the round started, as in the Replay."
     ),
 )
+
+PLACE_RULE = PlaceRule(
+    radius=PLACE_RADIUS,
+    summary=(
+        f"A use is at the nearest named place on the map to where the player stood, if one is within "
+        f"{PLACE_RADIUS / 100:g} metres, else elsewhere. It is where the player stood, not where it landed."
+    ),
+)
+# Fewer timed uses than this give the range of all of them; more give the middle half.
+MIDDLE_HALF_FROM = 4
+TIME_STEP = 5
 
 type PlayerKey = tuple[str, str, str | None]  # team ID, player ID, agent
 type AbilityKey = tuple[str, str, str | None, str]  # team ID, player ID, agent, ability ID
@@ -94,6 +111,7 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
     team_ids = {team.id for team in game.teams}
     evidence = GameEvidence(scope=UtilityGameScope(game_id=game.id, round_numbers=[]))
     timelines = {number: rounds[number].timeline(game.id) for number in sorted(rounds)}
+    places = places_for_map(game.map)
 
     # As in Duels, a player seen on two teams anywhere in the game is ambiguous for the whole game.
     memberships: dict[str, set[str]] = defaultdict(set)
@@ -176,23 +194,27 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
                 continue
             team_id = team_of[event.player_id]
             seconds = seconds_since(started, event.at)
-            evidence.uses.append(
-                AbilityUse(
-                    game_id=game.id,
-                    round_number=number,
-                    at=event.at,
-                    seconds=shown(seconds),
-                    seconds_after_buy_phase=None if barriers_dropped is None else shown(seconds - barriers_dropped),
-                    team_id=team_id,
-                    player_id=event.player_id,
-                    agent=agent_of[event.player_id],
-                    ability_id=event.ability_id,
-                    side=recorded_side(data.sides.get(team_id)),
-                    part=round_part(seconds, planted),
-                    cast_position=event.cast_position,
-                    position_source=event.position_source,
-                )
+            after_buy_phase = None if barriers_dropped is None else seconds - barriers_dropped
+            place, place_status = nearest_place(places, event.cast_position)
+            use = AbilityUse(
+                game_id=game.id,
+                round_number=number,
+                at=event.at,
+                seconds=shown(seconds),
+                seconds_after_buy_phase=None if after_buy_phase is None else shown(after_buy_phase),
+                team_id=team_id,
+                player_id=event.player_id,
+                agent=agent_of[event.player_id],
+                ability_id=event.ability_id,
+                side=recorded_side(data.sides.get(team_id)),
+                part=round_part(seconds, planted),
+                cast_position=event.cast_position,
+                position_source=event.position_source,
+                place=place,
+                place_status=place_status,
             )
+            use._exact_after_buy_phase = after_buy_phase
+            evidence.uses.append(use)
     return evidence
 
 
@@ -205,6 +227,43 @@ def rounds_for_part(part: RoundPart, rounds: list[RoundRef], planted: set[RoundR
     """The rounds a part is counted over. Every round has a part before the plant; only a round with a plant has one
     after it, so "after the plant in 4 of 5 rounds" is over the 5 that had a plant."""
     return rounds if part == "before_plant" else [r for r in rounds if r in planted]
+
+
+def usual_time(times: Iterable[float | None]) -> UsualTime | None:
+    """When uses usually happen, from unrounded times after the buy phase (`UsualTime` says how)."""
+    times = list(times)
+    timed = sorted(t for t in times if t is not None)
+    if not timed:
+        return None
+    if len(timed) < MIDDLE_HALF_FROM:
+        low, high, covers = timed[0], timed[-1], "all"
+    else:
+        low, high = timed[math.ceil(len(timed) / 4) - 1], timed[math.ceil(len(timed) * 3 / 4) - 1]
+        covers = "middle_half"
+    start, end = math.floor(low / TIME_STEP) * TIME_STEP, math.ceil(high / TIME_STEP) * TIME_STEP
+    return UsualTime(
+        from_seconds=start,
+        to_seconds=end,
+        covers=covers,
+        uses_timed=len(timed),
+        uses_in_range=sum(1 for t in timed if start <= t <= end),
+        uses_untimed=len(times) - len(timed),
+    )
+
+
+PLACE_ORDER = {"named": 0, "elsewhere": 1, "unknown": 2}
+
+
+def places_of(uses: list[AbilityUse]) -> list[PlaceUsage]:
+    """Uses grouped by place: most rounds first, then most uses, then by name; elsewhere and unknown last."""
+    groups: dict[tuple[str, str | None], list[AbilityUse]] = defaultdict(list)
+    for use in uses:
+        groups[(use.place_status, use.place)].append(use)
+    rows = [
+        PlaceUsage(place=place, status=status, use_count=len(found), rounds_used=rounds_of(found))
+        for (status, place), found in groups.items()
+    ]
+    return sorted(rows, key=lambda r: (PLACE_ORDER[r.status], -len(r.rounds_used), -r.use_count, r.place or ""))
 
 
 def count_utility(
@@ -285,12 +344,39 @@ def count_utility(
                     ],
                 )
             )
+        # The count the screen shows: every side unless one is asked for, and only rounds with a plant after it.
+        every_round = on_side(played[key[:3]], side)
+        overall = UtilityCount(
+            rounds_played=rounds_for_part(part, every_round, planted) if part else every_round,
+            rounds_used=rounds_of(found),
+            use_count=len(found),
+            parts=[
+                PartUsage(
+                    part=row_part,
+                    rounds_played=rounds_for_part(row_part, every_round, planted),
+                    use_count=sum(1 for u in found if u.part == row_part),
+                    rounds_used=rounds_of(u for u in found if u.part == row_part),
+                )
+                for row_part in parts
+            ],
+            usual_time=usual_time(u._exact_after_buy_phase for u in found),
+            places=places_of(found),
+        )
         abilities.append(
-            UtilityAbility(team_id=key[0], player_id=key[1], agent=key[2], ability_id=key[3], uses=found, sides=rows)
+            UtilityAbility(
+                team_id=key[0],
+                player_id=key[1],
+                agent=key[2],
+                ability_id=key[3],
+                uses=found,
+                sides=rows,
+                overall=overall,
+            )
         )
 
     return UtilityStats(
         rule=RULE,
+        place_rule=PLACE_RULE,
         filters=UtilityFilters(side=side, part=part, team_id=team_id, player_id=player_id, ability=ability),
         counted_over=UtilityScope(games=scopes),
         players=[

@@ -1,0 +1,122 @@
+import { useEffect, useState } from "react";
+import { getGameUtility } from "../../api/client";
+import type { components } from "../../api/schema";
+import type { ApiResult } from "../../api/useApi";
+
+export type UtilityStats = components["schemas"]["UtilityStats"];
+export type UtilityAbility = components["schemas"]["UtilityAbility"];
+export type UtilityPlayer = components["schemas"]["UtilityPlayer"];
+export type AbilityUse = components["schemas"]["AbilityUse"];
+export type PlaceUsage = components["schemas"]["PlaceUsage"];
+export type Side = NonNullable<UtilityStats["filters"]["side"]>;
+export type Part = NonNullable<UtilityStats["filters"]["part"]>;
+
+/** A player on one agent: the service counts a player who changed agent as two. */
+export interface PlayerChoice {
+  playerId: string;
+  agent: string | null;
+}
+
+/** One place in the WHERE list. Elsewhere and unknown have no name, so the status is part of the key. */
+export const placeKey = (place: Pick<PlaceUsage, "place" | "status">) => `${place.status}:${place.place ?? ""}`;
+export const placeOfUse = (use: Pick<AbilityUse, "place" | "place_status">) =>
+  placeKey({ place: use.place, status: use.place_status });
+
+/**
+ * What the Utility tab remembers. It lives above the tab, so a trip to the Replay and back finds the same team,
+ * player, ability, filters and kept place, and the same numbers without counting them again.
+ */
+export interface UtilityState {
+  side: Side | null;
+  setSide: (side: Side | null) => void;
+  part: Part | null;
+  setPart: (part: Part | null) => void;
+  teamId: string | undefined;
+  setTeamId: (teamId: string) => void;
+  player: PlayerChoice | undefined;
+  setPlayer: (player: PlayerChoice) => void;
+  abilityId: string | undefined;
+  setAbilityId: (abilityId: string) => void;
+  /** The place clicked in the WHERE list, kept until it is clicked again. */
+  keptPlace: string | undefined;
+  setKeptPlace: (place: string | undefined) => void;
+  /** The place the pointer or the keyboard is on. It wins over the kept place while it lasts. */
+  pointedPlace: string | undefined;
+  setPointedPlace: (place: string | undefined) => void;
+  stats: ApiResult<UtilityStats>;
+  /** The answer to show: the one asked for, or the last one while the next is on its way. */
+  shown: UtilityStats | null;
+}
+
+const loading = { loading: true, error: null, data: null } as const;
+const failure = "The ability uses could not be loaded.";
+
+/**
+ * Asks the service for each side and part the coach picks, once the tab is opened, and keeps every answer for this
+ * game. Leaving before an answer arrives drops the request; coming back asks again, also after an error.
+ */
+function useUtilityStats(gameId: string, wanted: boolean, side: Side | null, part: Part | null) {
+  const key = `${gameId}|${side ?? ""}|${part ?? ""}`;
+  const [kept, setKept] = useState<{
+    gameId: string; results: Map<string, ApiResult<UtilityStats>>; last?: UtilityStats;
+  }>(() => ({ gameId, results: new Map() }));
+  const results = kept.gameId === gameId ? kept.results : undefined;
+  const settled = results?.get(key);
+  const last = kept.gameId === gameId ? kept.last : undefined;
+  const loaded = settled?.data != null;
+
+  useEffect(() => {
+    if (!wanted || loaded) return;
+    const controller = new AbortController();
+    const settle = (result: ApiResult<UtilityStats>) => {
+      if (controller.signal.aborted) return;
+      setKept((previous) => {
+        const next = new Map(previous.gameId === gameId ? previous.results : []);
+        next.set(key, result);
+        const last = result.data ?? (previous.gameId === gameId ? previous.last : undefined);
+        return { gameId, results: next, last };
+      });
+    };
+    getGameUtility(gameId, { side, part }, controller.signal).then(
+      (data) => settle({ loading: false, error: null, data }),
+      (cause) => settle({ loading: false, error: cause instanceof Error ? cause : new Error(failure), data: null }),
+    );
+    return () => controller.abort();
+  }, [wanted, loaded, gameId, key, side, part]);
+
+  const stats = settled ?? loading;
+  return { stats, shown: stats.data ?? (stats.loading ? last ?? null : null) };
+}
+
+export function useUtilityState(gameId: string, active: boolean): UtilityState {
+  const [side, setSide] = useState<Side | null>(null);
+  const [part, setPart] = useState<Part | null>(null);
+  const [teamId, setTeam] = useState<string>();
+  const [player, setChosenPlayer] = useState<PlayerChoice>();
+  const [abilityId, setAbility] = useState<string>();
+  const [keptPlace, setKeptPlace] = useState<string>();
+  const [pointedPlace, setPointedPlace] = useState<string>();
+  const { stats, shown } = useUtilityStats(gameId, active, side, part);
+
+  // A new choice above starts the choices below it afresh, and a kept place belongs to one ability.
+  function setTeamId(next: string) {
+    setTeam(next);
+    setChosenPlayer(undefined);
+    setAbility(undefined);
+    setKeptPlace(undefined);
+  }
+  function setPlayer(next: PlayerChoice) {
+    setChosenPlayer(next);
+    setAbility(undefined);
+    setKeptPlace(undefined);
+  }
+  function setAbilityId(next: string) {
+    setAbility(next);
+    setKeptPlace(undefined);
+  }
+
+  return {
+    side, setSide, part, setPart, teamId, setTeamId, player, setPlayer, abilityId, setAbilityId,
+    keptPlace, setKeptPlace, pointedPlace, setPointedPlace, stats, shown,
+  };
+}

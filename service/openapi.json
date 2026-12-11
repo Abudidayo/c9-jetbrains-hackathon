@@ -90,6 +90,22 @@
             "title": "Part",
             "type": "string"
           },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No named place is within reach of where the player stood (`place_status` is `elsewhere`), or the position or the map's named places are unknown (`place_status` is `unknown`).",
+            "title": "Place"
+          },
+          "place_status": {
+            "$ref": "#/components/schemas/PlaceStatus",
+            "description": "`named`: `place` is the nearest named place on the map to where the player stood, within the radius in `place_rule`. `elsewhere`: no named place is that close. `unknown`: no position, or no named places."
+          },
           "player_id": {
             "title": "Player Id",
             "type": "string"
@@ -161,6 +177,8 @@
           "part",
           "cast_position",
           "position_source",
+          "place",
+          "place_status",
           "missing"
         ],
         "title": "AbilityUse",
@@ -1226,6 +1244,73 @@
         "title": "PartUsage",
         "type": "object"
       },
+      "PlaceRule": {
+        "description": "How a use is given a place (`AbilityUse.place`).",
+        "properties": {
+          "radius": {
+            "description": "Game units (centimetres) from where the player stood to the named place.",
+            "title": "Radius",
+            "type": "number"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "radius",
+          "summary"
+        ],
+        "title": "PlaceRule",
+        "type": "object"
+      },
+      "PlaceStatus": {
+        "enum": [
+          "named",
+          "elsewhere",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "PlaceUsage": {
+        "description": "Uses at one place: the nearest named place within reach, or elsewhere, or unknown (`place_status`).",
+        "properties": {
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "rounds_used": {
+            "description": "The rounds with at least one use here. A round with uses at two places is in both.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Used",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PlaceStatus"
+          },
+          "use_count": {
+            "title": "Use Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "status",
+          "use_count",
+          "rounds_used"
+        ],
+        "title": "PlaceUsage",
+        "type": "object"
+      },
       "PlayerSample": {
         "properties": {
           "abilities": {
@@ -1861,6 +1946,52 @@
         "title": "UnreadableGame",
         "type": "object"
       },
+      "UsualTime": {
+        "description": "When an ability is usually used, as time after the barriers dropped (the in-game timer).\n\nWith fewer than four timed uses the range covers all of them. With four or more it covers the middle half (the\n25th to the 75th percentile, nearest rank). The bounds are widened to whole five-second steps, so the range always\nholds the uses it says it covers. A negative bound is before the barriers dropped.",
+        "properties": {
+          "covers": {
+            "enum": [
+              "all",
+              "middle_half"
+            ],
+            "title": "Covers",
+            "type": "string"
+          },
+          "from_seconds": {
+            "title": "From Seconds",
+            "type": "integer"
+          },
+          "to_seconds": {
+            "title": "To Seconds",
+            "type": "integer"
+          },
+          "uses_in_range": {
+            "description": "The timed uses between `from_seconds` and `to_seconds`.",
+            "title": "Uses In Range",
+            "type": "integer"
+          },
+          "uses_timed": {
+            "description": "The uses with a recorded time after the buy phase.",
+            "title": "Uses Timed",
+            "type": "integer"
+          },
+          "uses_untimed": {
+            "description": "The uses whose round did not record when the buy phase ended.",
+            "title": "Uses Untimed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_seconds",
+          "to_seconds",
+          "covers",
+          "uses_timed",
+          "uses_in_range",
+          "uses_untimed"
+        ],
+        "title": "UsualTime",
+        "type": "object"
+      },
       "UtilityAbility": {
         "properties": {
           "ability_id": {
@@ -1878,6 +2009,9 @@
             ],
             "description": "The agent the player had. Counts are over the rounds on this agent.",
             "title": "Agent"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/UtilityCount"
           },
           "player_id": {
             "title": "Player Id",
@@ -1908,9 +2042,70 @@
           "agent",
           "ability_id",
           "uses",
-          "sides"
+          "sides",
+          "overall"
         ],
         "title": "UtilityAbility",
+        "type": "object"
+      },
+      "UtilityCount": {
+        "description": "The count a screen shows for one ability: over the rounds the filters select.\n\nWithout a side filter it is over every round the player played on this agent, also rounds with no recorded side.\nWith `part` set to `after_plant` it is over the rounds with a plant (D-033).",
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartUsage"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "places": {
+            "description": "Uses by place, most rounds first, then elsewhere, then unknown. Empty when there is no use.",
+            "items": {
+              "$ref": "#/components/schemas/PlaceUsage"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "rounds_played": {
+            "description": "The rounds every count here is over.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Played",
+            "type": "array"
+          },
+          "rounds_used": {
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Used",
+            "type": "array"
+          },
+          "use_count": {
+            "title": "Use Count",
+            "type": "integer"
+          },
+          "usual_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsualTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No use with a recorded time after the buy phase."
+          }
+        },
+        "required": [
+          "rounds_played",
+          "rounds_used",
+          "use_count",
+          "parts",
+          "usual_time",
+          "places"
+        ],
+        "title": "UtilityCount",
         "type": "object"
       },
       "UtilityExcludedRound": {
@@ -2193,6 +2388,9 @@
           "filters": {
             "$ref": "#/components/schemas/UtilityFilters"
           },
+          "place_rule": {
+            "$ref": "#/components/schemas/PlaceRule"
+          },
           "players": {
             "items": {
               "$ref": "#/components/schemas/UtilityPlayer"
@@ -2206,6 +2404,7 @@
         },
         "required": [
           "rule",
+          "place_rule",
           "filters",
           "counted_over",
           "players",

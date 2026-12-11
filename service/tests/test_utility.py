@@ -148,6 +148,8 @@ def test_the_sample_use_says_when_where_and_over_which_rounds():
         "part": "before_plant",
         "cast_position": {"x": 25.0, "y": 46.0},
         "position_source": "supplement",
+        "place": "Attacker Side Spawn",
+        "place_status": "named",
         "missing": {},
     }
     replay_cast = client.get(f"/games/{GAME}/rounds/1").json()["events"][0]
@@ -301,7 +303,9 @@ def test_a_use_with_no_recorded_position_is_missing_not_zero(starter):
     stats = get_stats(signed_in_client(root))
     (use,) = ability_of(stats, "kite", "cloudburst")["uses"]
     assert use["cast_position"] is None and use["position_source"] is None
-    assert set(use["missing"]) == {"cast_position", "position_source"}
+    # With no position there is no place either, and the place says why.
+    assert (use["place"], use["place_status"]) == (None, "unknown")
+    assert set(use["missing"]) == {"cast_position", "position_source", "place"}
     assert use["seconds"] == 9.0 and use["side"] == "attacker"
 
 

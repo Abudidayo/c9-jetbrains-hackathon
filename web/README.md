@@ -128,7 +128,7 @@ Run the dev server and open `/src/map/demo.html` for the invented practice round
 a player to inspect their recorded state. The production entry does not import the demo.
 
 Run `npm run fetch:assets` from `web/` once before starting Vite or building the app. It downloads every
-available public minimap, map card picture and playable agent portrait, plus the full map metadata, into
+available public minimap, map card picture, playable agent portrait and ability icon, plus the full map metadata, into
 the git-ignored `src/map/game-assets/` folder. The command takes no game input. If one picture fails,
 setup lists it in the console, marks it missing and continues with the rest of the catalog. Rerun the
 command to retry, then rebuild the production app after updating art. Without the folder the app uses its
@@ -137,6 +137,8 @@ console shows the setup command.
 
 All screens can import `mapImageUrl(name)` for a minimap, `mapImageUrl(name, "card")` for card art and
 `agentPortraitUrl(agent)` for a portrait from `src/map`. These return local asset URLs or `undefined`.
+`abilityInfo(agent, abilityId)` finds an ability's name and icon by its name in the agent's abilities; without
+an installed icon, show the name instead.
 Use `VITE_MAP_IMAGES=off` to hide map pictures.
 
 The timeline supplies no held weapon, initial spike carrier or spike coordinates. Recorded spike actions

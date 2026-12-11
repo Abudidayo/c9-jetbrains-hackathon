@@ -1,0 +1,287 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import { inventedGame } from "../../api/fixtures";
+import type { components } from "../../api/schema";
+import { getMapByName } from "../../map";
+import { mapProjection } from "../../map/projection";
+import { GameReview } from "../GameReview";
+import { MARK_SIZE } from "./UtilityMap";
+
+// No game art installed, as in CI: the abilities come from the tracked catalog and have no icons.
+vi.mock(import("../../map/installedAssets"), () => ({ installedCatalog: undefined, installedImages: {} }));
+
+type UtilityStats = components["schemas"]["UtilityStats"];
+type AbilityUse = components["schemas"]["AbilityUse"];
+
+// Invented practice game: two rounds. North is the coach's team (the first team, no team saved), South the opponent.
+const detail: components["schemas"]["GameDetail"] = {
+  game: {
+    ...inventedGame,
+    teams: [
+      { id: "a", name: "North", rounds_won: 13, missing: {} },
+      { id: "b", name: "South", rounds_won: 4, missing: {} },
+    ],
+  },
+  rounds: [12, 13].map((number) => ({
+    number,
+    started_at: `2030-01-01T${number}:00:00Z`,
+    ended_at: `2030-01-01T${number}:01:30Z`,
+    winner_team_id: "a",
+    end_reason: null,
+    teams: [],
+    missing: {},
+  })),
+  missing: {},
+};
+
+const gameId = inventedGame.id;
+const path = `/games/${encodeURIComponent(gameId)}`;
+const ref = (round_number: number) => ({ game_id: gameId, round_number });
+
+function castAt(round: number, seconds: number, afterBuy: number | null, position: { x: number; y: number } | null,
+  place: string | null, player = "cy", ability = "dark-cover", team = "b"): AbilityUse {
+  return {
+    game_id: gameId, round_number: round, at: `2030-01-01T${round}:00:${String(seconds).padStart(2, "0")}Z`,
+    seconds, seconds_after_buy_phase: afterBuy, team_id: team, player_id: player, agent: team === "b" ? "Omen" : "Jett",
+    ability_id: ability, side: round === 12 ? "defender" : "attacker", part: "before_plant",
+    cast_position: position, position_source: position ? "feed" : null,
+    place, place_status: place ? "named" : position ? "elsewhere" : "unknown", missing: {},
+  };
+}
+
+const part = (name: "before_plant" | "after_plant", played: number[], used: number[], count: number) => (
+  { part: name, rounds_played: played.map(ref), rounds_used: used.map(ref), use_count: count }
+);
+
+// Cy smoked A Site in both rounds and once from somewhere not recorded. Their Paranoia was held and never used.
+const smokes = [
+  castAt(12, 20, 5, { x: 6000, y: -6500 }, "A Site"),
+  castAt(13, 40, 25, { x: 6100, y: -6400 }, "A Site"),
+  castAt(13, 55, 40, null, null),
+];
+
+function stats(overrides: Partial<UtilityStats> = {}): UtilityStats {
+  return {
+    rule: { parts: ["before_plant", "after_plant"], plant_event: "player-completed-plantBomb", summary: "Invented rule." },
+    place_rule: { radius: 1500, summary: "A use is at the nearest named place within 15 metres. It is where the player stood, not where it landed." },
+    filters: { side: null, part: null, team_id: null, player_id: null, ability: null },
+    counted_over: { games: [{ game_id: gameId, round_numbers: [12, 13] }] },
+    players: [
+      { team_id: "a", player_id: "ana", name: "Ana", agent: "Jett", rounds_without_inventory: [], missing: {} },
+      { team_id: "b", player_id: "dee", name: "Dee", agent: "Raze", rounds_without_inventory: [], missing: {} },
+      { team_id: "b", player_id: "cy", name: "Cy", agent: "Omen", rounds_without_inventory: [ref(13)], missing: {} },
+    ],
+    abilities: [
+      {
+        team_id: "a", player_id: "ana", agent: "Jett", ability_id: "cloudburst",
+        uses: [castAt(12, 9, 4, { x: 2000, y: 1000 }, "B Main", "ana", "cloudburst", "a")], sides: [],
+        overall: {
+          rounds_played: [ref(12), ref(13)], rounds_used: [ref(12)], use_count: 1,
+          parts: [part("before_plant", [12, 13], [12], 1), part("after_plant", [12], [], 0)],
+          usual_time: { from_seconds: 0, to_seconds: 5, covers: "all", uses_timed: 1, uses_in_range: 1, uses_untimed: 0 },
+          places: [{ place: "B Main", status: "named", use_count: 1, rounds_used: [ref(12)] }],
+        },
+      },
+      {
+        team_id: "b", player_id: "cy", agent: "Omen", ability_id: "paranoia", uses: [], sides: [],
+        overall: {
+          rounds_played: [ref(12), ref(13)], rounds_used: [], use_count: 0,
+          parts: [part("before_plant", [12, 13], [], 0), part("after_plant", [12], [], 0)], usual_time: null, places: [],
+        },
+      },
+      {
+        team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", uses: smokes, sides: [],
+        overall: {
+          rounds_played: [ref(12), ref(13)], rounds_used: [ref(12), ref(13)], use_count: 3,
+          parts: [part("before_plant", [12, 13], [12, 13], 3), part("after_plant", [12], [], 0)],
+          usual_time: { from_seconds: 5, to_seconds: 40, covers: "all", uses_timed: 3, uses_in_range: 3, uses_untimed: 0 },
+          places: [
+            { place: "A Site", status: "named", use_count: 2, rounds_used: [ref(12), ref(13)] },
+            { place: null, status: "unknown", use_count: 1, rounds_used: [ref(13)] },
+          ],
+        },
+      },
+    ],
+    excluded_rounds: [{ game_id: gameId, round_number: 14, reason: "no_timeline", team_id: null }],
+    excluded_uses: [],
+    ...overrides,
+  };
+}
+
+// On attack, Cy used the smoke in round 13 only.
+const onAttack = stats({
+  filters: { side: "attacker", part: null, team_id: null, player_id: null, ability: null },
+  abilities: stats().abilities.map((row) => row.ability_id !== "dark-cover" ? row : {
+    ...row,
+    uses: smokes.slice(1, 2),
+    overall: {
+      ...row.overall, rounds_played: [ref(13)], rounds_used: [ref(13)], use_count: 1,
+      usual_time: { from_seconds: 25, to_seconds: 25, covers: "all", uses_timed: 1, uses_in_range: 1, uses_untimed: 0 },
+      places: [{ place: "A Site", status: "named", use_count: 1, rounds_used: [ref(13)] }],
+    },
+  }),
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function openUtilityTab(answer: (query: URLSearchParams) => Response | Promise<Response> =
+  (query) => Response.json(query.get("side") === "attacker" ? onAttack : stats())) {
+  const user = userEvent.setup();
+  const fetchApi = vi.fn(async (url: string) => {
+    if (url === `/api${path}`) return Response.json(detail);
+    if (url === "/api/work/my-team") return Response.json({ detail: "No saved work here yet." }, { status: 404 });
+    if (url.startsWith(`/api${path}/stats/utility`)) return answer(new URL(url, "http://invented").searchParams);
+    if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
+    if (url.startsWith(`/api${path}/rounds/`)) {
+      return Response.json({ game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchApi);
+  render(
+    <MemoryRouter initialEntries={[`/library${path}`]}>
+      <Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole("tab", { name: "Utility" }));
+  const utilityRequests = () => fetchApi.mock.calls.map(([url]) => url).filter((url) => url.includes("/stats/utility"));
+  return { user, utilityRequests };
+}
+
+const panel = () => screen.getByRole("region", { name: "Utility" });
+const marks = () => within(screen.getByRole("region", { name: "Utility map" })).queryAllByRole("button", { name: /Watch in the Replay/ });
+
+it("opens on the opponent's player who used something, and their most used ability", async () => {
+  await openUtilityTab();
+  expect(await screen.findByRole("heading", { name: "Omen Dark Cover" })).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: "South" })).toHaveAttribute("aria-pressed", "true");
+  expect(within(panel()).getByRole("button", { name: "Cy, Omen" })).toHaveAttribute("aria-pressed", "true");
+  // Tiles in the order of the keys a player presses (Dark Cover is E, Paranoia is Q), each with its count.
+  const tiles = within(screen.getByRole("group", { name: "Abilities" })).getAllByRole("button");
+  expect(tiles.map((tile) => tile.textContent)).toEqual(["Paranoia0 of 2", "Dark Cover2 of 2"]);
+  expect(screen.getByText(/Cy used it in 2 of 2 rounds/)).toHaveTextContent("Cy used it in 2 of 2 rounds, between 0:05 and 0:40.");
+});
+
+it("draws each use where the player stood, with its icon or name, and never a use with no position", async () => {
+  await openUtilityTab();
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  const found = marks();
+  expect(found.map((mark) => mark.getAttribute("aria-label"))).toEqual([
+    "Dark Cover, round 12, 0:05 after the barriers dropped, A Site. Watch in the Replay",
+    "Dark Cover, round 13, 0:25 after the barriers dropped, A Site. Watch in the Replay",
+  ]);
+  const projection = mapProjection(getMapByName("Ascent")!, "attacker");
+  const stood = projection.project(smokes[0].cast_position!);
+  const object = found[0].closest("foreignObject")!;
+  expect(Number(object.getAttribute("x")) + MARK_SIZE / 2).toBeCloseTo(stood.x);
+  expect(Number(object.getAttribute("y")) + MARK_SIZE / 2).toBeCloseTo(stood.y);
+  // The coach's opponent is red. Without installed icons the mark shows the name's letters, never a broken image.
+  expect(found[0]).toHaveAttribute("data-team", "opponent");
+  expect(found[0]).toHaveTextContent("DC");
+  expect(within(found[0]).queryByRole("img")).toBeNull();
+  expect(screen.getByText(/where Cy stood when using Dark Cover, not where it landed/)).toBeVisible();
+  expect(screen.getByText("1 use with no recorded position is not on the map.")).toBeVisible();
+});
+
+it("shows what every count is over and what is missing from it", async () => {
+  await openUtilityTab();
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  const where = within(screen.getByRole("list", { name: "Where" })).getAllByRole("button");
+  expect(where.map((row) => row.textContent)).toEqual(["A Site2 of 2", "Place unknownno position1 of 2"]);
+  expect(where[0]).toHaveAccessibleName("A Site: used here in 2 of 2 rounds, 2 uses");
+  expect(screen.getByText(/Inventory not recorded in 1 round \(13\), so an ability not used there is unknown/)).toBeVisible();
+  expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
+  expect(screen.getByText(/nearest named place within 15 metres/)).toBeVisible();
+  // Omen's other abilities have no row: unknown, never shown as unused.
+  expect(screen.getByText(/Shrouded Step, From the Shadows: no record in this game/)).toBeVisible();
+});
+
+it("shows only one place's uses while pointing at it, and keeps it on a click with its rounds", async () => {
+  const { user } = await openUtilityTab();
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  expect(marks().map((mark) => mark.dataset.state)).toEqual(["dim", "dim"]);
+  const [aSite, unknown] = within(screen.getByRole("list", { name: "Where" })).getAllByRole("button");
+
+  fireEvent.pointerEnter(unknown);
+  expect(marks().map((mark) => mark.dataset.state)).toEqual(["off", "off"]);
+  fireEvent.pointerLeave(unknown);
+
+  await user.click(aSite);
+  expect(aSite).toHaveAttribute("aria-pressed", "true");
+  expect(marks().map((mark) => mark.dataset.state)).toEqual(["on", "on"]);
+  expect(screen.getByRole("heading", { name: "A Site - 2 rounds" })).toBeVisible();
+  expect(screen.queryByText(/Point at a place/)).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Watch round 13 in the Replay" }));
+  expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("37");
+
+  // Back in Utility, the kept place is still kept.
+  await user.click(screen.getByRole("tab", { name: "Utility" }));
+  expect(screen.getByRole("button", { name: /^A Site: used here/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("opens the Replay 3 seconds before a use when its mark is clicked", async () => {
+  const { user } = await openUtilityTab();
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  await user.click(marks()[0]);
+  expect(screen.getByRole("tab", { name: "Replay" })).toHaveFocus();
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("17");
+});
+
+it("asks the service again for a side or a part, and keeps each answer", async () => {
+  const { user, utilityRequests } = await openUtilityTab();
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  expect(utilityRequests()).toEqual([`/api${path}/stats/utility`]);
+
+  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Attack" }));
+  expect(await screen.findByText(/Cy used it in 1 of 1 attack round,/)).toHaveTextContent("at 0:25");
+  expect(marks()).toHaveLength(1);
+
+  await user.click(within(screen.getByRole("group", { name: "Part of the round" })).getByRole("button", { name: "After plant" }));
+  expect(utilityRequests().at(-1)).toBe(`/api${path}/stats/utility?side=attacker&part=after_plant`);
+
+  await user.click(within(screen.getByRole("group", { name: "Part of the round" })).getByRole("button", { name: "Whole round" }));
+  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Both sides" }));
+  expect(await screen.findByText(/Cy used it in 2 of 2 rounds/)).toBeVisible();
+  expect(utilityRequests()).toHaveLength(3);
+});
+
+it("picks the coach's team, a player and an ability", async () => {
+  const { user } = await openUtilityTab();
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  await user.click(within(panel()).getByRole("button", { name: "Paranoia, used in 0 of 2 rounds" }));
+  expect(screen.getByRole("heading", { name: "Omen Paranoia" })).toBeVisible();
+  expect(screen.getByText("Not used in these 2 rounds.")).toBeVisible();
+  expect(marks()).toHaveLength(0);
+  expect(screen.queryByText(/Each mark is where/)).toBeNull();
+
+  await user.click(within(panel()).getByRole("button", { name: "Dee, Raze" }));
+  expect(screen.getByText("No ability of Dee was recorded in this game.")).toBeVisible();
+
+  await user.click(within(panel()).getByRole("button", { name: "North" }));
+  expect(screen.getByRole("heading", { name: "Jett Cloudburst" })).toBeVisible();
+  expect(marks()[0]).toHaveAttribute("data-team", "coach");
+});
+
+it("says so when the uses cannot be loaded", async () => {
+  await openUtilityTab(() => Response.json({ detail: "Invented failure." }, { status: 503 }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Invented failure.");
+});
+
+it("has no view of combinations or set throws anywhere in the review", async () => {
+  const { user } = await openUtilityTab();
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  for (const tab of ["Replay", "Utility", "Stats", "Heatmap", "Evaluations"]) {
+    await user.click(screen.getByRole("tab", { name: tab }));
+    expect(document.body.textContent).not.toMatch(/lineup|line-up|combo/i);
+  }
+});

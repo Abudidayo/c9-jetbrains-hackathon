@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field
 
 from .round_parts import RoundPart
 
@@ -223,6 +223,7 @@ class DuelStats(BaseModel):
 
 
 type Side = Literal["attacker", "defender"]
+type PlaceStatus = Literal["named", "elsewhere", "unknown"]
 
 
 class RoundRef(BaseModel):
@@ -290,6 +291,20 @@ class AbilityUse(Observation):
     position_source: Literal["supplement", "feed"] | None = Field(
         description="No caster position was recorded for this cast."
     )
+    place: str | None = Field(
+        description=(
+            "No named place is within reach of where the player stood (`place_status` is `elsewhere`), or the "
+            "position or the map's named places are unknown (`place_status` is `unknown`)."
+        )
+    )
+    place_status: PlaceStatus = Field(
+        description=(
+            "`named`: `place` is the nearest named place on the map to where the player stood, within the radius in "
+            "`place_rule`. `elsewhere`: no named place is that close. `unknown`: no position, or no named places."
+        )
+    )
+    # The unrounded time after the buy phase, so a summary never compares rounded times. Not in the response.
+    _exact_after_buy_phase: float | None = PrivateAttr(default=None)
 
 
 class UtilityExcludedUse(BaseModel):
@@ -324,6 +339,50 @@ class SideUsage(BaseModel):
     parts: list[PartUsage]
 
 
+class UsualTime(BaseModel):
+    """When an ability is usually used, as time after the barriers dropped (the in-game timer).
+
+    With fewer than four timed uses the range covers all of them. With four or more it covers the middle half (the
+    25th to the 75th percentile, nearest rank). The bounds are widened to whole five-second steps, so the range always
+    holds the uses it says it covers. A negative bound is before the barriers dropped.
+    """
+
+    from_seconds: int
+    to_seconds: int
+    covers: Literal["all", "middle_half"]
+    uses_timed: int = Field(description="The uses with a recorded time after the buy phase.")
+    uses_in_range: int = Field(description="The timed uses between `from_seconds` and `to_seconds`.")
+    uses_untimed: int = Field(description="The uses whose round did not record when the buy phase ended.")
+
+
+class PlaceUsage(BaseModel):
+    """Uses at one place: the nearest named place within reach, or elsewhere, or unknown (`place_status`)."""
+
+    place: str | None
+    status: PlaceStatus
+    use_count: int
+    rounds_used: list[RoundRef] = Field(
+        description="The rounds with at least one use here. A round with uses at two places is in both."
+    )
+
+
+class UtilityCount(BaseModel):
+    """The count a screen shows for one ability: over the rounds the filters select.
+
+    Without a side filter it is over every round the player played on this agent, also rounds with no recorded side.
+    With `part` set to `after_plant` it is over the rounds with a plant (D-033).
+    """
+
+    rounds_played: list[RoundRef] = Field(description="The rounds every count here is over.")
+    rounds_used: list[RoundRef]
+    use_count: int
+    parts: list[PartUsage]
+    usual_time: UsualTime | None = Field(description="No use with a recorded time after the buy phase.")
+    places: list[PlaceUsage] = Field(
+        description="Uses by place, most rounds first, then elsewhere, then unknown. Empty when there is no use."
+    )
+
+
 class UtilityAbility(BaseModel):
     team_id: str
     player_id: str
@@ -331,6 +390,7 @@ class UtilityAbility(BaseModel):
     ability_id: str
     uses: list[AbilityUse]
     sides: list[SideUsage]
+    overall: UtilityCount
 
 
 class PartRule(BaseModel):
@@ -349,8 +409,16 @@ class UtilityFilters(BaseModel):
     ability: str | None
 
 
+class PlaceRule(BaseModel):
+    """How a use is given a place (`AbilityUse.place`)."""
+
+    radius: float = Field(description="Game units (centimetres) from where the player stood to the named place.")
+    summary: str
+
+
 class UtilityStats(BaseModel):
     rule: PartRule
+    place_rule: PlaceRule
     filters: UtilityFilters
     counted_over: UtilityScope
     players: list[UtilityPlayer]
