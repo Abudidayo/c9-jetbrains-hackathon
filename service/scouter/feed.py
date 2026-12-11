@@ -176,6 +176,10 @@ def nonblank_text(value: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
+def whole_number(value: object) -> int | None:
+    return value if type(value) is int else None
+
+
 def replay_teams(game, *, check_rounds):
     """Team observations usable for sides, economy and player attribution."""
     teams = []
@@ -551,9 +555,9 @@ class RoundData:
             teams.append(
                 RoundTeam(
                     team_id=team.id,
-                    side=self.sides.get(team.id),
-                    credits=economy.get("money"),
-                    loadout_value=economy.get("loadoutValue"),
+                    side=nonblank_text(self.sides.get(team.id)),
+                    credits=whole_number(economy.get("money")),
+                    loadout_value=whole_number(economy.get("loadoutValue")),
                 )
             )
         return Round(
@@ -561,7 +565,7 @@ class RoundData:
             started_at=self.started_at,
             ended_at=self.ended_at,
             winner_team_id=self.winner,
-            end_reason=self.reason,
+            end_reason=nonblank_text(self.reason),
             teams=teams,
             score_after=score_after,
         )
@@ -914,9 +918,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         full = event.get("includesFullState", False)
         # A new attempt has no results yet, even ones reported with its start, as a round start has none. A later
         # report can give them.
-        if full and "segments" in game and not starts_attempt:
+        # A full report's results replace the earlier ones. Null results give none, so the earlier ones stay.
+        if full and game.get("segments") is not None and not starts_attempt:
             segments = game["segments"]
-            if check_rounds and segments is not None and not isinstance(segments, list):
+            if check_rounds and not isinstance(segments, list):
                 raise InvalidRounds("The file contains an unreadable round result.")
             # Replay reads results that aren't a list as none.
             final_segments = segments if isinstance(segments, list) else []
@@ -988,7 +993,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
                 }
         for team in teams:
-            if team.get("side"):
+            if nonblank_text(team.get("side")):
                 current.sides[team["id"]] = team["side"]
         current.observe_event(event, at, teams, delta_teams, supplement)
         if kind == "game-ended-round":
@@ -1025,19 +1030,25 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if number not in rounds:
             rounds[number] = RoundData(number)
         result = rounds[number]
-        for team in segment.get("teams") or []:
-            team_id = nonblank_text(team.get("id")) if team is not None else None
+        result_teams = segment.get("teams")
+        if result_teams is not None and not isinstance(result_teams, list):
+            if check_rounds:
+                raise InvalidRounds("The file contains an unreadable round result.")
+            result_teams = None
+        for team in result_teams or []:
+            team_id = nonblank_text(team.get("id")) if isinstance(team, dict) else None
             if team_id is None:
                 if check_rounds:
                     raise InvalidRounds("A round result has an unreadable team ID.")
                 continue
-            if team.get("side"):
+            if nonblank_text(team.get("side")):
                 result.sides[team_id] = team["side"]
-            if team.get("won"):
+            # Only a won flag of true names the winner.
+            if team.get("won") is True:
                 if check_rounds and (result.winner is not None or team_id not in team_ids):
                     raise InvalidRounds("A round result must name a single winning team from this game.")
                 result.winner = team_id
-                result.reason = team.get("winType") or None
+                result.reason = nonblank_text(team.get("winType"))
 
     if check_rounds and not unmatched_ends.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")

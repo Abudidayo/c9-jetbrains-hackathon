@@ -2112,6 +2112,8 @@ def test_import_rejects_an_unreadable_actor_on_a_start_while_the_previous_round_
         "results-not-a-list",
         "null-number",
         "null-team",
+        "text-team",
+        "teams-not-a-list",
         "non-text-team-id",
         "missing-team-id",
         "blank-team-id",
@@ -2128,6 +2130,10 @@ def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_pa
         segments.append("round")
     elif damage == "results-not-a-list":
         segments = 5
+    elif damage == "text-team":
+        segments[-1]["teams"].append("red")
+    elif damage == "teams-not-a-list":
+        segments[-1]["teams"] = 5
     elif damage == "null-number":
         segments.append({"type": "round", "sequenceNumber": None})
     else:
@@ -2155,6 +2161,48 @@ def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_pa
 
     with pytest.raises(InvalidRounds, match="round"):
         read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
+
+
+def test_a_full_report_with_null_results_keeps_the_earlier_ones(tmp_path):
+    update = game_update(post={"kills": 3, "deaths": 1})
+    update["occurredAt"] = "2026-01-01T12:01:50Z"
+    update["events"][0]["seriesState"]["games"][0]["segments"] = None
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    (games / "val/practice.json").write_text(json.dumps([*practice_records(), update]))
+
+    detail, _ = read_game(catalog(games).entries[PRACTICE_ID])
+    assert [round_.winner_team_id for round_ in detail.rounds] == ["blue", "red"]
+    validate_replay(catalog(games).entries[PRACTICE_ID])
+
+
+def test_round_values_of_the_wrong_type_read_as_not_recorded(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    buy = next(
+        record
+        for record in records
+        if record["events"][0]["type"] == "round-ended-freezetime" and record["occurredAt"] == "2026-01-01T12:01:35Z"
+    )
+    for team in buy["events"][0]["seriesState"]["games"][0]["teams"]:
+        team.update(side=5, money="lots", loadoutValue=1.5)
+    # Round 2's result gives its sides and win type as other values, and its won flag as text.
+    second = round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"][1]
+    for team in second["teams"]:
+        team.update(side=["attacker"], winType=7, won="true" if team["id"] == "red" else "false")
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    second_round = review.json()["rounds"][1]
+    assert (second_round["winner_team_id"], second_round["end_reason"]) == (None, None)
+    # The sides come from the round's start, which gives them as text.
+    assert [(team["side"], team["credits"], team["loadout_value"]) for team in second_round["teams"]] == [
+        ("defender", None, None),
+        ("attacker", None, None),
+    ]
 
 
 @pytest.mark.parametrize(
