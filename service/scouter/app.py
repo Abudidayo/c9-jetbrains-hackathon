@@ -1,19 +1,36 @@
 import os
 from compression.zstd import ZstdError
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from functools import cache, lru_cache
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import AfterValidator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
+from .duels import collect_duel_evidence, count_duels
 from .feed import read_game
 from .library import Library, default_library, library_router
-from .models import ErrorResponse, GameDetail, GameList, Timeline
+from .models import DuelStats, ErrorResponse, GameDetail, GameList, Timeline
 from .store import DEFAULT_STORE, CoachStore, work_router
+
+
+def distinct_player_ids(player_ids: list[str] | None) -> list[str] | None:
+    if player_ids is not None and len(player_ids) != len(set(player_ids)):
+        raise ValueError("Player IDs must be distinct.")
+    return player_ids
+
+
+@contextmanager
+def match_feed_errors():
+    try:
+        yield
+    except OSError, EOFError, KeyError, ValueError, ZstdError:
+        raise HTTPException(503, "The local match feed could not be read.") from None
 
 
 def create_app(
@@ -65,10 +82,14 @@ def create_app(
 
     @lru_cache(maxsize=1)
     def read_entry(entry: Entry):
-        try:
+        with match_feed_errors():
             return read_game(entry)
-        except OSError, EOFError, KeyError, ValueError, ZstdError:
-            raise HTTPException(503, "The local match feed could not be read.") from None
+
+    @lru_cache(maxsize=32)
+    def duel_evidence(entry: Entry):
+        # Entry identity changes when the Library reloads or replaces an added game.
+        with match_feed_errors():
+            return collect_duel_evidence(*read_entry(entry))
 
     def load(game_id: str):
         with read_lock:
@@ -95,7 +116,37 @@ def create_app(
         _, rounds = load(game_id)
         if round_number not in rounds:
             raise HTTPException(404, "Round not found.")
-        return rounds[round_number].timeline(game_id)
+        with match_feed_errors():
+            return rounds[round_number].timeline(game_id)
+
+    def duels_for_games(game_ids: list[str], player_ids: list[str] | None = None) -> DuelStats:
+        with read_lock:
+            entries = get_catalog().entries
+            requested = []
+            for game_id in dict.fromkeys(game_ids):
+                entry = entries.get(game_id)
+                if entry is None:
+                    raise HTTPException(404, "Game not found.")
+                requested.append(entry)
+            games = [duel_evidence(entry) for entry in requested]
+        return count_duels(games, frozenset(player_ids or []))
+
+    duel_errors = {404: {"model": ErrorResponse}}
+
+    @app.get("/games/{game_id}/stats/duels", operation_id="getGameDuels", responses=duel_errors)
+    def get_game_duels(game_id: str) -> DuelStats:
+        return duels_for_games([game_id])
+
+    @app.get("/stats/duels", operation_id="getDuels", responses=duel_errors)
+    def get_duels(
+        game_id: Annotated[list[str], Query(min_length=1)],
+        player_id: Annotated[
+            list[str] | None,
+            Query(max_length=2, description="Filter pairs by up to two distinct player IDs."),
+            AfterValidator(distinct_player_ids),
+        ] = None,
+    ) -> DuelStats:
+        return duels_for_games(game_id, player_id)
 
     if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
