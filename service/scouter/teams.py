@@ -365,8 +365,7 @@ def teams_router(
         try:
             replay = read_entry(entry)
             _, rounds = replay
-            latest_rounds = (data for number, data in rounds.items() if number in replay.latest_attempt_rounds)
-            players = game_players(game_id, latest_rounds, replay.reported_teams)
+            players = game_players(game_id, rounds.values(), replay.reported_teams)
         except OSError:
             # A temporary I/O failure must be retried on the next visit.
             raise

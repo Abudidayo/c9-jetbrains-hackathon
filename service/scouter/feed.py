@@ -316,21 +316,29 @@ def ability_changes(previous, feed_charges, post, delta, full, *, cast=None, mea
     return charges, increments
 
 
+def character_agent(character):
+    character = character or {}
+    return nonblank_text(character.get("name")) or nonblank_text(character.get("id"))
+
+
 def player_state(old, post, delta, full, feed_state, *, cast=None, measured_cast_increment=None):
     state = {} if full else old.copy()
     patch = delta | post
-    for key in ("name", "alive"):
-        if key in patch:
-            state[key] = patch[key]
+    if name := nonblank_text(post.get("name")) or nonblank_text(delta.get("name")):
+        state["name"] = name
+    elif (recorded_name := patch.get("name")) is not None and not isinstance(recorded_name, str):
+        # Sample validation still reports a malformed name when no usable text was given.
+        state["name"] = recorded_name
+    if "alive" in patch:
+        state["alive"] = patch["alive"]
     if "position" in patch:
         # A partial observation may update only one coordinate.
         point = patch["position"]
         if point is not None:
             point = (state.get("position") or {}) | (delta.get("position") or {}) | point
         state["position"] = point
-    if "character" in patch:
-        character = patch["character"] or {}
-        state["agent"] = nonblank_text(character.get("name")) or nonblank_text(character.get("id"))
+    if agent := character_agent(post.get("character")) or character_agent(delta.get("character")):
+        state["agent"] = agent
 
     increments = {}
     if "abilities" in patch and not patch["abilities"]:
@@ -487,10 +495,11 @@ class RoundData:
                 # Compare observations against the kill so a later dead reading adds no second death.
                 old = old | {"alive": False}
             player_cast = cast if cast and cast.player_id == player_id else None
+            # Only name and agent can fall back to the change in a full report.
             state, increments = player_state(
                 old,
                 post,
-                {} if full else delta,
+                {"name": delta.get("name"), "character": delta.get("character")} if full else delta,
                 full,
                 feed_states.get(player_id, {}),
                 cast=player_cast,
@@ -666,6 +675,9 @@ def check_round_boundary(kind, number, rounds, current, ended):
             raise InvalidRounds("The file starts the same round more than once.")
         if rounds and number < next(reversed(rounds)):
             raise InvalidRounds("The file starts the rounds out of order.")
+    elif kind in {"game-!started-round", "game-!ended-round"}:
+        if number not in rounds:
+            raise InvalidRounds("A round reversal appears without a matching round in this map attempt.")
     elif kind == "game-ended-round":
         if number in ended:
             raise InvalidRounds("The file ends the same round more than once.")
@@ -693,7 +705,6 @@ class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
 
     player_totals: dict[str, PlayerTotals]
     reported_teams: dict[str, set[str]]
-    latest_attempt_rounds: set[int]
 
     def __new__(
         cls,
@@ -701,12 +712,10 @@ class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
         rounds: dict[int, RoundData],
         player_totals: dict[str, PlayerTotals],
         reported_teams: dict[str, set[str]],
-        latest_attempt_rounds: set[int],
     ):
         replay = super().__new__(cls, (detail, rounds))
         replay.player_totals = player_totals
         replay.reported_teams = reported_teams
-        replay.latest_attempt_rounds = latest_attempt_rounds
         return replay
 
 
@@ -719,17 +728,16 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     game_ended = False
     player_totals: dict[str, PlayerTotals] | None = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
-    latest_attempt_rounds: set[int] = set()
     for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
         if kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id:
+            rounds.clear()
             current = None
+            final_segments = []
             game_ended = False
             ended.clear()
-            latest_attempt_rounds.clear()
             reported_teams.clear()
-            for totals in player_totals.values():
-                totals.observe({}, False)
+            player_totals.clear()
         for report in (game, delta):
             for player_id, team_id in team_memberships(report):
                 reported_teams[player_id].add(team_id)
@@ -767,22 +775,24 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if number is None:
                 continue
             if kind == "game-!started-round":
+                if rounds.pop(number, None) is None:
+                    continue
                 ended.discard(number)
-                rounds.pop(number, None)
-                latest_attempt_rounds.discard(number)
                 if current and current.number == number:
                     current = None
                 continue
             if kind == "game-!ended-round":
+                if number not in rounds:
+                    continue
                 ended.discard(number)
-                current = rounds.get(number)
-                if current:
-                    current.ended_at = None
+                current = rounds[number]
+                current.ended_at = None
             elif kind == "game-started-round":
                 ended.discard(number)
                 current = rounds[number] = RoundData(number, started_at=at)
-                latest_attempt_rounds.add(number)
             else:
+                if current is not None and current.number != number:
+                    continue
                 ended.add(number)
         if current is None:
             continue
@@ -859,6 +869,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
+    ended.intersection_update(rounds)
     scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
     summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
     final_scores = [team.rounds_won for team in entry.game.teams]
@@ -867,4 +878,4 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     if not game_ended and not (scored_rounds > 0 and all(number in ended for number in range(1, scored_rounds + 1))):
         player_totals = None
     detail = GameDetail(game=entry.game, rounds=summaries or None)
-    return GameReplay(detail, rounds, player_totals or {}, reported_teams, latest_attempt_rounds)
+    return GameReplay(detail, rounds, player_totals or {}, reported_teams)

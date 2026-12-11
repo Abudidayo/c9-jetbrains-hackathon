@@ -4,7 +4,7 @@ import json
 import shutil
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -701,7 +701,11 @@ def records_with_mid_round_map_restart(restart, *before_next_round):
     first_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
     restart["occurredAt"] = "2026-01-01T12:01:10Z"
     restart["events"][0].update(type="series-started-game", target={"id": "ascent"})
-    return [*records[:first_end], restart, *before_next_round, *records[first_end + 1 :]]
+    new_rounds = practice_records()[2:]
+    for record in new_rounds:
+        at = datetime.fromisoformat(record["occurredAt"])
+        record["occurredAt"] = (at + timedelta(minutes=3)).isoformat()
+    return [*records[:first_end], restart, *before_next_round, *new_rounds]
 
 
 def test_map_restart_with_an_unreadable_player_leaves_replay_and_my_team_readable(tmp_path):
@@ -715,8 +719,8 @@ def test_map_restart_with_an_unreadable_player_leaves_replay_and_my_team_readabl
     review = api.get(f"/games/{PRACTICE_ID}")
     assert review.status_code == 200
     assert [(round_["number"], round_["ended_at"]) for round_ in review.json()["rounds"]] == [
-        (1, None),
-        (2, "2026-01-01T12:01:46Z"),
+        (1, "2026-01-01T12:04:01Z"),
+        (2, "2026-01-01T12:04:46Z"),
     ]
     overview = api.get("/teams/blue", params={"source": "local"}).json()
     assert overview["games_with_players"] == 1
@@ -740,10 +744,10 @@ def test_an_update_before_the_restarted_maps_first_round_stays_out_of_replay(tmp
     entry = catalog(games).entries[PRACTICE_ID]
 
     _, rounds = read_game(entry)
-    assert rounds[1].ended_at is None
+    assert rounds[1].started_at == "2026-01-01T12:03:05+00:00"
     kite = [sample for sample in rounds[1].timeline(PRACTICE_ID).players if sample.player_id == "kite"]
     assert {(sample.name, sample.agent) for sample in kite} == {("Kite", "Jett")}
-    # A valid final result still accounts for the abandoned round in the import checks.
+    # The latest attempt contains a complete set of rounds and results.
     validate_replay(entry)
 
 
@@ -751,6 +755,55 @@ def first_round_of_restarted_map():
     record = next(record for record in practice_records() if record["events"][0]["type"] == "game-started-round")
     record["occurredAt"] = "2026-01-01T12:03:02Z"
     return record
+
+
+def test_late_end_reversal_cannot_reopen_an_abandoned_round(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    first_end = next(record["events"][0] for record in records if record["events"][0]["type"] == "game-ended-round")
+    reversal = game_update(kind="game-!ended-round")
+    reversal["occurredAt"] = "2026-01-01T12:02:01Z"
+    reversal["events"][0].update(actor=first_end["actor"], target=first_end["target"])
+    update = game_update(delta={"name": "Between attempts", "character": {"name": "Omen"}})
+    update["occurredAt"] = "2026-01-01T12:02:02Z"
+    records.extend([game_end("series-started-game"), reversal, update])
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    detail, rounds = read_game(entry)
+    assert 1 not in rounds, rounds[1].frames[-1].at
+    assert detail.rounds is None
+
+
+def test_a_new_round_cannot_inherit_the_abandoned_round_result(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = [*practice_records(), game_end("series-started-game"), first_round_of_restarted_map()]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    detail, _ = read_game(catalog(games).entries[PRACTICE_ID])
+
+    first = detail.rounds[0]
+    assert first.ended_at is None
+    assert first.winner_team_id is None
+    assert first.score_after is None
+    assert [round_.number for round_ in detail.rounds] == [1]
+
+
+@pytest.mark.parametrize("kind", ["game-ended-round", "game-!ended-round", "game-!started-round"])
+def test_import_requires_a_round_in_the_latest_attempt_for_a_boundary(tmp_path, kind):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    old_end = records[-1]["events"][0]
+    boundary = game_update(kind=kind)
+    boundary["occurredAt"] = "2026-01-01T12:02:01Z"
+    boundary["events"][0].update(actor=old_end["actor"], target=old_end["target"])
+    records.extend([game_end("series-started-game"), boundary])
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    with pytest.raises(InvalidRounds, match="without a matching"):
+        read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
 
 
 def restarted_map_records(*, kite_returns):
@@ -791,8 +844,7 @@ def test_my_team_omits_players_only_seen_in_an_earlier_map_attempt(tmp_path):
     local = {"source": "local"}
 
     replay = api.get(f"/games/{PRACTICE_ID}/rounds/2")
-    assert replay.status_code == 200
-    assert any(player["player_id"] == "kite" for player in replay.json()["players"])
+    assert replay.status_code == 404
     blue = api.get("/teams/blue", params=local).json()
     assert blue["game_list"]["total_games"] == 1
     assert blue["games_with_players"] == 0
@@ -947,7 +999,7 @@ def player_cache_api():
 
     def read_entry(entry):
         reads.append(entry.game.id)
-        return GameReplay(GameDetail(game=entry.game, rounds=None), {}, {}, {}, set())
+        return GameReplay(GameDetail(game=entry.game, rounds=None), {}, {}, {})
 
     app = FastAPI()
     app.include_router(teams_router(lambda refresh=False: listing, read_entry, nullcontext()))
@@ -2034,6 +2086,26 @@ def test_a_whitespace_character_name_falls_back_to_its_agent_id(tmp_path):
     assert player["main_agent"] == "Omen"
     assert player["agents"] == [{"agent": "Omen", "games": 1}]
     assert (player["games_with_agent"], player["observed_games"]) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("state", "change", "field", "expected"),
+    [
+        pytest.param({"character": {"name": "  "}}, {"character": {"name": "Omen"}}, "main_agent", "Omen", id="agent"),
+        pytest.param({"name": "  "}, {"name": "Kite"}, "name", "Kite", id="name"),
+    ],
+)
+def test_partial_player_reports_use_the_change_when_state_is_blank(tmp_path, state, change, field, expected):
+    records = practice_records()
+    for report in kite_reports(records):
+        report.pop("character", None)
+        report.pop("name", None)
+    update = game_update(post=state, delta=change)
+    update["events"][0]["includesFullState"] = False
+    update["occurredAt"] = "2026-01-01T12:01:44Z"
+    records.insert(-2, update)
+
+    assert blue_player(tmp_path, records)[field] == expected
 
 
 @pytest.mark.parametrize("previous_name", ["Kite", None], ids=["known", "missing"])

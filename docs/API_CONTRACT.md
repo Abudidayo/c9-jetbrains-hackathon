@@ -66,10 +66,12 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 - A missing round list is null. A known round with no recoverable timeline still has a round summary. A null or
   missing round ID is allowed when the sequence number is given. A round ID that is given must be text, even when
   there is a sequence number. A round start, end or reversal without a readable round number leaves the current
-  round alone. A round start without a readable number also leaves the map in progress alone. A game start can
-  switch maps when it names its own map. That start leaves any open round in Replay without an end and reads
-  its own report outside a round. Replay skips player observations while no round is open. A round start opens
-  the round and clears its earlier end. Undoing a start removes the round from Replay. Undoing an end reopens it.
+  round alone. A round start without a readable number also leaves the map in progress alone. A game start that
+  names its own map begins a new attempt and switches to that map. Before reading the start's report, the
+  service discards all earlier rounds, results and events for that map. Results on the start or later
+  belong to the new attempt. The start itself is outside a round. Replay skips player observations while no
+  round is open. A round start opens the round and clears its earlier end. Undoing a start removes the round
+  from Replay. Undoing an end reopens it. An end or reversal cannot act on a round from a discarded attempt.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
@@ -112,11 +114,12 @@ browser's hosted team choice lives in tab memory.
   only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
   shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
   `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
-- My team uses only the latest map attempt for player observations and team reports. A round counts if its most
-  recent start follows the latest map start. Replay keeps rounds from earlier attempts.
-  Player IDs, names and agents come from the observed round timelines. Blank or whitespace-only player names
-  count as absent. A character's nonblank name identifies the agent when present, otherwise its nonblank ID is
-  used. Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's
+- My team uses only the latest map attempt for player observations and team reports, as Replay does.
+  Player IDs, names and agents come from the observed round timelines. For each player name and agent, the
+  service uses the report's state when usable and falls back to its change. Blank or whitespace-only text is
+  absent. In either record, the character's name identifies the agent when present, otherwise its ID is used.
+  A partial report without a usable value keeps the earlier one. A full report leaves that value missing.
+  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's
   agent ID and the same agent recorded by name count as one agent, under its name. The main agent has the largest
   such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
@@ -593,8 +596,11 @@ The service skips unreadable index rows when finding choices. A malformed row fo
 checking or importing the selected game. When the selection covers several games, each item in `choices` contains
 a game card and its `already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
 has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
-with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
-that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
+with no gaps or repeats. A rolled-back round may reuse its round number. A map restart discards the earlier
+attempt's rounds and results, so the new attempt can reuse its round numbers. An end needs a matching start or
+result from the latest attempt, and a reversal needs a matching round from that attempt. Each available team
+score must match that team's round wins. Blank scores remain `null` with an explanation in the team's `missing`
+map. The round
 checks apply even when both scores are blank. Adding a game requires readable final round results. A null result,
 a null team entry, or a team entry without a nonblank text ID fails the check. On an event that opens or reopens
 a round, an actor or target that is given must be an object with a text ID if it has one, even if another round
