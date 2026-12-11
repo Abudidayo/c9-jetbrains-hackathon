@@ -63,9 +63,10 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
   `null`, every later round's score is `null` too.
-- A missing round list is null. A known round with no recoverable timeline still has a round summary. A round
-  start, end or reversal without a readable round number leaves the current round alone. A round start without
-  a readable number also leaves the map in progress alone. A game start can switch maps when it names its own map.
+- A missing round list is null. A known round with no recoverable timeline still has a round summary. A round ID,
+  when given, must be text even when the feed gives a sequence number. A round start, end or reversal without a
+  readable round number leaves the current round alone. A round start without a readable number also leaves the
+  map in progress alone. A game start can switch maps when it names its own map.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
   with no ID. A non-text team or player ID in an observation makes Replay unreadable.
 
@@ -107,7 +108,9 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   agent was seen for that player. An agent recorded by Riot's agent ID and the same agent recorded by name count as
   one agent, under its name. The main agent has the largest such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
-  the feed records more than one. Player data coverage can be lower than the team's Library game count.
+  the feed records more than one. Player data coverage can be lower than the team's Library game count. The
+  service reuses each game's player readings until its summary or feed or ability file changes. A team overview
+  discards readings for games that are no longer in the Library.
 - K/D divides the sum of a player's kill totals by the sum of their death totals, one pair per game. The last report
   that touches either total must give both totals as non-negative whole numbers in a full report of that game. Kills
   and their reversals touch both players' totals, even when the feed doesn't record them as players. Either total in
@@ -124,11 +127,12 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   changes. An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
   in that game unknown. A later full report restores totals only for the players it gives both counts for. Valid
   changes alongside a complete full report do not change its totals. A game is left out rather than counted as
-  zero when the last report does not give both totals, or when there is no game end and the final score is unknown
-  or 0-0, or some round up to that score's last round has not ended. `kills` and `deaths` are the summed totals and
-  `games` counts the games used. A player with no such game has a null K/D object. If the counted games have zero
-  deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still supplies
-  its index result and card, without its players.
+  zero when the last report does not give both totals or the game has no confirmed finish. A game end must name
+  this map in its own target record. A game-end reversal routed to the map clears that end. Without a confirmed
+  end, the final score must be known and above 0-0, and every round up to that score's last round must have ended.
+  `kills` and `deaths` are the summed totals and `games` counts the games used. A player with no such game has a
+  null K/D object. If the counted games have zero deaths, the ratio is null and the kills still count. A game
+  whose feed or rounds can't be read still supplies its index result and card, without its players.
 - A final score counts even when the other team's ID was not recorded. That opponent keeps its recorded name in
   recent form and the opponent counts, with an empty `id` like the game card's team. Its games stay a separate
   opponent from any team with an ID, even one with the same name, because a name alone doesn't prove it is that team.

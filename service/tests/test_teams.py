@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 
 from scouter.agents import AGENT_NAMES
 from scouter.app import create_app
-from scouter.catalog import SAMPLE, catalog
-from scouter.feed import InvalidRounds, read_game, round_number
-from scouter.models import PlayerSample, Timeline
+from scouter.catalog import SAMPLE, Catalog, catalog
+from scouter.feed import GameReplay, InvalidRounds, read_game, round_number
+from scouter.models import GameDetail, PlayerSample, Timeline
 from scouter.teams import (
     LibraryTeam,
     PlayerGame,
@@ -640,6 +640,18 @@ def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
     assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
 
 
+@pytest.mark.parametrize("target", [{"id": 42}, {"id": None}, {}], ids=["number-id", "null-id", "missing-id"])
+def test_kd_needs_a_game_end_that_names_the_map_when_the_final_score_is_missing(tmp_path, target):
+    end = game_end()
+    end["events"][0]["target"] = target
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), end]
+    player = blue_player(tmp_path, records, unfinished=True)
+
+    assert player["observed_games"] == 1
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+
 def test_kd_applies_a_game_end_reversal_without_a_map_id(tmp_path):
     totals = {"kills": 3, "deaths": 1}
     records = [*practice_records(), game_update(post=totals), game_end()]
@@ -678,6 +690,64 @@ def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
     (player,) = api.get("/teams/blue", params={"source": "local"}).json()["players"]
     assert reads == [*first, PRACTICE_ID]
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+
+
+@pytest.fixture
+def player_cache_api():
+    listing = Catalog({}, [])
+    reads = []
+
+    def read_entry(entry):
+        reads.append(entry.game.id)
+        return GameReplay(GameDetail(game=entry.game, rounds=None), {}, {})
+
+    app = FastAPI()
+    app.include_router(teams_router(lambda refresh=False: listing, read_entry, nullcontext()))
+    return TestClient(app), listing, reads
+
+
+def test_visiting_a_team_with_more_than_256_games_twice_reads_each_feed_only_once(player_cache_api):
+    api, listing, reads = player_cache_api
+    practice = catalog(SAMPLE).entries[PRACTICE_ID]
+    for number in range(257):
+        game = practice.game.model_copy(update={"id": f"invented-{number:03}"})
+        listing.entries[game.id] = replace(practice, game=game)
+
+    assert api.get("/teams/blue", params=SOURCE).json()["game_list"]["total_games"] == 257
+    assert sorted(reads) == sorted(listing.entries)
+    reads.clear()
+
+    assert api.get("/teams/blue", params=SOURCE).json()["game_list"]["total_games"] == 257
+    assert reads == []
+
+
+def test_player_cache_drops_a_game_when_it_leaves_the_library(player_cache_api):
+    api, listing, reads = player_cache_api
+    practice = catalog(SAMPLE).entries[PRACTICE_ID]
+    listing.entries[PRACTICE_ID] = practice
+
+    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    listing.entries.clear()
+    assert api.get("/teams/blue", params=SOURCE).json()["game_list"]["total_games"] == 0
+    listing.entries[PRACTICE_ID] = practice
+
+    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    assert reads == [PRACTICE_ID, PRACTICE_ID]
+
+
+def test_player_cache_replaces_the_previous_version_of_a_game(player_cache_api):
+    api, listing, reads = player_cache_api
+    practice = catalog(SAMPLE).entries[PRACTICE_ID]
+    listing.entries[PRACTICE_ID] = practice
+
+    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    updated = practice.game.model_copy(update={"event": "Invented renamed event"})
+    listing.entries[PRACTICE_ID] = replace(practice, game=updated)
+    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    listing.entries[PRACTICE_ID] = practice
+
+    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    assert reads == [PRACTICE_ID, PRACTICE_ID, PRACTICE_ID]
 
 
 def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):
@@ -914,15 +984,20 @@ def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, tar
         read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
 
 
+@pytest.mark.parametrize(
+    "target",
+    [{"id": None}, {"id": [], "state": {"sequenceNumber": 2}}],
+    ids=["null-round-id", "non-text-id-with-sequence"],
+)
 @pytest.mark.parametrize("kind", ["game-ended-round", "game-!ended-round", "game-started-round"])
-def test_an_unnumbered_round_event_does_not_interrupt_the_round_in_progress(tmp_path, kind):
+def test_an_unnumbered_round_event_does_not_interrupt_the_round_in_progress(tmp_path, kind, target):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
     records = practice_records()
     kill = next(i for i, record in enumerate(records) if record["occurredAt"] == "2026-01-01T12:01:45Z")
     boundary = game_update(kind=kind)
     boundary["occurredAt"] = "2026-01-01T12:01:44Z"
-    boundary["events"][0].update(actor={"id": "ascent"}, target={"id": None})
+    boundary["events"][0].update(actor={"id": "ascent"}, target=target)
     records.insert(kill, boundary)
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")

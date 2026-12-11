@@ -5,7 +5,6 @@ from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import lru_cache
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -309,7 +308,6 @@ class EntryVersion:
     grid_id: str
     session: int
     files: tuple[tuple[str, int, int, int] | None, ...]
-    entry: Entry = field(compare=False)
 
 
 def entry_version(entry: Entry) -> EntryVersion:
@@ -324,7 +322,7 @@ def entry_version(entry: Entry) -> EntryVersion:
             files.append(None)
             continue
         files.append((str(path), status.st_size, status.st_mtime_ns, status.st_ino))
-    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, tuple(files), entry)
+    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, tuple(files))
 
 
 def teams_router(
@@ -333,22 +331,28 @@ def teams_router(
     read_lock: AbstractContextManager,
 ) -> APIRouter:
     router = APIRouter(prefix="/teams")
+    players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame]]] = {}
 
     def source_entries(source: Source, *, refresh: bool = False) -> list[Entry]:
         return [entry for entry in get_catalog(refresh=refresh).entries.values() if entry.game.source == source]
 
     def read_players(entry: Entry) -> dict[str, PlayerGame]:
-        return players_in(entry_version(entry))
+        game_id = entry.game.id
+        version = entry_version(entry)
+        cached = players_by_game.get(game_id)
+        if cached is not None:
+            cached_version, players = cached
+            if cached_version == version:
+                return players
+            players_by_game.pop(game_id, None)
 
-    @lru_cache(maxsize=256)
-    def players_in(version: EntryVersion) -> dict[str, PlayerGame]:
-        entry = version.entry
         replay = read_entry(entry)
         _, rounds = replay
-        players = game_players(entry.game.id, rounds.values())
+        players = game_players(game_id, rounds.values())
         for player_id, player in players.items():
             if (totals := replay.player_totals.get(player_id)) is not None:
                 player.kills, player.deaths = totals.kills, totals.deaths
+        players_by_game[game_id] = (version, players)
         return players
 
     @router.get("", operation_id="listLibraryTeams")
@@ -359,7 +363,11 @@ def teams_router(
     @router.get("/{team_id}", operation_id="getTeamOverview")
     def overview(team_id: str, source: Source) -> TeamOverview:
         with read_lock:
-            games = team_games(source_entries(source), team_id)
+            listing = get_catalog().entries
+            # Forget the readings of games that have left the Library, so the cache can't outgrow it.
+            for game_id in players_by_game.keys() - listing.keys():
+                players_by_game.pop(game_id, None)
+            games = team_games([entry for entry in listing.values() if entry.game.source == source], team_id)
             team = named_teams(match.entry for match in games).get(team_id)
             return summarize_team(team or LibraryTeam(id=team_id, name=None), games, read_players)
 

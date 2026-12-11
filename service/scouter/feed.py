@@ -587,14 +587,16 @@ def game_events(envelopes: Iterable, entry: Entry):
 def round_number(target: object) -> int | None:
     if not isinstance(target, dict):
         return None
+    round_id = target.get("id")
+    if round_id is not None and not isinstance(round_id, str):
+        return None
     state = target.get("state")
     if state is not None and not isinstance(state, dict):
         return None
     number = state.get("sequenceNumber") if state is not None else None
     if number is not None:
         return number if type(number) is int and number > 0 else None
-    round_id = target.get("id")
-    if not isinstance(round_id, str):
+    if round_id is None:
         return None
     suffix = round_id.rsplit("-", 1)[-1]
     if not suffix.isdecimal():
@@ -686,8 +688,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             # A missed update makes every player's earlier totals unreliable.
             for totals in player_totals.values():
                 totals.observe({}, False)
-        if kind in {"series-ended-game", "series-!ended-game"}:
-            game_ended = kind == "series-ended-game"
+        if kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id:
+            game_ended = True
+        elif kind == "series-!ended-game":
+            game_ended = False
         if check_rounds:
             teams = replay_teams(game, check_rounds=True)
             delta_teams = replay_teams(delta, check_rounds=True)
