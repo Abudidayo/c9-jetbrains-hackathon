@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from scouter.agents import AGENT_NAMES
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
-from scouter.feed import read_game
+from scouter.feed import InvalidRounds, read_game, round_number
 from scouter.models import PlayerSample, Timeline
 from scouter.teams import (
     LibraryTeam,
@@ -273,6 +273,20 @@ def blue_player(tmp_path, records, *, unfinished=False):
     assert response.status_code == 200
     (player,) = response.json()["players"]
     return player
+
+
+@pytest.mark.parametrize("team_id", ["missing", None, []], ids=["missing", "null", "wrong-type"])
+def test_kd_does_not_use_team_ids_in_reports(tmp_path, team_id):
+    totals = {"kills": 4, "deaths": 1}
+    report = game_update(post=totals)
+    team = report["events"][0]["seriesState"]["games"][0]["teams"][0]
+    if team_id == "missing":
+        del team["id"]
+    else:
+        team["id"] = team_id
+
+    player = blue_player(tmp_path, [*practice_records(), report])
+    assert player["kd"] == {"ratio": 4.0, **totals, "games": 1, "missing": {}}
 
 
 def test_kd_uses_absolute_game_player_totals_even_without_a_kill_event(tmp_path):
@@ -639,14 +653,15 @@ def test_a_null_event_entity_after_the_last_round_keeps_kd(tmp_path, role):
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, **totals, "games": 1, "missing": {}}
 
 
-def test_a_round_end_reversal_with_a_non_object_actor_keeps_the_review(tmp_path):
+@pytest.mark.parametrize("actor", [[{"id": "ascent"}], {"id": []}], ids=["non-object", "non-text-id"])
+def test_a_round_end_reversal_with_an_unreadable_actor_keeps_the_review(tmp_path, actor):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
     records = practice_records()
     target = records[-1]["events"][0]["target"]
     records.append(game_update(post={"kills": 3, "deaths": 1}))
     undo = game_update(kind="game-!ended-round")
-    undo["events"][0].update(actor=[{"id": "ascent"}], target=target)
+    undo["events"][0].update(actor=actor, target=target)
     records.append(undo)
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
@@ -660,6 +675,73 @@ def test_a_round_end_reversal_with_a_non_object_actor_keeps_the_review(tmp_path)
     assert response.status_code == 200
     (player,) = response.json()["players"]
     assert (player["id"], player["observed_games"], player["kd"]) == ("kite", 1, None)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        pytest.param({"id": None}, id="null-id"),
+        pytest.param({"id": []}, id="non-text-id"),
+        pytest.param({"id": "drill-2", "state": [1]}, id="non-object-state"),
+        pytest.param({"id": "drill-2", "state": {"sequenceNumber": "2"}}, id="text-number"),
+        pytest.param({"id": "drill-2", "state": {"sequenceNumber": True}}, id="boolean-number"),
+        pytest.param({"id": "drill-2", "state": {"sequenceNumber": -1}}, id="negative-number"),
+        pytest.param({"id": "drill-0"}, id="zero-suffix"),
+        pytest.param({"id": "drill-²"}, id="non-decimal-suffix"),
+    ],
+)
+def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, target):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    end = game_update(kind="game-ended-round")
+    end["events"][0].update(actor={"id": "ascent"}, target=target)
+    totals = {"kills": 3, "deaths": 1}
+    records = [*practice_records(), game_update(post=totals), end]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
+    response = api.get("/teams/blue", params={"source": "local"})
+    assert response.status_code == 200
+    (player,) = response.json()["players"]
+    assert player["kd"] == {"ratio": 3.0, **totals, "games": 1, "missing": {}}
+    assert round_number(target) is None
+    with pytest.raises(InvalidRounds, match="A round is missing a valid round number"):
+        read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
+
+
+@pytest.mark.parametrize("damage", ["null-segment", "null-number", "null-team", "non-text-team-id", "missing-team-id"])
+def test_unreadable_round_summary_entries_keep_the_review(tmp_path, damage):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    segments = records[-1]["events"][0]["seriesState"]["games"][0]["segments"]
+    if damage == "null-segment":
+        segments.append(None)
+    elif damage == "null-number":
+        segments.append({"type": "round", "sequenceNumber": None})
+    else:
+        team = {"side": "attacker"}
+        if damage == "non-text-team-id":
+            team["id"] = []
+        segments[-1]["teams"].append(None if damage == "null-team" else team)
+
+    report = game_update(post={"kills": 3, "deaths": 1})
+    report["events"][0]["seriesState"]["games"][0]["segments"] = segments
+    records.append(report)
+    del records[-2]["events"][0]["seriesState"]["games"][0]["segments"]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
+    response = api.get("/teams/blue", params={"source": "local"})
+    assert response.status_code == 200
+    (player,) = response.json()["players"]
+    assert player["kd"]["kills"] == 3
 
 
 @pytest.mark.parametrize(
@@ -1002,6 +1084,38 @@ def test_kd_keeps_the_current_map_after_a_late_event_names_an_earlier_map(tmp_pa
     ascent_kills = 3 if late_kind == "series-ended-game" else 4
     assert (ascent.kills, ascent.deaths) == (ascent_kills, 1)
     assert (bind.kills, bind.deaths) == (8, 2)
+
+
+@pytest.mark.parametrize(
+    ("field", "extra_game", "expected_kills"),
+    [
+        pytest.param("seriesState", None, 4, id="null-report-entry"),
+        pytest.param("seriesState", {"id": None}, 4, id="null-report-id"),
+        pytest.param("seriesState", {"id": []}, None, id="non-text-report-id"),
+        pytest.param("seriesState", [], None, id="non-object-report-entry"),
+        pytest.param("seriesStateDelta", None, None, id="null-last-change-entry"),
+        pytest.param("seriesStateDelta", {"id": []}, None, id="non-text-last-change-id"),
+    ],
+)
+def test_kd_routes_reports_and_changes_past_games_without_usable_ids(tmp_path, field, extra_game, expected_kills):
+    late = game_update(post={"kills": 4, "deaths": 1}) if field == "seriesState" else game_update(delta={"kills": 1})
+    late["events"][0][field]["games"].append(extra_game)
+    late["occurredAt"] = "2026-01-01T13:00:01Z"
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 3, "deaths": 1}),
+        {
+            "occurredAt": "2026-01-01T13:00:00Z",
+            "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
+        },
+        late,
+    ]
+
+    player = blue_player(tmp_path, records)
+    if expected_kills is None:
+        assert player["kd"] is None
+    else:
+        assert player["kd"] == {"ratio": 4.0, "kills": expected_kills, "deaths": 1, "games": 1, "missing": {}}
 
 
 def test_kd_switches_to_the_map_a_start_names_even_when_its_changes_end_with_another_map(tmp_path):

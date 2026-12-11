@@ -132,7 +132,7 @@ def team_players(teams, *, for_totals=False):
                 continue
             if not isinstance(player, dict) or not isinstance(player.get("id"), str):
                 raise ValueError("A player observation has no player ID.")
-            yield player["id"], (team["id"], player)
+            yield player["id"], (None if for_totals else team["id"], player)
 
 
 def total_reports(report, selected_game) -> dict:
@@ -147,6 +147,9 @@ def total_reports(report, selected_game) -> dict:
             continue
         if not isinstance(game, dict):
             raise ValueError("A game report is not an object.")
+        game_id = game.get("id")
+        if game_id is not None and not isinstance(game_id, str):
+            raise ValueError("A game report's ID is not text.")
         for player_id, (_, player) in team_players(list_field(game, "teams"), for_totals=True):
             if not player_id.strip():
                 raise ValueError("A player observation has a blank player ID.")
@@ -485,14 +488,14 @@ MAP_EVENT_ROLES = {
 }
 
 
-def routing_games(report) -> list:
-    games = report.get("games") if isinstance(report, dict) else None
-    return games if isinstance(games, list) else []
-
-
 def map_id(entity) -> str | None:
     game_id = entity.get("id") if isinstance(entity, dict) else None
-    return game_id if isinstance(game_id, str) else None
+    return game_id if isinstance(game_id, str) and game_id.strip() else None
+
+
+def routing_games(report) -> list:
+    games = report.get("games") if isinstance(report, dict) else None
+    return [game for game in games if map_id(game) is not None] if isinstance(games, list) else []
 
 
 def game_events(envelopes: Iterable, entry: Entry):
@@ -513,7 +516,7 @@ def game_events(envelopes: Iterable, entry: Entry):
             # An event goes to the map named by its own record (for map and round starts, ends and their
             # reversals), else the last map in its changes, else the only map in its report, in that order.
             # If it names none, it goes to the map in progress. The first named map sets the map in progress.
-            # After that, only a start can switch maps.
+            # After that, only a start can switch maps. Only entries with map IDs count here.
             games = routing_games(event.get("seriesState"))
             changed = routing_games(event.get("seriesStateDelta"))
             role = MAP_EVENT_ROLES.get(kind)
@@ -530,12 +533,26 @@ def game_events(envelopes: Iterable, entry: Entry):
                 yield envelope["occurredAt"], event, state, delta
 
 
-def round_number(target: dict) -> int | None:
-    number = (target.get("state") or {}).get("sequenceNumber")
+def round_number(target: object) -> int | None:
+    if not isinstance(target, dict):
+        return None
+    state = target.get("state")
+    if state is not None and not isinstance(state, dict):
+        return None
+    number = state.get("sequenceNumber") if state is not None else None
     if number is not None:
-        return number
-    suffix = target.get("id", "").rsplit("-", 1)[-1]
-    return int(suffix) if suffix.isdigit() else None
+        return number if type(number) is int and number > 0 else None
+    round_id = target.get("id")
+    if not isinstance(round_id, str):
+        return None
+    suffix = round_id.rsplit("-", 1)[-1]
+    if not suffix.isdecimal():
+        return None
+    try:
+        number = int(suffix)
+    except ValueError:
+        return None
+    return number if number > 0 else None
 
 
 class InvalidRounds(ValueError):
@@ -625,14 +642,18 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             # Treat unreadable entities as absent even if this event reopens a round.
             for role in ("actor", "target"):
                 entity = event.get(role)
-                if entity is not None and not isinstance(entity, dict):
+                if isinstance(entity, dict):
+                    entity_id = entity.get("id")
+                    if entity_id is not None and not isinstance(entity_id, str):
+                        event = {**event, role: {**entity, "id": None}}
+                elif entity is not None:
                     event = {**event, role: None}
         target = event.get("target") or {}
         if check_rounds:
             check_round_boundary(kind, target, rounds, current, ended)
         elif kind in {"game-ended-round", "game-!ended-round", "game-!started-round"}:
             number = round_number(target)
-            if type(number) is int and number > 0:
+            if number is not None:
                 if kind == "game-ended-round":
                     ended.add(number)
                 else:
@@ -676,11 +697,14 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     result_numbers = set()
     team_ids = {team.id for team in entry.game.teams}
     for segment in final_segments:
-        if segment.get("type") != "round":
+        if segment is None or segment.get("type") != "round":
             continue
-        number = segment["sequenceNumber"]
+        number = segment.get("sequenceNumber")
+        if type(number) is not int or number < 1:
+            if check_rounds:
+                require_round_number(number)
+            continue
         if check_rounds:
-            require_round_number(number)
             if number in result_numbers:
                 raise InvalidRounds("The file contains two results for the same round.")
             result_numbers.add(number)
@@ -688,12 +712,19 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             rounds[number] = RoundData(number)
         result = rounds[number]
         for team in segment.get("teams") or []:
-            if team.get("side"):
-                result.sides[team["id"]] = team["side"]
-            if team.get("won"):
-                if check_rounds and (result.winner is not None or team["id"] not in team_ids):
+            if team is None:
+                continue
+            team_id = team.get("id")
+            if not isinstance(team_id, str):
+                if check_rounds and team.get("won"):
                     raise InvalidRounds("A round result must name a single winning team from this game.")
-                result.winner = team["id"]
+                continue
+            if team.get("side"):
+                result.sides[team_id] = team["side"]
+            if team.get("won"):
+                if check_rounds and (result.winner is not None or team_id not in team_ids):
+                    raise InvalidRounds("A round result must name a single winning team from this game.")
+                result.winner = team_id
                 result.reason = team.get("winType") or None
 
     if check_rounds and not ended.issubset(rounds):

@@ -111,13 +111,14 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   records that actor or target as something other than a player. Null and missing values count as absent. A kill or
   kill reversal with an absent actor or target leaves the game's totals unknown. Actors, targets, series reports and
   changes, and their game, team and player entries must be objects when present. The game, team and player lists
-  must be lists when present, and each player entry needs a nonblank text ID. A wrong type leaves the game's totals
-  unknown. Changes sent alongside full totals are ignored. A game is left out rather than counted as zero when the
-  last report does not give both totals this way, or when the feed shows no game end and either the final score is
-  unknown or 0-0, or not every round up to the score's last round has ended. `kills` and `deaths` are the summed
-  totals and `games` counts the games used. A player with no such game has a null K/D object. If the counted games
-  have zero deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still
-  supplies its index result and card, without its players.
+  must be lists when present. Each player entry needs a nonblank text ID. Game IDs must be text when present, and
+  K/D does not use team IDs. A wrong type in a field K/D uses leaves the game's totals unknown. Changes sent
+  alongside full totals are ignored. A game is left out rather than counted as zero when the last report does not
+  give both totals this way, or when the feed shows no game end and either the final score is unknown or 0-0, or
+  not every round up to the score's last round has ended. `kills` and `deaths` are the summed totals and `games`
+  counts the games used. A player with no such game has a null K/D object. If the counted games have zero deaths,
+  the ratio is null and the kills still count. A game whose feed or rounds can't be read still supplies its index
+  result and card, without its players.
 - A final score counts even when the other team's ID was not recorded. That opponent keeps its recorded name in
   recent form and the opponent counts, with an empty `id` like the game card's team. Its games stay a separate
   opponent from any team with an ID, even one with the same name, because a name alone doesn't prove it is that team.
