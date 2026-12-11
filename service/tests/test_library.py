@@ -760,6 +760,43 @@ def test_unfinished_game_check_and_job_report_that_retrying_cannot_help(client, 
     assert job.get("can_retry") is False
 
 
+@pytest.mark.parametrize(
+    ("index", "old", "new", "selection", "message"),
+    [
+        (
+            "meta/games.csv",
+            "Cloud9,1,",
+            "Cloud9,unknown,",
+            {"game_id": ADDED},
+            "The recorded final score could not be read.",
+        ),
+        (
+            "meta/games.csv",
+            "another-drill,ascent,1,",
+            "another-drill,ascent,0,",
+            {},
+            "This game is missing a usable ID.",
+        ),
+        (
+            "val/series.csv",
+            "another-drill,",
+            "other-drill,",
+            {"game_id": ADDED},
+            "The game details could not be read from its files.",
+        ),
+    ],
+    ids=["final-score", "game-id", "series-row"],
+)
+def test_index_problems_report_that_retrying_cannot_help(client, pick, index, old, new, selection, message):
+    path = pick / index
+    assert path.read_text().count(old) == 1
+    path.write_text(path.read_text().replace(old, new))
+    result = check(client, pick, **selection)
+    assert (result["readable"], result["message"], result["can_retry"]) == (False, message, False)
+    job = start(client, pick, **selection)
+    assert (job["status"], job["message"], job["can_retry"]) == ("failed", message, False)
+
+
 def test_truncated_game_with_readable_rounds(client, pick):
     feed = pick / "val/practice.json"
     events = json.loads(feed.read_bytes())

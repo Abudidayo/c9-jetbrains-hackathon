@@ -542,6 +542,7 @@ can't be found or looked up. When an original game can't be opened, `library_cop
 file the same way: only if the rounds and their timelines read without it. After a failed read from disk, it names the file
 that failed, as for a picked game. Repeat the check with the chosen card's ID.
 A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
+That includes a picked game whose index row can't give a usable ID, a readable final score or its details.
 A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
 "The game's ability records could not be read.", or "This game is marked as unfinished." for a copy marked unfinished.
 The service builds every saved round's timeline before Find games can link to Review, including in unfinished copies.

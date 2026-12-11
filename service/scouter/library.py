@@ -178,16 +178,18 @@ def candidates(pick: GamePick) -> list[Candidate]:
     games = indexed_games(root, game_id=pick.game_id, feed=path if path != root else None)
     matches: dict[str, Candidate] = {}
     reason = NO_GAMES
+    can_retry = True
     for item in games:
         if isinstance(item, UnreadableGame):
-            reason = item.reason
+            # The index can't give this game's ID, score or details, so checking the same files again can't help.
+            reason, can_retry = item.reason, False
         else:
             row, info, entry = item
             if entry.game.source == "invented":
                 raise PickError(INVENTED_SAMPLE)
             matches[entry.game.id] = Candidate(root, row, info, entry)
     if not matches:
-        raise PickError(reason)
+        raise PickError(reason, can_retry=can_retry)
     return list(matches.values())
 
 
