@@ -99,10 +99,11 @@ class PlayerUpdate:
         states[self.player_id] = state
         return state if state != previous else None
 
-    def sample(self, at, state):
+    def sample(self, at, previous_event_at, state):
         abilities = state.get("abilities")
         return PlayerSample(
             at=at,
+            previous_event_at=previous_event_at,
             player_id=self.player_id,
             team_id=state["team_id"],
             name=state.get("name"),

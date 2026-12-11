@@ -83,6 +83,7 @@ class Ability(Observation):
 
 class PlayerSample(Observation):
     at: datetime
+    previous_event_at: datetime | None = Field(description="No feed event was recorded earlier in this round.")
     player_id: str
     team_id: str
     name: str | None

@@ -22,7 +22,7 @@ const first = "2030-01-01T12:00:00Z";
 const plant = "2030-01-01T12:00:05.123456Z";
 const after = "2030-01-01T12:00:10Z";
 const player = { player_id: "wren", team_id: "blue", name: "Wren", agent: "KAY/O",
-  at: first, position: point, alive: true, abilities: [], missing: {} };
+  at: first, previous_event_at: null, position: point, alive: true, abilities: [], missing: {} };
 const props: MapViewProps = {
   mapName: " Ascent ", coachTeamId: "blue", at: first,
   timeline: {

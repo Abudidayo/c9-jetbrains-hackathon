@@ -125,7 +125,7 @@ it("shows the selected round at the shared time, with the review's team colours"
     const start = `2030-01-01T${number - 2}:00:`;
     const player = {
       player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
-      at: `${start}00.123456Z`, alive: true, abilities: [], missing: {},
+      at: `${start}00.123456Z`, previous_event_at: null, alive: true, abilities: [], missing: {},
     };
     return Response.json({
       game_id: inventedGame.id, round_number: number, events: [], missing: {},
@@ -167,7 +167,7 @@ it("distinguishes a round with only null positions from one with a later recorde
   const user = openReview(Response.json(detail), undefined, (number) => {
     const player = {
       player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", alive: true, abilities: [],
-      at: `2030-01-01T${number}:00:02Z`, position: null, missing: { position: "No coordinates recorded." },
+      at: `2030-01-01T${number}:00:02Z`, previous_event_at: null, position: null, missing: { position: "No coordinates recorded." },
     };
     return Response.json({
       game_id: inventedGame.id, round_number: number, events: [], missing: {},
@@ -200,7 +200,7 @@ it.each([
   const at = (second: string) => `2030-01-01T12:00:${second}Z`;
   const player = {
     player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
-    at: at(last), alive: true, abilities: [], missing: {},
+    at: at(last), previous_event_at: null, alive: true, abilities: [], missing: {},
   };
   openReview(Response.json({
     ...detail, rounds: [{ ...detail.rounds[0], started_at: at("00"), ended_at: at(end) }],
@@ -219,7 +219,7 @@ it.each([
 
 it.each([{ players: null }, { players: [] }, { players: [{
   player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", at: detail.rounds[0].started_at,
-  alive: true, position: null, abilities: [], missing: { position: "No position recorded." },
+  previous_event_at: null, alive: true, position: null, abilities: [], missing: { position: "No position recorded." },
 }] }])("reports missing positions alongside the other missing replay data (%#)", async ({ players }) => {
   openReview(Response.json({
     ...detail, game: { ...detail.game, teams: [], map: null },
@@ -617,7 +617,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   ];
   const lark = {
     player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: -2000 },
-    at: at("00.123456"), alive: true, abilities, missing: {},
+    at: at("00.123456"), previous_event_at: null, alive: true, abilities, missing: {},
   };
   const fern = { ...lark, player_id: "fern", team_id: "a", name: "Fern", agent: "Sova", abilities: null,
     position: { x: 5000, y: -4000 } };
@@ -698,7 +698,7 @@ it.each([
     game_id: inventedGame.id, round_number: number, events: [], missing: {},
     players: [{
       player_id: "lark", name: "Lark", agent: null, team_id: "b", position: null,
-      at: detail.rounds[0].started_at, alive: true, abilities: [{ id, charges: 2, missing: {} }],
+      at: detail.rounds[0].started_at, previous_event_at: null, alive: true, abilities: [{ id, charges: 2, missing: {} }],
       missing: { agent: "No agent recorded.", position: "No position recorded." },
     }],
   } satisfies components["schemas"]["Timeline"]));

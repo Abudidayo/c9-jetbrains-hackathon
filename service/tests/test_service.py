@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from scouter.app import create_app
 from scouter.catalog import SAMPLE
+from scouter.feed import RoundData
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -209,6 +210,23 @@ def observation(at, kind, *, state=None, delta=None, actor=None, target=None):
             team = {"id": "blue", "players": [{"id": "kite", **patch}]}
             event[key] = {"games": [{"id": "ascent", "teams": [team]}]}
     return {"occurredAt": at, "events": [event]}
+
+
+def test_replay_keeps_previous_event_time_when_no_player_state_changes():
+    # Invented round with a repeated position and no other player updates. Two events share the last time,
+    # as events reported together do, and only the second one moves the player.
+    start = "2030-01-01T12:00:00Z"
+    unchanged = "2030-01-01T12:00:10Z"
+    moved = "2030-01-01T12:00:20Z"
+    round_data = RoundData(1, started_at=start)
+    for at, x in [(start, 10), (unchanged, 10), (moved, 10), (moved, 30)]:
+        teams = [{"id": "north", "players": [{"id": "wren", "position": {"x": x, "y": 20}, "alive": True}]}]
+        round_data.observe_event({"type": "player-updated-player"}, at, teams, [], {})
+
+    first, later = round_data.timeline("invented-test").model_dump(mode="json")["players"]
+    assert (first["at"], first["previous_event_at"]) == (start, None)
+    assert first["missing"]["previous_event_at"] == "No feed event was recorded earlier in this round."
+    assert (later["at"], later["previous_event_at"]) == (moved, unchanged)
 
 
 def test_delta_only_and_partial_post_state_share_one_player_sample(starter):

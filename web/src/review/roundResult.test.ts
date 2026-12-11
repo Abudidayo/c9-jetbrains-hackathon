@@ -24,6 +24,9 @@ it.each([
   ["overtimeForfeit", "South surrendered"],
   ["overtimeTimeExpired", "time ran out"],
   ["overtime", "how it ended unavailable"],
+  ["OVER_TIME", "how it ended unavailable"],
+  ["OVER_TIME_FORFEIT", "South surrendered"],
+  ["over time", "how it ended unavailable"],
   ["roundVoided", "how it ended unavailable"],
 ])("labels %s in coach's words", (end_reason, how) => {
   const result = roundResult({ ...round, end_reason }, teams);

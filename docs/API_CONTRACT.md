@@ -58,9 +58,11 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
-  A sample carries the last recorded state for that player in the round. The observations are discrete. Each ability
-  entry gives an `id` and the player's remaining `charges` at that time. An explicit empty inventory in post-event state or a
-  player delta clears the recorded abilities. A cast target can also supply the remaining count for that ability.
+  A sample carries the last recorded state for that player in the round. Its `previous_event_at` gives the time of the
+  latest feed event at an earlier time in the same round, even if that event changed nothing, and is null when there is
+  none. The map moves a player only after that time. The observations are discrete. Each ability entry gives an `id` and the player's
+  remaining `charges` at that time. An explicit empty inventory in post-event state or a player delta clears the recorded
+  abilities. A cast target can also supply the remaining count for that ability.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
 - `events` contains recorded casts, kills and spike actions, ordered by `at`. A `cast` has `player_id`, `ability_id`,

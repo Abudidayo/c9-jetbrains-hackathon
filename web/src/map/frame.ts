@@ -9,6 +9,7 @@ type SpikeState =
   | { kind: "carried"; playerId: string | null };
 
 type Entry<T> = { time: number; value: T };
+type PlayerEntry = Entry<Player> & { previousEventTime: number | null };
 export type RoundFrame = { players: Player[]; spike: SpikeState };
 export const emptyFrame: RoundFrame = { players: [], spike: { kind: "unknown" } };
 
@@ -41,12 +42,14 @@ export function spikeChange(event: Spike): SpikeState | undefined {
   }
 }
 
-function interpolate(from: Entry<Player>, to: Entry<Player> | undefined, time: number): Player {
+function interpolate(from: PlayerEntry, to: PlayerEntry | undefined, time: number): Player {
   const current = from.value;
   const next = to?.value;
   if (time === from.time || !current.position || !current.alive || !to || !next?.position || !next.alive) return current;
   if (current.position.x === next.position.x && current.position.y === next.position.y) return current;
-  const fraction = (time - from.time) / (to.time - from.time);
+  const start = Math.max(from.time, to.previousEventTime ?? from.time);
+  if (time <= start) return current;
+  const fraction = (time - start) / (to.time - start);
   return { ...current, position: {
     x: current.position.x + (next.position.x - current.position.x) * fraction,
     y: current.position.y + (next.position.y - current.position.y) * fraction,
@@ -55,11 +58,15 @@ function interpolate(from: Entry<Player>, to: Entry<Player> | undefined, time: n
 
 /** Index one round once. The service delivers changes in chronological order. */
 export function indexRound(timeline: Timeline) {
-  const tracks = new Map<string, Entry<Player>[]>();
+  const tracks = new Map<string, PlayerEntry[]>();
   for (const sample of timeline.players ?? []) {
     const track = tracks.get(sample.player_id) ?? [];
     if (!track.length) tracks.set(sample.player_id, track);
-    track.push({ time: timestampMicros(sample.at), value: sample });
+    track.push({
+      time: timestampMicros(sample.at),
+      previousEventTime: sample.previous_event_at === null ? null : timestampMicros(sample.previous_event_at),
+      value: sample,
+    });
   }
   const spikes: Entry<SpikeState>[] = [];
   let spike: SpikeState = { kind: "unknown" };

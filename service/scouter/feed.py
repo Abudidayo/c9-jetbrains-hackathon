@@ -207,6 +207,7 @@ def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None,
 @dataclass
 class ReplayFrame:
     at: str
+    previous_event_at: str | None
     players: list[PlayerUpdate]
     action: RoundEvent | None
     cast_increment: int | None
@@ -227,6 +228,8 @@ class RoundData:
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
     history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
+    event_at: str | None = None
+    previous_event_at: str | None = None
 
     def resolve_cast_refund(self, frame, event, teams, delta_teams):
         """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
@@ -260,6 +263,9 @@ class RoundData:
                     update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
 
     def observe_event(self, event, at, teams, delta_teams, supplement):
+        if at != self.event_at:
+            # Events reported together share a time, so the previous event is the latest one at an earlier time.
+            self.previous_event_at, self.event_at = self.event_at, at
         kind = event["type"]
         key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
         reverse = "-!" in kind
@@ -316,7 +322,7 @@ class RoundData:
             update.apply(self.states)
         frame = None
         if players or action:
-            frame = ReplayFrame(at, players, action, cost, measured)
+            frame = ReplayFrame(at, self.previous_event_at, players, action, cost, measured)
             self.frames.append(frame)
             for update in players:
                 self.history.setdefault(update.player_id, []).append((frame, update))
@@ -354,7 +360,7 @@ class RoundData:
             for change in frame.players:
                 state = change.apply(states, frame.reversed_action, frame.cast_increment)
                 if state is not None and "team_id" in state:
-                    samples.append(change.sample(frame.at, state))
+                    samples.append(change.sample(frame.at, frame.previous_event_at, state))
         return Timeline(
             game_id=game_id,
             round_number=self.number,

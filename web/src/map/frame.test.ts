@@ -6,7 +6,7 @@ type Player = components["schemas"]["PlayerSample"];
 
 // Invented observations at unequal offsets on the same round clock.
 const first: Player = { player_id: "wren", name: "Wren", team_id: "north", agent: "Sage",
-  at: "2030-01-01T12:00:00.123456+01:00", position: { x: 30, y: 10 }, alive: true,
+  at: "2030-01-01T12:00:00.123456+01:00", previous_event_at: null, position: { x: 30, y: 10 }, alive: true,
   abilities: [{ id: "barrier_orb", charges: 2, missing: {} }], missing: {} };
 const next: Player = { ...first, at: "2030-01-01T11:00:00.123464Z", position: { x: 10, y: 20 },
   agent: "Sova", abilities: [{ id: "shock_bolt", charges: 0, missing: {} }] };
@@ -23,6 +23,22 @@ it("interpolates world positions midway between alive samples and leaves the res
   expect(frame(middle).players[0]).toEqual({ ...first, position: { x: 20, y: 15 } });
   expect(frame(next.at).players[0]).toBe(next);
   expect(frame("2030-01-01T11:00:01Z").players[0]).toBe(next);
+});
+
+it("holds the player until the unchanged feed event before moving", () => {
+  // Invented round with two position changes and an unchanged observation at 0:10.
+  const start = { ...first, at: "2030-01-01T11:00:00Z" };
+  const unchanged = "2030-01-01T11:00:10Z";
+  const moved = { ...next, at: "2030-01-01T11:00:20Z", previous_event_at: unchanged };
+  const frame = fromSamples(start, moved);
+  expect(frame(unchanged).players[0]?.position).toEqual(start.position);
+  expect(frame("2030-01-01T11:00:15Z").players[0]?.position).toEqual({ x: 20, y: 15 });
+  expect(frame(moved.at).players[0]?.position).toEqual(moved.position);
+
+  for (const previous_event_at of [null, "2030-01-01T10:59:59Z"]) {
+    const earlierStart = { ...moved, previous_event_at };
+    expect(fromSamples(start, earlierStart)(unchanged).players[0]?.position).toEqual({ x: 20, y: 15 });
+  }
 });
 
 it.each([

@@ -658,6 +658,19 @@
               }
             ]
           },
+          "previous_event_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No feed event was recorded earlier in this round.",
+            "title": "Previous Event At"
+          },
           "team_id": {
             "title": "Team Id",
             "type": "string"
@@ -665,6 +678,7 @@
         },
         "required": [
           "at",
+          "previous_event_at",
           "player_id",
           "team_id",
           "name",

@@ -9,7 +9,7 @@ export function roundResult(round: Round, teams: Team[]) {
   const name = winner?.name?.trim();
   const reason = round.end_reason?.trim().toLowerCase() || null;
   // "Overtime" says when the round was played, not how it ended, so its "time" is not time running out.
-  const cause = reason?.replace(/overtime/g, "") ?? "";
+  const cause = reason?.replace(/[^a-z]/g, "").replace(/overtime/g, "") ?? "";
   let how: string | undefined;
   if (cause.includes("elimin")) how = other && winner ? `all of ${other} killed` : "all opponents killed";
   else if (cause.includes("defus")) how = "spike defused";

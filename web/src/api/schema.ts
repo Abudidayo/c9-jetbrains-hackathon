@@ -554,6 +554,11 @@ export interface components {
             /** Player Id */
             player_id: string;
             position: components["schemas"]["Position"] | null;
+            /**
+             * Previous Event At
+             * @description No feed event was recorded earlier in this round.
+             */
+            previous_event_at: string | null;
             /** Team Id */
             team_id: string;
         };
