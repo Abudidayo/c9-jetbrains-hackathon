@@ -975,14 +975,23 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 continue
             if number is not None:
                 shown_rounds.add(number)
-        for role in ("actor", "target"):
-            # Any other event that names a round, such as the end of its buy phase, also shows that round, unless it
-            # names a round of an abandoned attempt.
-            entity = event.get(role)
-            if not isinstance(entity, dict) or entity.get("type") != "round":
-                continue
-            named, named_id = round_number(entity), entity.get("id")
-            if named is not None and not (isinstance(named_id, str) and named_id in abandoned_ids):
+        named_rounds = [
+            entity
+            for role in ("actor", "target")
+            if isinstance(entity := event.get(role), dict) and entity.get("type") == "round"
+        ]
+        if not boundary and any(
+            isinstance(entity.get("id"), str)
+            and entity["id"] in abandoned_ids
+            and all(round_.round_id != entity["id"] for round_ in rounds.values())
+            for entity in named_rounds
+        ):
+            # Any other event that names a round of an abandoned attempt, and none of this one, such as the late end of
+            # that round's buy phase, is a late report from that attempt too, so nothing it reports counts here.
+            continue
+        for entity in named_rounds:
+            # Any other event that names a round, such as the end of its buy phase, also shows that round.
+            if (named := round_number(entity)) is not None:
                 shown_rounds.add(named)
         # A player reported on more than one team anywhere in the attempt counts for neither, so the teams in every
         # report of the attempt count, even in one whose totals and results are left out below.

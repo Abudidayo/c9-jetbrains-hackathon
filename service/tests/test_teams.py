@@ -919,6 +919,29 @@ def test_delayed_round_end_cannot_supply_evidence_for_a_new_attempt(
             assert detail.rounds is None
 
 
+@pytest.mark.parametrize(("round_id", "ratio"), [("drill-1", 3.0), ("new-1", 0.5)], ids=["abandoned", "this-attempt"])
+def test_a_late_buy_phase_report_from_an_abandoned_attempt_counts_for_nothing(
+    tmp_path, restarted_one_round_map, round_id, ratio
+):
+    games, records, start, end = restarted_one_round_map
+    final = game_update(post={"kills": 3, "deaths": 1})
+    final["occurredAt"] = "2026-01-01T12:03:20Z"
+    # A later end of a buy phase reports other totals. It names the abandoned attempt's round 1, or this attempt's.
+    buy = copy.deepcopy(
+        next(record for record in practice_records() if record["events"][0]["type"] == "round-ended-freezetime")
+    )
+    buy["occurredAt"] = "2026-01-01T12:03:30Z"
+    assert buy["events"][0]["actor"]["id"] == "drill-1"
+    buy["events"][0]["actor"]["id"] = round_id
+    buy["events"][0].update(includesFullState=True, seriesState=player_report({"kills": 1, "deaths": 2}))
+    (games / "val/practice.json").write_text(json.dumps([*records, start, end, final, buy]))
+    api = signed_in_client(games, tmp_path / "work")
+
+    (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
+    kills, deaths = (3, 1) if round_id == "drill-1" else (1, 2)
+    assert kite["kd"] == {"ratio": ratio, "kills": kills, "deaths": deaths, "games": 1, "missing": {}}
+
+
 @pytest.mark.parametrize("view", ["replay", "kd", "import"])
 def test_an_abandoned_round_id_cannot_end_a_new_round_started_without_one(tmp_path, restarted_one_round_map, view):
     games, records, start, _ = restarted_one_round_map
