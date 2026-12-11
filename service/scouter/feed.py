@@ -468,7 +468,17 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     current = None
     final_segments = []
     ended = set()
+    latest_at, latest_time = None, None
     for at, event, game, delta in game_events(records(entry.feed), entry):
+        # Preserve feed order when a timestamp goes backwards.
+        try:
+            event_time = datetime.fromisoformat(at)
+            if latest_time is not None and event_time < latest_time:
+                at = latest_at
+            else:
+                latest_at, latest_time = at, event_time
+        except ValueError, TypeError:
+            pass  # Keep unparseable or incomparable timestamps as reported.
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:

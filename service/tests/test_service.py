@@ -247,6 +247,27 @@ def test_replay_groups_equivalent_event_timestamps():
     ]
 
 
+def test_replay_keeps_out_of_order_times_in_feed_order(starter):
+    # Invented round with a late stationary observation before the player moves.
+    root, envelopes = starter
+    start = next(i for i, item in enumerate(envelopes) if item["events"][0]["type"] == "game-started-round")
+    end = next(i for i, item in enumerate(envelopes) if item["events"][0]["type"] == "game-ended-round")
+    unchanged = "2026-01-01T12:00:15Z"
+    moved = "2026-01-01T12:00:25Z"
+    updates = []
+    for at, x, charges in [(unchanged, 20, 1), ("2026-01-01T13:00:13+01:00", 20, 0), (moved, 30, 0)]:
+        state = {"position": {"x": x, "y": 40}, "abilities": [{"id": "cloudburst", "charges": charges}]}
+        updates.append(observation(at, "player-updated-player", state=state))
+    envelopes[start + 1 : end] = updates
+    write_feed(root, envelopes)
+
+    response = signed_in_client(root).get(ROUND + "1")
+    assert response.status_code == 200
+    samples = [sample for sample in response.json()["players"] if sample["player_id"] == "kite"]
+    assert samples[3]["previous_event_at"] == unchanged
+    assert [sample["at"] for sample in samples[:4]] == [envelopes[start]["occurredAt"], unchanged, unchanged, moved]
+
+
 def test_delta_only_and_partial_post_state_share_one_player_sample(starter):
     first = "2026-01-01T12:00:16Z"
     second = "2026-01-01T12:00:17Z"

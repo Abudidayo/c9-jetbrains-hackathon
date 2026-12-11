@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
@@ -12,6 +12,7 @@ import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDr
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
+import { roundResult } from "./roundResult";
 import { RoundRoster } from "./RoundRoster";
 import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
@@ -70,7 +71,11 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
   const [tab, setTab] = useState<ReviewTab>("Replay");
   const active = tab === "Replay";
   const playback = useRoundPlayback(detail.game.id, detail.rounds);
-  const { round, index, seconds, duration, frame, request, start, pause } = playback;
+  const { round, index, seconds, duration, request, start, pause } = playback;
+  const spikeEnding = round && duration !== null && seconds >= duration && playback.frame.spike.kind === "planted"
+    ? roundResult(round, detail.game.teams).spikeEnding
+    : undefined;
+  const frame = spikeEnding ? { ...playback.frame, spike: { kind: spikeEnding } } : playback.frame;
   const drawingSurface = useRef<SVGRectElement>(null);
   const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
   const drawingLayer = useCallback<MapLayer>(view =>
@@ -108,11 +113,11 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
     document.getElementById("tab-Replay")?.focus();
   }, [tab]);
 
-  function onKeyDown(event: KeyboardEvent) {
+  function onPlaybackKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest(typingFields)) return;
-    editor.onKeyDown(event);
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (target?.closest(typingFields) || event.defaultPrevented || nativeEvent.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey) return;
     // Tabs and radios keep their own Space and arrow keys, and the time slider handles the playback keys itself.
     if (target?.closest("input, [role='tab'], [role='radio']")) return;
     switch (event.key) {
@@ -131,6 +136,21 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
     }
     event.preventDefault();
   }
+
+  function onKeyDown(event: KeyboardEvent) {
+    editor.onKeyDown(event);
+    onPlaybackKeyDown(event);
+  }
+
+  const onBodyKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.target === document.body) onPlaybackKeyDown(event);
+  });
+  useEffect(() => {
+    if (!active) return;
+    const listener = (event: globalThis.KeyboardEvent) => onBodyKeyDown(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [active]);
 
   return (
     <div className="game-review" onKeyDown={active ? onKeyDown : undefined}>

@@ -457,6 +457,18 @@ it("keeps Replay shortcuts when the focused Next round button becomes disabled",
   await waitForTimeline();
 });
 
+it("uses Replay shortcuts when nothing has focus", async () => {
+  const user = openReview(Response.json(detail));
+  await waitForTimeline();
+  mockFrames();
+
+  expect(document.body).toHaveFocus();
+  await user.keyboard(" ");
+  expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  await user.keyboard("{ArrowRight}");
+  expect(scrubber()).toHaveValue("1");
+});
+
 it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own steps", async () => {
   const user = openReview(Response.json(detail));
   const panel = await screen.findByRole("tabpanel");
@@ -717,6 +729,35 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(screen.getByTitle("0:08 Spike defused")).toHaveAttribute("data-kind", "defused");
   expect(screen.getByTitle("0:10 Round over, spike exploded")).toHaveAttribute("data-kind", "end");
   expect(load.mock.calls).toEqual([[round.number]]);
+});
+
+it.each([
+  ["defuse", "Spike defused"],
+  ["explosion", "Spike exploded"],
+])("shows the recorded %s at round end without a separate spike event", async (end_reason, label) => {
+  // Invented round with a plant but no spike event for the recorded ending.
+  const round = { ...detail.rounds[0], end_reason };
+  openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    players: [{
+      player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
+      at: round.started_at, previous_event_at: null, alive: true, abilities: [], missing: {},
+    }],
+    events: [{
+      kind: "spike", at: "2030-01-01T12:00:05Z", action: "player-completed-plantBomb", player_id: "lark", missing: {},
+    }],
+  } satisfies components["schemas"]["Timeline"]));
+  await screen.findByRole("button", { name: /^Lark/ });
+  const roster = within(screen.getByRole("complementary", { name: "Round details" }));
+  const map = within(screen.getByRole("region", { name: "Replay map" }));
+  const slider = scrubber();
+
+  fireEvent.change(slider, { target: { value: 89 } });
+  expect(roster.getByText("Spike planted")).toBeVisible();
+  expect(map.getByText("Spike planted - spot unknown")).toBeVisible();
+  fireEvent.change(slider, { target: { value: 90 } });
+  expect(roster.queryByText("Spike planted")).not.toBeInTheDocument();
+  expect(map.queryByText(label)).toBeInTheDocument();
 });
 
 it.each([
