@@ -588,17 +588,27 @@ it("numbers team names that display the same after spaces collapse", async () =>
   expect(screen.getByRole("button", { name: /^Practice Red\s*\(2\)$/ })).toBeVisible();
 });
 
+it("numbers team names that differ only in case", async () => {
+  // Invented team names that display identically in uppercase headings.
+  respondWithTeams([{ ...blue, name: "Practice" }, { ...red, name: "PRACTICE" }]);
+
+  await openApp("/", true);
+  expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Practice\s*\(1\)$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^PRACTICE\s*\(2\)$/ })).toBeVisible();
+});
+
 it("skips a picker number already used in a recorded team name", async () => {
   // Invented team names, including one that reads like a numbered choice.
   respondWithTeams([
     { ...blue, name: "Practice" },
     { ...red, name: "Practice" },
-    { ...green, name: "Practice  (1)" },
+    { ...green, name: "PRACTICE  (1)" },
   ]);
 
   await openApp("/", true);
   expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
-  expect(screen.getAllByRole("button", { name: /^Practice\s*\(1\)$/ })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: /^Practice\s*\(1\)$/i })).toHaveLength(1);
   expect(screen.getByRole("button", { name: /^Practice\s*\(2\)$/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /^Practice\s*\(3\)$/ })).toBeVisible();
 });

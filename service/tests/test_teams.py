@@ -21,6 +21,7 @@ from scouter.teams import (
     PlayerGame,
     filter_games,
     game_players,
+    named_teams,
     player_summary,
     summarize_team,
     team_games,
@@ -57,6 +58,26 @@ def test_hosted_teams_only_read_the_invented_sample():
         "matching_games": 0,
         "total_games": 1,
     }
+
+
+def test_a_blank_name_in_a_newer_game_keeps_the_older_team_name():
+    # Two invented games with the same team ID and different recorded names.
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    entries = [
+        replace(
+            sample,
+            game=sample.game.model_copy(
+                update={
+                    "id": f"example-{day}",
+                    "started_at": datetime(2030, 1, day, tzinfo=UTC),
+                    "teams": [blue.model_copy(update={"name": name}), red],
+                }
+            ),
+        )
+        for day, name in [(1, "Practice Blue"), (2, "   ")]
+    ]
+    assert named_teams(entries)[blue.id].name == "Practice Blue"
 
 
 def test_saved_choice_drives_the_overview_after_restart(tmp_path):

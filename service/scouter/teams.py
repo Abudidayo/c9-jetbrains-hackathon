@@ -158,8 +158,9 @@ def named_teams(entries: Iterable[Entry]) -> dict[str, LibraryTeam]:
     teams: dict[str, LibraryTeam] = {}
     for entry in sorted(entries, key=lambda entry: game_date_key(entry.game), reverse=True):
         for team in entry.game.teams:
-            if team.id and (team.id not in teams or (teams[team.id].name is None and team.name)):
-                teams[team.id] = LibraryTeam(id=team.id, name=team.name)
+            name = team.name if (team.name or "").strip() else None
+            if team.id and (team.id not in teams or (teams[team.id].name is None and name is not None)):
+                teams[team.id] = LibraryTeam(id=team.id, name=name)
     return teams
 
 
