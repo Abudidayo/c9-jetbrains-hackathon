@@ -17,6 +17,7 @@ from .economy import economy
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
 from .library import (
     READ_ERRORS,
+    CopyVersion,
     Library,
     PickError,
     copy_version,
@@ -54,6 +55,16 @@ def match_feed_errors():
     try:
         yield
     except OSError, EOFError, KeyError, ValueError, ZstdError:
+        raise HTTPException(503, "The local match feed could not be read.") from None
+
+
+@contextmanager
+def match_read_errors():
+    try:
+        yield
+    except PickError as exc:
+        raise HTTPException(503, str(exc)) from None
+    except READ_ERRORS:
         raise HTTPException(503, "The local match feed could not be read.") from None
 
 
@@ -129,30 +140,29 @@ def create_app(
 
     def read_entry(entry: Entry):
         # The replay cache is keyed by each copy's file versions, so a replaced added game is read again.
-        try:
+        with match_read_errors():
             return read_version(copy_version(entry))
-        except PickError as exc:
-            raise HTTPException(503, str(exc)) from None
-        except READ_ERRORS:
-            raise HTTPException(503, "The local match feed could not be read.") from None
 
-    @lru_cache(maxsize=32)
-    def duel_evidence(entry: Entry):
-        # Entry identity changes when the Library reloads or replaces an added game.
-        with match_feed_errors():
-            return collect_duel_evidence(*read_entry(entry))
+    def cache_evidence(collect):
+        # Each game's evidence is kept per file version, like the replay: changing a filter never reads the
+        # feed again, and a replaced game file is read and counted again.
+        @lru_cache(maxsize=32)
+        def collect_version(version: CopyVersion):
+            with match_read_errors():
+                detail, rounds = read_version(version)
+            with match_feed_errors():
+                return collect(detail, rounds)
 
-    @lru_cache(maxsize=32)
-    def heat_evidence(entry: Entry):
-        # Counting a filter never reads the feed again: the readings are kept per game, like the duel evidence.
-        with match_feed_errors():
-            return collect_heat_evidence(*read_entry(entry))
+        def evidence_for(entry: Entry):
+            with match_read_errors():
+                version = copy_version(entry)
+            return collect_version(version)
 
-    @lru_cache(maxsize=32)
-    def utility_evidence(entry: Entry):
-        # Entry identity changes when the Library reloads or replaces an added game.
-        with match_feed_errors():
-            return collect_utility_evidence(*read_entry(entry))
+        return evidence_for
+
+    duel_evidence = cache_evidence(collect_duel_evidence)
+    heat_evidence = cache_evidence(collect_heat_evidence)
+    utility_evidence = cache_evidence(collect_utility_evidence)
 
     def load(game_id: str, *, refresh: bool = False):
         with read_lock:

@@ -175,7 +175,7 @@ def candidates(pick: GamePick) -> list[Candidate]:
     for name in ("meta/games.csv", "val/series.csv"):
         local_file(root, root / name)
     games = indexed_games(root, game_id=pick.game_id, feed=path if path != root else None)
-    matches = []
+    matches: dict[str, Candidate] = {}
     reason = NO_GAMES
     for item in games:
         if isinstance(item, UnreadableGame):
@@ -184,10 +184,10 @@ def candidates(pick: GamePick) -> list[Candidate]:
             row, info, entry = item
             if entry.game.source == "invented":
                 raise PickError(INVENTED_SAMPLE)
-            matches.append(Candidate(root, row, info, entry))
+            matches[entry.game.id] = Candidate(root, row, info, entry)
     if not matches:
         raise PickError(reason)
-    return matches
+    return list(matches.values())
 
 
 def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):

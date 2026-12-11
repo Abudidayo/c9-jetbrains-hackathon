@@ -397,6 +397,21 @@ def test_multiple_maps_require_selection_and_only_one_is_indexed(client, pick):
     assert {g["id"] for g in client.get("/games").json()["games"]} == {ORIGINAL, ADDED}
 
 
+def test_repeated_index_row_is_one_game_ready_to_add(client, pick):
+    games = pick / "meta/games.csv"
+    row = games.read_text().splitlines()[1]
+    with games.open("a") as stream:
+        stream.write(row + "\n")
+
+    result = check(client, pick)
+    assert result["choices"] == []
+    assert result["readable"] and not result["already_in_library"]
+    assert result["game"]["id"] == result["game_id"] == ADDED
+    assert result["message"] == "This game is ready to add."
+    assert start(client, pick)["status"] == "done"
+    assert {g["id"] for g in client.get("/games").json()["games"]} == {ORIGINAL, ADDED}
+
+
 @pytest.mark.parametrize("selection", ["id", "folder", "feed"])
 def test_malformed_unrelated_score_does_not_block_a_valid_pick(client, pick, selection):
     games = pick / "meta/games.csv"
@@ -765,6 +780,26 @@ def test_game_detail_and_round_reuse_unchanged_feed_and_read_a_changed_version(c
     assert [round_["number"] for round_ in client.get(url).json()["rounds"]] == [1]
     assert client.get(f"{url}/rounds/2").status_code == 404
     assert reads == [saved_feed, saved_feed]
+
+
+@pytest.mark.parametrize("stat", ["duels", "utility", "heatmap"])
+def test_stats_read_a_changed_saved_feed_without_reloading_library(client, pick, tmp_path, stat):
+    assert start(client, pick)["status"] == "done"
+    url = f"/games/{ADDED}/stats/{stat}"
+    initial = client.get(url)
+    assert initial.status_code == 200
+    assert initial.json()["counted_over"]["games"] == [{"game_id": ADDED, "round_numbers": [1, 2]}]
+
+    saved_feed = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
+    events = json.loads(saved_feed.read_bytes())
+    first_end = next(i for i, event in enumerate(events) if event["events"][0]["type"] == "game-ended-round")
+    replacement = saved_feed.with_suffix(".new")
+    replacement.write_text(json.dumps(events[: first_end + 1]))
+    replacement.replace(saved_feed)
+
+    changed = client.get(url)
+    assert changed.status_code == 200
+    assert changed.json()["counted_over"]["games"] == [{"game_id": ADDED, "round_numbers": [1]}]
 
 
 def test_find_games_reuses_readability_results_for_more_than_256_original_games(pick, monkeypatch, tmp_path):
