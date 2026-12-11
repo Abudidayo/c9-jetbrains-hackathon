@@ -84,7 +84,7 @@ it("shows the missing-records reason alongside selectable rounds", async () => {
 
   const bar = within(await screen.findByRole("region", { name: "Round selection" }));
   expect(bar.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
-  expect(bar.getByText(reason)).toBeVisible();
+  expect(bar.getByText(`Problem with the saved copy: ${reason}`)).toBeVisible();
 });
 
 it("shows the full recorded stage, tournament and team names in the review header", async () => {

@@ -774,7 +774,7 @@ def test_added_detail_keeps_readable_rounds_and_reports_a_truncated_copy(client,
     assert [round_["number"] for round_ in detail.json()["rounds"]] == [1]
 
 
-@pytest.mark.parametrize("damage", ["missing", "unreadable"])
+@pytest.mark.parametrize("damage", ["missing", "unreadable", "corrupt"])
 def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(client, pick, tmp_path, monkeypatch, damage):
     assert start(client, pick)["status"] == "done"
     assert check(client, pick)["library_copy_problem"] is None
@@ -787,13 +787,18 @@ def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(clien
             raise PermissionError("simulated read denial")
         return open_file(path, *args, **kwargs)
 
+    original = saved_ability.read_bytes()
     with monkeypatch.context() as patch:
         if damage == "missing":
             saved_ability.rename(moved)
             problem = "A file listed for this game is missing from its folder."
-        else:
+        elif damage == "unreadable":
             patch.setattr(Path, "open", skip_ability)
-            problem = "The game's round records could not be read."
+            problem = "The game's ability records could not be read."
+        else:
+            # The file opens, but its contents can't be read as ability records.
+            saved_ability.write_text("Corrupt ability records.")
+            problem = "The game's ability records could not be read."
         result = check(client, pick)
         assert result["already_in_library"] and result["readable"]
         assert result["library_copy_problem"] is None
@@ -808,6 +813,7 @@ def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(clien
 
     if damage == "missing":
         moved.rename(saved_ability)
+    saved_ability.write_bytes(original)
     assert check(client, pick)["library_records_missing"] is None
 
 

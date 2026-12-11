@@ -86,6 +86,18 @@ it("explains a 422 validation answer for an invalid game path", async () => {
   });
 });
 
+it("explains any other 422 validation answer in plain words", async () => {
+  fetchMock.mockResolvedValue(Response.json({
+    detail: [{ type: "missing", loc: ["body", "game_id"], msg: "Field required", input: {} }],
+  }, { status: 422 }));
+
+  await expect(checkLibraryGame({ path: "/invented/game" })).rejects.toMatchObject({
+    message: "Some information was missing or invalid. Check the details and try again.",
+    status: 422,
+    fromService: true,
+  });
+});
+
 it("gives a readable fallback for a non-JSON HTTP error", async () => {
   fetchMock.mockResolvedValue(new Response("Internal Server Error", { status: 500 }));
 

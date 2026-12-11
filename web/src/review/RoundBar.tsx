@@ -56,7 +56,9 @@ export function RoundBar({ detail, colours, round, seconds, selectRound, seek }:
           </fieldset>
         ) : <p>{detail.missing.rounds ?? "No rounds recorded."}</p>}
       </div>
-      {!!rounds?.length && detail.missing.rounds && <p className="text-muted">{detail.missing.rounds}</p>}
+      {!!rounds?.length && detail.missing.rounds && (
+        <p className="text-muted">Problem with the saved copy: {detail.missing.rounds}</p>
+      )}
       {round && (
         <div className="review-clock">
           <b>Round {round.number}</b>

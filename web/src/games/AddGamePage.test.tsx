@@ -245,7 +245,7 @@ it.each(["single pick", "folder"])("links to a saved copy with missing records f
   const list = await screen.findByRole("list", { name: "Games found" });
   const card = within(within(list).getAllByRole("listitem")[0]);
   expect(card.getByText("In your Library")).toBeVisible();
-  expect(card.getByText(warning)).toBeVisible();
+  expect(card.getByText(`Problem with the saved copy: ${warning}`)).toBeVisible();
   expect(card.getByRole("link")).toHaveAttribute("href", `/library${reviewPath}`);
 });
 
@@ -485,7 +485,7 @@ it("offers to retry the add when the job and Library copy are both missing", asy
   const user = await findGames();
   await user.click(await screen.findByRole("button", { name: "Add to Library" }));
   expect(await screen.findByText(
-    "The add request could not be found. Your Library has not changed.",
+    "The progress of this add was lost, usually because the local match service restarted. Your Library has not changed.",
   )).toBeVisible();
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   expect(requestsFor("/library/check")).toHaveLength(2);
@@ -533,7 +533,7 @@ it("explains when neither the saved copy nor the original path can be found afte
   await user.click(add);
 
   expect(await screen.findByText(
-    "The add request could not be found. Your Library has not changed. The original file or folder can't be reached now.",
+    "The progress of this add was lost, usually because the local match service restarted. Your Library has not changed. The original file or folder can't be reached now.",
   )).toBeVisible();
   expect(screen.getByRole("button", { name: "Pick another file or folder" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Check progress again" })).toBeNull();
@@ -752,7 +752,7 @@ it("opens the surviving rounds of a saved copy after a progress retry and shows 
   await user.click(retry);
 
   expect(await screen.findByText("In your Library")).toBeVisible();
-  expect(screen.getByText(reason)).toBeVisible();
+  expect(screen.getByText(`Problem with the saved copy: ${reason}`)).toBeVisible();
   const list = screen.getByRole("list", { name: "Games found" });
   expect(within(list).getByRole("link")).toHaveAttribute("href", `/library${reviewPath}`);
   expect(requestsFor("/library/imports")).toHaveLength(1);

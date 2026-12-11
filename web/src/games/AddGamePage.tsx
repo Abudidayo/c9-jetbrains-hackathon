@@ -57,7 +57,7 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
         {state?.phase === "existing" && (
           <>
             <p>{state.copyProblem ? `In your Library, but its copy can't be opened. ${state.copyProblem}` : "In your Library"}</p>
-            {state.missingRecords && <p>{state.missingRecords}</p>}
+            {state.missingRecords && <p>Problem with the saved copy: {state.missingRecords}</p>}
           </>
         )}
         {phase === "checking" && <Progress message="Checking the game..." />}
@@ -158,7 +158,7 @@ async function findSavedGame(gameId: string, signal: AbortSignal): Promise<AddSt
 
 // `done` is true when the service reported the add finished, so the game was saved.
 async function recoverAdd(pick: { path: string; game_id: string }, signal: AbortSignal, done = false): Promise<AddState> {
-  const missingJob = "The add request could not be found. Your Library has not changed.";
+  const missingJob = "The progress of this add was lost, usually because the local match service restarted. Your Library has not changed.";
   try {
     const saved = await findSavedGame(pick.game_id, signal);
     if (saved) return saved;

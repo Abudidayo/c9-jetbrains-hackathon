@@ -95,6 +95,7 @@ class PickError(Exception):
 NO_GAMES = "No games found here. Check the path and try again."
 FOLDER_UNREADABLE = "This folder could not be read. Check that Team Scouter is allowed to open it, then try again."
 ROUNDS_UNREADABLE = "The game's round records could not be read."
+ABILITIES_UNREADABLE = "The game's ability records could not be read."
 FILE_MISSING = "A file listed for this game is missing from its folder."
 INVENTED_SAMPLE = (
     "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
@@ -260,13 +261,13 @@ def file_version(path: Path) -> FileVersion:
         return path, resolved, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def listed_file_version(path: Path) -> FileVersion:
+def listed_file_version(path: Path, unreadable: str = ROUNDS_UNREADABLE) -> FileVersion:
     try:
         return file_version(path)
     except FileNotFoundError, NotADirectoryError:
         raise PickError(FILE_MISSING) from None
     except OSError, RuntimeError, ValueError:
-        raise PickError(ROUNDS_UNREADABLE) from None
+        raise PickError(unreadable) from None
 
 
 @dataclass(frozen=True)
@@ -289,11 +290,11 @@ def copy_version(entry: Entry) -> CopyVersion:
     if entry.supplement:
         if entry.game.added:
             try:
-                supplement = listed_file_version(entry.supplement)
+                supplement = listed_file_version(entry.supplement, ABILITIES_UNREADABLE)
             except PickError as exc:
                 problem = str(exc)
         elif entry.supplement.is_file():
-            supplement = listed_file_version(entry.supplement)
+            supplement = listed_file_version(entry.supplement, ABILITIES_UNREADABLE)
     return CopyVersion(
         entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, problem, entry.finished, entry
     )
@@ -319,7 +320,7 @@ def read_version(version: CopyVersion):
         if not entry.game.added or entry.supplement is None:
             raise
         # Review can still open the round records when the ability file cannot be parsed.
-        problem = problem or ROUNDS_UNREADABLE
+        problem = problem or ABILITIES_UNREADABLE
         detail, rounds = read_game(replace(entry, supplement=None))
     else:
         if check_rounds:

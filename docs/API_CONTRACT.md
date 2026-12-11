@@ -162,6 +162,8 @@ a game card and its `already_in_library` flag. The top-level result and each cho
 copy opens or the game is absent. If the copy opens with some records missing, `library_records_missing` contains
 the same reason as `missing.rounds` in game detail. Repeat the check with the chosen card's ID.
 A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
+A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
+"The game's ability records could not be read."
 A complete game has a finished index entry, the listed feed and any listed ability file, and readable rounds
 numbered from one with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
