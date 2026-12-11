@@ -901,13 +901,31 @@ it("explains missing kills and spike events beside the slider only when events a
 
 it("names each side in the roster in a coach's words, and a side code it doesn't know as unknown", async () => {
   const rounds = detail.rounds.map(round => ({
-    ...round, teams: round.teams.map(team => ({ ...team, side: team.team_id === "a" ? "SIDE_UNSPECIFIED" : "SIDE_DEFENDER" })),
+    ...round, teams: round.teams.map(team => ({ ...team, side: team.team_id === "a" ? "SIDE_UNSPECIFIED" : "defender" })),
   }));
   openReview(Response.json({ ...detail, rounds }));
   const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
   expect(await roster.findByRole("heading", { name: "North Side unknown" })).toBeInTheDocument();
   expect(roster.getByRole("heading", { name: "South Defense" })).toBeInTheDocument();
   expect(screen.queryByText(/SIDE_/)).not.toBeInTheDocument();
+});
+
+it.each([
+  ["SIDE_ATTACK_UNKNOWN", "post-defense", "Side unknown", "Side unknown"],
+  [" ATTACKER ", " Defence ", "Attack", "Defense"],
+  ["attack", "DEFENDER", "Attack", "Defense"],
+  ["at-tack", "SIDE_DEFENDER", "Side unknown", "Side unknown"],
+  ["constructor", "__proto__", "Side unknown", "Side unknown"],
+  ["attack!", "defense", "Side unknown", "Defense"],
+])("reads roster side codes as the round halves do (%s and %s)", async (north, south, northLabel, southLabel) => {
+  const rounds = detail.rounds.map(round => ({
+    ...round, teams: round.teams.map(team => ({ ...team, side: team.team_id === "a" ? north : south })),
+  }));
+  openReview(Response.json({ ...detail, rounds }));
+  const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
+  const [northHeading, southHeading] = roster.getAllByRole("heading", { level: 3 });
+  expect(northHeading).toHaveAccessibleName(`North ${northLabel}`);
+  expect(southHeading).toHaveAccessibleName(`South ${southLabel}`);
 });
 
 it("shows a recorded defuse on the end mark in Replay and hides it in Economy", async () => {

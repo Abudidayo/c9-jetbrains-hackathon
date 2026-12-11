@@ -318,6 +318,74 @@ def test_stats_exclude_a_moved_round_boundary(starter, kind):
 
 
 @pytest.mark.parametrize(
+    "kill_second,undo_end,placed_second",
+    [(31, True, 31), (35, True, 32), (None, True, 30), (31, False, None)],
+    ids=["reopened", "moved", "borrowed", "end-stands"],
+)
+def test_kill_between_round_end_and_next_start(starter, kill_second, undo_end, placed_second):
+    root, envelopes = starter
+
+    def at(seconds):
+        return f"2026-01-01T12:00:{seconds + 5:02}Z"
+
+    freeze = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "round-ended-freezetime")
+    end = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-ended-round")
+    boundary = {key: envelopes[end]["events"][0][key] for key in ("actor", "target")}
+    closed = observation(at(30), "game-ended-round", **boundary, state={"alive": True})
+    kill = observation(
+        at(kill_second) if kill_second is not None else "",
+        "player-killed-player",
+        actor={"type": "player", "id": "fern"},
+        target={"type": "player", "id": "kite"},
+    )
+    gap = [closed, kill]
+    if undo_end:
+        gap.extend(
+            [observation(at(32), "game-!ended-round", **boundary), observation(at(40), "game-ended-round", **boundary)]
+        )
+    envelopes[freeze + 1 : end + 1] = gap
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    replay = client.get(ROUND + "1").json()
+    kills = [e for e in replay["events"] if e["kind"] == "kill"]
+    assert [e["at"] for e in kills] == ([at(placed_second)] if undo_end else [])
+    kite = [p for p in replay["players"] if p["player_id"] == "kite"]
+    assert kite[-1]["alive"] is (not undo_end)
+    if undo_end:
+        assert kills[0]["time_recorded"] is (kill_second is not None)
+        assert kite[-1]["at"] == at(placed_second)
+    assert all(e["at"] != at(31) for e in client.get(ROUND + "2").json()["events"])
+    assert_timing_scope(client, excluded=undo_end and kill_second != placed_second)
+
+
+def test_a_map_start_after_a_round_end_keeps_later_events_out_of_that_round(starter):
+    root, envelopes = starter
+
+    def at(seconds):
+        return f"2026-01-01T12:00:{seconds + 5:02}Z"
+
+    freeze = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "round-ended-freezetime")
+    end = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-ended-round")
+    boundary = {key: envelopes[end]["events"][0][key] for key in ("actor", "target")}
+    envelopes[freeze + 1 : end + 1] = [
+        observation(at(30), "game-ended-round", **boundary, state={"alive": True}),
+        observation(at(30), "series-started-game", target={"type": "game", "id": "ascent", "state": {}}),
+        observation(
+            at(31),
+            "player-killed-player",
+            actor={"type": "player", "id": "fern"},
+            target={"type": "player", "id": "kite"},
+        ),
+        observation(at(32), "game-!ended-round", **boundary),
+        observation(at(40), "game-ended-round", **boundary),
+    ]
+    write_feed(root, envelopes)
+    replay = signed_in_client(root).get(ROUND + "1").json()
+    assert [e for e in replay["events"] if e["kind"] == "kill"] == []
+    assert [p for p in replay["players"] if p["player_id"] == "kite"][-1]["alive"] is True
+
+
+@pytest.mark.parametrize(
     "undo_seconds, next_end, placed_end, placed_undo, excluded",
     [(15, 25, 15, 15, True), (31, 40, 30, 31, False)],
     ids=["pulled-end", "all-in-order"],
@@ -568,15 +636,23 @@ def test_cast_before_first_readable_time_reserves_its_reversal(starter):
         ],
     )
     kite = [p for p in replay["players"] if p["player_id"] == "kite"]
-    assert [(p["at"], p["abilities"][0]["charges"]) for p in kite] == [("2026-01-01T12:00:15Z", 2)]
+    assert [(p["at"], p["abilities"][0]["charges"]) for p in kite] == [
+        ("2026-01-01T12:00:15Z", 2),
+        ("2026-01-01T12:00:16Z", None),
+    ]
 
 
-def replay_undo_of_skipped_action(kind, target, before, undo, actor_delta=None):
+def replay_undo_of_skipped_action(kind, target, before, undo, actor_delta=None, supplement=None):
     # Invented events in feed order: an action before the clock, a known state, then the timed undo.
     record = RoundData(1)
     actor = {"type": "player", "id": "kite"}
-    original = {"type": kind, "actor": {**actor, "stateDelta": {"game": actor_delta or {}}}, "target": target}
-    record.observe_event(original, None, [], [], {}, recorded_at=None)
+    original = {
+        "id": "invented-action",
+        "type": kind,
+        "actor": {**actor, "stateDelta": {"game": actor_delta or {}}},
+        "target": target,
+    }
+    record.observe_event(original, None, [], [], supplement or {}, recorded_at=None)
     first = datetime.fromisoformat("2030-01-01T12:00:01Z")
     record.observe_event(
         {"type": "player-updated-player"}, first, [{"id": "blue", "players": before}], [], {}, recorded_at=first
@@ -596,7 +672,46 @@ def test_left_out_cast_undo_keeps_the_casters_other_charge_change():
         [{"id": "kite", "abilities": charges}],
         [{"id": "kite", "abilities": changes}],
     )
-    assert {a.id: a.charges for a in players["kite"].abilities} == {"C": 1, "Q": 1}
+    assert {a.id: a.charges for a in players["kite"].abilities} == {"C": None, "Q": 1}
+
+
+@pytest.mark.parametrize(
+    "source_cost,supplement_cost,changes,expected",
+    [(1, None, [1, -1], 1), (1, None, [1], 2), (None, None, [1], None), (1, 2, [2, -1], 1), (1, None, [0], 1)],
+    ids=["refund-and-spend", "plain-refund", "unknown-cost", "supplement-wins", "net-change"],
+)
+def test_skipped_cast_undo_removes_only_the_measured_refund(source_cost, supplement_cost, changes, expected):
+    target = {"type": "ability", "id": "C"}
+    if source_cost is not None:
+        target["stateDelta"] = {"charges": -source_cost}
+    players = replay_undo_of_skipped_action(
+        "player-used-ability",
+        target,
+        [{"id": "kite", "abilities": [{"id": "C", "charges": 2}]}],
+        [{"id": "kite", "abilities": [{"id": "C", "charges": change} for change in changes]}],
+        supplement={"invented-action": (None, supplement_cost)},
+    )
+    assert players["kite"].abilities[0].charges == expected
+
+
+def test_skipped_cast_target_only_refund_stays_unknown_until_a_new_reading():
+    record = RoundData(1)
+    actor = {"type": "player", "id": "kite"}
+    target = {"type": "ability", "id": "C"}
+    cast = {"id": "invented-cast", "type": "player-used-ability", "actor": actor, "target": target}
+    record.observe_event(cast, None, [], [], {}, recorded_at=None)
+    undo = {**cast, "type": "player-!used-ability", "target": {**target, "stateDelta": {"charges": 1}}}
+    update = {"type": "player-updated-player"}
+
+    def reading(charges):
+        return [{"id": "blue", "players": [{"id": "kite", "abilities": [{"id": "C", "charges": charges}]}]}]
+
+    for second, (event, post, delta) in enumerate(
+        [(update, reading(2), []), (undo, [], []), (update, [], reading(-1)), (update, reading(3), [])]
+    ):
+        moment = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
+        record.observe_event(event, moment, post, delta, {}, recorded_at=moment)
+    assert [p.abilities[0].charges for p in record.timeline("invented-test").players] == [2, None, 3]
 
 
 def test_left_out_kill_undo_keeps_independent_changes_to_both_players():

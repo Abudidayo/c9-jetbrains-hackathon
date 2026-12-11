@@ -6,6 +6,7 @@ import { agentPortraitUrl } from "../map/mapImages";
 import { playerName, weaponUnavailable } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { clockLabel } from "./roundClock";
+import { sideWord } from "./roundHalves";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 
@@ -13,13 +14,11 @@ type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 type Player = components["schemas"]["PlayerSample"];
 
-// The match data names a side in its own codes. Only attack and defense mean something to a coach; any other code
-// shows as unknown rather than as the code.
+// The match data names a side in its own codes. The roster reads them as the round halves do: only attack and defense
+// mean something to a coach, and any other code shows as unknown rather than as the code.
 function sideName(side?: string | null) {
-  const code = side?.trim().toLowerCase() ?? "";
-  if (code.includes("attack")) return "Attack";
-  if (code.includes("defen")) return "Defense";
-  return "Side unknown";
+  const word = sideWord(side);
+  return word === "attack" ? "Attack" : word === "defense" ? "Defense" : "Side unknown";
 }
 
 function abilityName(id: string, agent: ReturnType<typeof getAgentByName>) {

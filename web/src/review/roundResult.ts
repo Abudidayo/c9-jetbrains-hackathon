@@ -3,24 +3,27 @@ import type { components } from "../api/schema";
 type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 
+const neutralWords = new Set(["spike", "bomb", "round", "team", "opponent", "opponents", "all", "player", "players", "win", "won", "type"]);
+
 export function roundResult(round: Round, teams: Team[]) {
   const winner = teams.find(team => team.id === round.winner_team_id);
   const other = teams.find(team => team.id !== winner?.id)?.name?.trim();
   const name = winner?.name?.trim();
   const reason = round.end_reason?.trim() || null;
-  // "Overtime" says when the round was played, not how it ended, so its "time" is not time running out.
-  const words = (reason ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ").replace(/\bover ?time\b/g, " ");
-  const cause = words.replace(/[^a-z]/g, "").replace(/overtime/g, "");
+  // Overtime describes when the round was played. The other neutral words name the participants or the round.
+  const words = (reason ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const cause = words.join(" ").replace(/\bover ?time\b/g, "").split(" ").filter(word => word && !neutralWords.has(word));
   let how: string | undefined;
   let spikeEnding: "defused" | "exploded" | undefined;
-  if (cause.includes("surrender") || cause.includes("forfeit")) {
+  if (words.some(word => /^(forfeit(ed)?|surrender(ed)?)$/.test(word))) {
     how = other && winner ? `${other} surrendered` : "opponents surrendered";
-  } else if (cause.includes("elimin")) how = other && winner ? `all of ${other} killed` : "all opponents killed";
-  else if (cause.includes("defus")) spikeEnding = "defused";
-  else if (/explod|explos|detonat/.test(cause)) spikeEnding = "exploded";
-  else if (/time[a-z]*(expired|elapsed|ranout|runout|reached)/.test(cause)
-    || /\b(time ?up|time ?over|out ?of ?time)\b/.test(words)) {
+  } else if (cause.length && cause.every(word => /^(elimination|eliminated)$/.test(word))) {
+    how = other && winner ? `all of ${other} killed` : "all opponents killed";
+  } else if (cause.length && cause.every(word => /^(defuse|defused|defusal)$/.test(word))) {
+    spikeEnding = "defused";
+  } else if (cause.length && cause.every(word => /^(explosion|exploded|detonation|detonated)$/.test(word))) {
+    spikeEnding = "exploded";
+  } else if (/^(time ?up|time ?over|out ?of ?time|timer? (?:limit )?(?:expired|elapsed|reached|ran out|run out))$/.test(cause.join(" "))) {
     how = "time ran out";
   }
   if (spikeEnding) how = `spike ${spikeEnding}`;

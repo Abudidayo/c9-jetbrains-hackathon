@@ -66,6 +66,12 @@ it("recognises explosion words and gives a named forfeit or surrender precedence
   }
 });
 
+it.each(["BOMB_EXPLODED_AFTER_FAILED_DEFUSE", "DEFUSE_FAILED"])("leaves the unrecognised ending %s unavailable", (end_reason) => {
+  expect(roundResult({ ...round, end_reason }, teams)).toMatchObject({
+    how: "how it ended unavailable", spikeEnding: undefined, title: "The record's wording for how the round ended wasn't recognised.",
+  });
+});
+
 it("recognises time up, time over and out of time only as whole words", () => {
   for (const reason of ["TIME_UPDATED", "RUNTIME_UP", "TIME_OVERFLOW", "OUT_OF_TIMEOUT", "WITHOUT_OF_TIME"]) {
     expect(roundResult({ ...round, end_reason: reason }, teams).how, reason).toBe("how it ended unavailable");
