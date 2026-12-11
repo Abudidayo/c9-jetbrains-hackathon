@@ -437,13 +437,17 @@ class PlayerTotals:
     deaths: int | None = None
 
     def observe(self, post, delta):
-        self.kills = total_after(self.kills, post.get("kills"), delta.get("kills"))
-        self.deaths = total_after(self.deaths, post.get("deaths"), delta.get("deaths"))
+        self.kills = total_after(self.kills, post, delta, "kills")
+        self.deaths = total_after(self.deaths, post, delta, "deaths")
 
 
-def total_after(previous: int | None, absolute, increment) -> int | None:
+def total_after(previous: int | None, post: dict, delta: dict, key: str) -> int | None:
+    absolute, increment = post.get(key), delta.get(key)
     if type(absolute) is int and absolute >= 0:
         return absolute
+    # An explicit null means the feed no longer knows the total, as with ability charges.
+    if (key in post and absolute is None) or (key in delta and increment is None):
+        return None
     if type(increment) is int:
         # A reversed kill reports a negative change. A total that would go below zero is no longer known.
         total = charge_after(previous, increment)

@@ -615,8 +615,12 @@ export interface components {
         Outcome: "win" | "loss" | "draw";
         /** PlayerRatio */
         PlayerRatio: {
+            /** Deaths */
+            deaths: number;
             /** Games */
             games: number;
+            /** Kills */
+            kills: number;
             /** Missing */
             readonly missing: {
                 [key: string]: string;

@@ -6,7 +6,7 @@ import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
-import { labelText, numberedLabels } from "./teamLabels";
+import { labelText, numberedLabels, type TeamLabel } from "./teamLabels";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -24,8 +24,12 @@ const shortDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium", timeZone: "UTC",
 });
 
+function countOf(count: number, noun: string) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 function gameCount(count: number) {
-  return `${count} ${count === 1 ? "game" : "games"}`;
+  return countOf(count, "game");
 }
 
 async function readTeamChoice(signal: AbortSignal) {
@@ -37,8 +41,9 @@ async function readTeamChoice(signal: AbortSignal) {
   }
 }
 
-function TeamHeader({ team, coach, overview, children }: {
+function TeamHeader({ team, label, coach, overview, children }: {
   team: LibraryTeam;
+  label: TeamLabel;
   coach: boolean;
   overview: TeamOverview | null;
   children: ReactNode;
@@ -51,7 +56,7 @@ function TeamHeader({ team, coach, overview, children }: {
       <div className="my-team-identity" data-side={coach ? "coach" : "opponent"}>
         <TeamInitials team={team} />
         <div>
-          <h1 className="page-title">{team.name || (coach ? "My team" : "Unknown team")}</h1>
+          <h1 className="page-title">{coach && !team.name ? "My team" : labelText(label)}</h1>
           <p className="text-muted">
             {overview ? `${gameCount(overview.game_list.total_games)} in your Library` : "Games in your Library"}
           </p>
@@ -146,12 +151,14 @@ function PlayerCard({ player }: { player: Player }) {
         <p className="text-muted">{player.main_agent || "Main agent unavailable"}</p>
       </div>
       <div className="my-team-kd">
-        <b title={kd?.missing.ratio ?? player.missing.kd}>{kd?.ratio?.toFixed(2) ?? "—"}</b>
-        <span title="Kills per death">K/D {kd?.ratio == null && "unavailable"}</span>
+        <b title={kd ? kd.missing.ratio : player.missing.kd}>{kd?.ratio?.toFixed(2) ?? "—"}</b>
+        <span title="Kills per death">{kd ? "K/D" : "K/D unavailable"}</span>
       </div>
       {kd && (
-        <p className="my-team-player-scope" title={kd.missing.ratio}>
-          K/D over {gameCount(kd.games)}
+        <p className="my-team-player-scope" title={kd.deaths ? `${countOf(kd.kills, "kill")}, ${countOf(kd.deaths, "death")}` : undefined}>
+          {kd.deaths
+            ? `K/D over ${gameCount(kd.games)}`
+            : `${countOf(kd.kills, "kill")}, no deaths in ${gameCount(kd.games)}`}
         </p>
       )}
       <div className="my-team-agents">
@@ -174,8 +181,9 @@ function PlayerCard({ player }: { player: Player }) {
   );
 }
 
-function TeamView({ current, source, coachTeamId, hosted, controls }: {
+function TeamView({ current, label, source, coachTeamId, hosted, controls }: {
   current: LibraryTeam;
+  label: TeamLabel;
   source: Source;
   coachTeamId: string;
   hosted: boolean;
@@ -187,7 +195,7 @@ function TeamView({ current, source, coachTeamId, hosted, controls }: {
   const { data, loading, error } = useApi(loadOverview);
   return (
     <>
-      <TeamHeader team={data?.team ?? current} coach={current.id === coachTeamId} overview={data}>
+      <TeamHeader team={data?.team ?? current} label={label} coach={current.id === coachTeamId} overview={data}>
         {controls}
       </TeamHeader>
       {loading && <p className="text-muted" role="status">Loading team games and players…</p>}
@@ -279,6 +287,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
       ) : (
         <TeamView
           current={current}
+          label={labelOf(current)}
           coachTeamId={coachTeamId}
           source={source}
           hosted={hosted}

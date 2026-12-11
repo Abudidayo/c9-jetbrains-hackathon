@@ -682,8 +682,16 @@
       },
       "PlayerRatio": {
         "properties": {
+          "deaths": {
+            "title": "Deaths",
+            "type": "integer"
+          },
           "games": {
             "title": "Games",
+            "type": "integer"
+          },
+          "kills": {
+            "title": "Kills",
             "type": "integer"
           },
           "missing": {
@@ -709,6 +717,8 @@
         },
         "required": [
           "ratio",
+          "kills",
+          "deaths",
           "games",
           "missing"
         ],

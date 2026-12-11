@@ -2,17 +2,19 @@
 
 import json
 import shutil
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from auth_helpers import signed_in_client
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from scouter.agents import AGENT_NAMES
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
+from scouter.feed import read_game
 from scouter.models import PlayerSample, Timeline
 from scouter.teams import (
     LibraryTeam,
@@ -22,6 +24,7 @@ from scouter.teams import (
     player_summary,
     summarize_team,
     team_games,
+    teams_router,
 )
 
 SOURCE = {"source": "invented"}
@@ -137,7 +140,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
     assert (player.name, player.main_agent) == ("Practice", "Omen")
     assert [(agent.agent, agent.games) for agent in player.agents] == [("Omen", 2), ("Jett", 1)]
     assert (player.games_with_agent, player.observed_games) == (2, 3)
-    assert (player.kd.ratio, player.kd.games) == (2.0, 2)
+    assert (player.kd.ratio, player.kd.kills, player.kd.deaths, player.kd.games) == (2.0, 10, 5, 2)
     assert overview.opponents[0].games == 13
 
 
@@ -224,7 +227,7 @@ def test_kd_uses_absolute_game_player_totals_even_without_a_kill_event(tmp_path)
     records = practice_records()
     snapshot = records[2]["events"][0]["seriesState"]["games"][0]
     snapshot["teams"][0]["players"][0].update(kills=5, deaths=2)
-    expected = {"ratio": 2.5, "games": 1, "missing": {}}
+    expected = {"ratio": 2.5, "kills": 5, "deaths": 2, "games": 1, "missing": {}}
     assert blue_player(tmp_path, records)["kd"] == expected
 
     # Drop the whole update that announced Kite's death, including its player state.
@@ -241,7 +244,7 @@ def test_kd_adds_deltas_to_known_totals_and_ignores_invalid_values(tmp_path):
         game_update(post={"kills": True, "deaths": -1}, delta={"kills": 5, "deaths": 1}),
         game_update(delta={"kills": 1.5, "deaths": "2"}),
     ]
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "games": 1, "missing": {}}
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 9, "deaths": 3, "games": 1, "missing": {}}
 
 
 def test_kd_needs_an_absolute_baseline_for_each_total(tmp_path):
@@ -255,14 +258,14 @@ def test_kd_needs_an_absolute_baseline_for_each_total(tmp_path):
     assert player["missing"]["kd"]
 
     records.append(game_update(post={"deaths": 2}))
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "games": 1, "missing": {}}
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
 
 
 def test_kd_with_zero_deaths_has_a_game_count_and_a_missing_ratio(tmp_path):
     records = [*practice_records(), game_update(post={"kills": 4, "deaths": 0})]
     kd = blue_player(tmp_path, records)["kd"]
     assert kd["ratio"] is None
-    assert kd["games"] == 1
+    assert (kd["kills"], kd["deaths"], kd["games"]) == (4, 0, 1)
     assert kd["missing"]["ratio"]
 
 
@@ -272,7 +275,7 @@ def test_kd_uses_corrected_totals_after_the_last_round(tmp_path):
         game_update(post={"kills": 5, "deaths": 2}),
         game_update(post={"kills": 4}, delta={"kills": -1}, kind="player-!killed-player"),
     ]
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "games": 1, "missing": {}}
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
 
 
 def test_kd_takes_a_reversed_kill_off_the_total_when_only_the_change_is_reported(tmp_path):
@@ -281,13 +284,30 @@ def test_kd_takes_a_reversed_kill_off_the_total_when_only_the_change_is_reported
         game_update(post={"kills": 5, "deaths": 2}),
         game_update(delta={"kills": -1}, kind="player-!killed-player"),
     ]
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "games": 1, "missing": {}}
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
 
     # A change that would take a total below zero leaves it unknown, so the game is left out.
     records.append(game_update(delta={"deaths": -3}, kind="player-!killed-player"))
     player = blue_player(tmp_path, records)
     assert player["kd"] is None
     assert player["missing"]["kd"]
+
+
+def test_kd_leaves_a_total_unknown_after_an_explicit_null(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 5, "deaths": 2}),
+        game_update(post={"kills": None}),
+    ]
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(game_update(post={"kills": 6}))
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 6, "deaths": 2, "games": 1, "missing": {}}
+
+    records.append(game_update(delta={"deaths": None}))
+    assert blue_player(tmp_path, records)["kd"] is None
 
 
 def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
@@ -297,11 +317,38 @@ def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
     assert player["missing"]["kd"]
 
     records.append(game_end())
-    assert blue_player(tmp_path, records, unfinished=True)["kd"] == {"ratio": 3.0, "games": 1, "missing": {}}
+    expected = {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+    assert blue_player(tmp_path, records, unfinished=True)["kd"] == expected
 
     # A reversed game end means the feed no longer shows the game ended.
     records.append(game_end("series-!ended-game"))
     assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
+
+
+def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    reads = []
+
+    def read_entry(entry):
+        reads.append(entry.game.id)
+        return read_game(entry)
+
+    # A new catalog on every call stands in for a Library that rebuilds its added games on each refresh.
+    app = FastAPI()
+    app.include_router(teams_router(lambda refresh=False: catalog(games), read_entry, nullcontext()))
+    api = TestClient(app)
+    assert api.get("/teams/blue", params={"source": "local"}).status_code == 200
+    first = list(reads)
+    assert PRACTICE_ID in first
+    assert api.get("/teams/blue", params={"source": "local"}).status_code == 200
+    assert reads == first
+
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    (player,) = api.get("/teams/blue", params={"source": "local"}).json()["players"]
+    assert reads == [*first, PRACTICE_ID]
+    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
 
 
 def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):

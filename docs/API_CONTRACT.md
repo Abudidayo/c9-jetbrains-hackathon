@@ -77,10 +77,11 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   the feed records more than one. Player data coverage can be lower than the team's Library game count.
 - K/D divides the sum of a player's kill totals by the sum of their death totals, one pair per game: the last running
   totals the feed reports for that game, including updates after its last round. A game is left out rather than
-  counted as zero when either total is never reported, or when the feed doesn't show the game finished: no game end
-  and no rounds up to the last round of a known final score. `games` counts the games used. A player with no such
-  game has a null K/D object. If the counted games have zero deaths, the ratio is null. A game whose feed or rounds
-  can't be read still supplies its index result and card, without its players.
+  counted as zero when either total is never reported or was last reported as null, or when the feed doesn't show
+  the game finished: no game end and no rounds up to the last round of a known final score. `kills` and `deaths` are
+  the summed totals and `games` counts the games used. A player with no such game has a null K/D object. If the
+  counted games have zero deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be
+  read still supplies its index result and card, without its players.
 - A final score counts even when the other team's ID was not recorded. That opponent keeps its recorded name in
   recent form and the opponent counts, with an empty `id` like the game card's team. Its games stay a separate
   opponent from any team with an ID, even one with the same name, because a name alone doesn't prove it is that team.

@@ -76,6 +76,8 @@ class AgentGames(BaseModel):
 
 class PlayerRatio(Observation):
     ratio: float | None = Field(description="A ratio needs at least one recorded death in the games counted.")
+    kills: int
+    deaths: int
     games: int
 
 
@@ -131,7 +133,7 @@ def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
     if totals:
         kills = sum(kills for kills, _ in totals)
         deaths = sum(deaths for _, deaths in totals)
-        kd = PlayerRatio(ratio=kills / deaths if deaths else None, games=len(totals))
+        kd = PlayerRatio(ratio=kills / deaths if deaths else None, kills=kills, deaths=deaths, games=len(totals))
     return TeamPlayer(
         id=player_id,
         name=next((game.name for game in games if game.name), None),
@@ -295,6 +297,28 @@ def summarize_team(
     )
 
 
+@dataclass(frozen=True)
+class EntryVersion:
+    """A game's summary and the files it is read from, so a refreshed Library reuses the players already read."""
+
+    summary: str
+    grid_id: str
+    session: int
+    files: tuple[tuple[str, int, int, int] | None, ...]
+    entry: Entry = field(compare=False)
+
+
+def entry_version(entry: Entry) -> EntryVersion:
+    files = []
+    for path in (entry.feed, entry.supplement):
+        if path is None:
+            files.append(None)
+            continue
+        status = path.stat()
+        files.append((str(path), status.st_size, status.st_mtime_ns, status.st_ino))
+    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, tuple(files), entry)
+
+
 def teams_router(
     get_catalog: Callable[..., Catalog],
     read_entry: Callable[[Entry], GameReplay],
@@ -305,8 +329,12 @@ def teams_router(
     def source_entries(source: Source, *, refresh: bool = False) -> list[Entry]:
         return [entry for entry in get_catalog(refresh=refresh).entries.values() if entry.game.source == source]
 
-    @lru_cache(maxsize=256)
     def read_players(entry: Entry) -> dict[str, PlayerGame]:
+        return players_in(entry_version(entry))
+
+    @lru_cache(maxsize=256)
+    def players_in(version: EntryVersion) -> dict[str, PlayerGame]:
+        entry = version.entry
         replay = read_entry(entry)
         _, rounds = replay
         players = game_players(entry.game.id, rounds.values())
