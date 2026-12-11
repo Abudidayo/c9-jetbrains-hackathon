@@ -272,10 +272,16 @@
             ],
             "description": "No caster position was recorded.",
             "title": "Position Source"
+          },
+          "time_recorded": {
+            "description": "Whether the feed recorded a readable time for this event.",
+            "title": "Time Recorded",
+            "type": "boolean"
           }
         },
         "required": [
           "at",
+          "time_recorded",
           "player_id",
           "ability_id",
           "charges_left",
@@ -1680,6 +1686,11 @@
             "title": "Kind",
             "type": "string"
           },
+          "time_recorded": {
+            "description": "Whether the feed recorded a readable time for this event.",
+            "title": "Time Recorded",
+            "type": "boolean"
+          },
           "victim_id": {
             "title": "Victim Id",
             "type": "string"
@@ -1687,6 +1698,7 @@
         },
         "required": [
           "at",
+          "time_recorded",
           "killer_id",
           "victim_id"
         ],
@@ -2262,10 +2274,16 @@
             ],
             "description": "No player was identified for this spike event.",
             "title": "Player Id"
+          },
+          "time_recorded": {
+            "description": "Whether the feed recorded a readable time for this event.",
+            "title": "Time Recorded",
+            "type": "boolean"
           }
         },
         "required": [
           "at",
+          "time_recorded",
           "action",
           "player_id",
           "missing"

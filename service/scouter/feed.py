@@ -61,7 +61,7 @@ def parse_event_time(at):
     return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
 
 
-def reported_event(event, at, supplement):
+def reported_event(event, at, supplement, time_recorded):
     kind = event["type"]
     actor = event.get("actor") or {}
     target = event.get("target") or {}
@@ -71,6 +71,7 @@ def reported_event(event, at, supplement):
         point = precise or position(state.get("position") or (state.get("game") or {}).get("position"))
         return Cast(
             at=at,
+            time_recorded=time_recorded,
             player_id=actor["id"],
             ability_id=target["id"],
             charges_left=(target.get("state") or {}).get("charges"),
@@ -78,9 +79,16 @@ def reported_event(event, at, supplement):
             position_source="supplement" if precise else "feed" if point else None,
         )
     if kind in KILL_EVENTS:
-        return Kill(at=at, killer_id=actor["id"], victim_id=target["id"], label=KILL_EVENTS[kind])
+        return Kill(
+            at=at, time_recorded=time_recorded, killer_id=actor["id"], victim_id=target["id"], label=KILL_EVENTS[kind]
+        )
     if "Bomb" in kind:
-        return Spike(at=at, action=kind, player_id=actor.get("id") if actor.get("type") == "player" else None)
+        return Spike(
+            at=at,
+            time_recorded=time_recorded,
+            action=kind,
+            player_id=actor.get("id") if actor.get("type") == "player" else None,
+        )
     return None
 
 
@@ -300,7 +308,7 @@ class RoundData:
                 for recorded, update in self.history[player.player_id]:
                     update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
 
-    def observe_event(self, event, at, teams, delta_teams, supplement):
+    def observe_event(self, event, at, teams, delta_teams, supplement, *, time_recorded=True):
         kind = event["type"]
         actor = event.get("actor") or {}
         target = event.get("target") or {}
@@ -308,8 +316,8 @@ class RoundData:
         reverse = "-!" in kind
         moment = parse_event_time(at)
         if moment is None:
-            # An event without a readable time is left out of the replay, as if the feed hadn't sent it. A later
-            # reversal of it still pairs with it, so it can't undo an earlier event instead.
+            # Before the feed clock starts, there is nowhere to put this event. Reserve its place in the
+            # pairing stack so a later undo cannot remove a different action.
             if not reverse:
                 self.reversals.setdefault(key, []).append("untimed")
             return
@@ -334,7 +342,7 @@ class RoundData:
         if not full:
             for player_id, (team_id, _) in team_players(delta_teams):
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
-        action = None if reverse else reported_event(event, moment, supplement)
+        action = None if reverse else reported_event(event, moment, supplement, time_recorded)
         cast = action if isinstance(action, Cast) else None
         caster_team, cost, measured = None, None, False
         if cast:
@@ -350,8 +358,8 @@ class RoundData:
         for team_id, player_id, post, delta in player_patches(
             teams, delta_teams, None if full else cast, caster_team, cost
         ):
-            # The untimed action never changed its players. Ignore their inverse deltas, but keep reported
-            # state and any independent changes to other players in the same frame.
+            # An action skipped before the clock started never changed its players. Ignore their inverse deltas
+            # and keep reported state and independent changes to other players in the frame.
             if untimed_reversal and (
                 player_id == actor.get("id") or (target.get("type") == "player" and player_id == target.get("id"))
             ):
@@ -568,7 +576,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         for team in teams:
             if team.get("side"):
                 current.sides[team["id"]] = team["side"]
-        current.observe_event(event, at, teams, delta.get("teams") or [], supplement)
+        # Player observations and actions follow feed order even when their own timestamp is unreadable.
+        # The round and barrier timestamps above and below still require a readable boundary event.
+        current.observe_event(
+            event, latest_at, teams, delta.get("teams") or [], supplement, time_recorded=event_time is not None
+        )
         if kind == "game-ended-round":
             current.ended_at = parse_event_time(at)
             current = None

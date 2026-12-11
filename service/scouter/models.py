@@ -149,6 +149,7 @@ class PlayerSample(Observation):
 class Cast(Observation):
     kind: Literal["cast"] = "cast"
     at: datetime
+    time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     player_id: str
     ability_id: str
     charges_left: int | None
@@ -159,6 +160,7 @@ class Cast(Observation):
 class Kill(BaseModel):
     kind: Literal["kill"] = "kill"
     at: datetime
+    time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     killer_id: str
     victim_id: str
     # The feed's own label for the kill. Duels trust it over rosters; it is not part of the API.
@@ -168,6 +170,7 @@ class Kill(BaseModel):
 class Spike(Observation):
     kind: Literal["spike"] = "spike"
     at: datetime
+    time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     action: str
     player_id: str | None = Field(description="No player was identified for this spike event.")
 

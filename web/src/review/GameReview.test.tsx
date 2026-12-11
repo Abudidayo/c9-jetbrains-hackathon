@@ -764,12 +764,12 @@ it("updates the map and roster together while scrubbing and labels the events in
       { ...fern, at: at("04.123456"), alive: false },
     ],
     events: [
-      { kind: "spike", at: at("00.123456"), action: "player-completed-pickupBomb", player_id: "lark", missing: {} },
-      { kind: "kill", at: at("04.123456"), killer_id: "lark", victim_id: "fern" },
-      { kind: "spike", at: at("05.123456"), action: "Player-completed-PlantBomb", player_id: "lark", missing: {} },
-      { kind: "kill", at: at("06.123455"), killer_id: "fern", victim_id: "absent" },
-      { kind: "spike", at: at("07.123456"), action: "player-started-defuseBomb", player_id: "fern", missing: {} },
-      { kind: "spike", at: at("08.123456"), action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+      { kind: "spike", time_recorded: true, at: at("00.123456"), action: "player-completed-pickupBomb", player_id: "lark", missing: {} },
+      { kind: "kill", time_recorded: true, at: at("04.123456"), killer_id: "lark", victim_id: "fern" },
+      { kind: "spike", time_recorded: true, at: at("05.123456"), action: "Player-completed-PlantBomb", player_id: "lark", missing: {} },
+      { kind: "kill", time_recorded: true, at: at("06.123455"), killer_id: "fern", victim_id: "absent" },
+      { kind: "spike", time_recorded: true, at: at("07.123456"), action: "player-started-defuseBomb", player_id: "fern", missing: {} },
+      { kind: "spike", time_recorded: true, at: at("08.123456"), action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
     ],
   } satisfies components["schemas"]["Timeline"]));
   openReview(Response.json({ ...detail, rounds: [round] }), Response.json({ team_id: "b" }), load);
@@ -843,7 +843,7 @@ it.each([
       at: round.started_at, previous_event_at: null, alive: true, abilities: [], missing: {},
     }],
     events: hasPlant ? [{
-      kind: "spike", at: "2030-01-01T12:00:05Z", action: "player-completed-plantBomb", player_id: "lark", missing: {},
+      kind: "spike", time_recorded: true, at: "2030-01-01T12:00:05Z", action: "player-completed-plantBomb", player_id: "lark", missing: {},
     }] : [],
   } satisfies components["schemas"]["Timeline"]));
   await screen.findByRole("button", { name: /^Lark/ });
@@ -928,7 +928,7 @@ it("paints a team-coloured last kill above the taller end tick at the same momen
     game_id: inventedGame.id, round_number: number, missing: {},
     players: [{ player_id: "lark", team_id: "a", name: "Lark", agent: "Sage", alive: true,
       at: round.started_at, previous_event_at: null, position: null, abilities: [], missing: {} }],
-    events: [{ kind: "kill", at: round.ended_at, killer_id: "lark", victim_id: "wren" }],
+    events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "lark", victim_id: "wren" }],
   } satisfies components["schemas"]["Timeline"]));
   const kill = await screen.findByTitle("1:30 Lark killed Unknown player");
   const end = screen.getByTitle("1:30 Round over, how it ended unavailable");
@@ -938,13 +938,56 @@ it("paints a team-coloured last kill above the taller end tick at the same momen
   expect(end.compareDocumentPosition(kill)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
+it("places marks with unrecorded times at their feed position and labels the missing time", async () => {
+  const at = "2030-01-01T12:00:45Z";
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [],
+    events: [
+      { kind: "kill", time_recorded: false, at, killer_id: "lark", victim_id: "wren" },
+      { kind: "spike", time_recorded: false, at, action: "player-completed-plantBomb", player_id: "lark", missing: {} },
+      { kind: "spike", time_recorded: false, at, action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+    ],
+  } satisfies components["schemas"]["Timeline"]));
+  for (const label of ["Unknown player killed Unknown player", "Spike planted", "Spike defused"]) {
+    expect(await screen.findByTitle(`Time not recorded: ${label}`)).toHaveStyle({ left: "50%" });
+  }
+});
+
+it("paints the last kill above the fallback defuse icon", async () => {
+  const round = { ...detail.rounds[0], end_reason: "defuse" };
+  openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [],
+    events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "lark", victim_id: "wren" }],
+  } satisfies components["schemas"]["Timeline"]));
+  const kill = await screen.findByTitle("1:30 Unknown player killed Unknown player");
+  const icon = screen.getByTitle("1:30 Round over, spike defused");
+  expect(icon.querySelector("svg")).toBeInTheDocument();
+  expect(icon.compareDocumentPosition(kill)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+it("rewinds the checked round radio when clicked or activated with Space", async () => {
+  const user = openReview(Response.json(detail));
+  const chosen = await screen.findByRole("radio", { name: "Round 12, North" });
+  const slider = scrubber();
+  fireEvent.change(slider, { target: { value: 15 } });
+  await user.click(chosen);
+  expect(slider).toHaveValue("0");
+
+  fireEvent.change(slider, { target: { value: 15 } });
+  expect(chosen).toHaveFocus();
+  await user.keyboard(" ");
+  expect(slider).toHaveValue("0");
+  expect(chosen).toBeChecked();
+  expect(playbackButton("Play")).toBeVisible();
+});
+
 it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {
   const [round] = detail.rounds;
   openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
     game_id: inventedGame.id, round_number: number, missing: {}, players: [],
     events: [
-      { kind: "kill", at: "2030-01-01T12:01:29.500Z", killer_id: "lark", victim_id: "wren" },
-      { kind: "spike", at: round.ended_at, action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+      { kind: "kill", time_recorded: true, at: "2030-01-01T12:01:29.500Z", killer_id: "lark", victim_id: "wren" },
+      { kind: "spike", time_recorded: true, at: round.ended_at, action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
     ],
   } satisfies components["schemas"]["Timeline"]));
   const mark = await screen.findByTitle("1:30 Spike defused");

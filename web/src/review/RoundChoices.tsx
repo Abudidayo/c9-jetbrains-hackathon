@@ -52,12 +52,14 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const result = roundResult(item, game.teams);
                   const winner = result.winner;
                   const label = `Round ${item.number}, ${winner?.name?.trim() || "winner unknown"}`;
+                  const checked = selected === item.number;
                   return (
                     <label key={item.number} className="review-round"
                       title={showScore ? `Round ${item.number}, ${result.label}` : label}
                       data-team={winner && colours.get(winner.id)}>
                       <input type="radio" name="review-round" aria-label={label}
-                        checked={selected === item.number} onChange={() => selectRound(item.number)} />
+                        checked={checked} onChange={() => selectRound(item.number)}
+                        onClick={checked ? () => selectRound(item.number) : undefined} />
                       <span>{item.number}</span>
                     </label>
                   );

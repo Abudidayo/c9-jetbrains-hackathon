@@ -10,8 +10,8 @@ from auth_helpers import signed_in_client
 from fastapi.testclient import TestClient
 
 from scouter.app import create_app
-from scouter.catalog import SAMPLE
-from scouter.feed import RoundData
+from scouter.catalog import SAMPLE, catalog
+from scouter.feed import RoundData, read_game
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -308,7 +308,84 @@ def test_replay_ignores_unreadable_previous_event_time(starter):
     assert sample["previous_event_at"] == readable
 
 
-def test_replay_leaves_out_player_updates_without_a_readable_time(starter):
+def test_unreadable_boundaries_do_not_borrow_the_previous_time(starter):
+    root, envelopes = starter
+    for kind in ("game-started-round", "round-ended-freezetime", "game-ended-round"):
+        next(env for env in envelopes if env["events"][0]["type"] == kind)["occurredAt"] = "unreadable"
+    write_feed(root, envelopes)
+    _, rounds = read_game(catalog(root).entries["practice.1.ascent"])
+    first = rounds[1]
+    assert (first.started_at, first.barriers_dropped_at, first.ended_at) == (None, None, None)
+
+
+def test_cast_before_first_readable_time_reserves_its_reversal(starter):
+    _, envelopes = starter
+    for env in envelopes:
+        env["occurredAt"] = ""
+        event = env["events"][0]
+        if event["type"] == "player-used-ability":
+            break
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "2026-01-01T12:00:15Z",
+                "player-updated-player",
+                state={"abilities": [{"id": "cloudburst", "charges": 2}]},
+            ),
+            observation(
+                "2026-01-01T12:00:16Z",
+                "player-!used-ability",
+                actor=event["actor"],
+                target=event["target"],
+                delta={"abilities": [{"id": "cloudburst", "charges": 1}]},
+            ),
+        ],
+    )
+    kite = [p for p in replay["players"] if p["player_id"] == "kite"]
+    assert [(p["at"], p["abilities"][0]["charges"]) for p in kite] == [("2026-01-01T12:00:15Z", 2)]
+
+
+def test_untimed_kill_reversal_removes_the_timed_kill_and_death(starter):
+    participants = {"actor": {"type": "player", "id": "fern"}, "target": {"type": "player", "id": "kite"}}
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation("2026-01-01T12:00:16Z", "player-killed-player", **participants),
+            observation("", "player-!killed-player", **participants),
+        ],
+    )
+    assert all(event["kind"] != "kill" for event in replay["events"])
+    assert all(p["alive"] for p in replay["players"] if p["player_id"] == "kite")
+
+
+def test_untimed_cast_and_later_delta_each_spend_one_charge(starter):
+    spend = {"abilities": [{"id": "cloudburst", "charges": -1}]}
+    cast = observation(
+        "",
+        "player-used-ability",
+        actor={"type": "player", "id": "kite"},
+        target={"type": "ability", "id": "cloudburst", "stateDelta": {"charges": -1}},
+        delta=spend,
+    )
+    cast["events"][0]["id"] = "invented-extra-cast"
+    later = "2026-01-01T12:00:13Z"
+    replay = insert_round_updates(
+        starter,
+        "player-used-ability",
+        [
+            cast,
+            observation(later, "player-updated-player", delta=spend),
+        ],
+    )
+    (updated,) = [p for p in replay["players"] if p["player_id"] == "kite" and p["at"] == later]
+    assert updated["abilities"][0]["charges"] == 0
+    assert any(event["kind"] == "cast" and event["time_recorded"] is False for event in replay["events"])
+
+
+def test_replay_carries_forward_player_updates_without_a_readable_time(starter):
     # Invented round where an untimed move is followed by a timed health update.
     later = "2026-01-01T12:00:17Z"
     replay = insert_round_updates(
@@ -320,12 +397,14 @@ def test_replay_leaves_out_player_updates_without_a_readable_time(starter):
         ],
     )
     kite = [sample for sample in replay["players"] if sample["player_id"] == "kite"]
-    assert all(sample["position"] != {"x": 30, "y": 40} for sample in kite)
+    assert kite[-2]["at"] == replay["events"][0]["at"]
+    assert kite[-2]["position"] == {"x": 30, "y": 40}
     (sample,) = [sample for sample in kite if sample["at"] == later]
     assert sample["alive"] is False
+    assert sample["position"] == {"x": 30, "y": 40}
 
 
-def test_replay_shows_a_timed_death_after_an_untimed_kill(starter):
+def test_replay_shows_the_death_at_the_untimed_kill(starter):
     # Invented round where a kill has no time and a later timed report says the player is dead.
     later = "2026-01-01T12:00:17Z"
     replay = insert_round_updates(
@@ -341,33 +420,47 @@ def test_replay_shows_a_timed_death_after_an_untimed_kill(starter):
             observation(later, "player-updated-player", state={"alive": False}),
         ],
     )
-    (sample,) = [s for s in replay["players"] if s["player_id"] == "kite" and s["at"] == later]
-    assert sample["alive"] is False
-    assert all(event["kind"] != "kill" for event in replay["events"])
+    cast, kill, *_ = replay["events"]
+    assert kill["kind"] == "kill" and kill["time_recorded"] is False
+    assert kill["at"] == cast["at"]
+    kite = [s for s in replay["players"] if s["player_id"] == "kite"]
+    assert kite[-1]["at"] == kill["at"] and kite[-1]["alive"] is False
 
 
-def test_replay_and_game_detail_leave_out_an_event_without_a_time(starter):
+def test_replay_and_game_detail_accept_an_event_without_a_time(starter):
     # Invented round with a kill whose record has no time at all.
     kill = observation(
         "", "player-killed-player", actor={"type": "player", "id": "fern"}, target={"type": "player", "id": "kite"}
     )
     del kill["occurredAt"]
     replay = insert_round_updates(starter, "player-completed-plantBomb", [kill])
-    assert all(event["kind"] != "kill" for event in replay["events"])
+    cast, kill, *_ = replay["events"]
+    assert kill["kind"] == "kill" and kill["time_recorded"] is False
+    assert kill["at"] == cast["at"]
     root, _ = starter
     assert signed_in_client(root).get(GAME).status_code == 200
 
 
 @pytest.mark.parametrize("kind", ["player-killed-player", "player-completed-defuseBomb"])
-def test_replay_omits_events_without_a_readable_time(starter, kind):
-    # Invented round with a kill or spike event whose time is missing.
+def test_replay_places_events_without_a_readable_time_in_feed_order(starter, kind):
+    # Invented round with a kill or spike event whose time cannot be parsed.
     replay = insert_round_updates(
         starter,
         "player-completed-plantBomb",
-        [observation("", kind, actor={"type": "player", "id": "fern"}, target={"type": "player", "id": "kite"})],
+        [
+            observation(
+                "unreadable", kind, actor={"type": "player", "id": "fern"}, target={"type": "player", "id": "kite"}
+            )
+        ],
     )
-    assert [event["kind"] for event in replay["events"]] == ["cast", "spike", "spike"]
-    assert [event["action"] for event in replay["events"] if event["kind"] == "spike"] == [
+    cast, added, plant, explosion = replay["events"]
+    assert [event["time_recorded"] for event in replay["events"]] == [True, False, True, True]
+    assert added["at"] == cast["at"] < plant["at"] < explosion["at"]
+    if kind == "player-killed-player":
+        assert added["kind"] == "kill" and added["victim_id"] == "kite"
+    else:
+        assert added["kind"] == "spike" and added["action"] == kind
+    assert [plant["action"], explosion["action"]] == [
         "player-completed-plantBomb",
         "player-completed-explodeBomb",
     ]
@@ -644,13 +737,14 @@ def test_reversal_of_untimed_cast_keeps_the_previous_cast(starter):
             ),
         ],
     )
-    assert [event["at"] for event in replay["events"] if event["kind"] == "cast"] == [first["occurredAt"]]
+    (survivor,) = [event for event in replay["events"] if event["kind"] == "cast"]
+    assert survivor["at"] == first["occurredAt"] and survivor["time_recorded"] is True
     charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
     assert charges == [2, 1]
 
 
 @pytest.mark.parametrize("reports_state", [False, True], ids=["refund-only", "with-reported-state"])
-def test_reversal_of_untimed_cast_ignores_changes_and_keeps_reported_state(starter, reports_state):
+def test_reversal_of_untimed_cast_balances_refund_and_keeps_other_changes(starter, reports_state):
     actor = {"type": "player", "id": "kite"}
     target = {"type": "ability", "id": "cloudburst"}
     spent = {"abilities": [{"id": "cloudburst", "charges": -1}]}
@@ -677,7 +771,7 @@ def test_reversal_of_untimed_cast_ignores_changes_and_keeps_reported_state(start
     last = [player for player in replay["players"] if player["player_id"] == "kite"][-1]
     assert {ability["id"]: ability["charges"] for ability in last["abilities"]} == {"cloudburst": 1}
     if reports_state:
-        assert last["position"] == {"x": 28, "y": 45}
+        assert last["position"] == {"x": 28, "y": 76}
 
 
 def test_reversal_of_untimed_kill_keeps_another_players_spend(starter):
@@ -702,10 +796,10 @@ def test_reversal_of_untimed_kill_keeps_another_players_spend(starter):
         [observation("unreadable", "player-killed-player", actor=actor, target=target), undo],
     )
     samples = {p["player_id"]: p for p in replay["players"] if p["at"] == at}
-    assert set(samples) == {"kite", "lark"}
+    assert set(samples) == {"kite", "lark", "wren"}
     assert samples["kite"]["abilities"][0]["charges"] == 0
     assert samples["lark"]["position"] == {"x": 35, "y": 40}
-    assert samples["lark"]["alive"] is None
+    assert samples["lark"]["alive"] is True and samples["wren"]["alive"] is True
     assert all(event["kind"] != "kill" for event in replay["events"])
 
 

@@ -33,9 +33,9 @@ const props: MapViewProps = {
       { ...player, at: plant, alive: false, position: { x: 4100, y: -3000 } },
     ],
     events: [
-      { kind: "spike", at: first, action: "player-started-plantBomb", player_id: "moth", missing: {} },
-      { kind: "spike", at: plant, action: "player-completed-plantBomb", player_id: "moth", missing: {} },
-      { kind: "spike", at: after, action: "player-completed-explodeBomb", player_id: null, missing: {} },
+      { kind: "spike", time_recorded: true, at: first, action: "player-started-plantBomb", player_id: "moth", missing: {} },
+      { kind: "spike", time_recorded: true, at: plant, action: "player-completed-plantBomb", player_id: "moth", missing: {} },
+      { kind: "spike", time_recorded: true, at: after, action: "player-completed-explodeBomb", player_id: null, missing: {} },
     ],
   },
 };
@@ -134,9 +134,9 @@ it("describes unknown player details without showing a character ID", async () =
 
 it("clears the carrier at a recorded death, and ignores an incomplete defuse", () => {
   const frame = indexRound({ ...props.timeline, events: [
-    { kind: "spike", at: first, action: "player-completed-pickupBomb", player_id: "wren", missing: {} },
-    { kind: "kill", at: plant, killer_id: "moth", victim_id: "wren" },
-    { kind: "spike", at: after, action: "player-started-defuseBomb", player_id: "moth", missing: {} },
+    { kind: "spike", time_recorded: true, at: first, action: "player-completed-pickupBomb", player_id: "wren", missing: {} },
+    { kind: "kill", time_recorded: true, at: plant, killer_id: "moth", victim_id: "wren" },
+    { kind: "spike", time_recorded: true, at: after, action: "player-started-defuseBomb", player_id: "moth", missing: {} },
   ] });
   expect(frame(first).spike).toEqual({ kind: "carried", playerId: "wren" });
   expect(frame(after).spike).toEqual({ kind: "dropped" });

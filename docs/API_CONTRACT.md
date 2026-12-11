@@ -101,8 +101,13 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions retain their original times.
-  If the original action had no readable time, the replay leaves it out. Its timed reversal keeps the reported
-  state and other players' changes. It skips the reversal's effects and the deltas for its actor and any player target.
+  An event with a missing or unreadable time takes the latest time already read, like an event that arrives
+  with an earlier timestamp. Its player updates, charge changes and reversals apply in feed order.
+  On casts, kills and spike events, `at` is the replay time. `time_recorded` is false when the source time was
+  missing or unreadable, so the slider places the mark at `at` and labels its time "Time not recorded".
+  Round start, round end and barrier-drop times stay null when their own timestamp is missing or unreadable.
+  Before the first readable time, the replay skips the event but remembers it for reversal pairing. Undoing
+  such an event keeps the reported state and other players' changes, and skips the inverse changes for its players.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
   When only balances are available, two known readings establish the net change. The reader pairs the observed
   spend with the refund on reversal and retains any excess movement as independent. That split is an inference

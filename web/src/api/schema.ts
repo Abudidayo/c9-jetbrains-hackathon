@@ -549,6 +549,11 @@ export interface components {
              * @description No caster position was recorded.
              */
             position_source: ("supplement" | "feed") | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
         };
         /** Coach */
         Coach: {
@@ -1041,6 +1046,11 @@ export interface components {
              * @enum {string}
              */
             kind: "kill";
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
             /** Victim Id */
             victim_id: string;
         };
@@ -1240,6 +1250,11 @@ export interface components {
              * @description No player was identified for this spike event.
              */
             player_id: string | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
         };
         /** Team */
         Team: {

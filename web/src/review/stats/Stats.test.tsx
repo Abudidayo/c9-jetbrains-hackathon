@@ -518,7 +518,7 @@ it("shows the feed's spike state at round end on Economy, even when the recorded
       game_id: gameId, round_number: 12, missing: {},
       players: [{ ...player("ana", "a", "Ana", "Jett"), at: at(12, 0), previous_event_at: null,
         position: { x: 100, y: 200 }, alive: true, abilities: [] }],
-      events: [{ kind: "spike", action: "player-completed-defuseBomb", player_id: "ana", at: at(12, 85), missing: {} }],
+      events: [{ kind: "spike", time_recorded: true, action: "player-completed-defuseBomb", player_id: "ana", at: at(12, 85), missing: {} }],
     },
   });
   await user.click(screen.getByRole("tab", { name: "Economy" }));

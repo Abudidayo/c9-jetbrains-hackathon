@@ -39,7 +39,7 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
     if (spikeKind === "defused") hasDefuse = true;
     const seconds = secondsFrom(start, event.at);
     if (!Number.isFinite(seconds) || seconds < 0 || seconds > duration) continue;
-    const time = clockLabel(seconds);
+    const time = event.time_recorded === false ? "Time not recorded:" : clockLabel(seconds);
     const percent = duration > 0 ? seconds / duration * 100 : 0;
     if (event.kind === "kill") {
       const killer = players.get(event.killer_id);
@@ -57,11 +57,8 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
 }
 
 const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) {
-  // Paint a kill at the end over the taller plain end tick. Keep the original order for hover labels.
-  const finalKill = (mark: Mark) => mark.kind === "kill" && mark.percent === 100;
-  const paintOrder = marks.at(-1)?.kind === "end"
-    ? [...marks.filter(mark => !finalKill(mark)), ...marks.filter(finalKill)]
-    : marks;
+  // Paint the narrow kill ticks over wider marks at the same spot. Hover labels keep feed order.
+  const paintOrder = [...marks.filter(mark => mark.kind !== "kill"), ...marks.filter(mark => mark.kind === "kill")];
   return paintOrder.map(({ kind, percent, label, team }, index) => (
     <span key={index} className="review-mark" data-kind={kind} data-team={team} style={{ left: `${percent}%` }} title={label}>
       {kind === "planted" && <SpikeIcon />}
