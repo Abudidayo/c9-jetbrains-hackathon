@@ -571,6 +571,52 @@ def test_cast_before_first_readable_time_reserves_its_reversal(starter):
     assert [(p["at"], p["abilities"][0]["charges"]) for p in kite] == [("2026-01-01T12:00:15Z", 2)]
 
 
+def replay_undo_of_skipped_action(kind, target, before, undo, actor_delta=None):
+    # Invented events in feed order: an action before the clock, a known state, then the timed undo.
+    record = RoundData(1)
+    actor = {"type": "player", "id": "kite"}
+    original = {"type": kind, "actor": {**actor, "stateDelta": {"game": actor_delta or {}}}, "target": target}
+    record.observe_event(original, None, [], [], {}, recorded_at=None)
+    first = datetime.fromisoformat("2030-01-01T12:00:01Z")
+    record.observe_event(
+        {"type": "player-updated-player"}, first, [{"id": "blue", "players": before}], [], {}, recorded_at=first
+    )
+    second = datetime.fromisoformat("2030-01-01T12:00:02Z")
+    reversal = {"type": kind.replace("-", "-!", 1), "actor": actor, "target": target}
+    record.observe_event(reversal, second, [], [{"id": "blue", "players": undo}], {}, recorded_at=second)
+    return {p.player_id: p for p in record.timeline("invented-test").players}
+
+
+def test_left_out_cast_undo_keeps_the_casters_other_charge_change():
+    charges = [{"id": "C", "charges": 1}, {"id": "Q", "charges": 2}]
+    changes = [{"id": "C", "charges": 1}, {"id": "Q", "charges": -1}]
+    players = replay_undo_of_skipped_action(
+        "player-used-ability",
+        {"type": "ability", "id": "C"},
+        [{"id": "kite", "abilities": charges}],
+        [{"id": "kite", "abilities": changes}],
+    )
+    assert {a.id: a.charges for a in players["kite"].abilities} == {"C": 1, "Q": 1}
+
+
+def test_left_out_kill_undo_keeps_independent_changes_to_both_players():
+    players = replay_undo_of_skipped_action(
+        "player-killed-player",
+        {"type": "player", "id": "fern"},
+        [{"id": "kite", "name": "Kite"}, {"id": "fern", "alive": False}],
+        [
+            {"id": "kite", "name": "Old name", "position": {"x": 3, "y": 8}},
+            {"id": "fern", "alive": True, "name": "Fern"},
+        ],
+        actor_delta={"name": "Kite during the kill"},
+    )
+    assert players["kite"].position is not None
+    assert (players["kite"].position.x, players["kite"].position.y) == (3, 8)
+    assert players["kite"].name == "Kite"
+    assert players["fern"].alive is False
+    assert players["fern"].name == "Fern"
+
+
 def test_untimed_kill_reversal_removes_the_timed_kill_and_death(starter):
     participants = {"actor": {"type": "player", "id": "fern"}, "target": {"type": "player", "id": "kite"}}
     replay = insert_round_updates(

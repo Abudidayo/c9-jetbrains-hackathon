@@ -14,12 +14,12 @@ export function roundResult(round: Round, teams: Team[]) {
   const cause = words.replace(/[^a-z]/g, "").replace(/overtime/g, "");
   let how: string | undefined;
   let spikeEnding: "defused" | "exploded" | undefined;
-  if (cause.includes("elimin")) how = other && winner ? `all of ${other} killed` : "all opponents killed";
-  else if (cause.includes("defus")) spikeEnding = "defused";
-  else if (cause.includes("explo") || cause.includes("detonat")) spikeEnding = "exploded";
-  else if (cause.includes("surrender") || cause.includes("forfeit")) {
+  if (cause.includes("surrender") || cause.includes("forfeit")) {
     how = other && winner ? `${other} surrendered` : "opponents surrendered";
-  } else if (/time[a-z]*(expired|elapsed|ranout|runout|reached)/.test(cause)
+  } else if (cause.includes("elimin")) how = other && winner ? `all of ${other} killed` : "all opponents killed";
+  else if (cause.includes("defus")) spikeEnding = "defused";
+  else if (/explod|explos|detonat/.test(cause)) spikeEnding = "exploded";
+  else if (/time[a-z]*(expired|elapsed|ranout|runout|reached)/.test(cause)
     || /\b(time ?up|time ?over|out ?of ?time)\b/.test(words)) {
     how = "time ran out";
   }

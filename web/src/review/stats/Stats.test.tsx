@@ -137,7 +137,7 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["CyOmen", "Unknown playerRaze"]);
   expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("AnaJett");
   expect(cellTexts(rows[1])).toEqual(["2 - 1", "No fights of 1 round"]);
-  expect(cellTexts(rows[2])).toEqual(["No data no shared round", "0 - 1 of 1 round"]);
+  expect(cellTexts(rows[2])).toEqual(["No data no shared round counted", "0 - 1 of 1 round"]);
   expect(screen.getByText(/North down the side, South across the top/)).toBeVisible();
   expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
@@ -173,7 +173,7 @@ it("names each cell starting with the text shown on it", async () => {
   await screen.findByRole("table");
   expect(screen.getByRole("button", { name: /^2 - 1, Ana against Cy: 2 won, 1 lost/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /^No fights, of 1 round, Ana against Unknown player/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^No data, no shared round, Ben against Cy/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^No data, no shared round counted, Ben against Cy/ })).toBeVisible();
 });
 
 it("puts the saved team down the side, and flips the rows and the wins", async () => {
@@ -182,9 +182,22 @@ it("puts the saved team down the side, and flips the rows and the wins", async (
   const rows = within(grid).getAllByRole("row");
   expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["AnaJett", "BenSage"]);
   expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("CyOmen");
-  expect(cellTexts(rows[1])).toEqual(["1 - 2", "No data no shared round"]);
+  expect(cellTexts(rows[1])).toEqual(["1 - 2", "No data no shared round counted"]);
   expect(cellTexts(rows[2])).toEqual(["No fights of 1 round", "1 - 0 of 1 round"]);
   expect(screen.getByText(/South down the side, North across the top/)).toBeVisible();
+});
+
+it.each([
+  [true, "no shared round counted", "None of the rounds counted recorded both Ben and Cy, so there is nothing to count."],
+  [false, "no shared round", "No round recorded both Ben and Cy, so there is nothing to count."],
+] as const)("scopes a missing pair to the evidence when rounds were left out: %s", async (excluded, scope, explanation) => {
+  const { user } = await openStatsTab({ stats: { ...duels, excluded_rounds: excluded ? duels.excluded_rounds : [] } });
+  const cell = await screen.findByRole("button", { name: /Ben against Cy/ });
+  expect(cell).toHaveAttribute("title", explanation);
+  expect(cell.textContent).toBe(`No data ${scope}`);
+  expect(cell).toHaveAccessibleName(`No data, ${scope}, Ben against Cy: ${explanation}`);
+  await user.click(cell);
+  expect(within(screen.getByRole("region", { name: "Ben vs Cy" })).getByText(explanation)).toBeVisible();
 });
 
 it("shows missing counts in words, never as zero", async () => {
@@ -192,7 +205,7 @@ it("shows missing counts in words, never as zero", async () => {
   await user.click(await screen.findByRole("button", { name: /Ana against Unknown player/ }));
   expect(screen.getByText("No fight between Ana and Unknown player was recorded in the 1 round they both played.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: /Ben against Cy/ }));
-  expect(screen.getByText("No round recorded both Ben and Cy, so there is nothing to count.")).toBeVisible();
+  expect(screen.getByText("None of the rounds counted recorded both Ben and Cy, so there is nothing to count.")).toBeVisible();
   expect(screen.queryByRole("region", { name: /Ben vs Cy/ })?.querySelector("li")).toBeNull();
 });
 
@@ -214,7 +227,7 @@ it("shows a pair's own counted-over under its count only when it differs from th
   const grid = await screen.findByRole("table");
   const scopeLines = within(grid).getAllByRole("button").map((cell) => cell.querySelector(".duels-of")?.textContent ?? null);
   // Ana and Cy were counted over both rounds, like the game: nothing repeated. The other pairs say how many.
-  expect(scopeLines).toEqual([null, "of 1 round", "no shared round", "of 1 round"]);
+  expect(scopeLines).toEqual([null, "of 1 round", "no shared round counted", "of 1 round"]);
   expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
   expect(screen.getByRole("button", { name: /^0 - 1, of 1 round, Ben against Unknown player: 0 won, 1 lost, counted over the 1 round they both played/ })).toBeVisible();
 });

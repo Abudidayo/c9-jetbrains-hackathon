@@ -53,6 +53,19 @@ it.each([
   expect(roundResult({ ...round, end_reason }, []).label).toBe(`Winner unknown, ${how}`);
 });
 
+it("recognises explosion words and gives a named forfeit or surrender precedence", () => {
+  for (const end_reason of ["EXPLOIT_FORFEIT", "BOMB_EXPLODED_FORFEIT", "SURRENDER_AFTER_DEFUSE", "ELIMINATION_FORFEIT"]) {
+    expect(roundResult({ ...round, end_reason }, teams), end_reason)
+      .toMatchObject({ how: "South surrendered", spikeEnding: undefined });
+  }
+  expect(roundResult({ ...round, end_reason: "EXPLOIT" }, teams))
+    .toMatchObject({ how: "how it ended unavailable", spikeEnding: undefined });
+  for (const end_reason of ["BOMB_EXPLODED", "bombExploded", "SPIKE_DETONATED"]) {
+    expect(roundResult({ ...round, end_reason }, teams), end_reason)
+      .toMatchObject({ how: "spike exploded", spikeEnding: "exploded" });
+  }
+});
+
 it("recognises time up, time over and out of time only as whole words", () => {
   for (const reason of ["TIME_UPDATED", "RUNTIME_UP", "TIME_OVERFLOW", "OUT_OF_TIMEOUT", "WITHOUT_OF_TIME"]) {
     expect(roundResult({ ...round, end_reason: reason }, teams).how, reason).toBe("how it ended unavailable");

@@ -32,15 +32,18 @@ function cellText(cell: Cell) {
  * What this pair was counted over, when that is not what the whole game was counted over. The game's own scope is in the
  * caption, so a cell only repeats it when its pair played fewer of the counted rounds together.
  */
-function ownScope(cell: Cell, gameRounds: number) {
-  if (cell.roundsCounted === gameRounds) return null;
-  return cell.roundsCounted ? `of ${plural(cell.roundsCounted, "round")}` : "no shared round";
+function ownScope(cell: Cell, grid: DuelsGrid) {
+  if (cell.roundsCounted === grid.roundsCounted) return null;
+  if (cell.roundsCounted) return `of ${plural(cell.roundsCounted, "round")}`;
+  return grid.excludedRounds.length ? "no shared round counted" : "no shared round";
 }
 
-function missingExplanation(cell: Extract<Cell, { kind: "missing" }>, row: Contender, col: Contender) {
-  return cell.reason === "never_met" && cell.roundsCounted
-    ? `No fight between ${playerName(row)} and ${playerName(col)} was recorded in the ${plural(cell.roundsCounted, "round")} they both played.`
-    : `No round recorded both ${playerName(row)} and ${playerName(col)}, so there is nothing to count.`;
+function missingExplanation(cell: Extract<Cell, { kind: "missing" }>, row: Contender, col: Contender, roundsLeftOut: boolean) {
+  if (cell.reason === "never_met" && cell.roundsCounted) {
+    return `No fight between ${playerName(row)} and ${playerName(col)} was recorded in the ${plural(cell.roundsCounted, "round")} they both played.`;
+  }
+  const scope = roundsLeftOut ? "None of the rounds counted" : "No round";
+  return `${scope} recorded both ${playerName(row)} and ${playerName(col)}, so there is nothing to count.`;
 }
 
 function countedOver(cell: Cell) {
@@ -56,11 +59,11 @@ function cellLead(cell: Cell) {
 }
 
 // The name starts with the text on the button, so voice control can say what it sees.
-function cellLabel(cell: Cell, row: Contender, col: Contender, scope: string | null) {
+function cellLabel(cell: Cell, row: Contender, col: Contender, scope: string | null, roundsLeftOut: boolean) {
   const who = `${[cellText(cell), scope].filter(Boolean).join(", ")}, ${playerName(row)} against ${playerName(col)}`;
   return cell.kind === "fights"
     ? `${who}: ${cell.rowWins} won, ${cell.colWins} lost, ${countedOver(cell)}`
-    : `${who}: ${missingExplanation(cell, row, col)}`;
+    : `${who}: ${missingExplanation(cell, row, col, roundsLeftOut)}`;
 }
 
 function PlayerLabel({ player }: { player: Contender }) {
@@ -116,6 +119,7 @@ function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contende
 function DuelsGridView({ grid, state, caption, watch }: {
   grid: DuelsGrid; state: StatsViewProps["state"]; caption: string; watch: Watch;
 }) {
+  const roundsLeftOut = grid.excludedRounds.length > 0;
   const { openPair: selected, setOpenPair: setSelected } = state;
   const row = grid.rows.find((player) => player.id === selected?.row);
   const col = grid.cols.find((player) => player.id === selected?.col);
@@ -147,15 +151,15 @@ function DuelsGridView({ grid, state, caption, watch }: {
                 {grid.cols.map((colPlayer) => {
                   const cell = grid.cell(rowPlayer, colPlayer);
                   const on = selected?.row === rowPlayer.id && selected.col === colPlayer.id;
-                  const scope = ownScope(cell, grid.roundsCounted);
+                  const scope = ownScope(cell, grid);
                   return (
                     <td key={colPlayer.id}>
                       <button type="button" className="duels-cell" data-lead={cellLead(cell)}
                         aria-expanded={on} aria-controls={on ? "duels-open" : undefined}
-                        aria-label={cellLabel(cell, rowPlayer, colPlayer, scope)}
+                        aria-label={cellLabel(cell, rowPlayer, colPlayer, scope, roundsLeftOut)}
                         title={cell.kind === "fights"
                           ? `${plural(cell.fights.length, "fight")}, ${countedOver(cell)}`
-                          : missingExplanation(cell, rowPlayer, colPlayer)}
+                          : missingExplanation(cell, rowPlayer, colPlayer, roundsLeftOut)}
                         onClick={() => setSelected(on ? undefined : { row: rowPlayer.id, col: colPlayer.id })}>
                         <span className="duels-score">{cellText(cell)}</span>
                         {scope && <>{" "}<small className="duels-of">{scope}</small></>}
@@ -172,7 +176,7 @@ function DuelsGridView({ grid, state, caption, watch }: {
         {row && col && open
           ? `${playerName(row)} vs ${playerName(col)}: ${open.kind === "fights"
             ? `${plural(open.fights.length, "fight")} listed below the grid.`
-            : missingExplanation(open, row, col)}`
+            : missingExplanation(open, row, col, roundsLeftOut)}`
           : ""}
       </p>
       {row && col && open && (
@@ -184,7 +188,7 @@ function DuelsGridView({ grid, state, caption, watch }: {
           <p className="duels-scope">
             {open.kind === "fights"
               ? `${open.rowWins} won, ${open.colWins} lost, ${countedOver(open)}.`
-              : missingExplanation(open, row, col)}
+              : missingExplanation(open, row, col, roundsLeftOut)}
           </p>
           {open.kind === "fights" && <FightList fights={open.fights} row={row} col={col} watch={watch} />}
         </section>

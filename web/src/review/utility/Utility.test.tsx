@@ -466,6 +466,17 @@ it("gathers uses at the same spot into one mark that lists each of them, by mous
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("37");
 });
 
+it.each([
+  [true, "No player of this team was recorded in the rounds counted."],
+  [false, "No player of this team was recorded in this game."],
+] as const)("scopes a missing team's players to the evidence when rounds were left out: %s", async (excluded, expected) => {
+  await openUtilityTab(() => Response.json(stats({
+    players: [], abilities: [],
+    excluded_rounds: excluded ? [{ ...ref(14), team_id: null, reason: "times_unusable" }] : [],
+  })));
+  expect(await screen.findByText(/No player of this team/)).toHaveTextContent(expected);
+});
+
 it("shows what was left out even when no player of the team is left to pick", async () => {
   // Zed was South's only player, but was also seen on North, so the service leaves their use out.
   await openUtilityTab(() => Response.json(stats({
@@ -474,7 +485,7 @@ it("shows what was left out even when no player of the team is left to pick", as
     excluded_uses: [{ game_id: gameId, round_number: 12, at: "2030-01-01T12:00:30Z", player_id: "zed", ability_id: "dark-cover", reason: "ambiguous_team" }],
     excluded_use_rounds: [ref(12)],
   })));
-  expect(await screen.findByText("No player of this team was recorded in this game.")).toBeVisible();
+  expect(await screen.findByText("No player of this team was recorded in the rounds counted.")).toBeVisible();
   expect(within(panel()).getByRole("button", { name: "South" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText("1 use left out because the player's team could not be confirmed (round 12).")).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();

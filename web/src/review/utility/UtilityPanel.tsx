@@ -219,7 +219,7 @@ function UtilityBody({ stats, view, state, watch }: {
   if (!players.length) {
     return (
       <>
-        <p className="utility-muted">No player of this team was recorded in this game.</p>
+        <p className="utility-muted">No player of this team was recorded in {stats.excluded_rounds.length ? "the rounds counted" : "this game"}.</p>
         {notesList}
       </>
     );

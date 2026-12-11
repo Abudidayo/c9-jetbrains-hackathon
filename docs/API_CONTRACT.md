@@ -124,7 +124,9 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   time, there is no lower bound. If there is no later readable event, there is no upper bound on the undo.
   Playback continues from the undo's placement.
   Before the first readable time, the replay skips the event but remembers it for reversal pairing. Undoing
-  such an event keeps the reported state and other players' changes, and skips the inverse changes for its players.
+  such an event skips only changes to the fields and ability charges the skipped action changed. For example,
+  undoing a skipped cast ignores its refund but still applies a spend on another ability by the same player.
+  The undo's reported state and independent changes to any player are kept.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
   When only balances are available, two known readings establish the net change. The reader pairs the observed
   spend with the refund on reversal and retains any excess movement as independent. That split is an inference

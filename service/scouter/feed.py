@@ -4,7 +4,6 @@ from compression import zstd
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
 
 import orjson
 
@@ -116,6 +115,15 @@ def team_players(teams):
             yield player["id"], (team["id"], player)
 
 
+def readable_player_reports(teams):
+    """Read what can be identified from a report that is not being played back."""
+    for team in teams if isinstance(teams, list) else []:
+        players = team.get("players") if isinstance(team, dict) else None
+        for player in players if isinstance(players, list) else []:
+            if isinstance(player, dict) and isinstance(player.get("id"), str):
+                yield team.get("id"), player
+
+
 def record_roster(roster, event, teams, delta_teams):
     """Keep each player's last known name and team, including reports outside round playback.
 
@@ -139,11 +147,8 @@ def record_roster(roster, event, teams, delta_teams):
             state = state if isinstance(state, dict) else {}
             remember(entity.get("id"), state.get("name"), state.get("teamId"))
     for reports in (delta_teams, teams):
-        for team in reports if isinstance(reports, list) else []:
-            players = team.get("players") if isinstance(team, dict) else None
-            for player in players if isinstance(players, list) else []:
-                if isinstance(player, dict):
-                    remember(player.get("id"), player.get("name"), team.get("id"))
+        for team_id, player in readable_player_reports(reports):
+            remember(player["id"], player.get("name"), team_id)
 
 
 def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increment=None):
@@ -284,6 +289,55 @@ def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None,
 
 
 @dataclass
+class SkippedAction:
+    """Fields and ability charges owned by an action before the first readable time."""
+
+    effects: dict[str, tuple[set[str], set[str]]]
+
+    @classmethod
+    def from_event(cls, event, delta_teams):
+        actor = event.get("actor") or {}
+        target = event.get("target") or {}
+        kind = event["type"]
+        if kind == "player-used-ability":
+            return cls({actor.get("id"): (set(), {target.get("id")})})
+
+        effects = {}
+        deltas = {player["id"]: player for _, player in readable_player_reports(delta_teams)}
+        for entity in (actor, target):
+            player_id = entity.get("id")
+            if not player_id or entity.get("type") != "player":
+                continue
+            fields, charges = effects.setdefault(player_id, (set(), set()))
+            entity_delta = entity.get("stateDelta") or {}
+            for changed in (deltas.get(player_id, {}), entity_delta, entity_delta.get("game") or {}):
+                fields.update(changed.keys() & {"name", "alive", "position", "character"})
+                if "abilities" in changed and not changed["abilities"]:
+                    fields.add("abilities")
+                charges.update(
+                    a["id"]
+                    for a in changed.get("abilities") or []
+                    if isinstance(a, dict) and isinstance(a.get("id"), str) and "charges" in a and a["charges"] != 0
+                )
+        if kind in KILL_EVENTS or kind in {"game-respawned-player", "player-respawned-player"}:
+            fields, _ = effects.setdefault(target.get("id"), (set(), set()))
+            fields.add("alive")
+        return cls(effects)
+
+    def independent_delta(self, player_id, delta):
+        fields, charges = self.effects[player_id]
+        kept = {key: value for key, value in delta.items() if key not in fields}
+        if charges and kept.get("abilities"):
+            abilities = [a for a in kept["abilities"] if a["id"] not in charges or "charges" not in a]
+            if abilities:
+                kept["abilities"] = abilities
+            else:
+                # An empty list is a real inventory clear. Removing a refund must not create one.
+                del kept["abilities"]
+        return kept
+
+
+@dataclass
 class ReplayFrame:
     at: datetime
     previous_event_at: datetime | None
@@ -321,7 +375,7 @@ class RoundData:
     roster: list[ReplayPlayer] = field(default_factory=list)
     states: dict = field(default_factory=dict)
     frames: list[ReplayFrame] = field(default_factory=list)
-    reversals: dict[tuple, list[ReplayFrame | Literal["untimed"] | None]] = field(default_factory=dict)
+    reversals: dict[tuple, list[ReplayFrame | SkippedAction | None]] = field(default_factory=dict)
     history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
     event_at: datetime | None = None
     previous_event_at: datetime | None = None
@@ -377,7 +431,7 @@ class RoundData:
             # pairing stack so a later undo cannot remove a different action. The round is then missing an event,
             # so Stats leave it out.
             if not reverse:
-                self.reversals.setdefault(key, []).append("untimed")
+                self.reversals.setdefault(key, []).append(SkippedAction.from_event(event, delta_teams))
             return
         if moment != self.event_at:
             # Events reported together share the same previous event time.
@@ -387,11 +441,11 @@ class RoundData:
             # This event follows the earlier reports at this instant. Its move can only happen now.
             self.previous_event_at = moment
         feed_states = self.states
-        untimed_reversal = False
+        skipped = None
         if reverse and self.reversals.get(key):
             matched = self.reversals[key].pop()
-            if matched == "untimed":
-                untimed_reversal = True
+            if isinstance(matched, SkippedAction):
+                skipped = matched
             elif matched is not None:
                 self.resolve_cast_refund(matched, event, teams, delta_teams)
                 self.reverse_frame(matched)
@@ -420,14 +474,12 @@ class RoundData:
         for team_id, player_id, post, delta in player_patches(
             teams, delta_teams, None if full else cast, caster_team, cost
         ):
-            # An action skipped before the clock started never changed its players. Ignore their inverse deltas
-            # and keep reported state and independent changes to other players in the frame.
-            if untimed_reversal and (
-                player_id == actor.get("id") or (target.get("type") == "player" and player_id == target.get("id"))
-            ):
-                if not post:
+            # The skipped action had no effect to undo. Keep absolute readings and unrelated deltas,
+            # including those for another field or ability on the same player.
+            if skipped is not None and player_id in skipped.effects:
+                delta = skipped.independent_delta(player_id, delta)
+                if not post and not (delta.keys() - {"id"}):
                     continue
-                delta = {}
             if full and not post:
                 continue
             old = self.states.get(player_id, {})
@@ -447,7 +499,7 @@ class RoundData:
             if player_id == victim:
                 state.setdefault("alive", False)
             state["team_id"] = team_id
-            fields, charges = (set(), set()) if untimed_reversal else event_effects(event, player_id, delta)
+            fields, charges = (set(), set()) if skipped is not None else event_effects(event, player_id, delta)
             cast_id = player_cast.ability_id if player_cast else None
             edits_by_player.setdefault(player_id, []).extend(
                 edits_for_player(old, state, increments, fields, charges, cast_id)
