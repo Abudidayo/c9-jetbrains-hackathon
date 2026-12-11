@@ -725,6 +725,20 @@ def round_result_number(segment) -> int | None:
     return number if type(number) is int else None
 
 
+def won_rounds(segments) -> set[int]:
+    """The rounds a results list names a winner for, as Replay reads it: a team with an ID and a won flag of true."""
+    won = set()
+    for segment in segments:
+        number = round_result_number(segment)
+        teams = segment.get("teams") if number is not None else None
+        if any(
+            isinstance(team, dict) and nonblank_text(team.get("id")) is not None and team.get("won") is True
+            for team in (teams if isinstance(teams, list) else [])
+        ):
+            won.add(number)
+    return won
+
+
 def check_reports(event):
     """Adding a game needs every report and change an event sends to be readable. Replay skips one that isn't."""
     for role in ("seriesState", "seriesStateDelta"):
@@ -862,7 +876,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     # round's own end. If the game end is undone, that round was still being played when they were reported.
     reported_while_left_open: int | None = None
     ended = set()
-    # The rounds whose own end report lists a result for them.
+    # The rounds whose own end report names their winner.
     end_results: set[int] = set()
     unmatched_ends = set()
     round_ids: dict[str, int] = {}
@@ -870,7 +884,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     abandoned_ids: set[str] = set()
     restarted = False
     reported_play = False
-    # The rounds the game end's own full report gives a result for.
+    # The rounds the game end's own full report names a winner for.
     game_end_results: set[int] = set()
     game_ended = False
     player_totals: dict[str, PlayerTotals] | None = {}
@@ -971,11 +985,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         segments = game.get("segments")
         if full and isinstance(segments, list) and not starts_attempt:
             final_segments = segments
-            if kind == "game-ended-round" and matched.number in map(round_result_number, final_segments):
+            if kind == "game-ended-round" and matched.number in won_rounds(final_segments):
                 # The round's own end report gives its result. A later report can still change or drop it.
                 end_results.add(matched.number)
             if ends_game:
-                game_end_results = {round_result_number(segment) for segment in final_segments} - {None}
+                game_end_results = won_rounds(final_segments)
             reported_play = reported_play or bool(final_segments)
             # The round being played has no result yet, so only the report with its end, or the game end's own
             # report, can give it one. A report during the round that lists one, such as a result left over from an
@@ -985,10 +999,12 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             reported_during = {current.number} if playing else set()
             left_open = current is not None and not round_event and (ends_game or game_ended)
             reported_while_left_open = current.number if left_open else None
-        if kind == "game-!started-round":
-            # Undoing a round's start takes the round back. Totals that changed since it started may count play that
-            # no longer happened, so they stay unknown until a full report gives them again, which may be this one.
-            before = start_totals.pop(matched.number, {})
+        restarts_round = kind == "game-started-round" and number in start_totals
+        if kind == "game-!started-round" or restarts_round:
+            # Undoing a round's start, or starting the round again, takes back its play so far. Totals that changed
+            # since it started may count play that no longer happened, so they stay unknown until a full report gives
+            # them again, which may be this one.
+            before = start_totals.pop(number if restarts_round else matched.number, {})
             for player_id, totals in player_totals.items():
                 if before.get(player_id) != totals:
                     totals.observe({}, False)
@@ -1089,7 +1105,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             continue
         if restarted and number not in end_results and number not in game_end_results:
             # After a restart, a report can still list the abandoned attempt's results, so the new attempt takes a
-            # result only for a round whose own end report lists one, or one the game end's own full report lists.
+            # result only for a round whose own end report names its winner, or one the game end's own full report
+            # names a winner for.
             continue
         if number not in rounds:
             rounds[number] = RoundData(number)

@@ -80,8 +80,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   report, the service discards all earlier rounds, results and events for that map. The new attempt has no results
   yet, even ones reported with its start, as a round start has none. If round events or results were reported
   before the start, even ones undone since, later reports can still list the abandoned attempt's results, so the
-  new attempt takes a result only for a round whose own end report lists one, or one the game end's own full report
-  lists, until that end is undone or the round starts again. Each full report's results replace the earlier ones,
+  new attempt takes a result only for a round whose own end report names its winner, or one the game end's own full
+  report names a winner for, until that end is undone or the round starts again. An entry for the round that names
+  no winner gives no result, so it doesn't count. Each full report's results replace the earlier ones,
   so a later one can still change or drop such a result. Results given as null, or as anything other than a list,
   leave the earlier ones in place; within a list, an entry Replay can't read gives that round no result.
   An end or reversal that names a round of the abandoned attempt and none of the new one is a late report from the
@@ -193,12 +194,12 @@ team choice lives in tab memory.
   attempt and clears the earlier game end, round ends and player totals. A full report on the start or later can
   establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
   0-0, every round up to that score's last round must be closed, and the feed must show no round after it.
-  A round that starts again or has its end reversed needs another end. Undoing a round's start takes back the play
-  since it started, so each player whose totals changed since then has unknown totals until a full report gives
-  both again, which may be the undo's own. `kills` and `deaths` are the summed totals
-  and `games` counts the games used. A player with no such game has a null K/D object. If the counted games have
-  zero deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still
-  supplies its index result and card, without its players.
+  A round that starts again or has its end reversed needs another end. Undoing a round's start, or starting the round
+  again, takes back the play since it started, so each player whose totals changed since then has unknown totals until
+  a full report gives both again, which may be that event's own. `kills` and `deaths` are the summed totals and
+  `games` counts the games used. A player with no such game has a null K/D object. If the counted games have zero
+  deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still supplies its
+  index result and card, without its players.
 - A final score counts when the other team's ID is missing or blank. That opponent is grouped by its recorded
   name in recent form and the opponent counts, with an empty `id`. An opponent with neither an ID nor a name has
   no opponent entry. A name alone cannot link those games to an opponent with a recorded ID.
