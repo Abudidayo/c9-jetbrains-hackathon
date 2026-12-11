@@ -67,9 +67,11 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   missing round ID is allowed when the sequence number is given. A round ID that is given must be text, even when
   there is a sequence number. A round start, end or reversal without a readable round number leaves the current
   round alone. A round start without a readable number also leaves the map in progress alone. A game start can
-  switch maps when it names its own map. A round start opens the round and clears its earlier end. Undoing a
-  start removes the round from Replay. Undoing an end reopens it. When an event opens or reopens a round, Replay
-  treats an unreadable actor or target, or its unreadable ID, as missing even if another round was open.
+  switch maps when it names its own map. That start leaves any open round in Replay without an end and reads
+  its own report outside a round. Replay skips player observations while no round is open. A round start opens
+  the round and clears its earlier end. Undoing a start removes the round from Replay. Undoing an end reopens it.
+  When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
+  missing even if another round was open.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
   with no ID, including a blank or whitespace-only ID. A non-text team or player ID in an observation makes
   Replay unreadable.
@@ -112,9 +114,11 @@ browser's hosted team choice lives in tab memory.
   `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
 - My team uses only the latest map attempt for player observations and team reports. A round counts if its most
   recent start follows the latest map start. Replay keeps rounds from earlier attempts.
-  Player IDs, names and agents come from the observed round timelines. Agent counts are distinct games in which an
-  agent was seen for that player. An agent recorded by Riot's agent ID and the same agent recorded by name count as
-  one agent, under its name. The main agent has the largest such count, with ties broken alphabetically.
+  Player IDs, names and agents come from the observed round timelines. Blank or whitespace-only player names
+  count as absent. A character's nonblank name identifies the agent when present, otherwise its nonblank ID is
+  used. Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's
+  agent ID and the same agent recorded by name count as one agent, under its name. The main agent has the largest
+  such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. If the feed reports a player on more than one team anywhere in that attempt,
   including reports outside rounds, no team counts that player's agents, K/D or appearances for that game. A
@@ -595,7 +599,7 @@ checks apply even when both scores are blank. Adding a game requires readable fi
 a null team entry, or a team entry without a nonblank text ID fails the check. On an event that opens or reopens
 a round, an actor or target that is given must be an object with a text ID if it has one, even if another round
 is still open. The check also rejects null team or player observations and team observations with missing, null
-or blank IDs in reports and changes.
+or blank IDs in reports and changes, including outside a round.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the

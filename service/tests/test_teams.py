@@ -16,6 +16,7 @@ from scouter.agents import AGENT_NAMES
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, Catalog, catalog
 from scouter.feed import GameReplay, InvalidRounds, read_game, round_number
+from scouter.library import PickError, validate_replay
 from scouter.models import GameDetail, PlayerSample, Timeline
 from scouter.teams import (
     LibraryTeam,
@@ -693,6 +694,57 @@ def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
     # A reversed game end means the feed no longer shows the game ended.
     records.append(game_end("series-!ended-game"))
     assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
+
+
+def records_with_mid_round_map_restart(restart, *before_next_round):
+    records = practice_records()
+    first_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
+    restart["occurredAt"] = "2026-01-01T12:01:10Z"
+    restart["events"][0].update(type="series-started-game", target={"id": "ascent"})
+    return [*records[:first_end], restart, *before_next_round, *records[first_end + 1 :]]
+
+
+def test_map_restart_with_an_unreadable_player_leaves_replay_and_my_team_readable(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    restart = game_update(post={"kills": 4, "deaths": 2})
+    restart["events"][0]["seriesState"]["games"][0]["teams"][0]["players"].append({"name": "Practice Reserve"})
+    (games / "val/practice.json").write_text(json.dumps(records_with_mid_round_map_restart(restart)))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    assert [(round_["number"], round_["ended_at"]) for round_ in review.json()["rounds"]] == [
+        (1, None),
+        (2, "2026-01-01T12:01:46Z"),
+    ]
+    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    assert overview["games_with_players"] == 1
+    (player,) = overview["players"]
+    assert player["id"] == "kite"
+    assert player["agents"] == [{"agent": "Jett", "games": 1}]
+    assert player["kd"] is None
+
+    # Add a game checks player reports even outside a round.
+    with pytest.raises(PickError, match="round records could not be read"):
+        validate_replay(catalog(games).entries[PRACTICE_ID])
+
+
+def test_an_update_before_the_restarted_maps_first_round_stays_out_of_replay(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    update = game_update(delta={"name": "Between attempts", "character": {"name": "Omen"}})
+    update["occurredAt"] = "2026-01-01T12:01:20Z"
+    records = records_with_mid_round_map_restart(game_update(), update)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    _, rounds = read_game(entry)
+    assert rounds[1].ended_at is None
+    kite = [sample for sample in rounds[1].timeline(PRACTICE_ID).players if sample.player_id == "kite"]
+    assert {(sample.name, sample.agent) for sample in kite} == {("Kite", "Jett")}
+    # A valid final result still accounts for the abandoned round in the import checks.
+    validate_replay(entry)
 
 
 def first_round_of_restarted_map():
@@ -1959,6 +2011,44 @@ def test_a_player_event_between_rounds_can_report_another_team(tmp_path, role, f
 
     red = api.get("/teams/red", params=local).json()
     assert [player["id"] for player in red["players"]] == ["fern"]
+
+
+def kite_reports(records):
+    for record in records:
+        for event in record["events"]:
+            for game in event.get("seriesState", {}).get("games", []):
+                for team in game.get("teams", []):
+                    for player in team["players"]:
+                        if player["id"] == "kite":
+                            yield player
+
+
+def test_a_whitespace_character_name_falls_back_to_its_agent_id(tmp_path):
+    records = practice_records()
+    omen_id = next(agent_id for agent_id, name in AGENT_NAMES.items() if name == "Omen")
+    for report in kite_reports(records):
+        report.pop("character", None)
+    next(kite_reports(records))["character"] = {"id": omen_id, "name": "  "}
+
+    player = blue_player(tmp_path, records)
+    assert player["main_agent"] == "Omen"
+    assert player["agents"] == [{"agent": "Omen", "games": 1}]
+    assert (player["games_with_agent"], player["observed_games"]) == (1, 1)
+
+
+@pytest.mark.parametrize("previous_name", ["Kite", None], ids=["known", "missing"])
+def test_a_whitespace_player_name_counts_as_missing(tmp_path, previous_name):
+    records = practice_records()
+    if previous_name is None:
+        for report in kite_reports(records):
+            report.pop("name", None)
+    update = game_update(delta={"name": "  "})
+    update["occurredAt"] = "2026-01-01T12:01:44Z"
+    records.insert(-2, update)
+
+    player = blue_player(tmp_path, records)
+    assert player["name"] == previous_name
+    assert ("name" in player["missing"]) == (previous_name is None)
 
 
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
