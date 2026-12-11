@@ -127,8 +127,10 @@ def test_the_sample_use_says_when_where_and_over_which_rounds():
         ("red", "fern", "Fern", "Sage"),
     ]
 
+    assert [p["rounds_without_inventory"] for p in stats["players"]] == [[], []]
+
     smoke = ability_of(stats, "kite", "cloudburst")
-    assert smoke["team_id"] == "blue"
+    assert (smoke["team_id"], smoke["agent"]) == ("blue", "Jett")
     # Round 1 began at 12:00:05, the cast was at 12:00:14 and the plant at 12:00:22. The position is the one the
     # Replay shows for the cast, where Kite stood.
     (use,) = smoke["uses"]
@@ -137,8 +139,10 @@ def test_the_sample_use_says_when_where_and_over_which_rounds():
         "round_number": 1,
         "at": "2026-01-01T12:00:14Z",
         "seconds": 9.0,
+        "seconds_after_buy_phase": 4.0,
         "team_id": "blue",
         "player_id": "kite",
+        "agent": "Jett",
         "ability_id": "cloudburst",
         "side": "attacker",
         "part": "before_plant",
@@ -156,8 +160,9 @@ def test_the_sample_use_says_when_where_and_over_which_rounds():
         "rounds_used": [ref(1)],
         "use_count": 1,
         "parts": [
-            {"part": "before_plant", "use_count": 1, "rounds_used": [ref(1)]},
-            {"part": "after_plant", "use_count": 0, "rounds_used": []},
+            {"part": "before_plant", "rounds_played": [ref(1)], "use_count": 1, "rounds_used": [ref(1)]},
+            # Round 1 had a plant, so this is a real zero over that one round.
+            {"part": "after_plant", "rounds_played": [ref(1)], "use_count": 0, "rounds_used": []},
         ],
     }
     # Played on defence in round 2 and never used there: a real zero, over the rounds it was counted over.
@@ -173,10 +178,25 @@ def test_the_sample_use_says_when_where_and_over_which_rounds():
 
 
 def test_a_use_has_a_cast_position_and_never_a_landing_position():
-    stats = get_stats(signed_in_client(SAMPLE))
+    client = signed_in_client(SAMPLE)
+    stats = get_stats(client)
     keys = {key for entry in stats["abilities"] for use in entry["uses"] for key in use}
     assert "cast_position" in keys and not [key for key in keys if "land" in key]
-    assert "land" not in json.dumps(stats["rule"]).lower().replace("never as where it landed", "")
+
+    # The published contract says the same: no field is a landing point and the use says where the player stood.
+    schemas = client.app.openapi()["components"]["schemas"]
+    utility = {
+        name: schema
+        for name, schema in schemas.items()
+        if name.startswith("Utility") or name in {"AbilityUse", "SideUsage", "PartUsage", "PartRule"}
+    }
+    assert {"AbilityUse", "UtilityStats", "UtilityAbility"} <= utility.keys()
+    for name, schema in utility.items():
+        for field_name, field in schema.get("properties", {}).items():
+            text = f"{field_name} {field.get('description', '')}".lower()
+            assert "land" not in text and "impact" not in text, f"{name}.{field_name}"
+    assert "cast_position" in utility["AbilityUse"]["properties"]
+    assert "where the player stood when casting, never where the ability landed" in utility["AbilityUse"]["description"]
 
 
 def test_counts_by_side_and_part_follow_the_round_replay(starter):
@@ -201,6 +221,11 @@ def test_counts_by_side_and_part_follow_the_round_replay(starter):
     assert (defence["use_count"], defence["rounds_played"], defence["rounds_used"]) == (1, [ref(2)], [ref(2)])
     # Round 2 has no plant, so all of it is before the plant.
     assert [(p["part"], p["use_count"]) for p in defence["parts"]] == [("before_plant", 1), ("after_plant", 0)]
+    # ... and so it has no round to count the after-plant part over.
+    assert [(p["part"], p["rounds_played"]) for p in defence["parts"]] == [
+        ("before_plant", [ref(2)]),
+        ("after_plant", []),
+    ]
 
     orb = ability_of(stats, "fern", "slow-orb")
     assert [(u["round_number"], u["side"], u["part"]) for u in orb["uses"]] == [(2, "attacker", "before_plant")]
@@ -328,7 +353,7 @@ def test_a_round_without_a_timeline_is_left_out_and_named(starter):
     write_feed(root, envelopes[:first] + envelopes[second:])
 
     stats = get_stats(signed_in_client(root))
-    assert stats["excluded_rounds"] == [{"game_id": GAME, "round_number": 1, "reason": "no_timeline"}]
+    assert stats["excluded_rounds"] == [{"game_id": GAME, "round_number": 1, "reason": "no_timeline", "team_id": None}]
     assert stats["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [2]}]}
     assert ability_of(stats, "kite", "cloudburst")["sides"][0]["rounds_played"] == [ref(2)]
 
@@ -453,3 +478,238 @@ def test_removing_and_reimporting_a_game_invalidates_its_uses(pick, tmp_path):
     assert start(client, pick)["status"] == "done"
     smoke = ability_of(get_stats(client, MULTI_PATH, params=params), "kite", "cloudburst")
     assert [use["game_id"] for use in smoke["uses"]] == [GAME]
+
+
+# --- Review fixes (C9-65) ---
+
+
+def round_start_index(envelopes, number):
+    starts = [i for i, e in enumerate(envelopes) if event(e)["type"] == "game-started-round"]
+    return starts[number - 1]
+
+
+def strip_players(envelopes, player_id, number, *, drop=None):
+    """Remove one player's observations from one round's events. `drop` is a field to remove instead of the player."""
+    start = round_start_index(envelopes, number)
+    end = round_start_index(envelopes, number + 1) if number < 2 else len(envelopes)
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key in ("seriesState", "seriesStateDelta"):
+                for game in (node.get(key) or {}).get("games", []):
+                    for team in game.get("teams", []):
+                        if drop:
+                            for player in team.get("players", []):
+                                if player.get("id") == player_id:
+                                    player.pop(drop, None)
+                        else:
+                            team["players"] = [p for p in team.get("players", []) if p.get("id") != player_id]
+
+    for envelope in envelopes[start:end]:
+        walk(event(envelope))
+
+
+def forget_side_in_round(envelopes, team_id, number):
+    """Remove one team's side from one round's events and from that round's result."""
+    start = round_start_index(envelopes, number)
+
+    def strip(node, in_round):
+        if isinstance(node, list):
+            for item in node:
+                strip(item, in_round)
+        elif isinstance(node, dict):
+            if node.get("type") == "round" and "sequenceNumber" in node:
+                in_round = node["sequenceNumber"] == number
+            if node.get("id") == team_id and in_round:
+                node.pop("side", None)
+            for value in node.values():
+                strip(value, in_round)
+
+    for index, envelope in enumerate(envelopes):
+        strip(envelope, index >= start)  # A round result names its own round, whichever event carries it.
+
+
+def test_an_agent_change_between_games_is_counted_per_agent(starter):
+    root, envelopes = starter
+    first = with_casts(deepcopy(envelopes))
+    second = json.loads(
+        json.dumps(with_casts(deepcopy(envelopes))).replace('"Jett"', '"Omen"').replace("cloudburst", "dark-cover")
+    )
+    index = root / "meta/games.csv"
+    header, game = index.read_text().splitlines()
+    index.write_text(f"{header}\n{game}\n{game.replace('ascent,1,', 'ascent,2,')}\n")
+    write_feed(root, first + second)
+
+    stats = get_stats(signed_in_client(root), MULTI_PATH, params=[("game_id", GAME), ("game_id", SECOND_GAME)])
+    assert [(p["player_id"], p["agent"]) for p in stats["players"]] == [
+        ("kite", "Jett"),
+        ("kite", "Omen"),
+        ("fern", "Sage"),
+    ]
+    assert [(a["player_id"], a["agent"], a["ability_id"]) for a in stats["abilities"]] == [
+        ("kite", "Jett", "cloudburst"),
+        ("kite", "Omen", "dark-cover"),
+        ("fern", "Sage", "slow-orb"),
+    ]
+    jett, omen = stats["abilities"][:2]
+    # Each ability is counted only over the rounds the player had that agent.
+    assert [(s["side"], s["rounds_played"]) for s in jett["sides"]] == [
+        ("attacker", [ref(1)]),
+        ("defender", [ref(2)]),
+    ]
+    assert [(s["side"], s["rounds_played"]) for s in omen["sides"]] == [
+        ("attacker", [ref(1, SECOND_GAME)]),
+        ("defender", [ref(2, SECOND_GAME)]),
+    ]
+    assert {u["game_id"] for u in jett["uses"]} == {GAME} and {u["game_id"] for u in omen["uses"]} == {SECOND_GAME}
+    assert {u["agent"] for u in jett["uses"]} == {"Jett"} and {u["agent"] for u in omen["uses"]} == {"Omen"}
+
+
+def without_plant(envelopes):
+    return [e for e in envelopes if event(e)["type"] != "player-completed-plantBomb"]
+
+
+def test_the_after_plant_count_is_over_the_rounds_that_had_a_plant(starter):
+    root, envelopes = starter
+    add_second_game(root, with_casts(deepcopy(envelopes)), without_plant(with_casts(deepcopy(envelopes))))
+    both = get_stats(signed_in_client(root), MULTI_PATH, params=[("game_id", GAME), ("game_id", SECOND_GAME)])
+    attack = side_of(ability_of(both, "kite", "cloudburst"), "attacker")
+    # Kite attacked in round 1 of both games; only the first game's round had a plant.
+    assert attack["rounds_played"] == [ref(1), ref(1, SECOND_GAME)]
+    assert part_of(attack, "before_plant")["rounds_played"] == [ref(1), ref(1, SECOND_GAME)]
+    after = part_of(attack, "after_plant")
+    assert after["rounds_played"] == [ref(1)] and after["rounds_used"] == [ref(1)]
+    defence = side_of(ability_of(both, "kite", "cloudburst"), "defender")
+    assert part_of(defence, "after_plant")["rounds_played"] == []
+    assert part_of(defence, "before_plant")["rounds_played"] == [ref(2), ref(2, SECOND_GAME)]
+
+
+def without_freezetime_end(envelopes):
+    return [e for e in envelopes if event(e)["type"] != "round-ended-freezetime"]
+
+
+def test_a_use_says_how_long_after_the_buy_phase_it_happened(starter):
+    root, envelopes = starter
+    early = cast("2026-01-01T12:00:07Z", "early", at_point={"x": 22, "y": 42})
+    insert_before(envelopes, "round-ended-freezetime", [early])
+    write_feed(root, envelopes)
+    smoke = ability_of(get_stats(signed_in_client(root)), "kite", "cloudburst")
+    # Round 1 began at 12:00:05 and the barriers dropped at 12:00:10. `seconds` keeps the Replay's clock.
+    assert [(u["seconds"], u["seconds_after_buy_phase"]) for u in smoke["uses"]] == [(2.0, -3.0), (9.0, 4.0)]
+    assert all("seconds_after_buy_phase" not in u["missing"] for u in smoke["uses"])
+
+
+@pytest.mark.parametrize("how", ["never recorded", "reversed"])
+def test_a_buy_phase_end_that_was_not_recorded_is_missing_not_zero(starter, how):
+    root, envelopes = starter
+    if how == "never recorded":
+        envelopes = without_freezetime_end(envelopes)
+    else:
+        undo = deepcopy(envelopes[find_event(envelopes, "round-ended-freezetime")])
+        event(undo)["type"] = "round-!ended-freezetime"
+        undo["occurredAt"] = "2026-01-01T12:00:11Z"
+        envelopes.insert(find_event(envelopes, "player-used-ability"), undo)
+    write_feed(root, envelopes)
+    smoke = ability_of(get_stats(signed_in_client(root)), "kite", "cloudburst")
+    (use,) = smoke["uses"]
+    assert use["seconds"] == 9.0 and use["seconds_after_buy_phase"] is None
+    assert "seconds_after_buy_phase" in use["missing"]
+
+
+def test_a_round_with_an_unrecorded_side_is_named_and_its_uses_are_filtered_by_side(starter):
+    root, envelopes = starter
+    forget_side_in_round(with_casts(envelopes), "blue", 2)
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+
+    stats = get_stats(client)
+    assert stats["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [1, 2]}]}
+    assert stats["excluded_rounds"] == [{"game_id": GAME, "round_number": 2, "reason": "no_side", "team_id": "blue"}]
+    smoke = ability_of(stats, "kite", "cloudburst")
+    assert [(u["round_number"], u["side"]) for u in smoke["uses"]] == [(1, "attacker"), (1, "attacker"), (2, None)]
+    assert "side" in smoke["uses"][2]["missing"]
+    assert [(s["side"], s["rounds_played"]) for s in smoke["sides"]] == [("attacker", [ref(1)])]
+
+    # A use with no side is in no side's count, so a side filter never picks it up.
+    defence = ability_of(get_stats(client, params={"side": "defender"}), "kite", "cloudburst")
+    assert defence["uses"] == [] and defence["sides"] == []
+    attack = ability_of(get_stats(client, params={"side": "attacker"}), "kite", "cloudburst")
+    assert [(u["round_number"], u["side"]) for u in attack["uses"]] == [(1, "attacker"), (1, "attacker")]
+    assert [s["use_count"] for s in attack["sides"]] == [2]
+    # The other team's rounds are not affected, and the exclusion follows the team filter.
+    assert [(s["side"], s["rounds_played"]) for s in ability_of(stats, "fern", "slow-orb")["sides"]] == [
+        ("attacker", [ref(2)]),
+        ("defender", [ref(1)]),
+    ]
+    assert get_stats(client, params={"team_id": "red"})["excluded_rounds"] == []
+    assert get_stats(client, params={"team_id": "blue"})["excluded_rounds"] == stats["excluded_rounds"]
+
+
+@pytest.mark.parametrize("unrecorded", [[1], [1, 2]])
+def test_a_round_with_no_inventory_is_named_so_a_missing_ability_is_unknown_not_zero(starter, unrecorded):
+    root, envelopes = starter
+    for number in unrecorded:
+        strip_players(envelopes, "fern", number, drop="abilities")
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    stats = get_stats(client)
+
+    fern = [p for p in stats["players"] if p["player_id"] == "fern"]
+    assert [p["rounds_without_inventory"] for p in fern] == [[ref(n) for n in unrecorded]]
+    assert [p["rounds_without_inventory"] for p in stats["players"] if p["player_id"] == "kite"] == [[]]
+    rows = [a for a in stats["abilities"] if a["player_id"] == "fern"]
+    # Held in a recorded round: there is a row. Never recorded in any round: no row, and the player lists why.
+    assert len(rows) == (1 if unrecorded == [1] else 0)
+    attack = get_stats(client, params={"side": "attacker"})
+    assert [p["rounds_without_inventory"] for p in attack["players"] if p["player_id"] == "fern"] == [
+        [ref(2)] if 2 in unrecorded else []
+    ]
+
+
+def test_only_the_players_seen_in_a_round_played_it(starter):
+    root, envelopes = starter
+    strip_players(envelopes, "fern", 2)
+    write_feed(root, envelopes)
+    stats = get_stats(signed_in_client(root))
+    orb = ability_of(stats, "fern", "slow-orb")
+    # Fern was not seen in round 2, so she did not play it and the attack side has no row for her.
+    assert [(s["side"], s["rounds_played"]) for s in orb["sides"]] == [("defender", [ref(1)])]
+    smoke = ability_of(stats, "kite", "cloudburst")
+    assert [(s["side"], s["rounds_played"]) for s in smoke["sides"]] == [("attacker", [ref(1)]), ("defender", [ref(2)])]
+    assert stats["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [1, 2]}]}
+
+
+def test_a_player_on_two_teams_in_a_game_is_ambiguous_for_the_whole_game(starter):
+    root, envelopes = starter
+    with_casts(envelopes)
+    # Kite is also listed for red, but only in round 1. As in Duels, that makes Kite ambiguous for the whole game.
+    started = find_event(envelopes, "game-started-round")
+    blue, red = event(envelopes[started])["seriesState"]["games"][0]["teams"]
+    red["players"].append(deepcopy(blue["players"][0]))
+    write_feed(root, envelopes)
+
+    stats = get_stats(signed_in_client(root))
+    assert [e for e in stats["abilities"] if e["player_id"] == "kite"] == []
+    assert [p["player_id"] for p in stats["players"]] == ["fern"]
+    assert [(u["round_number"], u["reason"]) for u in stats["excluded_uses"]] == [
+        (1, "ambiguous_team"),
+        (1, "ambiguous_team"),
+        (2, "ambiguous_team"),
+    ]
+
+
+def test_a_cast_is_before_or_after_the_plant_by_its_exact_time(starter):
+    root, envelopes = starter
+    # Round 1 began at 12:00:05 and the plant completed at 12:00:22, which is 17 s. 16.9996 s rounds to 17.0 in the
+    # response, but it is still before the plant.
+    just_before = cast("2026-01-01T12:00:21.9996Z", "just-before", at_point={"x": 22, "y": 42})
+    exactly = cast("2026-01-01T12:00:22Z", "exactly", at_point={"x": 23, "y": 43})
+    insert_before(envelopes, "player-completed-plantBomb", [just_before, exactly])
+    write_feed(root, envelopes)
+
+    smoke = ability_of(get_stats(signed_in_client(root)), "kite", "cloudburst")
+    assert [(u["seconds"], u["part"]) for u in smoke["uses"]] == [
+        (9.0, "before_plant"),
+        (17.0, "before_plant"),
+        (17.0, "after_plant"),
+    ]

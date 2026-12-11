@@ -123,6 +123,9 @@ app may repeat the rule. Utility and Heatmap both use it.
 - **The plant time is the one the Replay uses:** the first completed plant in the round's corrected event list
   (`player-completed-plantBomb`), on the Replay's round clock, which counts seconds from the start of the round. A
   plant that was reversed does not count.
+- **Counted over the rounds that have the part:** every round has a part before the plant, but only a round with a
+  plant has a part after it. A count of the after-plant part is over the rounds with a completed plant, so "4 of 5"
+  and not "4 of 12". The comparison with the plant time uses the unrounded times.
 - **Not a count of seconds:** the parts are not "first 20 seconds" or "late round". Any such time bands are the
   screen's reading of the recorded times, not a rule in the service.
 - **Never tied to who won:** a part describes when something happened. It says nothing about why the round was won.

@@ -36,11 +36,23 @@
         "type": "object"
       },
       "AbilityUse": {
-        "description": "One cast. The position is where the player stood when casting, never where the ability landed.",
+        "description": "One cast. The position is where the player stood when casting, never where the ability landed.\n\n`seconds_after_buy_phase` is `seconds` less the time the buy phase ended (the barriers dropped), the in-game timer.\nA negative number is a cast during the buy phase.",
         "properties": {
           "ability_id": {
             "title": "Ability Id",
             "type": "string"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round did not record which agent this player had.",
+            "title": "Agent"
           },
           "at": {
             "format": "date-time",
@@ -103,9 +115,21 @@
             "type": "integer"
           },
           "seconds": {
-            "description": "Seconds since the round started, the same clock as the Replay.",
+            "description": "Seconds since the round started, the same clock as the Replay. It includes the buy phase.",
             "title": "Seconds",
             "type": "number"
+          },
+          "seconds_after_buy_phase": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round did not record when the buy phase ended.",
+            "title": "Seconds After Buy Phase"
           },
           "side": {
             "anyOf": [
@@ -128,8 +152,10 @@
           "round_number",
           "at",
           "seconds",
+          "seconds_after_buy_phase",
           "team_id",
           "player_id",
+          "agent",
           "ability_id",
           "side",
           "part",
@@ -1171,6 +1197,14 @@
             "title": "Part",
             "type": "string"
           },
+          "rounds_played": {
+            "description": "The rounds this part is counted over. Before the plant it is every round played on this side. After the plant it is only the rounds in which the spike was planted. An empty list means there is nothing to count over, not zero.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Played",
+            "type": "array"
+          },
           "rounds_used": {
             "items": {
               "$ref": "#/components/schemas/RoundRef"
@@ -1185,6 +1219,7 @@
         },
         "required": [
           "part",
+          "rounds_played",
           "use_count",
           "rounds_used"
         ],
@@ -1832,6 +1867,18 @@
             "title": "Ability Id",
             "type": "string"
           },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent the player had. Counts are over the rounds on this agent.",
+            "title": "Agent"
+          },
           "player_id": {
             "title": "Player Id",
             "type": "string"
@@ -1858,6 +1905,7 @@
         "required": [
           "team_id",
           "player_id",
+          "agent",
           "ability_id",
           "uses",
           "sides"
@@ -1872,13 +1920,28 @@
             "type": "string"
           },
           "reason": {
-            "const": "no_timeline",
+            "enum": [
+              "no_timeline",
+              "no_side"
+            ],
             "title": "Reason",
             "type": "string"
           },
           "round_number": {
             "title": "Round Number",
             "type": "integer"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",
+            "title": "Team Id"
           }
         },
         "required": [
@@ -2025,6 +2088,7 @@
         "type": "object"
       },
       "UtilityPlayer": {
+        "description": "One player on one agent. A player who changed agent between games has one row for each agent.",
         "properties": {
           "agent": {
             "anyOf": [
@@ -2060,6 +2124,14 @@
             "title": "Player Id",
             "type": "string"
           },
+          "rounds_without_inventory": {
+            "description": "Rounds this player played on this agent where their ability inventory was not recorded. An ability they did not cast in those rounds is unknown, not zero, and may have no row at all.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Without Inventory",
+            "type": "array"
+          },
           "team_id": {
             "title": "Team Id",
             "type": "string"
@@ -2070,6 +2142,7 @@
           "player_id",
           "name",
           "agent",
+          "rounds_without_inventory",
           "missing"
         ],
         "title": "UtilityPlayer",

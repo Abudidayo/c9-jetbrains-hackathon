@@ -417,10 +417,18 @@ export interface components {
         /**
          * AbilityUse
          * @description One cast. The position is where the player stood when casting, never where the ability landed.
+         *
+         *     `seconds_after_buy_phase` is `seconds` less the time the buy phase ended (the barriers dropped), the in-game timer.
+         *     A negative number is a cast during the buy phase.
          */
         AbilityUse: {
             /** Ability Id */
             ability_id: string;
+            /**
+             * Agent
+             * @description The round did not record which agent this player had.
+             */
+            agent: string | null;
             /**
              * At
              * Format: date-time
@@ -450,9 +458,14 @@ export interface components {
             round_number: number;
             /**
              * Seconds
-             * @description Seconds since the round started, the same clock as the Replay.
+             * @description Seconds since the round started, the same clock as the Replay. It includes the buy phase.
              */
             seconds: number;
+            /**
+             * Seconds After Buy Phase
+             * @description The round did not record when the buy phase ended.
+             */
+            seconds_after_buy_phase: number | null;
             /** @description The round did not record this team's side as attacker or defender. */
             side: components["schemas"]["Side"] | null;
             /** Team Id */
@@ -842,6 +855,11 @@ export interface components {
              * @enum {string}
              */
             part: "before_plant" | "after_plant";
+            /**
+             * Rounds Played
+             * @description The rounds this part is counted over. Before the plant it is every round played on this side. After the plant it is only the rounds in which the spike was planted. An empty list means there is nothing to count over, not zero.
+             */
+            rounds_played: components["schemas"]["RoundRef"][];
             /** Rounds Used */
             rounds_used: components["schemas"]["RoundRef"][];
             /** Use Count */
@@ -1066,6 +1084,11 @@ export interface components {
         UtilityAbility: {
             /** Ability Id */
             ability_id: string;
+            /**
+             * Agent
+             * @description The agent the player had. Counts are over the rounds on this agent.
+             */
+            agent: string | null;
             /** Player Id */
             player_id: string;
             /** Sides */
@@ -1081,11 +1104,16 @@ export interface components {
             game_id: string;
             /**
              * Reason
-             * @constant
+             * @enum {string}
              */
-            reason: "no_timeline";
+            reason: "no_timeline" | "no_side";
             /** Round Number */
             round_number: number;
+            /**
+             * Team Id
+             * @description Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.
+             */
+            team_id?: string | null;
         };
         /** UtilityExcludedUse */
         UtilityExcludedUse: {
@@ -1127,7 +1155,10 @@ export interface components {
             /** Round Numbers */
             round_numbers: number[];
         };
-        /** UtilityPlayer */
+        /**
+         * UtilityPlayer
+         * @description One player on one agent. A player who changed agent between games has one row for each agent.
+         */
         UtilityPlayer: {
             /** Agent */
             agent: string | null;
@@ -1139,6 +1170,11 @@ export interface components {
             name: string | null;
             /** Player Id */
             player_id: string;
+            /**
+             * Rounds Without Inventory
+             * @description Rounds this player played on this agent where their ability inventory was not recorded. An ability they did not cast in those rounds is unknown, not zero, and may have no row at all.
+             */
+            rounds_without_inventory: components["schemas"]["RoundRef"][];
             /** Team Id */
             team_id: string;
         };

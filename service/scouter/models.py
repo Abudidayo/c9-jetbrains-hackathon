@@ -244,25 +244,45 @@ class UtilityScope(BaseModel):
 class UtilityExcludedRound(BaseModel):
     game_id: str
     round_number: int
-    reason: Literal["no_timeline"]
+    reason: Literal["no_timeline", "no_side"]
+    team_id: str | None = Field(
+        default=None,
+        description="Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",
+    )
 
 
 class UtilityPlayer(Observation):
+    """One player on one agent. A player who changed agent between games has one row for each agent."""
+
     team_id: str
     player_id: str
     name: str | None
     agent: str | None
+    rounds_without_inventory: list[RoundRef] = Field(
+        description=(
+            "Rounds this player played on this agent where their ability inventory was not recorded. An ability "
+            "they did not cast in those rounds is unknown, not zero, and may have no row at all."
+        )
+    )
 
 
 class AbilityUse(Observation):
-    """One cast. The position is where the player stood when casting, never where the ability landed."""
+    """One cast. The position is where the player stood when casting, never where the ability landed.
+
+    `seconds_after_buy_phase` is `seconds` less the time the buy phase ended (the barriers dropped), the in-game timer.
+    A negative number is a cast during the buy phase.
+    """
 
     game_id: str
     round_number: int
     at: datetime
-    seconds: float = Field(description="Seconds since the round started, the same clock as the Replay.")
+    seconds: float = Field(
+        description="Seconds since the round started, the same clock as the Replay. It includes the buy phase."
+    )
+    seconds_after_buy_phase: float | None = Field(description="The round did not record when the buy phase ended.")
     team_id: str
     player_id: str
+    agent: str | None = Field(description="The round did not record which agent this player had.")
     ability_id: str
     side: Side | None = Field(description="The round did not record this team's side as attacker or defender.")
     part: RoundPart
@@ -283,6 +303,13 @@ class UtilityExcludedUse(BaseModel):
 
 class PartUsage(BaseModel):
     part: RoundPart
+    rounds_played: list[RoundRef] = Field(
+        description=(
+            "The rounds this part is counted over. Before the plant it is every round played on this side. After "
+            "the plant it is only the rounds in which the spike was planted. An empty list means there is nothing "
+            "to count over, not zero."
+        )
+    )
     use_count: int
     rounds_used: list[RoundRef]
 
@@ -300,6 +327,7 @@ class SideUsage(BaseModel):
 class UtilityAbility(BaseModel):
     team_id: str
     player_id: str
+    agent: str | None = Field(description="The agent the player had. Counts are over the rounds on this agent.")
     ability_id: str
     uses: list[AbilityUse]
     sides: list[SideUsage]
