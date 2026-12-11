@@ -478,25 +478,28 @@ def test_undone_end_restores_the_preceding_clock(starter, corrected, expected):
     ]
 
 
+@pytest.mark.parametrize("kind", ["game-!ended-round", "game-!started-round"])
 @pytest.mark.parametrize("undone", ["round-1", "no-round"])
-def test_an_end_undo_that_cannot_reopen_its_round_changes_nothing(starter, undone):
+def test_an_undo_for_a_round_before_the_latest_changes_nothing(starter, kind, undone):
     root, envelopes = starter
 
     def readings():
         write_feed(root, envelopes)
         entry = catalog(root).entries["practice.1.ascent"]
         detail, rounds = read_game(entry)
-        return entry, detail, {number: round_.timeline(entry.game.id) for number, round_ in rounds.items()}
+        timelines = {number: round_.timeline(entry.game.id) for number, round_ in rounds.items()}
+        return entry, detail, timelines, {number: round_.times_unusable for number, round_ in rounds.items()}
 
     _, *without_undo = readings()
     end = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-ended-round")
-    # Round 1's end, or the end of a round that never started, is undone after round 2 has started.
+    # Round 1's start or end, or that of a round that never started, is undone after round 2 has started. The undo
+    # is stamped after round 2's next event, so moving the clock would move that event too.
     target = (
         end["target"] if undone == "round-1" else {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}}
     )
     undo = {
-        "occurredAt": "2026-01-01T12:01:31Z",
-        "events": [{"type": "game-!ended-round", "actor": end["actor"], "target": target}],
+        "occurredAt": "2026-01-01T12:01:40Z",
+        "events": [{"type": kind, "actor": end["actor"], "target": target}],
     }
     second_start = next(
         index
@@ -506,7 +509,7 @@ def test_an_end_undo_that_cannot_reopen_its_round_changes_nothing(starter, undon
     envelopes.insert(second_start + 1, undo)
     entry, *with_undo = readings()
 
-    # Round 2 keeps its events and its own end, and round 1 keeps its end.
+    # Both rounds keep their events, times, starts and ends, and round 2 still counts.
     assert with_undo == without_undo
     validate_replay(entry)
 
@@ -1080,8 +1083,31 @@ def test_an_actor_or_target_that_cannot_be_read_counts_as_missing(source, value)
             ],
             [0, None, 2],
         ),
+        # So does a count that matched the balance when it was reported.
+        (
+            [
+                (UPDATE, True, kite_charges(0), []),
+                (
+                    {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}},
+                    True,
+                    [],
+                    kite_charges(1),
+                ),
+                (UPDATE, True, [], kite_charges(-1)),
+                (UPDATE, True, kite_charges(0), []),
+                ({"type": "player-!gained-charge", "actor": KITE}, True, [], []),
+            ],
+            [0, None, 0],
+        ),
     ],
-    ids=["player-change", "cast-and-player-change", "replayed-after-an-undo", "undone-cast", "count-after-an-undo"],
+    ids=[
+        "player-change",
+        "cast-and-player-change",
+        "replayed-after-an-undo",
+        "undone-cast",
+        "count-after-an-undo",
+        "unchanged-count-after-an-undo",
+    ],
 )
 def test_a_balance_worked_out_below_zero_is_unknown_until_a_new_count(steps, expected):
     assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == expected

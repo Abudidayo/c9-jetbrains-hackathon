@@ -773,19 +773,26 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         (parse_event_time(at), event, game, delta) for at, event, game, delta in game_events(records(entry.feed), entry)
     )
     for recorded_at, event, game, delta in events:
+        kind = event["type"]
+        target = event.get("target") or {}
+        if check_rounds:
+            check_round_boundary(kind, target, rounds, current, ended)
+        if kind in {"game-!started-round", "game-!ended-round"}:
+            undone = rounds.get(round_number(target))
+            # Rounds are played in order, so an undo can only touch the latest round. One for an earlier round, or
+            # for a round that never started, changes nothing, not even the clock: the round in progress keeps its
+            # events, their times and its own end.
+            if undone is None or undone is not next(reversed(rounds.values())):
+                continue
         before_event = latest_time
         latest_time = placed_time(recorded_at, before_event)
         boundary_time = latest_time if recorded_at is not None else None
-        kind = event["type"]
         full = event.get("includesFullState", False)
         teams = game.get("teams") or []
         delta_teams = delta.get("teams") or []
         record_roster(roster, event, teams, delta_teams)
         if full and "segments" in game:
             final_segments = game["segments"] or []
-        target = event.get("target") or {}
-        if check_rounds:
-            check_round_boundary(kind, target, rounds, current, ended)
         if kind in {"game-started-round", "series-started-game", "series-ended-game"} or (
             kind == "game-!started-round" and closed is not None and closed.number == round_number(target)
         ):
@@ -801,24 +808,19 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 current = None
             continue
         if kind == "game-!ended-round":
-            reopened = rounds.get(round_number(target))
-            # Rounds are played in order, so an undo can reopen only the latest round. One for an earlier round, or
-            # for no round, changes nothing, and the round in progress keeps its events and its own end.
-            if reopened is None or reopened is not next(reversed(rounds.values())):
-                continue
-            current = reopened
-            if current:
-                current.ended_at = None
-                if current.pending_end:
-                    end = current.pending_end
-                    next_time = events.next_readable_time() if recorded_at is not None else None
-                    latest_time = end.reopen(
-                        current, recorded_at, next_time, after_end if current is closed else (), supplement
-                    )
-                    if current is closed:
-                        closed = None
-                        after_end.clear()
-                    current.pending_end = None
+            # The undo is for the latest round, so it reopens that round.
+            current = rounds[round_number(target)]
+            current.ended_at = None
+            if current.pending_end:
+                end = current.pending_end
+                next_time = events.next_readable_time() if recorded_at is not None else None
+                latest_time = end.reopen(
+                    current, recorded_at, next_time, after_end if current is closed else (), supplement
+                )
+                if current is closed:
+                    closed = None
+                    after_end.clear()
+                current.pending_end = None
         if kind == "game-started-round":
             number = round_number(target)
             current = RoundData(number, started_at=boundary_time) if number is not None else None

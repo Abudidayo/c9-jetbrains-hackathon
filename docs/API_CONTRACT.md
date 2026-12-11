@@ -106,7 +106,8 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   read. That count is unknown, wherever it arrives: a player report, a cast or undo target, or the cast supplement.
   A count worked out from changes that would fall below 0 is unknown too, until a new count is reported. That
   includes a cast's own count worked out without the cast once the cast is undone. A count the feed reports sets
-  the balance again, even when Replay can't work out the one before it.
+  the balance again, even when Replay can't work out the one before it, and even when it matched the balance when
+  it was reported.
 - `events` contains recorded casts, kills and spike actions, ordered by `at`. A `cast` has `player_id`, `ability_id`,
   `charges_left`, `cast_position` and `position_source`. The point is where the caster stood. A matching ability
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position
@@ -124,9 +125,10 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   the whole round with `times_unusable`. This includes player updates, round boundaries, the barrier drop and
   their undos. Two timestamps for the same instant count as equal. Replay and Economy keep the round.
   Round start, round end and barrier-drop times stay null when their own timestamp is missing or unreadable.
-  Undoing a round start restores the last feed time before that start. Rounds are played in order, so undoing an
-  end reopens its round only if no later round has started since. An undo for an earlier round, or for a round
-  that never started, changes nothing, and the round in progress keeps its events and its own end.
+  Rounds are played in order, so an undo can only touch the latest round. Undoing its start cancels it and restores
+  the last feed time before that start, and undoing its end reopens it. An undo for an earlier round, or for a round
+  that never started, changes nothing, not even the clock: the round in progress keeps its events, their times and
+  its own end.
   When a round end is undone, its changes apply first, then the undo's changes. Each keeps its own time when it
   fits. Neither can precede the last time before the end, and the undo cannot pass the next readable event after
   it. The end cannot pass its undo. An unreadable time uses the last time before the end. If there is no earlier

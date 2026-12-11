@@ -81,8 +81,9 @@ def edits_for_player(before, after, increments, effect_fields, effect_charges, c
                 if prior is not MISSING and prior is not None and reading is not None:
                     movement = reading - prior
                 if movement is not MISSING:
-                    # A zero net change may still include a cast and an independent gain.
-                    if movement != 0 or prior is MISSING or source == "cast":
+                    # A zero net change may still include a cast and an independent gain. A count the feed reports is
+                    # kept even when it matches, so it can set the balance again if an undo changes the one before it.
+                    if movement != 0 or prior is MISSING or source == "cast" or key in reported:
                         yield Edit(field, key, movement, "add", source, reading if key in reported else None)
                     continue
             if reading != prior or source == "cast":
