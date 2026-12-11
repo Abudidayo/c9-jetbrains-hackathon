@@ -200,7 +200,7 @@
 
 @media (max-width: 52rem) {
   .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
-  .review-map, .review-placeholder { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
+  .review-map, .review-placeholder, .review-grid > .stats-panel { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
   .review-tools, .review-side { border-top: 1px solid var(--color-border); }
   .review-draw-tools { contain: none; overflow-y: visible; }
   .review-side { border-left: 0; }
