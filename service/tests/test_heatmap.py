@@ -289,7 +289,7 @@ def test_team_and_player_moments_on_the_drill(client):
     )
     # The frame is every recorded position, spawns included: x from -3100 to 6000, y from -3000 to 5000.
     assert body["grid"]["bounds"] == {"min_x": -3200, "max_x": 6400, "min_y": -3200, "max_y": 5200}
-    assert body["excluded_rounds"] == [] and body["unassigned"] == 0
+    assert body["excluded_rounds"] == [] and body["unassigned"] == 0 and body["unassigned_by_kind"] == []
 
 
 def replay_moments(client, rounds_wanted=(1, 2, 3)):
@@ -759,8 +759,16 @@ def test_a_kill_in_a_round_with_no_player_records_is_unassigned_not_dropped(dril
         {"game_id": GAME, "round_number": 4, "team_id": None, "reason": "no_player_records"}
     ]
     assert body["unassigned"] == 2  # one kill and one death
+    # Split by kind, with the rounds they happened in, so a screen can say which layer they would be on.
+    round_4 = {"games": [{"game_id": GAME, "round_numbers": [4]}], "round_count": 1}
+    assert body["unassigned_by_kind"] == [
+        {"kind": "kills", "count": 1, "rounds": round_4},
+        {"kind": "deaths", "count": 1, "rounds": round_4},
+    ]
     assert get(client, show="kills")["unassigned"] == 1 and get(client, show="deaths")["unassigned"] == 1
+    assert get(client, show="deaths")["unassigned_by_kind"] == [{"kind": "deaths", "count": 1, "rounds": round_4}]
     assert get(client, show="positions")["unassigned"] == 0
+    assert get(client, show="positions")["unassigned_by_kind"] == []
     assert get(client, player_id="moth")["unassigned"] == 0  # neither player of the kill was asked for
     assert body["counted_over"]["games"] == [{"game_id": GAME, "round_numbers": [1, 2, 3]}]
 
@@ -793,6 +801,9 @@ def test_a_kill_by_a_player_with_no_team_in_the_round_is_reported_not_dropped(dr
     assert get(client, show="deaths")["unassigned"] == 0  # the victim has a team, only the killer is unknown
     assert get(client, show="kills")["unassigned"] == 1
     assert get(client, team_id=BLUE, side="defender")["unassigned"] == 1  # whatever the team or side asked for
+    # Only the kill has no team, in the round it happened in. The death of a known victim is not listed.
+    [only] = body["unassigned_by_kind"]
+    assert only["kind"] == "kills" and only["count"] == 1 and only["rounds"]["round_count"] == 1
 
 
 # Several games, errors and speed.

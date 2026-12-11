@@ -31,9 +31,9 @@ const rawAgent = {
   displayIconSmall: null,
   role: { displayName: "Initiator" },
   abilities: [
-    { slot: "Ultimate", displayName: "NULL/cmd", displayIcon: "https://x/u.png" },
+    { slot: "Ultimate", displayName: "NULL/cmd", displayIcon: "https://media.valorant-api.com/agents/a1/abilities/ultimate/displayicon.png" },
     { slot: "Passive", displayName: "Passive", displayIcon: null },
-    { slot: "Grenade", displayName: "FRAG/ment", displayIcon: "https://x/g.png" },
+    { slot: "Grenade", displayName: "FRAG/ment", displayIcon: "https://media.valorant-api.com/agents/a1/abilities/grenade/displayicon.png" },
     { slot: "Unknown", displayName: "Ignored", displayIcon: null },
   ],
 };
@@ -116,14 +116,28 @@ it("installs the whole public catalog, including card art for a map without a mi
   vi.stubGlobal("fetch", download);
   try {
     await installAssets(output, maps, [rawAgent], "2030-01-01");
-    expect(download.mock.calls).toEqual([[maps[0].displayIcon], [card], [splash], [rawAgent.displayIcon]]);
+    const [ultimate, , grenade] = rawAgent.abilities;
+    expect(download.mock.calls).toEqual([
+      [maps[0].displayIcon], [card], [splash], [rawAgent.displayIcon], [grenade.displayIcon], [ultimate.displayIcon],
+    ]);
     expect(readdirSync(join(output, "card")).sort()).toEqual(["m1.png", "m2.png"]);
     expect(readdirSync(join(output, "minimap"))).toEqual(["m1.png"]);
     expect(readdirSync(join(output, "portrait"))).toEqual(["a1.png"]);
+    // Ability icons are named by agent and slot. A slot the game ships no icon for is recorded as missing.
+    expect(readdirSync(join(output, "ability")).sort()).toEqual(["a1-grenade.png", "a1-ultimate.png"]);
     expect(JSON.parse(readFileSync(join(output, "maps.json"), "utf8"))).toEqual(maps);
     const manifest = JSON.parse(readFileSync(join(output, "catalog.json"), "utf8"));
     expect(manifest.mapPictures).toHaveLength(2);
-    expect(manifest.agents).toEqual([{ id: "a1", name: "KAY/O" }]);
+    expect(manifest.missingImages).toEqual(["minimap/m2.png", "ability/a1-passive.png"]);
+    expect(manifest.agents).toEqual([{
+      id: "a1",
+      name: "KAY/O",
+      abilities: [
+        { slot: "Grenade", name: "FRAG/ment" },
+        { slot: "Ultimate", name: "NULL/cmd" },
+        { slot: "Passive", name: "Passive" },
+      ],
+    }]);
   } finally {
     vi.unstubAllGlobals();
     rmSync(output, { recursive: true, force: true });

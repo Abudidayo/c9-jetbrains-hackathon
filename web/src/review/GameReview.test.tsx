@@ -322,12 +322,16 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   for (const name of ["Utility", "Stats", "Heatmap", "Evaluations", "Replay"]) {
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name, selected: true })).toHaveFocus();
-    // The round bar names the round on every view. Stats shows its numbers in the side panel, so only the other
-    // views head the panel with the round too.
+    // The round bar names the round on every view. Utility, Stats and Heatmap show their numbers in the side panel, so
+    // only the other views head the panel with the round too.
     expect(within(screen.getByRole("region", { name: "Round selection" })).getByText("Round 13")).toBeVisible();
     const panel = screen.getByRole("tabpanel", { name });
-    if (name !== "Stats") expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
-    if (name === "Replay" || name === "Stats") expect(within(panel).getByRole("region", { name: `${name} map` })).toBeVisible();
+    if (name !== "Stats" && name !== "Utility" && name !== "Heatmap") {
+      expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
+    }
+    if (name === "Replay" || name === "Utility" || name === "Stats") {
+      expect(within(panel).getByRole("region", { name: `${name} map` })).toBeVisible();
+    }
     expect(next).toBeChecked();
     expect(clock).toHaveValue("42");
   }
@@ -1295,7 +1299,13 @@ it("holds the same world coordinates after resizing, seeking and changing round 
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
-  await user.click(screen.getByRole("tab", { name: "Utility" }));
+  // Utility and Heatmap show the same drawings on their maps. A view with no map has none.
+  for (const name of ["Utility", "Heatmap"]) {
+    await user.click(screen.getByRole("tab", { name }));
+    expect(screen.getByRole("group", { name: "Drawing area" }).parentElement!.querySelectorAll('[data-drawing="Line"]'))
+      .toHaveLength(2);
+  }
+  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
   expect(screen.queryByRole("group", { name: "Drawing area" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   const reopened = screen.getByRole("group", { name: "Drawing area" }).parentElement!;

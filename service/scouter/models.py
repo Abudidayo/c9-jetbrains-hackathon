@@ -260,6 +260,7 @@ class DuelStats(BaseModel):
 
 
 type Side = Literal["attacker", "defender"]
+type PlaceStatus = Literal["named", "elsewhere", "no_position", "no_named_places"]
 type HeatLayerKind = Literal["positions", "kills", "deaths"]
 
 
@@ -363,6 +364,14 @@ class HeatExcludedRound(BaseModel):
     ]
 
 
+class HeatUnassigned(BaseModel):
+    """Kills or deaths of players with no recorded team in their round, so on neither team's map."""
+
+    kind: Literal["kills", "deaths"]
+    count: int
+    rounds: HeatScope  # The rounds they happened in.
+
+
 class HeatStats(BaseModel):
     game_ids: list[str]
     map: str
@@ -372,6 +381,7 @@ class HeatStats(BaseModel):
     counted_over: HeatScope
     excluded_rounds: list[HeatExcludedRound]
     unassigned: int
+    unassigned_by_kind: list[HeatUnassigned]
     teams: list[HeatTeam]
 
 
@@ -440,6 +450,21 @@ class AbilityUse(Observation):
     position_source: Literal["supplement", "feed"] | None = Field(
         description="No caster position was recorded for this cast."
     )
+    place: str | None = Field(
+        description=(
+            "No named place is within reach of where the player stood (`place_status` is `elsewhere`), no position "
+            "was recorded (`no_position`), or the map has no named places (`no_named_places`)."
+        )
+    )
+    place_status: PlaceStatus = Field(
+        description=(
+            "`named`: `place` is the nearest named place on the map to where the player stood, within the radius in "
+            "`place_rule`. `elsewhere`: no named place is that close. `no_position`: no position was recorded. "
+            "`no_named_places`: the map has no named places."
+        )
+    )
+    # The unrounded time after the buy phase, so a summary never compares rounded times. Not in the response.
+    _exact_after_buy_phase: float | None = PrivateAttr(default=None)
 
 
 class UtilityExcludedUse(BaseModel):
@@ -478,6 +503,61 @@ class SideUsage(BaseModel):
     parts: list[PartUsage]
 
 
+class UsualTime(BaseModel):
+    """When an ability is usually used, as time after the barriers dropped (the in-game timer).
+
+    With fewer than four timed uses the range covers all of them. With four or more it covers the middle half (the
+    25th to the 75th percentile, nearest rank). The bounds are widened to whole five-second steps, so the range always
+    holds the uses it says it covers. A negative bound is before the barriers dropped.
+    """
+
+    from_seconds: int
+    to_seconds: int
+    covers: Literal["all", "middle_half"]
+    uses_timed: int = Field(description="The uses with a recorded time after the buy phase.")
+    uses_in_range: int = Field(description="The timed uses between `from_seconds` and `to_seconds`.")
+
+
+class PlaceUsage(BaseModel):
+    """Uses at one place: the nearest named place within reach, or elsewhere, or no place and why (`place_status`)."""
+
+    place: str | None
+    status: PlaceStatus
+    use_count: int
+    rounds_used: list[RoundRef] = Field(
+        description="The rounds with at least one use here. A round with uses at two places is in both."
+    )
+
+
+class UtilityCount(BaseModel):
+    """The count a screen shows for one ability: over the rounds the filters select.
+
+    Without a side filter it is over every round the player played on this agent, also rounds with no recorded side.
+    With `part` set to `after_plant` it is over the rounds with a plant (D-033).
+    """
+
+    rounds_played: list[RoundRef] = Field(description="The rounds every count here is over.")
+    rounds_used: list[RoundRef]
+    rounds_unknown: list[RoundRef] = Field(
+        description=(
+            "The rounds in `rounds_played` with no use here whose inventory was not recorded, so whether the ability "
+            "was used there is not known. Only the other rounds with no use are rounds it was not used in."
+        )
+    )
+    use_count: int
+    parts: list[PartUsage]
+    usual_time: UsualTime | None = Field(description="No use with a recorded time after the buy phase.")
+    uses_untimed: int = Field(
+        description="The uses whose round did not record when the buy phase ended, also when `usual_time` is null."
+    )
+    places: list[PlaceUsage] = Field(
+        description=(
+            "Uses by place, most rounds first, then elsewhere, then no position, then no named places. Empty when "
+            "there is no use."
+        )
+    )
+
+
 class UtilityAbility(BaseModel):
     team_id: str
     player_id: str
@@ -485,6 +565,7 @@ class UtilityAbility(BaseModel):
     ability_id: str
     uses: list[AbilityUse]
     sides: list[SideUsage]
+    overall: UtilityCount
 
 
 class PartRule(BaseModel):
@@ -503,11 +584,22 @@ class UtilityFilters(BaseModel):
     ability: str | None
 
 
+class PlaceRule(BaseModel):
+    """How a use is given a place (`AbilityUse.place`)."""
+
+    radius: float = Field(description="Game units (centimetres) from where the player stood to the named place.")
+    summary: str
+
+
 class UtilityStats(BaseModel):
     rule: PartRule
+    place_rule: PlaceRule
     filters: UtilityFilters
     counted_over: UtilityScope
     players: list[UtilityPlayer]
     abilities: list[UtilityAbility]
     excluded_rounds: list[UtilityExcludedRound]
     excluded_uses: list[UtilityExcludedUse]
+    excluded_use_rounds: list[RoundRef] = Field(
+        description="The rounds with at least one use in `excluded_uses`, each once, in the order of `excluded_uses`."
+    )

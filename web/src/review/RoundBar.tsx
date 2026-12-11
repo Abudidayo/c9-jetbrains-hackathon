@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import type { components } from "../api/schema";
 import { clockLabel, exactClockLabel, roundDuration } from "./roundClock";
-import { RoundChoices } from "./RoundChoices";
+import { RoundChoices, type RoundPicks } from "./RoundChoices";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 
@@ -17,15 +17,18 @@ interface RoundBarProps {
   showResult?: boolean;
   selectRound: (number: number) => void;
   seek: (seconds: number) => void;
+  /** The Heatmap's Pick rounds: the round cells pick rounds for the heat, and the clock is set aside. */
+  pick?: RoundPicks;
 }
 
-export function RoundBar({ detail, colours, round, seconds, showResult = true, selectRound, seek }: RoundBarProps) {
+export function RoundBar({ detail, colours, round, seconds, showResult = true, selectRound, seek, pick }: RoundBarProps) {
   const { game } = detail;
   const duration = roundDuration(round?.started_at, round?.ended_at);
   const winner = game.teams.find((team) => team.id === round?.winner_team_id);
 
   return (
-    <section className="review-round-bar" aria-label="Round selection">
+    <section className="review-round-bar" aria-label={pick ? "Pick rounds for the heat map" : "Round selection"}
+      data-picking={pick ? true : undefined}>
       <ul className="review-legend" aria-label="Team colours">
         {game.teams.map((team) => (
           <li key={team.id}>
@@ -33,8 +36,8 @@ export function RoundBar({ detail, colours, round, seconds, showResult = true, s
           </li>
         ))}
       </ul>
-      <RoundChoices detail={detail} colours={colours} selected={round?.number} showScore={showResult}
-        selectRound={selectRound} />
+      <RoundChoices detail={detail} colours={colours} selected={round?.number} showScore={showResult && !pick}
+        selectRound={selectRound} pick={pick} />
       {!!detail.rounds?.length && detail.missing.rounds && (
         <p className="review-round-problem">Problem with the saved copy: {detail.missing.rounds}</p>
       )}
@@ -50,7 +53,7 @@ export function RoundBar({ detail, colours, round, seconds, showResult = true, s
             {/* Keep one-second keyboard steps. The last tick seeks to the exact recorded end. */}
             {duration !== null && (
               <input id="review-time" type="range" aria-label="Time in round"
-                aria-valuetext={exactClockLabel(seconds)} min={0} max={Math.ceil(duration)} value={Math.ceil(seconds)}
+                aria-valuetext={exactClockLabel(seconds)} disabled={Boolean(pick)} min={0} max={Math.ceil(duration)} value={Math.ceil(seconds)}
                 style={{ "--progress": `${duration > 0 ? Math.min(seconds / duration, 1) * 100 : 0}%` } as CSSProperties}
                 onChange={(event) => seek(Math.min(event.currentTarget.valueAsNumber, duration))} />
             )}
