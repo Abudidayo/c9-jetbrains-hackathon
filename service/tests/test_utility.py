@@ -423,17 +423,23 @@ def test_two_games_are_counted_together_over_both_games_rounds(starter):
     assert client.get("/games/unknown/stats/utility").status_code == 404
 
 
-def test_malformed_player_observations_return_feed_error(starter):
+def test_null_player_observations_do_not_change_utility_stats(starter):
     root, envelopes = starter
-    first = event(envelopes[find_event(envelopes, "game-started-round")])
-    first["seriesState"]["games"][0]["teams"][0]["players"] = [None]
+    routes = [(PATH, {}), (MULTI_PATH, {"game_id": GAME})]
     write_feed(root, envelopes)
+    before = signed_in_client(root)
+    expected = [get_stats(before, path, params=params) for path, params in routes]
 
-    client = signed_in_client(root)
-    for path, params in [(PATH, {}), (MULTI_PATH, {"game_id": GAME})]:
-        response = client.get(path, params=params)
-        assert response.status_code == 503, path
-        assert response.json() == {"detail": "The local match feed could not be read."}
+    first = event(envelopes[find_event(envelopes, "game-started-round")])
+    players = first["seriesState"]["games"][0]["teams"][0]["players"]
+
+    players.append(None)
+    write_feed(root, envelopes)
+    after = signed_in_client(root)
+    for (path, params), stats in zip(routes, expected, strict=True):
+        response = after.get(path, params=params)
+        assert response.status_code == 200, path
+        assert response.json() == stats
 
 
 def test_reads_each_game_once_and_combines_outside_the_library_lock(starter, monkeypatch, tmp_path):

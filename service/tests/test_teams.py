@@ -388,6 +388,57 @@ def test_kd_needs_full_totals_after_a_players_own_state_report(tmp_path, role, s
     }
 
 
+@pytest.mark.parametrize(
+    ("role", "fields"),
+    [
+        pytest.param("actor", {"stateDelta": {"game": [{"kills": 1}]}}, id="actor-change-game"),
+        pytest.param("actor", {"state": []}, id="actor-state"),
+        pytest.param("target", {"stateDelta": ""}, id="target-change"),
+        pytest.param("target", {"state": {"series": []}}, id="target-state-series"),
+        pytest.param("target", {"stateDelta": {"round": False}}, id="target-change-round"),
+        pytest.param("actor", {"state": {"round": []}}, id="actor-state-round"),
+        pytest.param("actor", {"state": {"kills": 1, "game": {"deaths": True}}}, id="bad-counter-after-valid"),
+        pytest.param("target", {"state": {"deaths": "2"}}, id="target-state-deaths"),
+        pytest.param("target", {"state": {"kills": 1}, "stateDelta": []}, id="bad-change-after-valid-state"),
+        pytest.param("actor", {"type": []}, id="actor-type"),
+        pytest.param("actor", {"id": []}, id="actor-id"),
+    ],
+)
+def test_wrong_types_in_player_event_fields_invalidate_the_games_totals(tmp_path, role, fields):
+    update = game_update()
+    update["events"][0][role] = {"type": "player", "id": "kite", **fields}
+    full = game_update(post={"kills": 4, "deaths": 2})
+    records = [*practice_records(), full, update]
+
+    assert blue_player(tmp_path / "first", records)["kd"] is None
+    assert blue_player(tmp_path / "later", [*records, full])["kd"] is None
+
+
+def test_kd_treats_null_parts_as_absent_and_reads_counts_in_a_part(tmp_path):
+    update = game_update()
+    actor = {"type": "player", "id": "kite", "state": None, "stateDelta": {"round": None, "game": None}}
+    update["events"][0]["actor"] = actor
+    full = game_update(post={"kills": 4, "deaths": 2})
+    records = [*practice_records(), full, update]
+    assert blue_player(tmp_path / "null", records)["kd"]["ratio"] == 2.0
+
+    actor["stateDelta"]["round"] = {"kills": 1}
+    assert blue_player(tmp_path / "reported", records)["kd"] is None
+
+
+@pytest.mark.parametrize("field", ["seriesState", "seriesStateDelta", "includesFullState"])
+def test_wrong_types_in_series_counts_or_full_state_invalidate_the_games_totals(tmp_path, field):
+    update = game_update(post={"kills": 4, "deaths": 2}, delta={})
+    event = update["events"][0]
+    if field == "includesFullState":
+        event[field] = "true"
+    else:
+        players = event[field]["games"][0]["teams"][0]["players"]
+        players.append({"id": "fern", "kills": True})
+    records = [*practice_records(), update]
+    assert blue_player(tmp_path, records)["kd"] is None
+
+
 @pytest.mark.parametrize("role", ["actor", "target"], ids=["killer", "victim"])
 def test_kd_needs_full_totals_after_a_kill_with_no_player_type(tmp_path, role):
     update = game_update(kind="player-killed-player")
@@ -595,6 +646,81 @@ def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (12, 2)
 
 
+@pytest.mark.parametrize("field", ["seriesState", "seriesStateDelta"])
+@pytest.mark.parametrize("damage", ["null-team", "null-player", "missing-team-id", "null-team-id"])
+def test_replay_skips_unattributed_observations_but_import_rejects_them(tmp_path, field, damage):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    frame = next(record for record in records if record["events"][0]["type"] == "round-ended-freezetime")
+    event = frame["events"][0]
+    teams = event["seriesState"]["games"][0]["teams"]
+    if field == "seriesStateDelta":
+        event[field] = player_report({})
+        teams = event[field]["games"][0]["teams"]
+    if damage == "null-team":
+        teams.append(None)
+    elif damage == "null-player":
+        teams[0]["players"].append(None)
+    else:
+        team = {"side": "attacker", "money": 500, "players": [{"id": "invented-unattributed"}]}
+        if damage == "null-team-id":
+            team["id"] = None
+        teams.append(team)
+    records.append(game_update(post={"kills": 4, "deaths": 2}))
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    assert api.get(f"/games/{PRACTICE_ID}").status_code == 200
+    timeline = api.get(f"/games/{PRACTICE_ID}/rounds/1")
+    assert timeline.status_code == 200
+    assert {player["player_id"] for player in timeline.json()["players"]} == {"kite", "fern"}
+    response = api.get("/teams/blue", params={"source": "local"})
+    assert response.status_code == 200
+    (player,) = response.json()["players"]
+    assert player["id"] == "kite"
+    assert player["kd"]["ratio"] == 2.0
+
+    entry = catalog(games).entries[PRACTICE_ID]
+    detail, rounds = read_game(entry)
+    assert len(detail.rounds) == 2
+    assert set(rounds[1].sides) == {"blue", "red"}
+    assert set(rounds[1].economy) == {"blue", "red"}
+    with pytest.raises(InvalidRounds, match="team|player"):
+        read_game(entry, check_rounds=True)
+
+
+def test_import_rejects_a_null_player_reported_after_the_last_round(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    update = game_update(delta={})
+    update["events"][0]["seriesStateDelta"]["games"][0]["teams"][0]["players"].append(None)
+    records = [*practice_records(), game_update(post={"kills": 4, "deaths": 2}), update]
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    entry = catalog(games).entries[PRACTICE_ID]
+    assert read_game(entry).player_totals["kite"].kills == 4
+    with pytest.raises(InvalidRounds, match="unreadable player"):
+        read_game(entry, check_rounds=True)
+
+
+@pytest.mark.parametrize("damage", ["team-id", "player-id"])
+def test_replay_still_rejects_non_text_team_and_player_ids(tmp_path, damage):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    event = next(record["events"][0] for record in records if record["events"][0]["type"] == "game-started-round")
+    team = event["seriesState"]["games"][0]["teams"][0]
+    if damage == "team-id":
+        team["id"] = []
+    else:
+        team.pop("id")
+        team["players"][0]["id"] = []
+    (games / "val/practice.json").write_text(json.dumps(records))
+    with pytest.raises((KeyError, TypeError, ValueError)):
+        read_game(catalog(games).entries[PRACTICE_ID])
+
+
 def test_team_overview_includes_players_when_the_supplement_is_missing(tmp_path):
     # Invented practice feed whose index still points to the deleted supplement.
     games = tmp_path / "games"
@@ -700,19 +826,19 @@ def test_a_round_end_reversal_with_an_unreadable_actor_keeps_the_review(tmp_path
 
 
 @pytest.mark.parametrize(
-    "target",
+    ("target", "keeps_kd"),
     [
-        pytest.param({"id": None}, id="null-id"),
-        pytest.param({"id": []}, id="non-text-id"),
-        pytest.param({"id": "drill-2", "state": [1]}, id="non-object-state"),
-        pytest.param({"id": "drill-2", "state": {"sequenceNumber": "2"}}, id="text-number"),
-        pytest.param({"id": "drill-2", "state": {"sequenceNumber": True}}, id="boolean-number"),
-        pytest.param({"id": "drill-2", "state": {"sequenceNumber": -1}}, id="negative-number"),
-        pytest.param({"id": "drill-0"}, id="zero-suffix"),
-        pytest.param({"id": "drill-²"}, id="non-decimal-suffix"),
+        pytest.param({"id": None}, True, id="null-id"),
+        pytest.param({"id": []}, True, id="non-text-id"),
+        pytest.param({"id": "drill-2", "state": [1]}, False, id="non-object-state"),
+        pytest.param({"id": "drill-2", "state": {"sequenceNumber": "2"}}, True, id="text-number"),
+        pytest.param({"id": "drill-2", "state": {"sequenceNumber": True}}, True, id="boolean-number"),
+        pytest.param({"id": "drill-2", "state": {"sequenceNumber": -1}}, True, id="negative-number"),
+        pytest.param({"id": "drill-0"}, True, id="zero-suffix"),
+        pytest.param({"id": "drill-²"}, True, id="non-decimal-suffix"),
     ],
 )
-def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, target):
+def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, target, keeps_kd):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
     end = game_update(kind="game-ended-round")
@@ -728,7 +854,8 @@ def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, tar
     response = api.get("/teams/blue", params={"source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
-    assert player["kd"] == {"ratio": 3.0, **totals, "games": 1, "missing": {}}
+    expected = {"ratio": 3.0, **totals, "games": 1, "missing": {}} if keeps_kd else None
+    assert player["kd"] == expected
     assert round_number(target) is None
     with pytest.raises(InvalidRounds, match="A round is missing a valid round number"):
         read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
@@ -1188,6 +1315,35 @@ def test_kd_routes_reports_and_changes_past_games_without_usable_ids(tmp_path, f
         assert player["kd"] is None
     else:
         assert player["kd"] == {"ratio": 4.0, "kills": expected_kills, "deaths": 1, "games": 1, "missing": {}}
+
+
+@pytest.mark.parametrize("kind", ["game-started-round", "series-started-game"])
+def test_unreadable_start_does_not_switch_maps_or_drop_the_next_event(tmp_path, kind):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    index = games / "meta/games.csv"
+    index.write_text(
+        index.read_text() + "val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n"
+    )
+    bad_start = {"type": kind, "target": {"id": None}}
+    if kind == "game-started-round":
+        bad_start["actor"] = {"id": "ascent"}
+    else:
+        bad_start["seriesState"] = player_report({})
+    events = [
+        {"type": "series-started-game", "target": {"id": "bind"}},
+        {"type": "game-started-round", "actor": {"id": "bind"}, "target": {"id": "round-1"}},
+        bad_start,
+        {"type": "player-killed-player", "actor": {"id": "fern"}, "target": {"id": "kite"}},
+        {"type": "game-ended-round", "actor": {"id": "bind"}, "target": {"id": "round-1"}},
+    ]
+    records = [*practice_records()]
+    records.extend({"occurredAt": f"2026-01-01T13:00:0{i}Z", "events": [event]} for i, event in enumerate(events))
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries["practice.1.bind"]
+    _, rounds = read_game(entry)
+    (kill,) = rounds[1].timeline(entry.game.id).events
+    assert kill.victim_id == "kite"
 
 
 def test_kd_switches_to_the_map_a_start_names_even_when_its_changes_end_with_another_map(tmp_path):

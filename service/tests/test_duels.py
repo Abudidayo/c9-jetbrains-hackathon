@@ -341,8 +341,8 @@ def test_a_selfkill_label_between_two_players_is_not_a_fight(starter):
 
 @pytest.mark.parametrize(
     "players",
-    [[None], ["kite"], [3], [{"name": "No id"}], {"id": "kite"}, 3, "kite"],
-    ids=["null", "string", "number", "missing_id", "object", "scalar", "text"],
+    [["kite"], [3], [{"name": "No id"}], {"id": "kite"}, 3, "kite"],
+    ids=["string", "number", "missing_id", "object", "scalar", "text"],
 )
 def test_malformed_player_observations_return_feed_error(starter, players):
     root, envelopes = starter

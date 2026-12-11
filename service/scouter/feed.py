@@ -51,16 +51,30 @@ KILL_EVENTS = {
 TOTAL_FIELDS = {"kills", "deaths"}
 
 
+def has_total_fields(record: dict) -> bool:
+    fields = TOTAL_FIELDS & record.keys()
+    for key in fields:
+        value = record[key]
+        if value is not None and type(value) is not int:
+            raise ValueError("A kill or death count is not a whole number.")
+    return bool(fields)
+
+
 def mentions_totals(record: object) -> bool:
-    """Whether a player's own state or change in an event names a kill or death total, at any level."""
-    if not isinstance(record, dict):
+    """Check a player's own state or change for kill and death counts at every level."""
+    if record is None:
         return False
-    if TOTAL_FIELDS & record.keys():
-        return True
-    return any(
-        isinstance(level, dict) and bool(TOTAL_FIELDS & level.keys())
-        for level in (record.get("series"), record.get("game"), record.get("round"))
-    )
+    if not isinstance(record, dict):
+        raise ValueError("A player's event state or change is not an object.")
+    mentions = has_total_fields(record)
+    for key in ("series", "game", "round"):
+        level = record.get(key)
+        if level is None:
+            continue
+        if not isinstance(level, dict):
+            raise ValueError(f"A player's {key} state or change is not an object.")
+        mentions |= has_total_fields(level)
+    return mentions
 
 
 def event_total_players(event: dict) -> set[str]:
@@ -73,10 +87,17 @@ def event_total_players(event: dict) -> set[str]:
             entity = {}
         if not isinstance(entity, dict):
             raise ValueError("An event's actor or target can't be read.")
-        if not is_kill and (not entity or entity.get("type") not in (None, "player")):
+        entity_type = entity.get("type")
+        if entity_type is not None and not isinstance(entity_type, str):
+            raise ValueError("An event's actor or target type is not text.")
+        if not is_kill and entity_type not in (None, "player"):
             continue
-        if is_kill or mentions_totals(entity.get("state")) or mentions_totals(entity.get("stateDelta")):
-            player_id = entity.get("id")
+        state_counts = mentions_totals(entity.get("state"))
+        change_counts = mentions_totals(entity.get("stateDelta"))
+        player_id = entity.get("id")
+        if entity_type == "player" and player_id is not None and not isinstance(player_id, str):
+            raise ValueError("A player observation has no valid player ID.")
+        if is_kill or state_counts or change_counts:
             if not isinstance(player_id, str) or not player_id.strip():
                 raise ValueError("A player observation has no valid player ID.")
             players.add(player_id)
@@ -115,24 +136,49 @@ def list_field(record: dict, field: str) -> list:
     return value
 
 
+def reported_player_id(player) -> str:
+    if not isinstance(player, dict) or not isinstance(player.get("id"), str):
+        raise ValueError("A player observation has no player ID.")
+    return player["id"]
+
+
 def team_players(teams, *, for_totals=False):
     """Yield each reported player with its team."""
     for team in teams:
-        if team is None and for_totals:
+        if team is None:
             continue
         if not isinstance(team, dict):
             raise ValueError("A team observation is not an object.")
-        players = team.get("players")
-        if players is None or (not for_totals and not players):
+        for player in list_field(team, "players"):
+            if player is not None:
+                yield reported_player_id(player), (None if for_totals else team["id"], player)
+
+
+def replay_teams(game, *, check_rounds):
+    """Team observations usable for sides, economy and player attribution."""
+    teams = []
+    for team in list_field(game, "teams"):
+        if team is None:
+            if check_rounds:
+                raise InvalidRounds("A round event has an unreadable team.")
             continue
-        if not isinstance(players, list):
-            raise ValueError("A team's players are not a list.")
-        for player in players:
-            if player is None and for_totals:
-                continue
-            if not isinstance(player, dict) or not isinstance(player.get("id"), str):
-                raise ValueError("A player observation has no player ID.")
-            yield player["id"], (None if for_totals else team["id"], player)
+        if not isinstance(team, dict):
+            raise ValueError("A team observation is not an object.")
+        team_id = team.get("id")
+        if team_id is not None and not isinstance(team_id, str):
+            raise ValueError("A team observation has an unreadable ID.")
+        if check_rounds and team_id is None:
+            raise InvalidRounds("A round event has a team without an ID.")
+        if team_id is None or check_rounds:
+            for player in list_field(team, "players"):
+                if player is None:
+                    if check_rounds:
+                        raise InvalidRounds("A round event has an unreadable player.")
+                    continue
+                reported_player_id(player)
+        if team_id is not None:
+            teams.append(team)
+    return teams
 
 
 def total_reports(report, selected_game) -> dict:
@@ -155,6 +201,7 @@ def total_reports(report, selected_game) -> dict:
                 raise ValueError("A player report has no map ID.")
             if not player_id.strip():
                 raise ValueError("A player observation has a blank player ID.")
+            has_total_fields(player)
             if game is selected_game:
                 selected_players[player_id] = player
     return selected_players
@@ -518,16 +565,18 @@ def game_events(envelopes: Iterable, entry: Entry):
             # An event goes to the map named by its own record (for map and round starts, ends and their
             # reversals), else the last map in its changes, else the only map in its report, in that order.
             # If it names none, it goes to the map in progress. The first named map sets the map in progress.
-            # After that, only a start can switch maps. Only entries with map IDs count here.
+            # After that, only a game start naming its own map or a round start with a readable number can switch
+            # maps. Only entries with map IDs count here.
             games = routing_games(event.get("seriesState"))
             changed = routing_games(event.get("seriesStateDelta"))
             role = MAP_EVENT_ROLES.get(kind)
+            own_map = map_id(event.get(role)) if role else None
             named_game = (
-                (map_id(event.get(role)) if role else None)
-                or (map_id(changed[-1]) if changed else None)
-                or (map_id(games[0]) if len(games) == 1 else None)
+                own_map or (map_id(changed[-1]) if changed else None) or (map_id(games[0]) if len(games) == 1 else None)
             )
-            if named_game and (current_game is None or kind in {"series-started-game", "game-started-round"}):
+            starts_map = kind == "series-started-game" and own_map is not None
+            starts_round = kind == "game-started-round" and round_number(event.get("target")) is not None
+            if named_game and (current_game is None or starts_map or starts_round):
                 current_game = named_game
             if (named_game or current_game) == entry.grid_id:
                 state = next((g for g in games if map_id(g) == entry.grid_id), {})
@@ -624,6 +673,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             final_segments = game["segments"] or []
         if player_totals is not None:
             try:
+                if full is not None and type(full) is not bool:
+                    raise ValueError("The full state flag is not a boolean.")
                 touched = event_total_players(event)
                 posts = total_reports(event.get("seriesState"), game)
                 changes = total_reports(event.get("seriesStateDelta"), delta)
@@ -637,6 +688,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 player_totals = None
         if kind in {"series-ended-game", "series-!ended-game"}:
             game_ended = kind == "series-ended-game"
+        if check_rounds:
+            teams = replay_teams(game, check_rounds=True)
+            delta_teams = replay_teams(delta, check_rounds=True)
         outside_round = current is None
         if kind in ROUND_BOUNDARIES:
             number = round_number(event.get("target"))
@@ -677,8 +731,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 if check_rounds:
                     raise InvalidRounds("A round event has an unreadable actor or target.")
                 event = {**event, role: replacement}
-        teams = game.get("teams") or []
-        delta_teams = delta.get("teams") or []
+        if not check_rounds:
+            teams = replay_teams(game, check_rounds=False)
+            delta_teams = replay_teams(delta, check_rounds=False)
         if kind == "round-!ended-freezetime":
             current.economy.clear()
             current.barriers_dropped_at = None
