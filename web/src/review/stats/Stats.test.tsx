@@ -67,6 +67,20 @@ const duels: components["schemas"]["DuelStats"] = {
   excluded_kills: [{ game_id: gameId, round_number: 12, at: at(12, 9), killer_id: "zed", victim_id: "ana", reason: "unknown_team" }],
 };
 
+// Invented buys for the two rounds above. The rounds before them were not recorded.
+const buy = (round: number, team: string, loadout: number, kind: components["schemas"]["TeamBuy"]["kind"]) => (
+  { round_number: round, team_id: team, side: team === "a" ? "attack" : "defense" as const, credits: 3000, loadout_value: loadout, kind, missing: {} }
+);
+const economy: components["schemas"]["Economy"] = {
+  game_id: gameId,
+  counted_over: "each team's total at the end of the buy phase, one entry per team per round",
+  rule: { pistol_rounds: [1, 13], full_buy_from: 17500, half_buy_from: 10000, summary: "Invented rule summary." },
+  kinds: ["pistol", "full buy", "half buy", "eco"],
+  team_ids: ["a", "b"],
+  buys: [buy(12, "a", 21000, "full buy"), buy(12, "b", 9000, "eco"), buy(13, "a", 3900, "pistol"), buy(13, "b", 4000, "pistol")],
+  missing: {},
+};
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -90,6 +104,7 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
         : Response.json({ detail: "No saved work here yet." }, { status: 404 });
     }
     if (url === `/api${path}/stats/duels`) return (statsResponse ?? (() => Response.json(stats)))();
+    if (url === `/api${path}/stats/economy`) return Response.json(economy);
     if (url.startsWith(`/api${path}/rounds/`)) {
       return Response.json({ game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
     }
@@ -103,7 +118,8 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
   );
   await user.click(await screen.findByRole("tab", { name: "Stats" }));
   const duelsRequests = () => fetchApi.mock.calls.filter(([url]) => url.endsWith("/stats/duels")).length;
-  return { user, duelsRequests };
+  const economyRequests = () => fetchApi.mock.calls.filter(([url]) => url.endsWith("/stats/economy")).length;
+  return { user, duelsRequests, economyRequests };
 }
 
 const cellTexts = (row: HTMLElement) => within(row).getAllByRole("button").map((cell) => cell.textContent);
@@ -375,7 +391,7 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
   const { user } = await openStatsTab();
   await screen.findByRole("table");
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  expect(screen.getByText("Economy is coming soon.")).toBeVisible();
+  expect(await screen.findByRole("group", { name: "Choose a round on the chart" })).toBeVisible();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Duels" }));
   expect(await screen.findByRole("table")).toBeVisible();
@@ -398,4 +414,63 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
 it("explains a failed request", async () => {
   await openStatsTab({ statsResponse: () => Response.json({ detail: "The match feed could not be read." }, { status: 503 }) });
   expect(await screen.findByRole("alert")).toHaveTextContent("The match feed could not be read.");
+});
+
+it("chooses a round on the round bar from the Economy chart, and follows the round bar", async () => {
+  const { user, economyRequests } = await openStatsTab();
+  await screen.findByRole("table");
+  expect(economyRequests()).toBe(0);
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
+  expect(economyRequests()).toBe(1);
+
+  // The round bar starts on the first round, which the chart marks as chosen.
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("region", { name: "North bought, round 12" })).toBeVisible();
+
+  await user.click(within(chart).getByRole("button", { name: /^Round 13\./ }));
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(within(chart).getByRole("button", { name: /^Round 13\./ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("region", { name: "North bought, round 13" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Economy", selected: true })).toBeVisible();
+
+  // Choosing on the round bar moves the chart too, and a trip to the Replay does not ask the service again.
+  await user.click(screen.getByRole("radio", { name: "Round 12, North" }));
+  expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  expect(await screen.findByRole("region", { name: "North bought, round 12" })).toBeVisible();
+  expect(economyRequests()).toBe(1);
+});
+
+it("keeps the round's winner out of the Economy view, and shows it on the other views", async () => {
+  const { user } = await openStatsTab();
+  const details = screen.getByRole("complementary", { name: "Round details" });
+  expect(within(details).getByText("Winner")).toBeVisible();
+  expect(within(details).getByText("North")).toBeVisible();
+
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  await screen.findByRole("group", { name: "Choose a round on the chart" });
+  expect(within(details).getByRole("heading", { name: "Round 12" })).toBeVisible();
+  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+  expect(within(details).queryByText("North")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(within(details).getByRole("heading", { name: "Round 13" })).toBeVisible();
+  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  expect(within(details).getByText("Winner")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(within(details).getByText("Winner")).toBeVisible();
+});
+
+it("explains a failed Economy request", async () => {
+  const { user } = await openStatsTab();
+  await screen.findByRole("table");
+  vi.mocked(fetch).mockImplementation(async () => Response.json({ detail: "The buys could not be read." }, { status: 503 }));
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the economy. The buys could not be read.");
 });
