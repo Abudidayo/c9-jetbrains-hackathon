@@ -151,7 +151,7 @@ function PlayerCard({ player }: { player: Player }) {
       </div>
       {kd && (
         <p className="my-team-player-scope" title={kd.missing.ratio}>
-          K/D over {kd.rounds} {kd.rounds === 1 ? "round" : "rounds"} in {gameCount(kd.games)}
+          K/D over {gameCount(kd.games)}
         </p>
       )}
       <div className="my-team-agents">

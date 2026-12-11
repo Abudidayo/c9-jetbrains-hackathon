@@ -13,9 +13,9 @@ from pydantic import BaseModel, Field
 
 from .agents import agent_name
 from .catalog import Catalog, Entry
-from .feed import RoundData
+from .feed import GameReplay, RoundData
 from .library import READ_ERRORS
-from .models import Game, GameDetail, Kill, Observation
+from .models import Game, Observation
 
 type Source = Literal["invented", "local"]
 type Outcome = Literal["win", "loss", "draw"]
@@ -75,9 +75,8 @@ class AgentGames(BaseModel):
 
 
 class PlayerRatio(Observation):
-    ratio: float | None = Field(description="A ratio needs at least one recorded death in the rounds counted.")
+    ratio: float | None = Field(description="A ratio needs at least one recorded death in the games counted.")
     games: int
-    rounds: int
 
 
 class TeamPlayer(Observation):
@@ -87,9 +86,7 @@ class TeamPlayer(Observation):
     agents: list[AgentGames] | None = Field(description="No agent was recorded for this player.")
     games_with_agent: int
     observed_games: int
-    kd: PlayerRatio | None = Field(
-        description="No completed rounds with usable kill events were recorded for this player."
-    )
+    kd: PlayerRatio | None = Field(description="No games with both kills and deaths recorded for this player.")
 
 
 class TeamOverview(Observation):
@@ -108,49 +105,18 @@ class PlayerGame:
     team_id: str
     name: str | None = None
     agents: set[str] = field(default_factory=set)
-    kills: int = 0
-    deaths: int = 0
-    rounds: int = 0
+    kills: int | None = None
+    deaths: int | None = None
 
 
 def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerGame]:
     players: dict[str, PlayerGame] = {}
     for round_data in rounds:
-        timeline = round_data.timeline(game_id)
-        round_teams = {}
-        alive: dict[str, bool] = {}
-        seen_alive, seen_dead = set(), set()
-        deaths_seen = Counter()
-        for sample in timeline.players or ():
+        for sample in round_data.timeline(game_id).players or ():
             player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))
             player.name = sample.name or player.name
             if sample.agent and (agent := agent_name(sample.agent)):
                 player.agents.add(agent)
-            round_teams[sample.player_id] = sample.team_id
-            # A player still marked dead from the last round is not a new death; only alive to dead is.
-            if alive.get(sample.player_id) and sample.alive is False:
-                deaths_seen[sample.player_id] += 1
-            if sample.alive is not None:
-                alive[sample.player_id] = sample.alive
-                (seen_alive if sample.alive else seen_dead).add(sample.player_id)
-        # A player never seen alive this round may have died before the feed showed them, so that needs a kill too.
-        deaths_seen.update(seen_dead - seen_alive)
-
-        if not round_data.ended_at or timeline.events is None:
-            continue
-        kills = [event for event in timeline.events if isinstance(event, Kill)]
-        if any(event.killer_id not in round_teams or event.victim_id not in round_teams for event in kills):
-            continue
-        # A death seen without its kill event means this round's kills are incomplete, so it counts for nobody.
-        victims = Counter(event.victim_id for event in kills)
-        if any(deaths > victims[player_id] for player_id, deaths in deaths_seen.items()):
-            continue
-        for player_id in round_teams:
-            players[player_id].rounds += 1
-        for event in kills:
-            players[event.victim_id].deaths += 1
-            if round_teams[event.killer_id] != round_teams[event.victim_id]:
-                players[event.killer_id].kills += 1
     return players
 
 
@@ -160,16 +126,12 @@ def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
         AgentGames(agent=agent, games=count)
         for agent, count in sorted(agents.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
     ]
-    with_rounds = [game for game in games if game.rounds]
+    totals = [(game.kills, game.deaths) for game in games if game.kills is not None and game.deaths is not None]
     kd = None
-    if with_rounds:
-        kills = sum(game.kills for game in with_rounds)
-        deaths = sum(game.deaths for game in with_rounds)
-        kd = PlayerRatio(
-            ratio=kills / deaths if deaths else None,
-            games=len(with_rounds),
-            rounds=sum(game.rounds for game in with_rounds),
-        )
+    if totals:
+        kills = sum(kills for kills, _ in totals)
+        deaths = sum(deaths for _, deaths in totals)
+        kd = PlayerRatio(ratio=kills / deaths if deaths else None, games=len(totals))
     return TeamPlayer(
         id=player_id,
         name=next((game.name for game in games if game.name), None),
@@ -335,7 +297,7 @@ def summarize_team(
 
 def teams_router(
     get_catalog: Callable[..., Catalog],
-    read_entry: Callable[[Entry], tuple[GameDetail, dict[int, RoundData]]],
+    read_entry: Callable[[Entry], GameReplay],
     read_lock: AbstractContextManager,
 ) -> APIRouter:
     router = APIRouter(prefix="/teams")
@@ -345,8 +307,12 @@ def teams_router(
 
     @lru_cache(maxsize=256)
     def read_players(entry: Entry) -> dict[str, PlayerGame]:
-        _, rounds = read_entry(entry)
-        return game_players(entry.game.id, rounds.values())
+        replay = read_entry(entry)
+        players = game_players(entry.game.id, replay.rounds.values())
+        for player_id, player in players.items():
+            if (totals := replay.player_totals.get(player_id)) is not None:
+                player.kills, player.deaths = totals.kills, totals.deaths
+        return players
 
     @router.get("", operation_id="listLibraryTeams")
     def list_teams(source: Source) -> TeamDirectory:

@@ -380,7 +380,7 @@ def game_events(envelopes: Iterable, entry: Entry):
             kind = event["type"]
             games = (event.get("seriesState") or {}).get("games") or []
             changed = (event.get("seriesStateDelta") or {}).get("games") or []
-            if kind in {"series-started-game", "series-!started-game", "series-ended-game"}:
+            if kind in {"series-started-game", "series-!started-game", "series-ended-game", "series-!ended-game"}:
                 current_game = event["target"]["id"]
             elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
                 current_game = event["actor"]["id"]
@@ -431,17 +431,51 @@ def check_round_boundary(kind, target, rounds, current, ended):
         ended.add(number)
 
 
-def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
+@dataclass
+class PlayerTotals:
+    kills: int | None = None
+    deaths: int | None = None
+
+    def observe(self, post, delta):
+        self.kills = total_after(self.kills, post.get("kills"), delta.get("kills"))
+        self.deaths = total_after(self.deaths, post.get("deaths"), delta.get("deaths"))
+
+
+def total_after(previous: int | None, absolute, increment) -> int | None:
+    if type(absolute) is int and absolute >= 0:
+        return absolute
+    if type(increment) is int and increment >= 0:
+        return charge_after(previous, increment)
+    return previous
+
+
+@dataclass
+class GameReplay:
+    detail: GameDetail
+    rounds: dict[int, RoundData]
+    player_totals: dict[str, PlayerTotals]
+
+
+def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     supplement = supplement_casts(entry)
     rounds = {}
     current = None
     final_segments = []
     ended = set()
+    game_ended = False
+    player_totals: dict[str, PlayerTotals] = {}
     for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:
             final_segments = game["segments"] or []
+        teams = game.get("teams") or []
+        delta_teams = delta.get("teams") or []
+        for _, player_id, post, patch in player_patches(teams, delta_teams):
+            if {"kills", "deaths"} & (post.keys() | patch.keys()):
+                player_totals.setdefault(player_id, PlayerTotals()).observe(post, patch)
+        if kind in {"series-ended-game", "series-!ended-game"}:
+            game_ended = kind == "series-ended-game"
         target = event.get("target") or {}
         if check_rounds:
             check_round_boundary(kind, target, rounds, current, ended)
@@ -462,7 +496,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 rounds[number] = current
         if current is None:
             continue
-        teams = game.get("teams") or []
         if kind == "round-!ended-freezetime":
             current.economy.clear()
         elif kind == "round-ended-freezetime" and full:
@@ -470,7 +503,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         for team in teams:
             if team.get("side"):
                 current.sides[team["id"]] = team["side"]
-        current.observe_event(event, at, teams, delta.get("teams") or [], supplement)
+        current.observe_event(event, at, teams, delta_teams, supplement)
         if kind == "game-ended-round":
             current.ended_at = at
             current = None
@@ -501,4 +534,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
     summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
-    return GameDetail(game=entry.game, rounds=summaries or None), rounds
+    scores = [team.rounds_won for team in entry.game.teams]
+    if not game_ended and None not in scores:
+        # A known final score beyond the last observed round leaves the totals unverified.
+        last_completed_round = max((r.number for r in rounds.values() if r.ended_at or r.winner), default=0)
+        if last_completed_round < sum(scores):
+            player_totals.clear()
+    return GameReplay(GameDetail(game=entry.game, rounds=summaries or None), rounds, player_totals)

@@ -65,7 +65,7 @@ function teamOverview(team: LibraryTeam, games: TeamGames["games"] = []): TeamOv
     players: hasGames ? [{
       id: "invented-player", name: "Practice Player", main_agent: "Jett",
       agents: [{ agent: "Jett", games: 1 }], games_with_agent: 1, observed_games: 1,
-      kd: { ratio: 2, games: 1, rounds: 13, missing: {} }, missing: {},
+      kd: { ratio: 2, games: 1, missing: {} }, missing: {},
     }] : null,
     games_with_players: hasGames ? 1 : 0,
     opponents: hasGames ? [{ ...red, games: 1 }, { ...green, games: 1 }] : [],
@@ -472,7 +472,7 @@ it("lets a coach pick a Library team on first open and restores that choice on r
   await user.click(screen.getByRole("button", { name: blue.name! }));
   expect(await screen.findByRole("heading", { name: blue.name! })).toBeVisible();
   expect(await screen.findByRole("heading", { name: "Practice Player" })).toBeVisible();
-  expect(screen.getByText("K/D over 13 rounds in 1 game")).toBeVisible();
+  expect(screen.getByText("K/D over 1 game")).toBeVisible();
 
   cleanup();
   await openApp("/", true);

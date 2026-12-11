@@ -623,11 +623,9 @@ export interface components {
             };
             /**
              * Ratio
-             * @description A ratio needs at least one recorded death in the rounds counted.
+             * @description A ratio needs at least one recorded death in the games counted.
              */
             ratio: number | null;
-            /** Rounds */
-            rounds: number;
         };
         /** PlayerSample */
         PlayerSample: {
@@ -850,7 +848,7 @@ export interface components {
             games_with_agent: number;
             /** Id */
             id: string;
-            /** @description No completed rounds with usable kill events were recorded for this player. */
+            /** @description No games with both kills and deaths recorded for this player. */
             kd: components["schemas"]["PlayerRatio"] | null;
             /**
              * Main Agent

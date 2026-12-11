@@ -703,18 +703,13 @@
                 "type": "null"
               }
             ],
-            "description": "A ratio needs at least one recorded death in the rounds counted.",
+            "description": "A ratio needs at least one recorded death in the games counted.",
             "title": "Ratio"
-          },
-          "rounds": {
-            "title": "Rounds",
-            "type": "integer"
           }
         },
         "required": [
           "ratio",
           "games",
-          "rounds",
           "missing"
         ],
         "title": "PlayerRatio",
@@ -1396,7 +1391,7 @@
                 "type": "null"
               }
             ],
-            "description": "No completed rounds with usable kill events were recorded for this player."
+            "description": "No games with both kills and deaths recorded for this player."
           },
           "main_agent": {
             "anyOf": [
