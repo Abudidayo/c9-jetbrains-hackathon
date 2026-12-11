@@ -1391,7 +1391,7 @@
                 "type": "null"
               }
             ],
-            "description": "No games with both kills and deaths recorded for this player."
+            "description": "No game has complete kill and death totals for this player."
           },
           "main_agent": {
             "anyOf": [

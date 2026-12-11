@@ -144,7 +144,7 @@ def candidates(pick: GamePick) -> list[Candidate]:
 
 def validate_replay(entry: Entry):
     try:
-        rounds = read_game(entry, check_rounds=True).rounds
+        _, rounds = read_game(entry, check_rounds=True)
         if not rounds:
             raise PickError("The file contains no rounds for this game.")
         if min(rounds) != 1 or max(rounds) != len(rounds):

@@ -75,9 +75,10 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   one agent, under its name. The main agent has the largest such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. Player data coverage can be lower than the team's Library game count.
-- K/D divides the sum of a player's recorded game kill totals by the sum of their recorded game death totals.
-  Each game uses the last known running totals from the feed. `games` counts games with both totals, excluding
-  feeds known to be incomplete. A player with no such games has a null K/D object. If the counted games have zero
+- K/D divides the sum of a player's kill totals by the sum of their death totals, one pair per game: the last running
+  totals the feed reports for that game, including updates after its last round. A game where either total is never
+  reported, or whose feed ends before the last round of its final score, is left out rather than counted as zero.
+  `games` counts the games used. A player with no such game has a null K/D object. If the counted games have zero
   deaths, the ratio is null. A game whose feed or rounds can't be read still supplies its index result and card,
   without its players.
 - A final score counts even when the other team's ID was not recorded. That opponent keeps its recorded name in

@@ -86,7 +86,7 @@ class TeamPlayer(Observation):
     agents: list[AgentGames] | None = Field(description="No agent was recorded for this player.")
     games_with_agent: int
     observed_games: int
-    kd: PlayerRatio | None = Field(description="No games with both kills and deaths recorded for this player.")
+    kd: PlayerRatio | None = Field(description="No game has complete kill and death totals for this player.")
 
 
 class TeamOverview(Observation):
@@ -308,7 +308,8 @@ def teams_router(
     @lru_cache(maxsize=256)
     def read_players(entry: Entry) -> dict[str, PlayerGame]:
         replay = read_entry(entry)
-        players = game_players(entry.game.id, replay.rounds.values())
+        _, rounds = replay
+        players = game_players(entry.game.id, rounds.values())
         for player_id, player in players.items():
             if (totals := replay.player_totals.get(player_id)) is not None:
                 player.kills, player.deaths = totals.kills, totals.deaths

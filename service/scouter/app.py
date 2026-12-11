@@ -85,7 +85,7 @@ def create_app(
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
-        return load(game_id).detail
+        return load(game_id)[0]
 
     @app.get(
         "/games/{game_id}/rounds/{round_number}",
@@ -93,7 +93,7 @@ def create_app(
         responses={404: {"model": ErrorResponse}},
     )
     def round_over_time(game_id: str, round_number: int) -> Timeline:
-        rounds = load(game_id).rounds
+        _, rounds = load(game_id)
         if round_number not in rounds:
             raise HTTPException(404, "Round not found.")
         return rounds[round_number].timeline(game_id)

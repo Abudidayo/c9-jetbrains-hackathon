@@ -264,6 +264,21 @@ def test_kd_uses_corrected_totals_after_the_last_round(tmp_path):
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "games": 1, "missing": {}}
 
 
+def test_kd_takes_a_reversed_kill_off_the_total_when_only_the_change_is_reported(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 5, "deaths": 2}),
+        game_update(delta={"kills": -1}, kind="player-!killed-player"),
+    ]
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "games": 1, "missing": {}}
+
+    # A change that would take a total below zero leaves it unknown, so the game is left out.
+    records.append(game_update(delta={"deaths": -3}, kind="player-!killed-player"))
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+
 def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
     records = practice_records()
     first_round_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")

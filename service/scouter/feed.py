@@ -444,16 +444,22 @@ class PlayerTotals:
 def total_after(previous: int | None, absolute, increment) -> int | None:
     if type(absolute) is int and absolute >= 0:
         return absolute
-    if type(increment) is int and increment >= 0:
-        return charge_after(previous, increment)
+    if type(increment) is int:
+        # A reversed kill reports a negative change. A total that would go below zero is no longer known.
+        total = charge_after(previous, increment)
+        return total if total is None or total >= 0 else None
     return previous
 
 
-@dataclass
-class GameReplay:
-    detail: GameDetail
-    rounds: dict[int, RoundData]
+class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
+    """A game read as the `(detail, rounds)` pair callers unpack, plus each player's last kill and death totals."""
+
     player_totals: dict[str, PlayerTotals]
+
+    def __new__(cls, detail: GameDetail, rounds: dict[int, RoundData], player_totals: dict[str, PlayerTotals]):
+        replay = super().__new__(cls, (detail, rounds))
+        replay.player_totals = player_totals
+        return replay
 
 
 def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:

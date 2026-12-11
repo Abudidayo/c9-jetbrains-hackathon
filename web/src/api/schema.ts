@@ -848,7 +848,7 @@ export interface components {
             games_with_agent: number;
             /** Id */
             id: string;
-            /** @description No games with both kills and deaths recorded for this player. */
+            /** @description No game has complete kill and death totals for this player. */
             kd: components["schemas"]["PlayerRatio"] | null;
             /**
              * Main Agent
