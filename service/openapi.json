@@ -35,6 +35,137 @@
         "title": "Ability",
         "type": "object"
       },
+      "AbilityUse": {
+        "description": "One cast. The position is where the player stood when casting, never where the ability landed.\n\n`seconds_after_buy_phase` is `seconds` less the time the buy phase ended (the barriers dropped), the in-game timer.\nA negative number is a cast during the buy phase.",
+        "properties": {
+          "ability_id": {
+            "title": "Ability Id",
+            "type": "string"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round did not record which agent this player had.",
+            "title": "Agent"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cast_position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No caster position was recorded for this cast."
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "part": {
+            "enum": [
+              "before_plant",
+              "after_plant"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "position_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "supplement",
+                  "feed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No caster position was recorded for this cast.",
+            "title": "Position Source"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "seconds": {
+            "description": "Seconds since the round started, the same clock as the Replay. It includes the buy phase.",
+            "title": "Seconds",
+            "type": "number"
+          },
+          "seconds_after_buy_phase": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round did not record when the buy phase ended.",
+            "title": "Seconds After Buy Phase"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round did not record this team's side as attacker or defender."
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "at",
+          "seconds",
+          "seconds_after_buy_phase",
+          "team_id",
+          "player_id",
+          "agent",
+          "ability_id",
+          "side",
+          "part",
+          "cast_position",
+          "position_source",
+          "missing"
+        ],
+        "title": "AbilityUse",
+        "type": "object"
+      },
       "BuyKind": {
         "enum": [
           "pistol",
@@ -910,6 +1041,587 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeatBounds": {
+        "description": "Edges of the cells that hold any recorded position of the selected games, in game coordinates.\n\nThey do not change with the filters or the layers asked for. They are only where data exists, not the map's\nedges.",
+        "properties": {
+          "max_x": {
+            "title": "Max X",
+            "type": "integer"
+          },
+          "max_y": {
+            "title": "Max Y",
+            "type": "integer"
+          },
+          "min_x": {
+            "title": "Min X",
+            "type": "integer"
+          },
+          "min_y": {
+            "title": "Min Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min_x",
+          "max_x",
+          "min_y",
+          "max_y"
+        ],
+        "title": "HeatBounds",
+        "type": "object"
+      },
+      "HeatCell": {
+        "properties": {
+          "cell_x": {
+            "title": "Cell X",
+            "type": "integer"
+          },
+          "cell_y": {
+            "title": "Cell Y",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cell_x",
+          "cell_y",
+          "count"
+        ],
+        "title": "HeatCell",
+        "type": "object"
+      },
+      "HeatExcludedRound": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "no_timeline",
+              "no_player_records",
+              "no_barrier_time",
+              "no_barrier_time_positions_only",
+              "no_plant",
+              "side_not_recorded"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "team_id",
+          "reason"
+        ],
+        "title": "HeatExcludedRound",
+        "type": "object"
+      },
+      "HeatFilters": {
+        "description": "What the counts were limited to. A null filter means no limit.",
+        "properties": {
+          "part": {
+            "anyOf": [
+              {
+                "enum": [
+                  "before_plant",
+                  "after_plant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
+          "player_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Ids"
+          },
+          "rounds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounds"
+          },
+          "show": {
+            "items": {
+              "$ref": "#/components/schemas/HeatLayerKind"
+            },
+            "title": "Show",
+            "type": "array"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "side",
+          "part",
+          "rounds",
+          "team_id",
+          "player_ids",
+          "show"
+        ],
+        "title": "HeatFilters",
+        "type": "object"
+      },
+      "HeatGameScope": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "round_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Round Numbers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_numbers"
+        ],
+        "title": "HeatGameScope",
+        "type": "object"
+      },
+      "HeatGrid": {
+        "description": "Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size.",
+        "properties": {
+          "bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatBounds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No position of the selected games could be placed on the map."
+          },
+          "cell_size": {
+            "title": "Cell Size",
+            "type": "integer"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          }
+        },
+        "required": [
+          "cell_size",
+          "bounds",
+          "missing"
+        ],
+        "title": "HeatGrid",
+        "type": "object"
+      },
+      "HeatLayer": {
+        "description": "One layer of counts. `counted_over` is the rounds this layer was counted over, which for positions can be fewer\nthan the rounds of the team or player: a round with no barrier time counts for kills and deaths only.",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/HeatCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "counted_over": {
+            "$ref": "#/components/schemas/HeatScope"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No round that matched these filters could count this layer.",
+            "title": "Total"
+          },
+          "unit": {
+            "enum": [
+              "moments",
+              "kills",
+              "deaths"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "unplaced": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No round that matched these filters could count this layer.",
+            "title": "Unplaced"
+          }
+        },
+        "required": [
+          "unit",
+          "total",
+          "unplaced",
+          "cells",
+          "counted_over",
+          "missing"
+        ],
+        "title": "HeatLayer",
+        "type": "object"
+      },
+      "HeatLayerKind": {
+        "enum": [
+          "positions",
+          "kills",
+          "deaths"
+        ],
+        "type": "string"
+      },
+      "HeatPlayer": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "counted_over": {
+            "$ref": "#/components/schemas/HeatScope"
+          },
+          "deaths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deaths were not asked for."
+          },
+          "kills": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kills were not asked for."
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "positions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Positions were not asked for."
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player_id",
+          "team_id",
+          "name",
+          "agent",
+          "counted_over",
+          "positions",
+          "kills",
+          "deaths",
+          "missing"
+        ],
+        "title": "HeatPlayer",
+        "type": "object"
+      },
+      "HeatRule": {
+        "description": "What a heat count is, and how the map is cut into cells.",
+        "properties": {
+          "cell_size": {
+            "title": "Cell Size",
+            "type": "integer"
+          },
+          "lead_seconds": {
+            "title": "Lead Seconds",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "unit": {
+            "const": "moments",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "cell_size",
+          "lead_seconds",
+          "summary"
+        ],
+        "title": "HeatRule",
+        "type": "object"
+      },
+      "HeatScope": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/HeatGameScope"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "round_count": {
+            "title": "Round Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "games",
+          "round_count"
+        ],
+        "title": "HeatScope",
+        "type": "object"
+      },
+      "HeatStats": {
+        "properties": {
+          "counted_over": {
+            "$ref": "#/components/schemas/HeatScope"
+          },
+          "excluded_rounds": {
+            "items": {
+              "$ref": "#/components/schemas/HeatExcludedRound"
+            },
+            "title": "Excluded Rounds",
+            "type": "array"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/HeatFilters"
+          },
+          "game_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Game Ids",
+            "type": "array"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/HeatGrid"
+          },
+          "map": {
+            "title": "Map",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/HeatRule"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/HeatTeam"
+            },
+            "title": "Teams",
+            "type": "array"
+          },
+          "unassigned": {
+            "title": "Unassigned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_ids",
+          "map",
+          "rule",
+          "filters",
+          "grid",
+          "counted_over",
+          "excluded_rounds",
+          "unassigned",
+          "teams"
+        ],
+        "title": "HeatStats",
+        "type": "object"
+      },
+      "HeatTeam": {
+        "properties": {
+          "counted_over": {
+            "$ref": "#/components/schemas/HeatScope"
+          },
+          "deaths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deaths were not asked for."
+          },
+          "kills": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kills were not asked for."
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/HeatPlayer"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "positions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Positions were not asked for."
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "counted_over",
+          "positions",
+          "kills",
+          "deaths",
+          "players",
+          "missing"
+        ],
+        "title": "HeatTeam",
+        "type": "object"
+      },
       "ImportJob": {
         "properties": {
           "game_id": {
@@ -1023,6 +1735,76 @@
           "message"
         ],
         "title": "Notice",
+        "type": "object"
+      },
+      "PartRule": {
+        "description": "The one rule that names the part of a round (DECISIONS D-033).",
+        "properties": {
+          "parts": {
+            "items": {
+              "enum": [
+                "before_plant",
+                "after_plant"
+              ],
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "plant_event": {
+            "title": "Plant Event",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parts",
+          "plant_event",
+          "summary"
+        ],
+        "title": "PartRule",
+        "type": "object"
+      },
+      "PartUsage": {
+        "properties": {
+          "part": {
+            "enum": [
+              "before_plant",
+              "after_plant"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "rounds_played": {
+            "description": "The rounds this part is counted over. Before the plant it is every round played on this side. After the plant it is only the rounds in which the spike was planted. An empty list means there is nothing to count over, not zero.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Played",
+            "type": "array"
+          },
+          "rounds_used": {
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Used",
+            "type": "array"
+          },
+          "use_count": {
+            "title": "Use Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "part",
+          "rounds_played",
+          "use_count",
+          "rounds_used"
+        ],
+        "title": "PartUsage",
         "type": "object"
       },
       "PlayerSample": {
@@ -1153,6 +1935,30 @@
         "title": "Position",
         "type": "object"
       },
+      "RefusedRequest": {
+        "description": "A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationIssue"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RefusedRequest",
+        "type": "object"
+      },
       "Round": {
         "properties": {
           "end_reason": {
@@ -1254,6 +2060,24 @@
           }
         ]
       },
+      "RoundRef": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number"
+        ],
+        "title": "RoundRef",
+        "type": "object"
+      },
       "RoundTeam": {
         "properties": {
           "credits": {
@@ -1312,6 +2136,55 @@
           "missing"
         ],
         "title": "RoundTeam",
+        "type": "object"
+      },
+      "Side": {
+        "enum": [
+          "attacker",
+          "defender"
+        ],
+        "type": "string"
+      },
+      "SideUsage": {
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartUsage"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "rounds_played": {
+            "description": "The rounds this player played on this side, narrowed to the rounds that have the part when a `part` filter is set. Every count here is over these. An empty list means there is nothing to count over, not zero.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Played",
+            "type": "array"
+          },
+          "rounds_used": {
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Used",
+            "type": "array"
+          },
+          "side": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "use_count": {
+            "title": "Use Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "side",
+          "rounds_played",
+          "rounds_used",
+          "use_count",
+          "parts"
+        ],
+        "title": "SideUsage",
         "type": "object"
       },
       "SignIn": {
@@ -1607,6 +2480,361 @@
         "title": "UnreadableGame",
         "type": "object"
       },
+      "UtilityAbility": {
+        "properties": {
+          "ability_id": {
+            "title": "Ability Id",
+            "type": "string"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent the player had. Counts are over the rounds on this agent.",
+            "title": "Agent"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "sides": {
+            "items": {
+              "$ref": "#/components/schemas/SideUsage"
+            },
+            "title": "Sides",
+            "type": "array"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          },
+          "uses": {
+            "items": {
+              "$ref": "#/components/schemas/AbilityUse"
+            },
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "team_id",
+          "player_id",
+          "agent",
+          "ability_id",
+          "uses",
+          "sides"
+        ],
+        "title": "UtilityAbility",
+        "type": "object"
+      },
+      "UtilityExcludedRound": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "no_timeline",
+              "no_side"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "reason"
+        ],
+        "title": "UtilityExcludedRound",
+        "type": "object"
+      },
+      "UtilityExcludedUse": {
+        "properties": {
+          "ability_id": {
+            "title": "Ability Id",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ambiguous_team",
+              "unknown_team"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "at",
+          "player_id",
+          "ability_id",
+          "reason"
+        ],
+        "title": "UtilityExcludedUse",
+        "type": "object"
+      },
+      "UtilityFilters": {
+        "properties": {
+          "ability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ability"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "enum": [
+                  "before_plant",
+                  "after_plant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
+          "player_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Id"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "side",
+          "part",
+          "team_id",
+          "player_id",
+          "ability"
+        ],
+        "title": "UtilityFilters",
+        "type": "object"
+      },
+      "UtilityGameScope": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "round_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Round Numbers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_numbers"
+        ],
+        "title": "UtilityGameScope",
+        "type": "object"
+      },
+      "UtilityPlayer": {
+        "description": "One player on one agent. A player who changed agent between games has one row for each agent.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "rounds_without_inventory": {
+            "description": "Rounds this player played on this agent where their ability inventory was not recorded. An ability they did not cast in those rounds is unknown, not zero, and may have no row at all.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Without Inventory",
+            "type": "array"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "player_id",
+          "name",
+          "agent",
+          "rounds_without_inventory",
+          "missing"
+        ],
+        "title": "UtilityPlayer",
+        "type": "object"
+      },
+      "UtilityScope": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/UtilityGameScope"
+            },
+            "title": "Games",
+            "type": "array"
+          }
+        },
+        "required": [
+          "games"
+        ],
+        "title": "UtilityScope",
+        "type": "object"
+      },
+      "UtilityStats": {
+        "properties": {
+          "abilities": {
+            "items": {
+              "$ref": "#/components/schemas/UtilityAbility"
+            },
+            "title": "Abilities",
+            "type": "array"
+          },
+          "counted_over": {
+            "$ref": "#/components/schemas/UtilityScope"
+          },
+          "excluded_rounds": {
+            "items": {
+              "$ref": "#/components/schemas/UtilityExcludedRound"
+            },
+            "title": "Excluded Rounds",
+            "type": "array"
+          },
+          "excluded_uses": {
+            "items": {
+              "$ref": "#/components/schemas/UtilityExcludedUse"
+            },
+            "title": "Excluded Uses",
+            "type": "array"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/UtilityFilters"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/UtilityPlayer"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/PartRule"
+          }
+        },
+        "required": [
+          "rule",
+          "filters",
+          "counted_over",
+          "players",
+          "abilities",
+          "excluded_rounds",
+          "excluded_uses"
+        ],
+        "title": "UtilityStats",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -1645,6 +2873,40 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationIssue": {
+        "description": "One query value the service could not read.",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationIssue",
         "type": "object"
       },
       "WorkDocument": {
@@ -2340,6 +3602,360 @@
         "summary": "Game Economy"
       }
     },
+    "/games/{game_id}/stats/heatmap": {
+      "get": {
+        "operationId": "getGameHeatmap",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this side. A team's side is read for each round.",
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Side"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this side. A team's side is read for each round.",
+              "title": "Side"
+            }
+          },
+          {
+            "description": "Only before or only after the spike is planted.",
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "before_plant",
+                    "after_plant"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only before or only after the spike is planted.",
+              "title": "Part"
+            }
+          },
+          {
+            "description": "Only these round numbers. They apply to every game asked for.",
+            "in": "query",
+            "name": "round",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these round numbers. They apply to every game asked for.",
+              "title": "Round"
+            }
+          },
+          {
+            "description": "Only this team.",
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this team.",
+              "title": "Team Id"
+            }
+          },
+          {
+            "description": "Only these players.",
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these players.",
+              "title": "Player Id"
+            }
+          },
+          {
+            "description": "Which layers to return. All three when empty.",
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/HeatLayerKind"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which layers to return. All three when empty.",
+              "title": "Show"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeatStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusedRequest"
+                }
+              }
+            },
+            "description": "Games on different maps, or a filter that could not be read"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Game Heatmap"
+      }
+    },
+    "/games/{game_id}/stats/utility": {
+      "get": {
+        "operationId": "getGameUtility",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only uses by a team on this side.",
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Side"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only uses by a team on this side.",
+              "title": "Side"
+            }
+          },
+          {
+            "description": "Only uses in this part of the round.",
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "before_plant",
+                    "after_plant"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only uses in this part of the round.",
+              "title": "Part"
+            }
+          },
+          {
+            "description": "Only this team.",
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this team.",
+              "title": "Team Id"
+            }
+          },
+          {
+            "description": "Only this player.",
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this player.",
+              "title": "Player Id"
+            }
+          },
+          {
+            "description": "Only this ability.",
+            "in": "query",
+            "name": "ability",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this ability.",
+              "title": "Ability"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UtilityStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Game Utility"
+      }
+    },
     "/library/check": {
       "post": {
         "operationId": "checkLibraryGame",
@@ -2702,6 +4318,368 @@
           }
         },
         "summary": "Get Duels"
+      }
+    },
+    "/stats/heatmap": {
+      "get": {
+        "operationId": "getHeatmap",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Game Id",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only this side. A team's side is read for each round.",
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Side"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this side. A team's side is read for each round.",
+              "title": "Side"
+            }
+          },
+          {
+            "description": "Only before or only after the spike is planted.",
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "before_plant",
+                    "after_plant"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only before or only after the spike is planted.",
+              "title": "Part"
+            }
+          },
+          {
+            "description": "Only these round numbers. They apply to every game asked for.",
+            "in": "query",
+            "name": "round",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these round numbers. They apply to every game asked for.",
+              "title": "Round"
+            }
+          },
+          {
+            "description": "Only this team.",
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this team.",
+              "title": "Team Id"
+            }
+          },
+          {
+            "description": "Only these players.",
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these players.",
+              "title": "Player Id"
+            }
+          },
+          {
+            "description": "Which layers to return. All three when empty.",
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/HeatLayerKind"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which layers to return. All three when empty.",
+              "title": "Show"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeatStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusedRequest"
+                }
+              }
+            },
+            "description": "Games on different maps, or a filter that could not be read"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Heatmap"
+      }
+    },
+    "/stats/utility": {
+      "get": {
+        "operationId": "getUtility",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Game Id",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only uses by a team on this side.",
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Side"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only uses by a team on this side.",
+              "title": "Side"
+            }
+          },
+          {
+            "description": "Only uses in this part of the round.",
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "before_plant",
+                    "after_plant"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only uses in this part of the round.",
+              "title": "Part"
+            }
+          },
+          {
+            "description": "Only this team.",
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this team.",
+              "title": "Team Id"
+            }
+          },
+          {
+            "description": "Only this player.",
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this player.",
+              "title": "Player Id"
+            }
+          },
+          {
+            "description": "Only this ability.",
+            "in": "query",
+            "name": "ability",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this ability.",
+              "title": "Ability"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UtilityStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Utility"
       }
     },
     "/work/evaluation-statuses": {

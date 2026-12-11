@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+from .round_parts import RoundPart
 
 
 class Observation(BaseModel):
@@ -92,6 +94,20 @@ class Economy(Observation):
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+class ValidationIssue(BaseModel):
+    """One query value the service could not read."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class RefusedRequest(BaseModel):
+    """A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read."""
+
+    detail: str | list[ValidationIssue]
 
 
 class GameDetail(Observation):
@@ -219,3 +235,257 @@ class DuelStats(BaseModel):
     counted_over: DuelScope
     excluded_rounds: list[DuelExcludedRound]
     excluded_kills: list[DuelExcludedKill]
+
+
+type Side = Literal["attacker", "defender"]
+type HeatLayerKind = Literal["positions", "kills", "deaths"]
+
+
+class HeatRule(BaseModel):
+    """What a heat count is, and how the map is cut into cells."""
+
+    unit: Literal["moments"]
+    cell_size: int
+    lead_seconds: int
+    summary: str
+
+
+class HeatFilters(BaseModel):
+    """What the counts were limited to. A null filter means no limit."""
+
+    side: Side | None
+    part: RoundPart | None
+    rounds: list[int] | None
+    team_id: str | None
+    player_ids: list[str] | None
+    show: list[HeatLayerKind]
+
+
+class HeatBounds(BaseModel):
+    """Edges of the cells that hold any recorded position of the selected games, in game coordinates.
+
+    They do not change with the filters or the layers asked for. They are only where data exists, not the map's
+    edges."""
+
+    min_x: int
+    max_x: int
+    min_y: int
+    max_y: int
+
+
+class HeatGrid(Observation):
+    """Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size."""
+
+    cell_size: int
+    bounds: HeatBounds | None = Field(description="No position of the selected games could be placed on the map.")
+
+
+class HeatGameScope(BaseModel):
+    game_id: str
+    round_numbers: list[int]
+
+
+class HeatScope(BaseModel):
+    games: list[HeatGameScope]
+    round_count: int
+
+
+class HeatCell(BaseModel):
+    cell_x: int
+    cell_y: int
+    count: int
+
+
+class HeatLayer(Observation):
+    """One layer of counts. `counted_over` is the rounds this layer was counted over, which for positions can be fewer
+    than the rounds of the team or player: a round with no barrier time counts for kills and deaths only."""
+
+    unit: Literal["moments", "kills", "deaths"]
+    total: int | None = Field(description="No round that matched these filters could count this layer.")
+    unplaced: int | None = Field(description="No round that matched these filters could count this layer.")
+    cells: list[HeatCell]
+    counted_over: HeatScope
+
+
+class HeatPlayer(Observation):
+    player_id: str
+    team_id: str
+    name: str | None
+    agent: str | None
+    counted_over: HeatScope
+    positions: HeatLayer | None = Field(description="Positions were not asked for.")
+    kills: HeatLayer | None = Field(description="Kills were not asked for.")
+    deaths: HeatLayer | None = Field(description="Deaths were not asked for.")
+
+
+class HeatTeam(Observation):
+    team_id: str
+    counted_over: HeatScope
+    positions: HeatLayer | None = Field(description="Positions were not asked for.")
+    kills: HeatLayer | None = Field(description="Kills were not asked for.")
+    deaths: HeatLayer | None = Field(description="Deaths were not asked for.")
+    players: list[HeatPlayer]
+
+
+class HeatExcludedRound(BaseModel):
+    game_id: str
+    round_number: int
+    team_id: str | None
+    reason: Literal[
+        "no_timeline",
+        "no_player_records",
+        "no_barrier_time",
+        "no_barrier_time_positions_only",
+        "no_plant",
+        "side_not_recorded",
+    ]
+
+
+class HeatStats(BaseModel):
+    game_ids: list[str]
+    map: str
+    rule: HeatRule
+    filters: HeatFilters
+    grid: HeatGrid
+    counted_over: HeatScope
+    excluded_rounds: list[HeatExcludedRound]
+    unassigned: int
+    teams: list[HeatTeam]
+
+
+class RoundRef(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    game_id: str
+    round_number: int
+
+
+class UtilityGameScope(BaseModel):
+    game_id: str
+    round_numbers: list[int]
+
+
+class UtilityScope(BaseModel):
+    games: list[UtilityGameScope]
+
+
+class UtilityExcludedRound(BaseModel):
+    game_id: str
+    round_number: int
+    reason: Literal["no_timeline", "no_side"]
+    team_id: str | None = Field(
+        default=None,
+        description="Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",
+    )
+
+
+class UtilityPlayer(Observation):
+    """One player on one agent. A player who changed agent between games has one row for each agent."""
+
+    team_id: str
+    player_id: str
+    name: str | None
+    agent: str | None
+    rounds_without_inventory: list[RoundRef] = Field(
+        description=(
+            "Rounds this player played on this agent where their ability inventory was not recorded. An ability "
+            "they did not cast in those rounds is unknown, not zero, and may have no row at all."
+        )
+    )
+
+
+class AbilityUse(Observation):
+    """One cast. The position is where the player stood when casting, never where the ability landed.
+
+    `seconds_after_buy_phase` is `seconds` less the time the buy phase ended (the barriers dropped), the in-game timer.
+    A negative number is a cast during the buy phase.
+    """
+
+    game_id: str
+    round_number: int
+    at: datetime
+    seconds: float = Field(
+        description="Seconds since the round started, the same clock as the Replay. It includes the buy phase."
+    )
+    seconds_after_buy_phase: float | None = Field(description="The round did not record when the buy phase ended.")
+    team_id: str
+    player_id: str
+    agent: str | None = Field(description="The round did not record which agent this player had.")
+    ability_id: str
+    side: Side | None = Field(description="The round did not record this team's side as attacker or defender.")
+    part: RoundPart
+    cast_position: Position | None = Field(description="No caster position was recorded for this cast.")
+    position_source: Literal["supplement", "feed"] | None = Field(
+        description="No caster position was recorded for this cast."
+    )
+
+
+class UtilityExcludedUse(BaseModel):
+    game_id: str
+    round_number: int
+    at: datetime
+    player_id: str
+    ability_id: str
+    reason: Literal["ambiguous_team", "unknown_team"]
+
+
+class PartUsage(BaseModel):
+    part: RoundPart
+    rounds_played: list[RoundRef] = Field(
+        description=(
+            "The rounds this part is counted over. Before the plant it is every round played on this side. After "
+            "the plant it is only the rounds in which the spike was planted. An empty list means there is nothing "
+            "to count over, not zero."
+        )
+    )
+    use_count: int
+    rounds_used: list[RoundRef]
+
+
+class SideUsage(BaseModel):
+    side: Side
+    rounds_played: list[RoundRef] = Field(
+        description=(
+            "The rounds this player played on this side, narrowed to the rounds that have the part when a `part` "
+            "filter is set. Every count here is over these. An empty list means there is nothing to count over, "
+            "not zero."
+        )
+    )
+    rounds_used: list[RoundRef]
+    use_count: int
+    parts: list[PartUsage]
+
+
+class UtilityAbility(BaseModel):
+    team_id: str
+    player_id: str
+    agent: str | None = Field(description="The agent the player had. Counts are over the rounds on this agent.")
+    ability_id: str
+    uses: list[AbilityUse]
+    sides: list[SideUsage]
+
+
+class PartRule(BaseModel):
+    """The one rule that names the part of a round (DECISIONS D-033)."""
+
+    parts: list[RoundPart]
+    plant_event: str
+    summary: str
+
+
+class UtilityFilters(BaseModel):
+    side: Side | None
+    part: RoundPart | None
+    team_id: str | None
+    player_id: str | None
+    ability: str | None
+
+
+class UtilityStats(BaseModel):
+    rule: PartRule
+    filters: UtilityFilters
+    counted_over: UtilityScope
+    players: list[UtilityPlayer]
+    abilities: list[UtilityAbility]
+    excluded_rounds: list[UtilityExcludedRound]
+    excluded_uses: list[UtilityExcludedUse]
