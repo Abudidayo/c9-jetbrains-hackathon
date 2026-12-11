@@ -969,9 +969,22 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 check_round_boundary(
                     kind, number, round_id, matched, rounds, current, ended | unmatched_ends, round_ids, abandoned_ids
                 )
-            if kind != "game-started-round" and matched is None and round_id in abandoned_ids:
-                # An end or reversal that names a round of an abandoned attempt, and none of this one, is a late report
-                # from that attempt, so nothing it reports counts here, not even its teams.
+            if kind == "game-started-round":
+                # A start brings its round into this attempt, and the start of this attempt's next round can give an ID
+                # that the abandoned attempt gave one of its rounds. So only a start for a round this attempt has
+                # already started, or for an earlier one, can be told apart as a late report.
+                late = (
+                    round_id in abandoned_ids
+                    and number is not None
+                    and all(round_.round_id != round_id for round_ in rounds.values())
+                    and bool(rounds)
+                    and number <= max(rounds)
+                )
+            else:
+                late = matched is None and round_id in abandoned_ids
+            if late:
+                # An event that names a round of an abandoned attempt, and none of this one, is a late report from that
+                # attempt, so nothing it reports counts here, not even its teams. Adding a game rejects it above.
                 continue
             if number is not None:
                 shown_rounds.add(number)
@@ -998,6 +1011,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         for entity in named_rounds:
             if (named := round_number(entity)) is not None:
                 shown_rounds.add(named)
+                # For adding a game, a round ID names one round in an attempt, whichever event gives it.
+                named_id = nonblank_text(entity.get("id"))
+                if check_rounds and named_id is not None and round_ids.setdefault(named_id, named) != named:
+                    raise InvalidRounds("A round ID names more than one round in this map attempt.")
         # A player reported on more than one team anywhere in the attempt counts for neither, so the teams in every
         # report of the attempt count, even in one whose totals and results are left out below.
         for report in (game, delta):

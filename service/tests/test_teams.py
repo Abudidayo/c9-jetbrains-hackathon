@@ -987,6 +987,78 @@ def test_adding_a_game_checks_the_teams_of_a_late_report_from_an_abandoned_attem
         validate_replay(entry)
 
 
+@pytest.mark.parametrize("arrives", ["round-open", "round-ended"])
+def test_a_late_start_from_an_abandoned_attempt_leaves_the_new_attempts_round_alone(
+    tmp_path, restarted_one_round_map, arrives
+):
+    games, records, start, end = restarted_one_round_map
+    # A delayed start names the abandoned attempt's round 1, while the new attempt's round 1 is open or after it ended.
+    delayed = first_round_of_restarted_map()
+    assert delayed["events"][0]["target"]["id"] == "drill-1"
+    delayed["occurredAt"] = "2026-01-01T12:03:05Z" if arrives == "round-open" else "2026-01-01T12:03:15Z"
+    final = game_update(post={"kills": 3, "deaths": 1})
+    final["occurredAt"] = "2026-01-01T12:03:20Z"
+    played = [start, delayed, end] if arrives == "round-open" else [start, end, delayed]
+    (games / "val/practice.json").write_text(json.dumps([*records, *played, final]))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    replay = read_game(entry)
+    assert list(replay[1]) == [1]
+    assert (replay[1][1].started_at, replay[1][1].ended_at) == (start["occurredAt"], end["occurredAt"])
+    api = signed_in_client(games, tmp_path / "work")
+    (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
+    assert kite["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+    with pytest.raises(InvalidRounds, match="same round more than once"):
+        read_game(entry, check_rounds=True)
+
+
+def test_the_new_attempts_start_for_its_next_round_can_repeat_a_round_id_of_the_abandoned_attempt(
+    restarted_one_round_map,
+):
+    games, records, start, end = restarted_one_round_map
+    # The new attempt's round 2 starts and ends with the ID that the abandoned attempt gave its own round 2.
+    second_start = next(
+        record
+        for record in practice_records()
+        if record["events"][0]["type"] == "game-started-round" and record["events"][0]["target"]["id"] == "drill-2"
+    )
+    second_start["occurredAt"] = "2026-01-01T12:03:30Z"
+    second_end = round_end(practice_records(), 2)
+    assert second_end["events"][0]["target"]["id"] == "drill-2"
+    second_end["occurredAt"] = "2026-01-01T12:03:40Z"
+    (games / "val/practice.json").write_text(json.dumps([*records, start, end, second_start, second_end]))
+
+    replay = read_game(catalog(games).entries[PRACTICE_ID])
+    assert list(replay[1]) == [1, 2]
+    assert (replay[1][2].started_at, replay[1][2].ended_at) == (second_start["occurredAt"], second_end["occurredAt"])
+
+
+@pytest.mark.parametrize("second_id", ["shared", "drill-2"], ids=["same-id", "own-id"])
+def test_adding_a_game_needs_a_round_id_from_any_event_to_name_one_round(tmp_path, second_id):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    # Round 1 starts and ends with only its number, and the end of its buy phase names it "shared". Round 2's events
+    # give it that ID too, or its own.
+    for record in records:
+        event = record["events"][0]
+        for role in ("actor", "target"):
+            entity = event.get(role)
+            if not (isinstance(entity, dict) and entity.get("type") == "round"):
+                continue
+            if entity["id"] == "drill-2":
+                entity["id"] = second_id
+            elif event["type"] == "round-ended-freezetime":
+                entity["id"] = "shared"
+            else:
+                del entity["id"]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    with pytest.raises(PickError, match="names more than one round") if second_id == "shared" else nullcontext():
+        validate_replay(entry)
+
+
 @pytest.mark.parametrize("view", ["replay", "kd", "import"])
 def test_an_abandoned_round_id_cannot_end_a_new_round_started_without_one(tmp_path, restarted_one_round_map, view):
     games, records, start, _ = restarted_one_round_map
