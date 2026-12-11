@@ -114,6 +114,13 @@ export function getRound(
   return request<"getRoundTimeline">(`/games/${encodeURIComponent(gameId)}/rounds/${roundNumber}`, { signal });
 }
 
+export function getGameDuels(
+  gameId: operations["getGameDuels"]["parameters"]["path"]["game_id"],
+  signal?: AbortSignal,
+) {
+  return request<"getGameDuels">(`/games/${encodeURIComponent(gameId)}/stats/duels`, { signal });
+}
+
 function usesTabWork() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
