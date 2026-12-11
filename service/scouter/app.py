@@ -281,9 +281,8 @@ def create_app(
             raise HTTPException(404, "Team not found.")
         return economy(detail, set(kind or ()), team_id)
 
-    # My team keeps each game's players by the versions of its files, so it reads games without the one-game
-    # replay cache, which would hand back an original game's old replay after its feed changed.
-    app.include_router(teams_router(get_catalog, read_entry.__wrapped__, read_lock))
+    # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
+    app.include_router(teams_router(get_catalog, read_game, read_lock))
     if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
     return app

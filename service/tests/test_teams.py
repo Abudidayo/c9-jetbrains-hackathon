@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from auth_helpers import signed_in_client
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from scouter.agents import AGENT_NAMES
@@ -169,7 +169,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
             return {"practice": PlayerGame("blue", "Older name", {"Omen"}, 3, 3)}
         if entry.game.id == "example-09":
             return {"practice": PlayerGame("blue")}
-        raise HTTPException(503, "Invented missing feed")
+        raise OSError("Invented missing feed")
 
     overview = summarize_team(LibraryTeam(id="blue", name="Invented Blue"), matches, read_players)
     record = overview.record
@@ -412,6 +412,30 @@ def test_wrong_types_in_player_event_fields_invalidate_the_games_totals(tmp_path
 
     assert blue_player(tmp_path / "first", records)["kd"] is None
     assert blue_player(tmp_path / "later", [*records, full])["kd"] == {
+        "ratio": 2.0,
+        "kills": 4,
+        "deaths": 2,
+        "games": 1,
+        "missing": {},
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "role", "entity"),
+    [
+        pytest.param("player-updated-player", "actor", {"id": 42}, id="untyped-actor"),
+        pytest.param("round-ended-freezetime", "target", {"type": "round", "id": []}, id="round-target"),
+        pytest.param("player-used-ability", "target", {"type": "ability", "id": False}, id="ability-target"),
+    ],
+)
+def test_kd_clears_and_recovers_totals_after_a_non_text_event_id_without_counts(tmp_path, kind, role, entity):
+    update = game_update(kind=kind)
+    update["events"][0][role] = entity
+    full = game_update(post={"kills": 4, "deaths": 2})
+    records = [*practice_records(), full, update]
+
+    assert blue_player(tmp_path / "unreadable", records)["kd"] is None
+    assert blue_player(tmp_path / "recovered", [*records, full])["kd"] == {
         "ratio": 2.0,
         "kills": 4,
         "deaths": 2,
@@ -952,7 +976,7 @@ def test_a_round_end_reversal_with_an_unreadable_actor_keeps_the_review(tmp_path
     ("target", "keeps_kd"),
     [
         pytest.param({"id": None}, True, id="null-id"),
-        pytest.param({"id": []}, True, id="non-text-id"),
+        pytest.param({"id": []}, False, id="non-text-id"),
         pytest.param({"id": "drill-2", "state": [1]}, False, id="non-object-state"),
         pytest.param({"id": "drill-2", "state": {"sequenceNumber": "2"}}, True, id="text-number"),
         pytest.param({"id": "drill-2", "state": {"sequenceNumber": True}}, True, id="boolean-number"),
@@ -982,6 +1006,20 @@ def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, tar
     assert round_number(target) is None
     with pytest.raises(InvalidRounds, match="A round is missing a valid round number"):
         read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
+
+
+def test_a_null_round_id_with_a_sequence_number_can_end_the_round(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    last = records[-1]
+    last["events"][0]["target"]["id"] = None
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    entry = catalog(games).entries[PRACTICE_ID]
+    for check_rounds in (False, True):
+        _, rounds = read_game(entry, check_rounds=check_rounds)
+        assert rounds[2].ended_at == last["occurredAt"]
 
 
 @pytest.mark.parametrize(
@@ -1578,6 +1616,54 @@ def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp
     assert overview["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
     assert [item["game"]["id"] for item in overview["game_list"]["games"]] == [PRACTICE_ID]
     assert (overview["players"], overview["games_with_players"]) == (None, 0)
+
+
+def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_path, monkeypatch):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    feed = games / "val/practice.json"
+    healthy = feed.read_text()
+    records = practice_records()
+    last_kill = records[-2]["events"][0]
+    last_kill["seriesState"]["games"][0]["teams"][0]["players"][0]["position"] = {"x": "bad coordinate", "y": 0}
+    feed.write_text(json.dumps(records))
+
+    reads = []
+    fail_next_read = False
+
+    def read_entry(entry):
+        nonlocal fail_next_read
+        reads.append(entry.game.id)
+        if fail_next_read:
+            fail_next_read = False
+            raise OSError("Invented temporary read error")
+        return read_game(entry)
+
+    monkeypatch.setattr("scouter.app.read_game", read_entry)
+    api = signed_in_client(games, tmp_path / "work")
+
+    def overview():
+        response = api.get("/teams/blue", params={"source": "local"})
+        assert response.status_code == 200
+        result = response.json()
+        assert result["game_list"]["total_games"] == 1
+        assert result["record"]["draws"] == 1
+        return result
+
+    for _ in range(2):
+        result = overview()
+        assert (result["players"], result["games_with_players"]) == (None, 0)
+    assert reads == [PRACTICE_ID]
+
+    feed.write_text(healthy)
+    fail_next_read = True
+    result = overview()
+    assert (result["players"], result["games_with_players"]) == (None, 0)
+    for _ in range(2):
+        result = overview()
+        assert result["games_with_players"] == 1
+        assert [player["id"] for player in result["players"]] == ["kite"]
+    assert reads == [PRACTICE_ID, PRACTICE_ID, PRACTICE_ID]
 
 
 def test_an_opponent_recorded_without_an_id_keeps_its_name_in_recent_form_and_the_filter(tmp_path):

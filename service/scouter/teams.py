@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from .agents import agent_name
@@ -243,10 +243,6 @@ def summarize_team(
     for match in ordered:
         try:
             players = read_players(match.entry)
-        except HTTPException as error:
-            if error.status_code != 503:
-                raise
-            continue
         except READ_ERRORS:
             # Rounds that can't be read leave out this game's players; its score and card still count.
             continue
@@ -346,12 +342,19 @@ def teams_router(
                 return players
             players_by_game.pop(game_id, None)
 
-        replay = read_entry(entry)
-        _, rounds = replay
-        players = game_players(game_id, rounds.values())
-        for player_id, player in players.items():
-            if (totals := replay.player_totals.get(player_id)) is not None:
-                player.kills, player.deaths = totals.kills, totals.deaths
+        try:
+            replay = read_entry(entry)
+            _, rounds = replay
+            players = game_players(game_id, rounds.values())
+        except OSError:
+            # A temporary I/O failure must be retried on the next visit.
+            raise
+        except READ_ERRORS:
+            players = {}
+        else:
+            for player_id, player in players.items():
+                if (totals := replay.player_totals.get(player_id)) is not None:
+                    player.kills, player.deaths = totals.kills, totals.deaths
         players_by_game[game_id] = (version, players)
         return players
 

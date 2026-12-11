@@ -63,10 +63,11 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
   `null`, every later round's score is `null` too.
-- A missing round list is null. A known round with no recoverable timeline still has a round summary. A round ID,
-  when given, must be text even when the feed gives a sequence number. A round start, end or reversal without a
-  readable round number leaves the current round alone. A round start without a readable number also leaves the
-  map in progress alone. A game start can switch maps when it names its own map.
+- A missing round list is null. A known round with no recoverable timeline still has a round summary. A null or
+  missing round ID is allowed when the sequence number is given. A round ID that is given must be text, even when
+  there is a sequence number. A round start, end or reversal without a readable round number leaves the current
+  round alone. A round start without a readable number also leaves the map in progress alone. A game start can
+  switch maps when it names its own map.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
   with no ID. A non-text team or player ID in an observation makes Replay unreadable.
 
@@ -109,15 +110,17 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   one agent, under its name. The main agent has the largest such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. Player data coverage can be lower than the team's Library game count. The
-  service reuses each game's player readings until its summary or feed or ability file changes. A team overview
-  discards readings for games that are no longer in the Library.
+  service caches the outcome of reading each game's players, including an unreadable feed, until the game's
+  summary, feed or ability file changes. It retries I/O failures on the next visit. A team overview discards
+  readings for games that are no longer in the Library.
 - K/D divides the sum of a player's kill totals by the sum of their death totals, one pair per game. The last report
   that touches either total must give both totals as non-negative whole numbers in a full report of that game. Kills
   and their reversals touch both players' totals, even when the feed doesn't record them as players. Either total in
   the state or change of an event's own actor or target also counts, even after the last round, unless the feed
   records that actor or target as something other than a player. Actors and targets must be objects when present.
   K/D checks a player's state and change objects, their series, game and round parts, and their kill and death
-  fields. Actor and target types and player IDs must be text when read. Null or missing values are absent.
+  fields. An actor or target ID or type must be text whenever given, for any event and with or without counts.
+  A value of another type makes the event unreadable for K/D. Null and missing values are absent.
   A kill or reversal with a missing player leaves totals unknown. A count given as null proves no total, but the
   player's totals then need a new full report. A null or missing full-state flag means the report isn't full.
   Any other value for that flag must be true or false. Series reports and changes and their game, team and player

@@ -90,17 +90,17 @@ def event_total_players(event: dict) -> set[str]:
         entity_type = entity.get("type")
         if entity_type is not None and not isinstance(entity_type, str):
             raise ValueError("An event's actor or target type is not text.")
+        entity_id = entity.get("id")
+        if entity_id is not None and not isinstance(entity_id, str):
+            raise ValueError("An event's actor or target ID is not text.")
         if not is_kill and entity_type not in (None, "player"):
             continue
         state_counts = mentions_totals(entity.get("state"))
         change_counts = mentions_totals(entity.get("stateDelta"))
-        player_id = entity.get("id")
-        if entity_type == "player" and player_id is not None and not isinstance(player_id, str):
-            raise ValueError("A player observation has no valid player ID.")
         if is_kill or state_counts or change_counts:
-            if not isinstance(player_id, str) or not player_id.strip():
+            if not entity_id or not entity_id.strip():
                 raise ValueError("A player observation has no valid player ID.")
-            players.add(player_id)
+            players.add(entity_id)
     return players
 
 
