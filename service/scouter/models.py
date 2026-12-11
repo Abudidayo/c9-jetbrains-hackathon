@@ -317,7 +317,11 @@ class PartUsage(BaseModel):
 class SideUsage(BaseModel):
     side: Side
     rounds_played: list[RoundRef] = Field(
-        description="The rounds this player played on this side. Every count here is over these."
+        description=(
+            "The rounds this player played on this side, narrowed to the rounds that have the part when a `part` "
+            "filter is set. Every count here is over these. An empty list means there is nothing to count over, "
+            "not zero."
+        )
     )
     rounds_used: list[RoundRef]
     use_count: int

@@ -219,31 +219,37 @@ timeline, with the same round clock and the same positions.
 - `parts` gives the counts by part, each with its own `rounds_played`, the rounds that part is counted over.
   `before_plant` is every round played on the side. `after_plant` is only the rounds in which the spike was
   planted (a completed plant, D-033), so "used after the plant in 4 of 5 rounds" is over the 5 rounds with a plant
-  and not the 12 played. The side's own `rounds_played` is unchanged. An empty `rounds_played` on a part means
+  and not the 12 played. Without a `part` filter, the side's own `rounds_played` is every round played on the side. An empty `rounds_played` on a part means
   there is no round to count over (for example a defence side that never saw a plant), which is not zero.
 - **A missing ability row means unknown, not zero.** An ability has a row for a player and agent only when it was
   cast or was seen in a recorded inventory. A player whose ability inventory was not recorded in a round has the
-  round in their `players` entry under `rounds_without_inventory`. An ability they held but did not cast in those
-  rounds can have no row, or can have a row whose `rounds_played` includes those rounds, so a screen must read
+  round in their `players` entry under `rounds_without_inventory`. The charges a cast reports are not an inventory,
+  so a round in which the player cast but the feed reported no inventory is still listed there. An ability they held
+  but did not cast in those rounds can have no row, or can have a row whose `rounds_played` includes those rounds,
+  so a screen must read
   "never used" only for an ability that has a row, and show the rounds without an inventory next to it.
 - `players` has one row per player and agent, with the last recorded `name`, for choosing an agent and then one of
-  their abilities. `rounds_without_inventory` is narrowed by the `side` filter like `rounds_played`. `abilities` is
-  ordered by team, player, agent, then ability. Uses follow the requested game order, then round and time.
+  their abilities. `rounds_without_inventory` is narrowed by the `side` and `part` filters like `rounds_played`.
+  `abilities` is ordered by team, player, agent, then ability. Uses follow the requested game order, then round and time.
 - `counted_over.games` lists each game and the round numbers that were read. `excluded_rounds` names rounds that are
   missing from a count: `no_timeline` (the round has no event stream, so it was not read) and `no_side` (the round
   was read, but a team that played in it has no recorded side, so that team's players have no `rounds_played` row for
   it and their casts there have `side: null`; the entry has that `team_id`). `excluded_uses` lists casts whose team
   could not be verified, with the reason `ambiguous_team` (the player was seen on both teams anywhere in the game,
   the same rule as Duels, so every one of their casts in that game is left out) or `unknown_team` (the player has no
-  known team, or was not seen in that round), so a missing use is explained and never dropped.
+  known team in that game), so a missing use is explained and never dropped. As in Duels, the team is decided per
+  game: a cast by a player with one known team in the game counts for that team even in a round with no observation
+  of the player. The cast shows they played that round, with no inventory recorded and the agent they were seen
+  with in that game.
 - Named map areas are not part of this response. The feed gives points, not area shapes, and the service holds no
   shapes of the map. A screen that groups uses by area must do it from `cast_position` with the map's own data.
 
 Optional filters: `side` (`attacker` or `defender`), `part` (`before_plant` or `after_plant`), `team_id`,
-`player_id` and `ability`. `filters` repeats what was asked. A filter narrows the uses, and `side` also narrows
-`rounds_played` to that side. `part`, `team_id`, `player_id` and `ability` leave `rounds_played` alone, so a count
-over one part is still over every round the player played on that side. A filter that matches nothing returns empty
-lists, which means no evidence, not zero. `excluded_uses` follows `player_id` and `ability` only, because a use with
+`player_id` and `ability`. `filters` repeats what was asked. A filter narrows the uses. `side` also narrows
+`rounds_played` to that side, and `part` narrows it to the rounds that have that part (D-033), so the side's count
+and the part's count are over the same rounds: with `part=after_plant`, a side's `rounds_played` is its rounds with
+a completed plant, and an empty list means there was no such round, not zero. `team_id`, `player_id` and `ability`
+leave `rounds_played` alone. A filter that matches nothing returns empty lists, which means no evidence, not zero. `excluded_uses` follows `player_id` and `ability` only, because a use with
 no known team cannot be placed under a team or a side. `no_side` entries of `excluded_rounds` follow `team_id`. An unknown `side` or `part` returns 422.
 
 The multi-game route requires at least one `game_id`. Repeated game IDs are counted once, in first-requested order.

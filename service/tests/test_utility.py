@@ -258,9 +258,10 @@ def test_filters_narrow_every_count_and_say_what_they_were(starter):
     smoke = ability_of(after, "kite", "cloudburst")
     assert [(u["round_number"], u["part"]) for u in smoke["uses"]] == [(1, "after_plant")]
     attack_row, defence_row = smoke["sides"]
-    # Only the asked part is counted, over the same rounds played.
+    # Only the asked part is counted, over the rounds that have it. Round 2 had no plant, so defence has none.
     assert [p["part"] for p in attack_row["parts"]] == ["after_plant"] and attack_row["use_count"] == 1
-    assert defence_row["use_count"] == 0 and defence_row["rounds_played"] == [ref(2)]
+    assert attack_row["rounds_played"] == [ref(1)]
+    assert defence_row["use_count"] == 0 and defence_row["rounds_played"] == []
     assert [(a["player_id"], s["use_count"]) for a in after["abilities"] for s in a["sides"]] == [
         ("kite", 1),
         ("kite", 0),
@@ -712,4 +713,72 @@ def test_a_cast_is_before_or_after_the_plant_by_its_exact_time(starter):
         (9.0, "before_plant"),
         (17.0, "before_plant"),
         (17.0, "after_plant"),
+    ]
+
+
+# --- Junie round 1 fixes (C9-65) ---
+
+
+def test_a_cast_is_not_an_inventory_so_the_round_stays_without_one(starter):
+    root, envelopes = starter
+    # Fern's inventory is not recorded in round 2, where she casts an ability she was not seen holding in round 1.
+    barrier = cast("2026-01-01T12:01:41Z", "barrier", player="fern", ability="barrier", at_point={"x": 81, "y": 36})
+    insert_before(envelopes, "player-killed-player", [barrier])
+    strip_players(envelopes, "fern", 2, drop="abilities")
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    stats = get_stats(client)
+
+    # The charges the cast reports are not her inventory, so the slow orb's "0 on attack" must come with a warning.
+    assert [p["rounds_without_inventory"] for p in stats["players"] if p["player_id"] == "fern"] == [[ref(2)]]
+    orb = ability_of(stats, "fern", "slow-orb")
+    assert [(s["side"], s["rounds_played"], s["use_count"]) for s in orb["sides"]] == [
+        ("attacker", [ref(2)], 0),
+        ("defender", [ref(1)], 0),
+    ]
+    assert [(u["round_number"], u["side"]) for u in ability_of(stats, "fern", "barrier")["uses"]] == [(2, "attacker")]
+    # Round 2 had no plant, so it is not one of the rounds an after-plant count is over.
+    after = get_stats(client, params={"part": "after_plant"})
+    assert [p["rounds_without_inventory"] for p in after["players"] if p["player_id"] == "fern"] == [[]]
+
+
+def test_with_a_part_filter_the_side_is_counted_over_the_rounds_that_have_that_part(starter):
+    root, envelopes = starter
+    add_second_game(root, with_casts(deepcopy(envelopes)), without_plant(with_casts(deepcopy(envelopes))))
+    params = [("game_id", GAME), ("game_id", SECOND_GAME), ("part", "after_plant")]
+    smoke = ability_of(get_stats(signed_in_client(root), MULTI_PATH, params=params), "kite", "cloudburst")
+    # Kite attacked in round 1 of both games and used it after the plant in the first. Only that round had a plant,
+    # so the side says "1 of 1", as the after-plant part does, and not "1 of 2".
+    attack = side_of(smoke, "attacker")
+    assert (attack["rounds_played"], attack["rounds_used"], attack["use_count"]) == ([ref(1)], [ref(1)], 1)
+    assert attack["parts"] == [
+        {"part": "after_plant", "rounds_played": [ref(1)], "use_count": 1, "rounds_used": [ref(1)]}
+    ]
+    # Kite played defence, but neither defence round had a plant: there is no round to count over, which is not zero.
+    defence = side_of(smoke, "defender")
+    assert (defence["rounds_played"], defence["rounds_used"], defence["use_count"]) == ([], [], 0)
+
+
+def test_a_cast_in_a_round_the_player_was_not_seen_in_uses_their_team_for_the_game(starter):
+    root, envelopes = starter
+    with_casts(envelopes)
+    # Kite has no player observation in round 2 and the cast names no team, but Kite played for blue in round 1.
+    strip_players(envelopes, "kite", 2)
+    write_feed(root, envelopes)
+    stats = get_stats(signed_in_client(root))
+
+    assert stats["excluded_uses"] == []
+    smoke = ability_of(stats, "kite", "cloudburst")
+    assert [(u["round_number"], u["team_id"], u["agent"], u["side"]) for u in smoke["uses"]][-1] == (
+        2,
+        "blue",
+        "Jett",
+        "defender",
+    )
+    # The cast shows Kite played round 2, with no inventory recorded there.
+    defence = side_of(smoke, "defender")
+    assert (defence["rounds_played"], defence["rounds_used"], defence["use_count"]) == ([ref(2)], [ref(2)], 1)
+    assert [(p["player_id"], p["agent"], p["rounds_without_inventory"]) for p in stats["players"]] == [
+        ("kite", "Jett", [ref(2)]),
+        ("fern", "Sage", []),
     ]
