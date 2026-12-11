@@ -20,7 +20,7 @@ import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
-import { useRoomyHeader } from "./useRoomyHeader";
+import { useMatchPlacement } from "./useMatchPlacement";
 import { UtilityMap } from "./utility/UtilityMap";
 import { UtilityPanel } from "./utility/UtilityPanel";
 import { useUtilityState } from "./utility/useUtilityState";
@@ -34,21 +34,25 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 
 const recorded = (count: number) => `${count} round${count === 1 ? "" : "s"} recorded`;
 
-// The match sits in the app's top bar, after the logo. On a narrow window, or without the app shell (in a test), it
-// heads the review instead, so its details are never squeezed against the navigation.
+// The match sits in the app's top bar, after the logo, like the prototype: the teams, the score, the map and date and
+// the rounds recorded. When it does not fit there, or without the app shell (in a test), it heads the review instead,
+// so its details are never squeezed against the navigation.
 function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamColours }) {
   const headerSlot = useContext(HeaderSlot);
-  const slot = useRoomyHeader() ? headerSlot : null;
+  const element = useRef<HTMLDivElement>(null);
+  const placement = useMatchPlacement(headerSlot, element);
   const { game, rounds } = detail;
   const [first, second] = game.teams;
   const event = game.event?.trim();
   const stage = game.stage?.trim();
+  // The top bar keeps to the prototype's details. The tournament and stage are one hover away on the scoreline, and
+  // stay on the game's cards in the Library and My team.
   const eventTitle = `${event || "Tournament unavailable"}, ${stage || "Stage unavailable"}`;
   const match = (
-    <div className="review-match">
-      <h1 className="review-scoreline">
+    <div className="review-match" ref={element}>
+      <h1 className="review-scoreline" title={eventTitle}>
         <TeamName team={first} colours={colours} />{" "}
-        <span className="review-score" title={game.score_scope}>
+        <span className="review-score" title={`${eventTitle}\n${game.score_scope}`}>
           <span className="sr-only">Rounds won</span>{" "}
           <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
           {" - "}
@@ -66,15 +70,12 @@ function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamCol
         </span>
         {/* The service gives no match total. Saying "recorded" keeps a missing round summary from passing as a shorter game. */}
         {rounds ? <span title={recorded(rounds.length)}>{recorded(rounds.length)}</span> : <span title={detail.missing.rounds}>Rounds unknown</span>}
-        {/* The tournament and stage shorten to fit. Hovering shows them in full. */}
-        <span className="review-event" title={eventTitle}>
-          <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{", "}
-          <span title={stage ? undefined : game.missing.stage}>{stage || "Stage unavailable"}</span>
-        </span>
       </p>
     </div>
   );
-  return slot ? createPortal(match, slot) : <header className="review-match-bar">{match}</header>;
+  return headerSlot && placement === "header"
+    ? createPortal(match, headerSlot)
+    : <header className="review-match-bar">{match}</header>;
 }
 
 function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<typeof useCoachTeam> }) {
@@ -131,7 +132,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
 
   return (
     <div className="game-review">
-      <MatchHeader detail={detail} colours={colours} />
+      <MatchHeader key={detail.game.id} detail={detail} colours={colours} />
       <ReviewTabs active={tab} select={setTab} />
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid"
         onKeyDown={mapTab ? drawingKeys : undefined}>
