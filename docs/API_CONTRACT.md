@@ -87,7 +87,9 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 
 - `roster` lists every player identified in the game, including players without a sample in this round. Each entry
   has `player_id`, the last known `name` and `team_id`, with a missing value reported as null. Replay uses this list
-  to fill gaps in kill labels and team colours.
+  to fill gaps in kill labels and team colours. When a kill names a player with a known team before their first
+  sample, the roster lists them from the kill onward. The victim is dead and the killer's status is unknown
+  unless already recorded dead. Their position and equipment are unavailable until their own samples begin.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
@@ -132,8 +134,12 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   with the action before it. Undoing such an event skips only changes that reverse that action. For a skipped cast, Replay subtracts its measured
   refund from the undo's total charge change. Any remaining spend or gain applies, including one on the same
   ability. If the cast's cost was not recorded and the undo changes that ability's charges, its balance is
-  unknown until a new balance is reported. A charge count the undo reports, on the player or only on the
-  ability, sets the balance like any reading.
+  unknown until a new balance is reported.
+  For any cast undo, whether the cast was timed or skipped, a remaining count on the ability target supplies
+  a balance when the player inventory supplies neither a count nor a charge change for that ability.
+  The player inventory takes precedence, as it does for a cast. A charge change on the target describes the
+  refund and is accounted for once. An undo whose caster, ability or ability readings can't be read supplies no
+  balance, and Replay goes on.
   The undo's reported state and independent changes to any player are kept.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
   When only balances are available, two known readings establish the net change. The reader pairs the observed

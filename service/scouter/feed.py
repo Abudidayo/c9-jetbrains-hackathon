@@ -151,10 +151,11 @@ def record_roster(roster, event, teams, delta_teams):
             remember(player["id"], player.get("name"), team_id)
 
 
-def player_patches(teams, delta_teams, target_reading=None, caster_team=None, target_change=None):
+def player_patches(teams, delta_teams, target_reading, caster_team, target_change, *, full):
     """Pair player reports by identity. A cast target can also report the caster's remaining charges."""
     posts = dict(team_players(teams))
     deltas = dict(team_players(delta_teams))
+    target_only_player = None
     if target_reading is not None:
         caster, ability_id, charges_left = target_reading
         delta_team, delta = deltas.get(caster, (caster_team, {}))
@@ -165,6 +166,9 @@ def player_patches(teams, delta_teams, target_reading=None, caster_team=None, ta
         accepts_target_count = "abilities" not in report or bool(report["abilities"])
         has_charge_delta = any(a["id"] == ability_id and "charges" in a for a in delta.get("abilities") or [])
         if team and accepts_target_count and not has_charge_delta:
+            if caster not in posts:
+                # A reading only on the ability does not replace the rest of its owner's state.
+                target_only_player = caster
             if charges_left is None and target_change is not None:
                 ability = {"id": ability_id, "charges": target_change}
                 deltas[caster] = team, delta | {"abilities": [*delta.get("abilities", []), ability]}
@@ -174,9 +178,9 @@ def player_patches(teams, delta_teams, target_reading=None, caster_team=None, ta
 
     for player_id, (team_id, post) in posts.items():
         _, delta = deltas.pop(player_id, (team_id, {}))
-        yield team_id, player_id, post, delta
+        yield team_id, player_id, post, delta, full and player_id != target_only_player
     for player_id, (team_id, delta) in deltas.items():
-        yield team_id, player_id, {}, delta
+        yield team_id, player_id, {}, delta, full and player_id != target_only_player
 
 
 def charge_after(previous, increment):
@@ -417,7 +421,7 @@ class RoundData:
     # observation lists the player on two teams.
     reported_teams: dict[str, set[str]] = field(default_factory=dict)
 
-    def resolve_cast_refund(self, frame, event, teams, delta_teams):
+    def resolve_cast_refund(self, frame, event, patches):
         """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
         cast = frame.action
         if frame.measured_cost or not isinstance(cast, Cast):
@@ -426,11 +430,11 @@ class RoundData:
         if inverse is not None:
             frame.cast_increment = -inverse
             return
-        for _, player_id, post, delta in player_patches(teams, delta_teams):
+        for _, player_id, post, delta, full in patches:
             if player_id != cast.player_id:
                 continue
             old = self.states.get(player_id, {})
-            state, increments = player_state(old, post, delta, event.get("includesFullState", False), old)
+            state, increments = player_state(old, post, delta, full, old)
             before = (old.get("abilities") or {}).get(cast.ability_id)
             after = (state.get("abilities") or {}).get(cast.ability_id)
             refund = after - before if after is not None and before is not None else increments.get(cast.ability_id)
@@ -487,14 +491,8 @@ class RoundData:
             # This event follows the earlier reports at this instant. Its move can only happen now.
             self.previous_event_at = moment
         feed_states = self.states
-        skipped = None
-        if reverse and self.reversals.get(key):
-            matched = self.reversals[key].pop()
-            if isinstance(matched, SkippedAction):
-                skipped = matched
-            elif matched is not None:
-                self.resolve_cast_refund(matched, event, teams, delta_teams)
-                self.reverse_frame(matched)
+        matched = self.reversals[key].pop() if reverse and self.reversals.get(key) else None
+        skipped = matched if isinstance(matched, SkippedAction) else None
 
         for player_id, (team_id, report) in team_players(teams):
             self.reported_teams.setdefault(player_id, set()).add(team_id)
@@ -514,32 +512,48 @@ class RoundData:
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
             target_reading = (cast.player_id, cast.ability_id, cast.charges_left)
             target_change = cost
-        elif (
-            skipped
-            and skipped.cast_ability
-            and any("charges" in (target.get(part) or {}) for part in ("state", "stateDelta"))
-        ):
-            # A refund can be recorded only on the ability target, as a count or a change, as for a cast. A count
-            # sets the balance like any reading. A broader player delta takes precedence.
-            caster = actor["id"]
-            caster_team = (actor.get("state") or {}).get("teamId") or self.states.get(caster, {}).get("team_id")
-            target_reading = (caster, skipped.cast_ability, (target.get("state") or {}).get("charges"))
-            target_change = (target.get("stateDelta") or {}).get("charges")
+        elif kind == "player-!used-ability":
+            # An undo whose caster, ability or readings can't be read gives no reading, and Replay goes on.
+            reading, change, actor_state = (
+                value if isinstance(value, dict) else {}
+                for value in (target.get("state"), target.get("stateDelta"), actor.get("state"))
+            )
+            caster, ability_id = actor.get("id"), target.get("id")
+            # A matched timed undo already uses the target's change in resolve_cast_refund.
+            if (
+                isinstance(caster, str)
+                and isinstance(ability_id, str)
+                and (reading.get("charges") is not None or (skipped and ("charges" in reading or "charges" in change)))
+            ):
+                caster_team = actor_state.get("teamId") or self.states.get(caster, {}).get("team_id")
+                target_reading = (caster, ability_id, reading.get("charges"))
+                target_change = change.get("charges") if skipped else None
+
+        patches = player_patches(
+            teams,
+            delta_teams,
+            target_reading if reverse or not full else None,
+            caster_team,
+            target_change,
+            full=full,
+        )
+        if isinstance(matched, ReplayFrame):
+            patches = list(patches)
+            self.resolve_cast_refund(matched, event, patches)
+            self.reverse_frame(matched)
         edits_by_player = {}
         victim = action.victim_id if isinstance(action, Kill) else None
         if victim is not None:
             # Every kill owns a death, including a second kill of an already reported dead player.
             edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
-        for team_id, player_id, post, delta in player_patches(
-            teams, delta_teams, None if full else target_reading, caster_team, target_change
-        ):
+        for team_id, player_id, post, delta, full_player in patches:
             # The skipped action had no effect to undo. Keep absolute readings and unrelated deltas,
             # including those for another field or ability on the same player.
             if skipped is not None and player_id in skipped.effects:
                 delta = skipped.independent_delta(player_id, delta)
                 if not post and not (delta.keys() - {"id"}):
                     continue
-            if full and not post:
+            if full_player and not post:
                 continue
             old = self.states.get(player_id, {})
             if player_id == victim:
@@ -549,8 +563,8 @@ class RoundData:
             state, increments = player_state(
                 old,
                 post,
-                {} if full else delta,
-                full,
+                {} if full_player else delta,
+                full_player,
                 feed_states.get(player_id, {}),
                 cast=player_cast,
                 measured_cast_increment=cost if measured else None,

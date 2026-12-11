@@ -71,24 +71,27 @@ export function indexRound(timeline: Timeline) {
     if (track.at(-1)?.time === entry.time) track[track.length - 1] = entry;
     else track.push(entry);
   }
-  // A kill can identify a participant even when this round has no player samples for them.
-  const withoutSamples = new Map((timeline.roster ?? [])
-    .filter(player => !tracks.has(player.player_id))
-    .map(player => [player.player_id, player]));
+  // A kill identifies a participant from that instant until the player's own observations begin.
+  const roster = new Map(timeline.roster?.map(player => [player.player_id, player]));
+  const beforeSamples = new Map<string, PlayerEntry[]>();
   function addKillParticipant(id: string, at: string, alive: false | null) {
-    const player = withoutSamples.get(id);
-    if (!player?.team_id) return;
-    const track = tracks.get(id);
+    const time = timestampMicros(at);
+    const firstSample = tracks.get(id)?.[0];
+    if (firstSample && time >= firstSample.time) return;
+    const player = roster.get(id);
+    const teamId = player?.team_id || firstSample?.value.team_id;
+    if (!teamId) return;
+    const track = beforeSamples.get(id);
     if (track && (alive === null || track.at(-1)?.value.alive === false)) return;
-    const reason = "No record of this player in this round.";
-    const missing: Player["missing"] = { ...player.missing, position: reason, agent: reason, abilities: reason,
+    const reason = firstSample ? "No record of this player yet in this round." : "No record of this player in this round.";
+    const missing: Player["missing"] = { ...player?.missing, position: reason, agent: reason, abilities: reason,
       weapon: reason, previous_event_at: reason };
     if (alive === null) missing.alive = reason;
-    const value: Player = { player_id: id, team_id: player.team_id, name: player.name, at, alive, position: null,
+    const value: Player = { player_id: id, team_id: teamId, name: player?.name ?? firstSample?.value.name ?? null, at, alive, position: null,
       agent: null, abilities: null, previous_event_at: null, missing };
-    const entry = { time: timestampMicros(at), previousEventTime: null, value };
+    const entry = { time, previousEventTime: null, value };
     if (track) track.push(entry);
-    else tracks.set(id, [entry]);
+    else beforeSamples.set(id, [entry]);
   }
 
   const spikes: Entry<SpikeState>[] = [];
@@ -104,6 +107,9 @@ export function indexRound(timeline: Timeline) {
       spike = { kind: "dropped" };
     } else continue;
     spikes.push({ time: timestampMicros(event.at), value: spike });
+  }
+  for (const [id, earlier] of beforeSamples) {
+    tracks.set(id, earlier.concat(tracks.get(id) ?? []));
   }
   return (at: string | number): RoundFrame => {
     const time = typeof at === "number" ? at : timestampMicros(at);

@@ -49,7 +49,7 @@ it("holds the reported position until a move arriving late at 0:20", () => {
   expect(frame("2026-01-01T12:00:25Z").players[0].position).toEqual({ x: 50, y: 40 });
 });
 
-it("updates a kill-only player's status on a later death and leaves players with samples on their own track", () => {
+it("updates a kill-only player's status on a later death and shows a victim from the kill until their first sample", () => {
   const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
   const kill = (s: number, killer_id: string, victim_id: string) => ({
     kind: "kill" as const, at: at(s), time_recorded: true, killer_id, victim_id,
@@ -65,10 +65,26 @@ it("updates a kill-only player's status on a later death and leaves players with
     events: [kill(1, "fern", "wren"), kill(2, "moth", "fern"), kill(3, "fern", "moth")],
   });
   const status = (s: number) => frame(at(s)).players.map(p => [p.player_id, p.alive]);
-  expect(status(1)).toEqual([["fern", null]]);
-  expect(status(2)).toEqual([["fern", false]]);
+  expect(status(1)).toEqual([["wren", false], ["fern", null]]);
+  expect(status(2)).toEqual([["wren", false], ["fern", false]]);
   expect(status(3)).toEqual(expect.arrayContaining([["fern", false], ["wren", true]]));
   expect(status(3)).toHaveLength(2);
+});
+
+it("shows a kill victim until their first sample takes over, including at its exact time", () => {
+  const killed = "2030-01-01T12:00:01Z";
+  const recorded = "2030-01-01T12:00:03Z";
+  const sample = { ...first, at: recorded };
+  const frame = indexRound({
+    game_id: "invented-test", round_number: 1, missing: {}, players: [sample],
+    roster: [{ player_id: sample.player_id, name: "Wren", team_id: "north", missing: {} }],
+    events: [killed, recorded].map(at => ({ kind: "kill", at, time_recorded: true, killer_id: "fern", victim_id: sample.player_id })),
+  });
+  expect(frame("2030-01-01T12:00:00Z").players).toEqual([]);
+  for (const at of [killed, "2030-01-01T12:00:02.999999Z"]) {
+    expect(frame(at).players).toMatchObject([{ name: "Wren", team_id: "north", alive: false, position: null, agent: null, abilities: null }]);
+  }
+  expect(frame(recorded).players).toEqual([sample]);
 });
 
 it("interpolates toward the last player sample at a shared time", () => {

@@ -145,6 +145,7 @@ def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starte
         ("kite", 2),
         ("fern", 1),
         ("kite", 2),
+        ("kite", 1),  # The undo reports this balance on its ability target.
     ]
 
 
@@ -750,6 +751,82 @@ def test_a_left_out_cast_undo_reads_a_count_given_only_on_the_ability():
         moment = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
         record.observe_event(event, moment, post, [], {}, recorded_at=moment)
     assert [p.abilities[0].charges for p in record.timeline("invented-test").players] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    "ability_report,player_report,player_change,full,expected",
+    [
+        ({"state": {"charges": 2}}, [], [], False, 2),
+        ({"state": {"charges": 2}}, [], [], True, 2),
+        ({"state": {"charges": 3}}, [], kite_charges(1), False, 2),
+        ({"stateDelta": {"charges": 1}}, [], [], False, 2),
+        ({"state": {"charges": None}, "stateDelta": {"charges": 1}}, [], [], False, 2),
+        ({"state": {"charges": 2}, "stateDelta": {"charges": 1}}, kite_charges(3), [], False, 3),
+    ],
+    ids=[
+        "count-on-ability",
+        "full-report",
+        "player-change-wins",
+        "refund-only",
+        "refund-without-count",
+        "player-count-wins",
+    ],
+)
+def test_timed_cast_undo_reads_the_target_without_counting_a_refund_twice(
+    ability_report, player_report, player_change, full, expected
+):
+    record = RoundData(1)
+    actor = {"type": "player", "id": "kite", "state": {"teamId": "blue"}}
+    target = {"type": "ability", "id": "C"}
+    cast = {
+        "id": "invented-cast",
+        "type": "player-used-ability",
+        "actor": actor,
+        "target": {**target, "state": {"charges": 1}},
+    }
+    undo = {
+        "type": "player-!used-ability",
+        "actor": actor,
+        "target": {**target, **ability_report},
+        "includesFullState": full,
+    }
+    caster = [{"id": "blue", "players": [{"id": "kite", "name": "Kite"}]}]
+    for second, (event, teams, delta) in enumerate([(cast, caster, []), (undo, player_report, player_change)]):
+        at = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
+        record.observe_event(event, at, teams, delta, {}, recorded_at=at)
+    last = record.timeline("invented-test").players[-1]
+    assert last.abilities[0].charges == expected
+    assert last.name == "Kite"
+
+
+@pytest.mark.parametrize(
+    "actor_id,ability",
+    [
+        ("kite", {"id": "C", "state": [2]}),
+        (None, {"id": "C", "state": {"charges": 2}}),
+        ("kite", {"id": 7, "state": {"charges": 2}}),
+    ],
+    ids=["list-state", "no-caster", "number-ability"],
+)
+def test_a_cast_undo_whose_reading_cannot_be_read_gives_no_reading(actor_id, ability):
+    def replay(undo_target):
+        record = RoundData(1)
+        actor = {"type": "player", "id": "kite", "state": {"teamId": "blue"}}
+        cast = {
+            "id": "invented-cast",
+            "type": "player-used-ability",
+            "actor": actor,
+            "target": {"type": "ability", "id": "C", "state": {"charges": 1}},
+        }
+        undo = {"type": "player-!used-ability", "actor": {**actor, "id": actor_id}, "target": undo_target}
+        caster = [{"id": "blue", "players": [{"id": "kite", "name": "Kite"}]}]
+        for second, (event, teams) in enumerate([(cast, caster), (undo, [])]):
+            at = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
+            record.observe_event(event, at, teams, [], {}, recorded_at=at)
+        return record.timeline("invented-test").players
+
+    # The same undo without its reading.
+    assert replay({"type": "ability", **ability}) == replay({"type": "ability", "id": ability["id"]})
 
 
 def test_left_out_kill_undo_keeps_independent_changes_to_both_players():
