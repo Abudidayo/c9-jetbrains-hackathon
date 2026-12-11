@@ -1080,6 +1080,26 @@ def test_a_late_start_for_an_earlier_round_leaves_the_rounds_as_they_were(tmp_pa
         read_game(entry, check_rounds=True)
 
 
+def test_a_late_start_for_an_earlier_round_still_counts_the_teams_it_reports(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    # After round 2 has started, a delayed start for round 1 lists Kite, who plays for Blue, on Red.
+    delayed = first_round_of_restarted_map()
+    delayed["occurredAt"] = "2026-01-01T12:01:40Z"
+    red_kite = {"id": "ascent", "teams": [{"id": "red", "players": [{"id": "kite"}]}]}
+    delayed["events"][0]["seriesState"] = {"games": [red_kite]}
+    position = next(index for index, record in enumerate(records) if record["occurredAt"] > delayed["occurredAt"])
+    records.insert(position, delayed)
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    # It is part of this attempt, so Kite counts for neither team.
+    assert read_game(catalog(games).entries[PRACTICE_ID]).reported_teams["kite"] == {"blue", "red"}
+    api = signed_in_client(games, tmp_path / "work")
+    blue = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    assert (blue["games_with_players"], blue["players"]) == (0, None)
+
+
 @pytest.mark.parametrize("before", ["buy-phase-end", "player-update"])
 def test_any_event_that_names_a_round_makes_a_later_start_of_the_map_a_restart(tmp_path, before):
     games = tmp_path / "games"
@@ -3296,10 +3316,11 @@ def test_kd_keeps_the_current_map_after_a_late_event_names_an_earlier_map(tmp_pa
     assert (bind.kills, bind.deaths) == (8, 2)
 
 
+@pytest.mark.parametrize("ascent", ["played", "game-end-only"])
 @pytest.mark.parametrize("late_start", ["round", "game"])
-def test_a_late_start_for_an_earlier_map_leaves_the_next_maps_events_with_it(tmp_path, late_start):
+def test_a_late_start_for_an_earlier_map_leaves_the_next_maps_events_with_it(tmp_path, late_start, ascent):
     # Invented two-map practice feed: while Bind is in progress, a delayed start for Ascent arrives, then a kill that
-    # names no map.
+    # names no map. Ascent was played before Bind, or the feed's first event to name it was its game end.
     games = tmp_path / "games"
     local_copy(games)
     with (games / "meta/games.csv").open("a") as rows:
@@ -3332,7 +3353,8 @@ def test_a_late_start_for_an_earlier_map_leaves_the_next_maps_events_with_it(tmp
             }
         ],
     }
-    records = [*practice_records(), bind_start, *bind_rounds[:3], bind_report, delayed, kill, bind_rounds[3]]
+    played = practice_records() if ascent == "played" else [practice_records()[0], game_end()]
+    records = [*played, bind_start, *bind_rounds[:3], bind_report, delayed, kill, bind_rounds[3]]
     (games / "val/practice.json").write_text(json.dumps(records))
 
     # The kill goes to Bind, the map in progress, so Kite's totals there are unknown after it.

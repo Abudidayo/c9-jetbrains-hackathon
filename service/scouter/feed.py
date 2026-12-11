@@ -622,15 +622,13 @@ def game_events(envelopes: Iterable, entry: Entry):
     """Select the requested feed session and map, even when full snapshots include earlier maps."""
     session = 0
     current_game = None
-    # The maps a start was seen for, and those the feed has since moved on from.
-    started_games: set[str] = set()
+    # The maps the feed has moved on from: each was the map in progress until a start switched to another map.
     left_games: set[str] = set()
     for envelope in envelopes:
         events = envelope["events"]
         if not session or any(e["type"] == "grid-started-feed" for e in events):
             session += 1
             current_game = None
-            started_games.clear()
             left_games.clear()
         if session > entry.session:
             break
@@ -655,11 +653,9 @@ def game_events(envelopes: Iterable, entry: Entry):
             starts_round = kind == "game-started-round" and round_number(event.get("target")) is not None
             starts = named_game is not None and (starts_map or starts_round)
             if named_game and (current_game is None or (starts and named_game not in left_games)):
-                if starts and current_game in started_games and current_game != named_game:
+                if current_game is not None and current_game != named_game:
                     left_games.add(current_game)
                 current_game = named_game
-            if starts and named_game == current_game:
-                started_games.add(named_game)
             if (named_game or current_game) == entry.grid_id:
                 state = next((g for g in games if map_id(g) == entry.grid_id), {})
                 delta = next((g for g in changed if map_id(g) == entry.grid_id), {})
@@ -981,28 +977,22 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     kind, number, round_id, matched, rounds, current, ended | unmatched_ends, round_ids, abandoned_ids
                 )
             if kind == "game-started-round":
-                # Rounds are played in order, so a start for an earlier round than the latest one this attempt started
-                # is a late report. The start of this attempt's next round can give an ID that the abandoned attempt
-                # gave one of its rounds, so a start for the latest round is a late report from the abandoned attempt
-                # only when it names one of that attempt's rounds and none of this one.
-                latest = max(rounds, default=None)
+                # The start of this attempt's next round can give an ID that the abandoned attempt gave one of its
+                # rounds, so only a start for a round this attempt has already started, or an earlier one, can be told
+                # apart as a late report from the abandoned attempt.
                 late = (
                     number is not None
-                    and latest is not None
-                    and (
-                        number < latest
-                        or (
-                            number == latest
-                            and round_id in abandoned_ids
-                            and all(round_.round_id != round_id for round_ in rounds.values())
-                        )
-                    )
+                    and bool(rounds)
+                    and number <= max(rounds)
+                    and round_id in abandoned_ids
+                    and all(round_.round_id != round_id for round_ in rounds.values())
                 )
             else:
                 late = matched is None and round_id in abandoned_ids
             if late:
-                # A late report, such as an end or reversal that names a round of an abandoned attempt and none of this
-                # one, counts for nothing here, not even its teams. Adding a game rejects it above.
+                # An end, reversal or start that names a round of an abandoned attempt, and none of this one, is a late
+                # report from that attempt, so nothing it reports counts here, not even its teams. Adding a game rejects
+                # it above.
                 continue
             if number is not None:
                 shown_rounds.add(number)
@@ -1056,12 +1046,20 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 and matched is not next(reversed(rounds.values()))
             )
             unplaced_start = kind == "game-started-round" and number is None
-            if (kind != "game-started-round" and matched is None) or late_end or late_reversal or unplaced_start:
+            # Nor can a round start again once a later round has started.
+            late_start = kind == "game-started-round" and number is not None and bool(rounds) and number < max(rounds)
+            if (
+                (kind != "game-started-round" and matched is None)
+                or late_end
+                or late_reversal
+                or unplaced_start
+                or late_start
+            ):
                 # Replay can't place a start without a readable round number or an end or reversal that matches no
                 # round, and an end for a round that isn't open may repeat an earlier report, so no total or result
-                # it reports is used. Nor is one reported with an undo that comes after a later round has started. Its
-                # teams still count, as above. Import still checks its reports, and an unmatched end needs an
-                # independently reported result. Totals it reports, or can't give, may be newer than those already
+                # it reports is used. Nor is one reported with an undo or start that comes after a later round has
+                # started. Its teams still count, as above. Import still checks its reports, and an unmatched end needs
+                # an independently reported result. Totals it reports, or can't give, may be newer than those already
                 # read.
                 if check_rounds:
                     replay_teams(game, check_rounds=True)

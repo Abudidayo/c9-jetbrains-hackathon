@@ -78,7 +78,7 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   round counts as ended.
   A game start that names its own map begins a new attempt and switches to that map. An event that names no map
   belongs to the map in progress. Only a game start or a round start with a readable number changes the map in
-  progress, and never back to a map the feed has moved on from, since maps are played one after another; such a late
+  progress, and never back to a map that was in progress earlier, since maps are played one after another; such a late
   start still belongs to the map it names. Before reading the start's report, the service discards all earlier rounds,
   results and events for that map. The new attempt has no results yet, even ones reported with its start, as a round
   start has none. If any event that names a round, such as a round start or the end of a buy phase, or any results
@@ -166,10 +166,10 @@ team choice lives in tab memory.
   such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. If the feed reports a player on more than one team anywhere in that attempt,
-  including reports outside rounds and reports Replay ignores, such as a late round end, no team counts that
-  player's agents, K/D or appearances for that game. A late report from an abandoned map attempt isn't part of the
-  new attempt (see below), so its teams don't count. A team ID in a player's own event state or change counts at
-  the top level and in its series, game and round parts. Blank or whitespace-only team IDs count as absent.
+  including reports outside rounds and reports Replay ignores, such as a late round end or start, no team counts that
+  player's agents, K/D or appearances for that game. A late report from an abandoned map attempt isn't part of the new
+  attempt (see below), so its teams don't count. A team ID in a player's own event state or change counts at the top
+  level and in its series, game and round parts. Blank or whitespace-only team IDs count as absent.
   The game counts towards a team's player coverage only if it has another player recorded for that team alone.
   Player data coverage can be lower than the team's Library game count. Players and K/D come from the match feed
   alone, so a missing or unreadable ability file leaves them in. A game whose rounds Replay can't build, such as a
