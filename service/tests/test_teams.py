@@ -601,8 +601,12 @@ def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_p
 
 @pytest.mark.parametrize(
     ("kind", "role"),
-    [("player-updated-player", "actor"), ("series-ended-game", "target")],
-    ids=["update-actor", "map-end-target"],
+    [
+        ("player-updated-player", "actor"),
+        ("series-ended-game", "target"),
+        ("game-ended-round", "target"),
+    ],
+    ids=["update-actor", "map-end-target", "round-end-target"],
 )
 def test_a_non_object_event_entity_after_the_last_round_only_makes_kd_unknown(tmp_path, kind, role):
     games = tmp_path / "games"
@@ -624,6 +628,15 @@ def test_a_non_object_event_entity_after_the_last_round_only_makes_kd_unknown(tm
     assert (player["id"], player["observed_games"]) == ("kite", 1)
     assert player["kd"] is None
     assert player["missing"]["kd"]
+
+
+@pytest.mark.parametrize("role", ["actor", "target"])
+def test_a_null_event_entity_after_the_last_round_keeps_kd(tmp_path, role):
+    update = game_update()
+    update["events"][0][role] = None
+    totals = {"kills": 3, "deaths": 1}
+    records = [*practice_records(), game_update(post=totals), update]
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, **totals, "games": 1, "missing": {}}
 
 
 def test_a_blank_player_id_after_the_last_round_makes_kd_unknown(tmp_path):
@@ -807,7 +820,9 @@ def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
     assert player["kd"] == {"ratio": 4.0, "kills": 8, "deaths": 2, "games": 1, "missing": {}}
 
 
-@pytest.mark.parametrize("kind", ["series-!ended-game", "series-!started-game", "game-!started-round"])
+@pytest.mark.parametrize(
+    "kind", ["series-!ended-game", "series-!started-game", "game-!started-round", "player-!killed-player"]
+)
 def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path, kind):
     # Invented two-map practice feed: a reversal naming Ascent arrives while Bind is in progress.
     games = tmp_path / "games"
@@ -817,6 +832,8 @@ def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path
 
     records = practice_records()
     ascent_end = records[-1]["events"][0]
+    if kind == "player-!killed-player":
+        records.append(game_update(post={"kills": 3, "deaths": 1}))
     records.append(
         {
             "occurredAt": "2026-01-01T13:00:00Z",
@@ -839,6 +856,8 @@ def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path
     reversal = {"type": kind, "target": {"id": "ascent"}}
     if kind == "game-!started-round":
         reversal.update(actor=ascent_end["actor"], target=ascent_end["target"])
+    elif kind == "player-!killed-player":
+        reversal = kill_reversal(killer="kite", victim="fern", delta={"kills": -1})["events"][0]
     records.append({"occurredAt": "2026-01-01T13:01:48Z", "events": [reversal]})
 
     report = game_update(post={"kills": 8, "deaths": 2})

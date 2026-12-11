@@ -655,6 +655,33 @@ it("shows kills with no deaths without a ratio, and says when K/D is unavailable
   expect(within(missing).queryByText(/K\/D over|no deaths/)).not.toBeInTheDocument();
 });
 
+it("shows agent coverage when no agent was recorded for a player", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  const [player] = overview.players!;
+  const note = "No agent was recorded for this player.";
+  overview.players = [{
+    ...player, main_agent: null, agents: null, games_with_agent: 0, missing: { agents: note },
+  }];
+  respondWithTeam(overview);
+
+  await openApp("/", true);
+  const card = (await screen.findByRole("heading", { name: "Practice Player" })).closest("li")!;
+  expect(within(card).getByText(note)).toBeVisible();
+  expect(within(card).getByText("0 of 1 game with an agent recorded")).toBeVisible();
+});
+
+it("shows zero games with a final score under Record unavailable", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  respondWithTeam(teamOverview(blue));
+
+  await openApp("/", true);
+  const unavailable = await screen.findByText("Record unavailable");
+  expect(unavailable.nextElementSibling).toHaveTextContent(/^0 games with a final score$/);
+});
+
 it("says every game is left out of the last 10 when none has a date", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);

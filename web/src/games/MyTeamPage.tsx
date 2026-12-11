@@ -79,7 +79,7 @@ function TeamHeader({ team, label, coach, overview, children }: {
                 )}
               </div>
             ) : <p className="text-muted" title={record?.missing.wins}>Record unavailable</p>}
-            {Boolean(record?.scored_games) && record && (
+            {record && (
               <p className="text-muted">
                 {gameCount(record.scored_games)} with a final score
               </p>
@@ -163,19 +163,17 @@ function PlayerCard({ player }: { player: Player }) {
       )}
       <div className="my-team-agents">
         {player.agents ? (
-          <>
-            <ul aria-label="Games played by agent" role="list">
-              {player.agents.map(({ agent, games }) => (
-                <li key={agent} title={`${agent} · ${gameCount(games)}`}>
-                  <AgentFace agent={agent} />
-                  <span className="sr-only">{agent}, </span>
-                  <span>{games}<span className="sr-only">{games === 1 ? " game" : " games"}</span></span>
-                </li>
-              ))}
-            </ul>
-            <p>{player.games_with_agent} of {gameCount(player.observed_games)} with an agent recorded</p>
-          </>
+          <ul aria-label="Games played by agent" role="list">
+            {player.agents.map(({ agent, games }) => (
+              <li key={agent} title={`${agent} · ${gameCount(games)}`}>
+                <AgentFace agent={agent} />
+                <span className="sr-only">{agent}, </span>
+                <span>{games}<span className="sr-only">{games === 1 ? " game" : " games"}</span></span>
+              </li>
+            ))}
+          </ul>
         ) : <p>{player.missing.agents}</p>}
+        <p>{player.games_with_agent} of {gameCount(player.observed_games)} with an agent recorded</p>
       </div>
     </li>
   );

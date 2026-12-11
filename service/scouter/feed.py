@@ -467,7 +467,9 @@ def game_events(envelopes: Iterable, entry: Entry):
             kind = event["type"]
             # Map and round starts, ends and reversals go to the map they name, or to the map in progress.
             # A named start switches maps. A named end sets the map only if none is in progress.
-            # A reversal never switches maps.
+            # Other events name a map in their changes first, then in a report of just one map.
+            # A reversal can name a map but never changes the map in progress.
+            reversed_action = "-!" in kind
             role = MAP_EVENT_ROLES.get(kind)
             games = (event.get("seriesState") or {}).get("games") or []
             changed = (event.get("seriesStateDelta") or {}).get("games") or []
@@ -475,14 +477,16 @@ def game_events(envelopes: Iterable, entry: Entry):
                 entity = event.get(role)
                 named_game = entity.get("id") if isinstance(entity, dict) else None
                 event_game = named_game or current_game
-                if named_game and "-!" not in kind and ("-started-" in kind or current_game is None):
+                if named_game and not reversed_action and ("-started-" in kind or current_game is None):
                     current_game = named_game
             else:
-                if changed:
-                    current_game = changed[-1]["id"]
-                elif len(games) == 1:
-                    current_game = games[0]["id"]
                 event_game = current_game
+                if changed:
+                    event_game = changed[-1]["id"]
+                elif len(games) == 1:
+                    event_game = games[0]["id"]
+                if not reversed_action:
+                    current_game = event_game
             if event_game == entry.grid_id:
                 state = next((g for g in games if g["id"] == entry.grid_id), {})
                 delta = next((g for g in changed if g["id"] == entry.grid_id), {})
@@ -585,6 +589,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if kind in {"series-ended-game", "series-!ended-game"}:
             game_ended = kind == "series-ended-game"
         target = event.get("target") or {}
+        if current is None and not isinstance(target, dict):
+            target = {}
         if check_rounds:
             check_round_boundary(kind, target, rounds, current, ended)
         elif kind in {"game-ended-round", "game-!ended-round", "game-!started-round"}:
