@@ -505,15 +505,11 @@ it("opens the saved copy after a restart even when the original path is gone", a
   expect(requestsFor("/library/check")).toHaveLength(1);
 });
 
-it.each([
-  { status: 404, problem: "The stored game details could not be read." },
-  { status: 503, problem: "The game's round records could not be read." },
-])("shows the unreadable saved copy after a restart (review status $status)", async ({ status, problem }) => {
+it("shows the unreadable saved copy after a restart when the Library lists its problem", async () => {
+  const problem = "The stored game details could not be read.";
   respond(jobPath, { detail: "This add request could not be found." }, 404);
-  respond(reviewPath, { detail: status === 404 ? "Game not found." : problem }, status);
-  respond("/games", status === 404
-    ? { games: [], unreadable: [{ id: game.id, added: true, reason: problem }] }
-    : { games: [importedGame], unreadable: [] });
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  respond("/games", { games: [], unreadable: [{ id: game.id, added: true, reason: problem }] });
   const user = await findGames();
   const add = await screen.findByRole("button", { name: "Add to Library" });
   checked({ readable: false, game: null, game_id: null });
@@ -521,6 +517,20 @@ it.each([
 
   expect(await screen.findByText(`In your Library, but its copy can't be opened. ${problem}`)).toBeVisible();
   expect(within(screen.getByRole("list", { name: "Games found" })).queryByRole("link")).toBeNull();
+  expect(requestsFor("/library/check")).toHaveLength(1);
+});
+
+it("offers to check progress again when the saved copy is listed but still can't be opened", async () => {
+  const problem = "The game's round records could not be read.";
+  respond(jobPath, { detail: "This add request could not be found." }, 404);
+  respond(reviewPath, { detail: problem }, 503);
+  respond("/games", { games: [importedGame], unreadable: [] });
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  expect(await screen.findByRole("button", { name: "Check progress again" })).toBeVisible();
+  expect(screen.getByText(`Could not check progress. ${problem}`)).toBeVisible();
+  expect(requestsFor(reviewPath)).toHaveLength(2);
   expect(requestsFor("/library/check")).toHaveLength(1);
 });
 
@@ -579,6 +589,21 @@ function libraryUnreadable(unreadable = true) {
   respond(reviewPath, unreadable ? { detail: unreadableLibrary } : importedDetail, unreadable ? 503 : 200);
   respond("/games", unreadable ? { detail: unreadableLibrary } : { games: [importedGame], unreadable: [] }, unreadable ? 503 : 200);
 }
+
+it("opens the saved game when the Library listing succeeds after a temporary detail error", async () => {
+  respond(jobPath, job("done"));
+  const user = await findGames();
+  respond(reviewPath, { detail: unreadableLibrary }, 503);
+  replies.set("/api/games", () => {
+    respond(reviewPath, importedDetail);
+    return Response.json({ games: [importedGame], unreadable: [] });
+  });
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open game" })).toHaveAttribute("href", `/library${reviewPath}`);
+  expect(requestsFor(reviewPath)).toHaveLength(2);
+});
 
 it("checks the saved copy again when the Library can't be read after the add is done", async () => {
   respond(jobPath, job("done"));

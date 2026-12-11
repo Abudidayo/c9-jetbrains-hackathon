@@ -148,11 +148,9 @@ async function findSavedGame(gameId: string, signal: AbortSignal): Promise<AddSt
     const listing = await listGames(signal);
     const unreadable = listing.unreadable.find(({ id }) => id === gameId);
     if (unreadable) return { phase: "existing", copyProblem: unreadable.reason };
-    const game = listing.games.find(({ id }) => id === gameId);
-    if (!game) return null;
-    // The listing refresh may find a game saved since the first detail request.
-    if (error.status === 404) return savedGameDetail(gameId, signal);
-    return { phase: "existing", copyProblem: error.message, game };
+    if (!listing.games.some(({ id }) => id === gameId)) return null;
+    // The Library may have recovered since the first detail request.
+    return savedGameDetail(gameId, signal);
   }
 }
 

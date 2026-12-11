@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
 import {
-  ApiError, checkLibraryGame, getEconomy, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam,
+  addLibraryGame, ApiError, checkLibraryGame, getEconomy, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam,
 } from "./client";
 import { inventedGame, inventedGameList } from "./fixtures";
 import type { components } from "./schema";
@@ -150,6 +150,19 @@ it("reports a malformed successful response as unreadable", async () => {
   await expect(listGames()).rejects.toMatchObject({
     message: "The match service returned an unreadable response.",
     status: 200,
+  });
+});
+
+it("rejects a start reply naming a different game from the pick", async () => {
+  // The selection and the reply refer to two different invented games.
+  fetchMock.mockResolvedValue(Response.json({
+    job_id: "practice-job", game_id: "invented:another", status: "checking", message: "Checking the game.",
+  }, { status: 202 }));
+
+  await expect(addLibraryGame({ path: "/practice/invented-games", game_id: inventedGame.id })).rejects.toMatchObject({
+    name: "ApiError",
+    message: "The match service returned an unreadable response.",
+    status: 202,
   });
 });
 

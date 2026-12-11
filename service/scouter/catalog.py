@@ -1,5 +1,5 @@
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import Game, Team, UnreadableGame
@@ -23,6 +23,7 @@ class Entry:
 class Catalog:
     entries: dict[str, Entry]
     unreadable: list[UnreadableGame]
+    unreadable_folders: dict[str, str] = field(default_factory=dict)
 
     def contains(self, game_id: str) -> bool:
         return game_id in self.entries or any(problem.id == game_id for problem in self.unreadable)

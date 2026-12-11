@@ -134,7 +134,7 @@ class Candidate:
         self.entry.feed = local_file(self.root, self.entry.feed)
         if self.entry.supplement:
             self.entry.supplement = local_file(self.root, self.entry.supplement)
-            listed_file_version(self.entry.supplement)
+            listed_file_version(self.entry.supplement, ABILITIES_UNREADABLE)
 
     def stage(self, directory: Path):
         (directory / "val").mkdir()
@@ -215,7 +215,20 @@ def validate_replay(entry: Entry):
     except InvalidRounds as exc:
         raise PickError(str(exc), can_retry=False) from None
     except READ_ERRORS:
-        raise PickError(ROUNDS_UNREADABLE) from None
+        raise PickError(unreadable_records(entry)) from None
+
+
+def unreadable_records(entry: Entry) -> str:
+    """Name the ability file when the rounds pass the same checks without it."""
+    if entry.supplement is None:
+        return ROUNDS_UNREADABLE
+    try:
+        entry = replace(entry, supplement=None)
+        _, rounds = read_game(entry, check_rounds=True)
+        validate_rounds(entry, rounds)
+    except (InvalidRounds, PickError, *READ_ERRORS):
+        return ROUNDS_UNREADABLE
+    return ABILITIES_UNREADABLE
 
 
 def folder_name(game_id: str) -> str:
@@ -350,6 +363,8 @@ def library_choice(listing: Catalog, game: Game) -> LibraryChoice:
     warning = None
     if entry is None:
         problem = next((item.reason for item in listing.unreadable if item.id == game.id), None)
+        if problem is None:
+            problem = listing.unreadable_folders.get(folder_name(game.id))
     else:
         game = entry.game
         try:
@@ -403,6 +418,9 @@ class Library:
             if isinstance(stored, UnreadableGame):
                 if stored.id is None or not self.originals.contains(stored.id):
                     games.unreadable.append(stored)
+                if stored.id is None:
+                    # A pick can match the folder name even when the saved ID could not be read.
+                    games.unreadable_folders[folder.name] = stored.reason
             elif not self.originals.contains(stored.game.id):
                 games.entries[stored.game.id] = stored
         return games

@@ -240,6 +240,30 @@ def test_incomplete_or_unreadable(client, pick, name, replacement, tmp_path):
     assert client.get("/games/" + ADDED).status_code == 404
 
 
+def test_check_names_unreadable_ability_records(client, pick, monkeypatch):
+    # Simulate read denial on the invented game's ability file.
+    ability = pick / "val/casts.json"
+    open_file = Path.open
+
+    def deny_ability(path, *args, **kwargs):
+        if path == ability:
+            raise PermissionError("simulated read denial")
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", deny_ability)
+    result = check(client, pick)
+    assert not result["readable"]
+    assert result["message"] == "The game's ability records could not be read."
+
+
+def test_check_names_an_ability_file_that_cannot_be_parsed(client, pick):
+    # Invented game whose ability file is cut off mid-record; its rounds still read without it.
+    (pick / "val/casts.json").write_text("{")
+    result = check(client, pick)
+    assert not result["readable"]
+    assert result["message"] == "The game's ability records could not be read."
+
+
 def test_missing_files_on_duplicate_still_reports_identity(client, tmp_path):
     root = copy_local_game(tmp_path / "incomplete")
     (root / "val/practice.json").unlink()
@@ -632,6 +656,19 @@ def test_check_reports_unreadable_library_copy(client, pick, tmp_path, damaged_f
     existing, other = check(client, pick)["choices"]
     assert existing["already_in_library"] and existing["library_copy_problem"] == reason
     assert not other["already_in_library"] and other["library_copy_problem"] is None
+
+
+def test_check_recognises_an_empty_saved_game_folder(client, pick, tmp_path):
+    # Add the invented practice game, then empty its saved folder.
+    assert start(client, pick)["status"] == "done"
+    folder = tmp_path / "added-games" / folder_name(ADDED)
+    shutil.rmtree(folder)
+    folder.mkdir()
+
+    result = check(client, pick)
+    assert result["readable"] and result["already_in_library"]
+    assert result["game_id"] == ADDED
+    assert result["library_copy_problem"] == "The stored game details could not be read."
 
 
 def test_check_reports_corrupt_library_round_records(client, pick, tmp_path):

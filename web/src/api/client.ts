@@ -130,7 +130,11 @@ export function checkLibraryGame(pick: GamePick, signal?: AbortSignal) {
 }
 
 export async function addLibraryGame(pick: GamePick, signal?: AbortSignal) {
-  return requireImportJob(await request<"addLibraryGame">("/library/imports", postJson(pick, signal)), 202);
+  const job = requireImportJob(await request<"addLibraryGame">("/library/imports", postJson(pick, signal)), 202);
+  if (pick.game_id != null && job.game_id != null && job.game_id !== pick.game_id) {
+    throw new ApiError(unreadableResponse, 202);
+  }
+  return job;
 }
 
 export async function getLibraryImport(jobId: string, signal?: AbortSignal) {
