@@ -68,8 +68,12 @@ def event_total_players(event: dict) -> set[str]:
     is_kill = event["type"].replace("-!", "-") in KILL_EVENTS
     players = set()
     for role in ("actor", "target"):
-        entity = event.get(role) or {}
-        if entity.get("type") != "player":
+        entity = event.get(role)
+        if entity is None:
+            entity = {}
+        if not isinstance(entity, dict):
+            raise ValueError("An event's actor or target can't be read.")
+        if not is_kill and (not entity or entity.get("type") not in (None, "player")):
             continue
         if is_kill or mentions_totals(entity.get("state")) or mentions_totals(entity.get("stateDelta")):
             player_id = entity.get("id")
@@ -434,7 +438,11 @@ class RoundData:
         )
 
 
-MAP_REVERSAL_ROLES = {
+MAP_EVENT_ROLES = {
+    "series-started-game": "target",
+    "series-ended-game": "target",
+    "game-started-round": "actor",
+    "game-ended-round": "actor",
     "series-!started-game": "target",
     "series-!ended-game": "target",
     "game-!started-round": "actor",
@@ -457,19 +465,20 @@ def game_events(envelopes: Iterable, entry: Entry):
             continue
         for event in events:
             kind = event["type"]
-            # A reversal can arrive after the next map has started. It goes to the map it names, or to the map
-            # in progress when it names none, and the map in progress stays the same.
-            reversal_role = MAP_REVERSAL_ROLES.get(kind)
+            # Map and round starts, ends and reversals go to the map they name, or to the map in progress.
+            # A named start switches maps. A named end sets the map only if none is in progress.
+            # A reversal never switches maps.
+            role = MAP_EVENT_ROLES.get(kind)
             games = (event.get("seriesState") or {}).get("games") or []
             changed = (event.get("seriesStateDelta") or {}).get("games") or []
-            if reversal_role:
-                event_game = (event.get(reversal_role) or {}).get("id") or current_game
+            if role:
+                entity = event.get(role)
+                named_game = entity.get("id") if isinstance(entity, dict) else None
+                event_game = named_game or current_game
+                if named_game and "-!" not in kind and ("-started-" in kind or current_game is None):
+                    current_game = named_game
             else:
-                if kind in {"series-started-game", "series-ended-game"}:
-                    current_game = event["target"]["id"]
-                elif kind in {"game-started-round", "game-ended-round"}:
-                    current_game = event["actor"]["id"]
-                elif changed:
+                if changed:
                     current_game = changed[-1]["id"]
                 elif len(games) == 1:
                     current_game = games[0]["id"]
@@ -648,8 +657,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
     final_scores = [team.rounds_won for team in entry.game.teams]
     scored_rounds = sum(final_scores) if None not in final_scores else 0
-    last_completed_round = max(ended, default=0)
-    # A positive final score identifies the last round when the feed lacks a game end.
-    if not game_ended and not (0 < scored_rounds <= last_completed_round):
+    # Without a game end, the final score must show at least one round and all those rounds must have ended.
+    if not game_ended and not (scored_rounds > 0 and all(number in ended for number in range(1, scored_rounds + 1))):
         player_totals = None
     return GameReplay(GameDetail(game=entry.game, rounds=summaries or None), rounds, player_totals or {})

@@ -105,11 +105,13 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. Player data coverage can be lower than the team's Library game count.
 - K/D divides the sum of a player's kill totals by the sum of their death totals, one pair per game. The last report
-  that touches either total must give both totals as non-negative whole numbers in a full report of that game.
-  Kills and their reversals touch both players' totals. Either total in the state or change on a player's own event
-  record also counts, even after the last round. Changes sent alongside full totals are ignored. A game is left out
-  rather than counted as zero when the last report does not give both totals this way, or when the feed doesn't show
-  the game finished: no game end and no rounds up to the last round of a known final score. `kills` and `deaths` are
+  that touches either total must give both totals as non-negative whole numbers in a full report of that game. Kills
+  and their reversals touch both players' totals, even when the feed doesn't record them as players. Either total in
+  the state or change of an event's own actor or target also counts, even after the last round, unless the feed
+  records that actor or target as something other than a player. An actor or target that isn't an object leaves the
+  game's totals unknown. Changes sent alongside full totals are ignored. A game is left out rather than counted as
+  zero when the last report does not give both totals this way, or when the feed shows no game end and either the
+  final score is unknown or 0-0, or not every round up to the score's last round has ended. `kills` and `deaths` are
   the summed totals and `games` counts the games used. A player with no such game has a null K/D object. If the
   counted games have zero deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be
   read still supplies its index result and card, without its players.

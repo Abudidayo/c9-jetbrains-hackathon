@@ -247,6 +247,12 @@ def game_update(*, post=None, delta=None, kind="player-updated-player"):
     return {"occurredAt": "2026-01-01T12:01:47Z", "events": [event]}
 
 
+def kill_reversal(*, killer, victim, post=None, delta=None):
+    update = game_update(post=post, delta=delta, kind="player-!killed-player")
+    update["events"][0].update(actor={"type": "player", "id": killer}, target={"type": "player", "id": victim})
+    return update
+
+
 def game_end(kind="series-ended-game"):
     event = {"id": "invented-game-end", "type": kind, "target": {"id": "ascent"}}
     return {"occurredAt": "2026-01-01T12:02:00Z", "events": [event]}
@@ -346,6 +352,26 @@ def test_kd_needs_full_totals_after_a_players_own_state_report(tmp_path, role, s
     }
 
 
+@pytest.mark.parametrize("role", ["actor", "target"], ids=["killer", "victim"])
+def test_kd_needs_full_totals_after_a_kill_with_no_player_type(tmp_path, role):
+    update = game_update(kind="player-killed-player")
+    other_role = "target" if role == "actor" else "actor"
+    update["events"][0].update({role: {"id": "kite"}, other_role: {"type": "player", "id": "fern"}})
+    records = [*practice_records(), game_update(post={"kills": 0, "deaths": 1}), update]
+
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    totals = {"kills": 1, "deaths": 2}
+    assert blue_player(tmp_path / "later-report", [*records, game_update(post=totals)])["kd"] == {
+        "ratio": 0.5,
+        **totals,
+        "games": 1,
+        "missing": {},
+    }
+
+
 @pytest.mark.parametrize("player_id", [" ", 42], ids=["blank", "not-text"])
 def test_kd_is_unknown_for_the_whole_game_after_a_kill_with_an_invalid_player_id(tmp_path, player_id):
     update = game_update(kind="player-killed-player")
@@ -408,11 +434,11 @@ def test_kd_uses_corrected_totals_after_the_last_round(tmp_path):
     records = [
         *practice_records(),
         game_update(post={"kills": 5, "deaths": 2}),
-        game_update(post={"kills": 4, "deaths": 2}, delta={"kills": -1}, kind="player-!killed-player"),
+        kill_reversal(killer="kite", victim="fern", post={"kills": 4, "deaths": 2}, delta={"kills": -1}),
     ]
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
 
-    records.append(game_update(post={"kills": 3}, delta={"kills": -1}, kind="player-!killed-player"))
+    records.append(kill_reversal(killer="kite", victim="fern", post={"kills": 3}, delta={"kills": -1}))
     player = blue_player(tmp_path, records)
     assert player["kd"] is None
     assert player["missing"]["kd"]
@@ -422,13 +448,13 @@ def test_kd_needs_a_full_report_after_a_kill_reversal_reported_as_a_change(tmp_p
     records = [
         *practice_records(),
         game_update(post={"kills": 5, "deaths": 2}),
-        game_update(delta={"kills": -1}, kind="player-!killed-player"),
+        kill_reversal(killer="kite", victim="fern", delta={"kills": -1}),
     ]
     player = blue_player(tmp_path, records)
     assert player["kd"] is None
     assert player["missing"]["kd"]
 
-    records.append(game_update(delta={"deaths": -3}, kind="player-!killed-player"))
+    records.append(kill_reversal(killer="fern", victim="kite", delta={"deaths": -3}))
     player = blue_player(tmp_path, records)
     assert player["kd"] is None
     assert player["missing"]["kd"]
@@ -573,6 +599,33 @@ def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_p
     assert player["missing"]["kd"]
 
 
+@pytest.mark.parametrize(
+    ("kind", "role"),
+    [("player-updated-player", "actor"), ("series-ended-game", "target")],
+    ids=["update-actor", "map-end-target"],
+)
+def test_a_non_object_event_entity_after_the_last_round_only_makes_kd_unknown(tmp_path, kind, role):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    update = game_update(kind=kind)
+    update["events"][0][role] = [{"id": "kite"}]
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), update]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
+    assert api.get(f"/games/{PRACTICE_ID}/rounds/1").status_code == 200
+
+    response = api.get("/teams/blue", params={"source": "local"})
+    assert response.status_code == 200
+    (player,) = response.json()["players"]
+    assert (player["id"], player["observed_games"]) == ("kite", 1)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+
 def test_a_blank_player_id_after_the_last_round_makes_kd_unknown(tmp_path):
     # Invented practice feed whose game-end snapshot reports Kite's totals under a blank ID.
     end = game_end()
@@ -652,6 +705,29 @@ def test_kd_requires_the_final_round_to_remain_ended(tmp_path):
         }
     )
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+
+def test_kd_requires_earlier_rounds_to_remain_ended_without_a_game_end(tmp_path):
+    records = practice_records()
+    first_end = next(record["events"][0] for record in records if record["events"][0]["type"] == "game-ended-round")
+    totals = {"kills": 3, "deaths": 1}
+    records.append(game_update(post=totals))
+    assert blue_player(tmp_path / "before-reversal", records)["kd"] == {
+        "ratio": 3.0,
+        **totals,
+        "games": 1,
+        "missing": {},
+    }
+
+    records.append(
+        {
+            "occurredAt": "2026-01-01T12:01:48Z",
+            "events": [{"type": "game-!ended-round", "actor": first_end["actor"], "target": first_end["target"]}],
+        }
+    )
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
 
 
 def test_kd_applies_a_round_end_reversal_without_a_map_id(tmp_path):
@@ -779,6 +855,52 @@ def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path
     (player,) = response.json()["players"]
     assert player["observed_games"] == 2
     assert player["kd"] == {"ratio": 4.0, "kills": 8, "deaths": 2, "games": 1, "missing": {}}
+
+
+def test_kd_keeps_the_current_map_after_a_late_game_end_names_an_earlier_map(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    index = games / "meta/games.csv"
+    # Ascent has no final score in the index, so only the late game end can make it count.
+    index.write_text(
+        index.read_text().replace(",ascent,1,true,true,", ",ascent,1,true,false,")
+        + "val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n"
+    )
+
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    records.append(
+        {
+            "occurredAt": "2026-01-01T13:00:00Z",
+            "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
+        }
+    )
+    for record in practice_records():
+        event = record["events"][0]
+        if event["type"] in {"game-started-round", "game-ended-round"}:
+            event["actor"]["id"] = "bind"
+            event["seriesState"]["games"][0]["id"] = "bind"
+            record["occurredAt"] = record["occurredAt"].replace("T12:", "T13:")
+            records.append(record)
+
+    bind_report = game_update(post={"kills": 2, "deaths": 2})
+    bind_report["occurredAt"] = "2026-01-01T13:01:47Z"
+    bind_report["events"][0]["seriesState"]["games"][0]["id"] = "bind"
+    late_end = game_end()
+    late_end["occurredAt"] = "2026-01-01T13:01:48Z"
+
+    both_maps = game_update(post={"kills": 5, "deaths": 1})
+    both_maps["occurredAt"] = "2026-01-01T13:01:49Z"
+    bind_totals = player_report({"kills": 8, "deaths": 2})["games"][0]
+    bind_totals["id"] = "bind"
+    both_maps["events"][0]["seriesState"]["games"].append(bind_totals)
+    records.extend([bind_report, late_end, both_maps])
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    entries = catalog(games).entries
+    ascent = read_game(entries[PRACTICE_ID]).player_totals["kite"]
+    bind = read_game(entries["practice.1.bind"]).player_totals["kite"]
+    assert (ascent.kills, ascent.deaths) == (3, 1)
+    assert (bind.kills, bind.deaths) == (8, 2)
 
 
 def test_kd_needs_a_game_end_when_the_final_score_is_zero_zero(tmp_path):
