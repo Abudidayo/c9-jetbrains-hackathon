@@ -285,11 +285,15 @@ def set_event_time(path, kind, value):
     path.write_text(json.dumps(envelopes))
 
 
-# Times the Heatmap and Utility read themselves, though Replay plays the round without them.
+# Round times the review can't use, though each round's timeline builds: the Heatmap and Utility read the start and
+# the moment the barriers dropped themselves, and a round's times are compared with one another, such as its end with
+# its start for the round's length.
 TAB_TIMES = [
     pytest.param("round-ended-freezetime", "unknown", id="barrier-drop-text"),
     pytest.param("round-ended-freezetime", 1767268810, id="barrier-drop-number"),
     pytest.param("game-started-round", "1767268805", id="round-start-number-text"),
+    pytest.param("round-ended-freezetime", "2026-01-01T12:00:10", id="barrier-drop-without-time-zone"),
+    pytest.param("game-ended-round", "2026-01-01T12:01:01", id="round-end-without-time-zone"),
 ]
 
 
@@ -310,7 +314,6 @@ def test_find_games_names_round_times_the_tabs_cannot_read_in_an_original(tmp_pa
     set_event_time(original / "val/practice.json", kind, value)
     client = signed_in_client(original, library_dir=tmp_path / "added-games")
     assert client.get(f"/games/{ADDED}").status_code == 200
-    assert client.get(f"/games/{ADDED}/stats/utility").status_code == 503
     result = check(client, pick)
     assert result["already_in_library"] and result["game_id"] == ADDED
     assert result["library_records_missing"] == library.ROUNDS_UNREADABLE

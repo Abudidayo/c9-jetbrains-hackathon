@@ -210,11 +210,18 @@ def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
 
 def validate_timelines(entry: Entry, rounds: dict[int, RoundData]):
     for record in rounds.values():
-        record.timeline(entry.game.id)
-        # The Heatmap and Utility read a round's start and the moment its barriers dropped as times themselves.
-        for moment in (record.started_at, record.barriers_dropped_at):
-            if moment is not None:
-                datetime.fromisoformat(moment)
+        timeline = record.timeline(entry.game.id)
+        # The Heatmap and Utility read a round's start and the moment its barriers dropped as times themselves, and
+        # the review compares a round's times with one another, so they must all give a time zone or all leave it out.
+        moments = [
+            datetime.fromisoformat(moment)
+            for moment in (record.started_at, record.ended_at, record.barriers_dropped_at)
+            if moment is not None
+        ]
+        moments += [sample.at for sample in timeline.players or ()]
+        moments += [event.at for event in timeline.events or ()]
+        if len({moment.tzinfo is None for moment in moments}) > 1:
+            raise ValueError("A round gives some times with a time zone and some without.")
 
 
 def read_playable_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
