@@ -63,15 +63,18 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
   `null`, every later round's score is `null` too.
-- A missing round list is null. A known round with no recoverable timeline still has a round summary. A null or
-  missing round ID is allowed when the sequence number is given. A round ID that is given must be text, even when
-  there is a sequence number. A round start, end or reversal without a readable round number leaves the current
-  round alone. A round start without a readable number also leaves the map in progress alone. A game start that
-  names its own map begins a new attempt and switches to that map. Before reading the start's report, the
-  service discards all earlier rounds, results and events for that map. Results on the start or later
-  belong to the new attempt. The start itself is outside a round. Replay skips player observations while no
-  round is open. A round start opens the round and clears its earlier end. Undoing a start removes the round
-  from Replay. Undoing an end reopens it. An end or reversal cannot act on a round from a discarded attempt.
+- A missing round list is null. A known round with no recoverable timeline still has a round summary. A round
+  start needs a readable round number and leaves the map in progress alone if it has none. A round keeps the ID
+  from its start. An end or reversal matches by ID when both give one, or by number when either ID is missing. An
+  ID that more than one round has names the latest of them. A round ID that is given must be text. An end or
+  reversal whose sequence number is given but can't be read matches no round. An end or reversal with no matching
+  round is ignored along with its results and team and player reports. An end for a round that is not open changes
+  nothing in Replay, but that round counts as ended.
+  A game start that names its own map begins a new attempt and switches to that map. Before reading the start's
+  report, the service discards all earlier rounds, results and events for that map. Results on the start or later
+  belong to the new attempt. The start itself is outside a round. Replay skips player observations while no round
+  is open. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay.
+  Undoing an end reopens it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
@@ -119,6 +122,7 @@ browser's hosted team choice lives in tab memory.
   service uses the report's state when usable and falls back to its change. Blank or whitespace-only text is
   absent. In either record, the character's name identifies the agent when present, otherwise its ID is used.
   A partial report without a usable value keeps the earlier one. A full report leaves that value missing.
+  In a full report, name and agent observations come only from players listed in the state.
   Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's
   agent ID and the same agent recorded by name count as one agent, under its name. The main agent has the largest
   such count, with ties broken alphabetically.
@@ -147,13 +151,15 @@ browser's hosted team choice lives in tab memory.
   nonblank text ID, and a game that reports any player needs a nonblank text map ID. Game IDs must be text when
   present. K/D does not use team IDs. Kill and death counts must be whole numbers when present, including in
   changes. An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
-  in that game unknown. A later full report restores totals only for the players it gives both counts for. Valid
-  changes alongside a complete full report do not change its totals. A game is left out rather than counted as
-  zero when the last report does not give both totals or the game has no confirmed finish. A game end must name
-  this map in its own target record. A game-end reversal routed to the map clears that end. A start that names
-  this map in its own target record begins a new attempt and clears the earlier game end, round ends and player
-  totals. A full report on the start or later can establish player totals for the new attempt. Without a confirmed
-  end, the final score must be known and above 0-0, and every round up to that score's last round must be closed.
+  in that game unknown. An unmatched round end or reversal gives no totals, but if it reports any, or they can't be
+  read, every player's totals in that game are unknown until the next full report. A later full report restores
+  totals only for the players it gives both counts for. Valid changes alongside a complete full report do not
+  change its totals. A game is left out rather than counted as zero when the last report does not give both totals
+  or the game has no confirmed finish. A game end must name this map in its own target record. A game-end
+  reversal routed to the map clears that end. A start that names this map in its own target record begins a new
+  attempt and clears the earlier game end, round ends and player totals. A full report on the start or later can
+  establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
+  0-0, and every round up to that score's last round must be closed.
   A round that starts again or has its end reversed needs another end. `kills` and `deaths` are the summed totals
   and `games` counts the games used. A player with no such game has a null K/D object. If the counted games have
   zero deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still
@@ -597,15 +603,16 @@ checking or importing the selected game. When the selection covers several games
 a game card and its `already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
 has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
 with no gaps or repeats. A rolled-back round may reuse its round number. A map restart discards the earlier
-attempt's rounds and results, so the new attempt can reuse its round numbers. An end needs a matching start or
-result from the latest attempt, and a reversal needs a matching round from that attempt. Each available team
-score must match that team's round wins. Blank scores remain `null` with an explanation in the team's `missing`
-map. The round
-checks apply even when both scores are blank. Adding a game requires readable final round results. A null result,
-a null team entry, or a team entry without a nonblank text ID fails the check. On an event that opens or reopens
-a round, an actor or target that is given must be an object with a text ID if it has one, even if another round
-is still open. The check also rejects null team or player observations and team observations with missing, null
-or blank IDs in reports and changes, including outside a round.
+attempt's rounds and results, so the new attempt can reuse its round numbers. Round boundaries need a readable
+number, and a reversal needs a matching round from that attempt. Each round ID names one round in an attempt.
+An end must agree with the open round's number and its ID when both give one. An end with no start is accepted if
+a separate result records that round in the latest attempt. The service ignores the unmatched end and its report.
+Each available team score must match that team's round wins. Blank scores remain `null` with an explanation in the
+team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable final
+round results. A null result, a null team entry, or a team entry without a nonblank text ID fails the check. On an
+event that opens or reopens a round, an actor or target that is given must be an object with a text ID if it has
+one, even if another round is still open. The check also rejects null team or player observations and team
+observations with missing, null or blank IDs in reports and changes, including outside a round.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the

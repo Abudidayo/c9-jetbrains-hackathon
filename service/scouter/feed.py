@@ -403,6 +403,7 @@ class ReplayFrame:
 @dataclass
 class RoundData:
     number: int
+    round_id: str | None = None
     started_at: str | None = None
     ended_at: str | None = None
     winner: str | None = None
@@ -668,21 +669,52 @@ def require_round_number(number):
 ROUND_BOUNDARIES = {"game-started-round", "game-ended-round", "game-!started-round", "game-!ended-round"}
 
 
-def check_round_boundary(kind, number, rounds, current, ended):
+def round_boundary_id(target, number):
+    if not isinstance(target, dict):
+        return None
+    state = target.get("state")
+    # A round ID can stand on its own, but it does not make a malformed sequence number readable.
+    if (
+        number is None
+        and state is not None
+        and (not isinstance(state, dict) or state.get("sequenceNumber") is not None)
+    ):
+        return None
+    return nonblank_text(target.get("id"))
+
+
+def matching_round(rounds, number, round_id):
+    if round_id is not None:
+        for round_ in reversed(rounds.values()):
+            if round_.round_id == round_id:
+                return round_
+    round_ = rounds.get(number)
+    if round_ is not None and (round_id is None or round_.round_id is None):
+        return round_
+    return None
+
+
+def check_round_boundary(kind, number, round_id, matched, rounds, current, ended):
     require_round_number(number)
     if kind == "game-started-round":
-        if number in rounds or number in ended:
+        if (
+            number in rounds
+            or number in ended
+            or (round_id is not None and any(round_.round_id == round_id for round_ in rounds.values()))
+        ):
             raise InvalidRounds("The file starts the same round more than once.")
         if rounds and number < next(reversed(rounds)):
             raise InvalidRounds("The file starts the rounds out of order.")
-    elif kind in {"game-!started-round", "game-!ended-round"}:
-        if number not in rounds:
-            raise InvalidRounds("A round reversal appears without a matching round in this map attempt.")
     elif kind == "game-ended-round":
         if number in ended:
             raise InvalidRounds("The file ends the same round more than once.")
-        if current is not None and current.number != number:
-            raise InvalidRounds("A round ends with a different number from the one that started.")
+        if current is not None:
+            if current.number != number:
+                raise InvalidRounds("A round ends with a different number from the one that started.")
+            if round_id is not None and current.round_id is not None and round_id != current.round_id:
+                raise InvalidRounds("A round ends with a different ID from the one that started.")
+    elif matched is None:
+        raise InvalidRounds("A round reversal appears without a matching round in this map attempt.")
 
 
 @dataclass
@@ -698,6 +730,27 @@ class PlayerTotals:
             self.kills, self.deaths = kills, deaths
         else:
             self.kills = self.deaths = None
+
+
+def total_observations(event: dict, game: dict, delta: dict) -> dict[str, dict]:
+    """Find the players whose kill or death totals an event reports or could change, with their reported state."""
+    full = event.get("includesFullState", False)
+    if full is not None and type(full) is not bool:
+        raise ValueError("The full state flag is not a boolean.")
+    touched = event_total_players(event)
+    posts = total_reports(event.get("seriesState"), game)
+    changes = total_reports(event.get("seriesStateDelta"), delta)
+    return {
+        player_id: posts.get(player_id, {})
+        for player_id in touched | posts.keys() | changes.keys()
+        if player_id in touched or TOTAL_FIELDS & (posts.get(player_id, {}).keys() | changes.get(player_id, {}).keys())
+    }
+
+
+def doubt_totals(player_totals: dict[str, PlayerTotals]):
+    # A missed update makes every player's earlier totals unreliable until the next full report.
+    for totals in player_totals.values():
+        totals.observe({}, False)
 
 
 class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
@@ -725,6 +778,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     current = None
     final_segments = []
     ended = set()
+    unmatched_ends = set()
     game_ended = False
     player_totals: dict[str, PlayerTotals] | None = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
@@ -736,8 +790,28 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             final_segments = []
             game_ended = False
             ended.clear()
+            unmatched_ends.clear()
             reported_teams.clear()
             player_totals.clear()
+        try:
+            observed = total_observations(event, game, delta)
+        except KeyError, TypeError, ValueError:
+            observed = None
+        if kind in ROUND_BOUNDARIES:
+            target = event.get("target")
+            number = round_number(target)
+            round_id = round_boundary_id(target, number)
+            matched = matching_round(rounds, number, round_id) if kind != "game-started-round" else None
+            if check_rounds:
+                check_round_boundary(kind, number, round_id, matched, rounds, current, ended | unmatched_ends)
+            if kind != "game-started-round" and matched is None:
+                # An unmatched end needs an independently reported result for import. Nothing it reports is used, but
+                # totals it reports, or can't give, may be newer than those already read.
+                if check_rounds and kind == "game-ended-round":
+                    unmatched_ends.add(number)
+                if observed != {}:
+                    doubt_totals(player_totals)
+                continue
         for report in (game, delta):
             for player_id, team_id in team_memberships(report):
                 reported_teams[player_id].add(team_id)
@@ -746,21 +820,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         full = event.get("includesFullState", False)
         if full and "segments" in game:
             final_segments = game["segments"] or []
-        try:
-            if full is not None and type(full) is not bool:
-                raise ValueError("The full state flag is not a boolean.")
-            touched = event_total_players(event)
-            posts = total_reports(event.get("seriesState"), game)
-            changes = total_reports(event.get("seriesStateDelta"), delta)
-            for player_id in touched | posts.keys() | changes.keys():
-                post = posts.get(player_id, {})
-                change = changes.get(player_id, {})
-                if player_id in touched or TOTAL_FIELDS & (post.keys() | change.keys()):
-                    player_totals.setdefault(player_id, PlayerTotals()).observe(post, full)
-        except KeyError, TypeError, ValueError:
-            # A missed update makes every player's earlier totals unreliable.
-            for totals in player_totals.values():
-                totals.observe({}, False)
+        if observed is None:
+            doubt_totals(player_totals)
+        else:
+            for player_id, post in observed.items():
+                player_totals.setdefault(player_id, PlayerTotals()).observe(post, full)
         if kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id:
             game_ended = True
         elif kind == "series-!ended-game":
@@ -768,32 +832,25 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if check_rounds:
             teams = replay_teams(game, check_rounds=True)
             delta_teams = replay_teams(delta, check_rounds=True)
-        if kind in ROUND_BOUNDARIES:
-            number = round_number(event.get("target"))
-            if check_rounds:
-                check_round_boundary(kind, number, rounds, current, ended)
+        if kind == "game-!started-round":
+            del rounds[matched.number]
+            ended.discard(matched.number)
+            if current is matched:
+                current = None
+            continue
+        if kind == "game-!ended-round":
+            ended.discard(matched.number)
+            current = matched
+            current.ended_at = None
+        elif kind == "game-started-round":
             if number is None:
                 continue
-            if kind == "game-!started-round":
-                if rounds.pop(number, None) is None:
-                    continue
-                ended.discard(number)
-                if current and current.number == number:
-                    current = None
-                continue
-            if kind == "game-!ended-round":
-                if number not in rounds:
-                    continue
-                ended.discard(number)
-                current = rounds[number]
-                current.ended_at = None
-            elif kind == "game-started-round":
-                ended.discard(number)
-                current = rounds[number] = RoundData(number, started_at=at)
-            else:
-                if current is not None and current.number != number:
-                    continue
-                ended.add(number)
+            ended.discard(number)
+            current = rounds[number] = RoundData(number, round_id=round_id, started_at=at)
+        elif kind == "game-ended-round" and matched is not current:
+            # A late or repeated end shows that its round ended, but its time and report belong to no open round.
+            ended.add(matched.number)
+            continue
         if current is None:
             continue
         if kind in {"game-started-round", "game-!ended-round"}:
@@ -829,6 +886,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 current.sides[team["id"]] = team["side"]
         current.observe_event(event, at, teams, delta_teams, supplement)
         if kind == "game-ended-round":
+            ended.add(current.number)
             current.ended_at = at
             current = None
 
@@ -867,9 +925,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 result.winner = team_id
                 result.reason = team.get("winType") or None
 
-    if check_rounds and not ended.issubset(rounds):
+    if check_rounds and not unmatched_ends.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
-    ended.intersection_update(rounds)
     scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
     summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
     final_scores = [team.rounds_won for team in entry.game.teams]

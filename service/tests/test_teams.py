@@ -1,5 +1,6 @@
 """My team counts and saved choices, using invented reports and the invented practice game."""
 
+import copy
 import json
 import shutil
 from contextlib import nullcontext
@@ -804,6 +805,173 @@ def test_import_requires_a_round_in_the_latest_attempt_for_a_boundary(tmp_path, 
 
     with pytest.raises(InvalidRounds, match="without a matching"):
         read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
+
+
+@pytest.fixture
+def restarted_one_round_map(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    index = games / "meta/games.csv"
+    index.write_text(index.read_text().replace("red,Team Liquid,1", "red,Team Liquid,0"))
+    records = [*practice_records(), game_end("series-started-game")]
+    start = first_round_of_restarted_map()
+    start["events"][0]["target"]["id"] = "new-1"
+    end = next(record for record in practice_records() if record["events"][0]["type"] == "game-ended-round")
+    end["occurredAt"] = "2026-01-01T12:03:10Z"
+    end["events"][0]["target"]["id"] = "new-1"
+    return games, records, start, end
+
+
+@pytest.mark.parametrize("view", ["replay", "kd", "import"])
+@pytest.mark.parametrize("new_round_open", [False, True], ids=["before-start", "round-open"])
+def test_delayed_round_end_cannot_supply_evidence_for_a_new_attempt(
+    tmp_path, restarted_one_round_map, new_round_open, view
+):
+    games, records, start, end = restarted_one_round_map
+    delayed = next(record for record in practice_records() if record["events"][0]["type"] == "game-ended-round")
+    delayed["occurredAt"] = "2026-01-01T12:03:03Z" if new_round_open else "2026-01-01T12:02:01Z"
+    event = delayed["events"][0]
+    event["target"]["id"] = "old-1"
+    event["seriesState"]["games"][0]["teams"] = player_report({"kills": 9, "deaths": 1})["games"][0]["teams"]
+    if new_round_open:
+        records.append(start)
+    records.append(delayed)
+    if view == "kd" and not new_round_open:
+        records.extend([start, end])
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    if view == "import":
+        with pytest.raises(PickError, match="different ID" if new_round_open else "matching start or result"):
+            validate_replay(entry)
+    elif view == "kd":
+        api = signed_in_client(games, tmp_path / "work")
+        (kite,) = api.get("/teams/blue", params={"source": "local"}).json()["players"]
+        assert kite["kd"] is None
+    else:
+        detail, _ = read_game(entry)
+        if new_round_open:
+            (round_,) = detail.rounds
+            assert (round_.ended_at, round_.winner_team_id, round_.score_after) == (None, None, None)
+        else:
+            assert detail.rounds is None
+
+
+@pytest.mark.parametrize("number", [2, None], ids=["different-number", "no-number"])
+def test_matching_round_id_ends_its_round(restarted_one_round_map, number):
+    games, records, start, end = restarted_one_round_map
+    start["events"][0]["target"]["id"] = "new-round"
+    end["events"][0]["target"] = {"id": "new-round", "state": {"sequenceNumber": number}}
+    (games / "val/practice.json").write_text(json.dumps([*records, start, end]))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    _, rounds = read_game(entry)
+    assert rounds[1].ended_at == end["occurredAt"]
+    message = "different number" if number is not None else "missing a valid round number"
+    with pytest.raises(InvalidRounds, match=message):
+        read_game(entry, check_rounds=True)
+
+
+@pytest.mark.parametrize("kind", ["game-!started-round", "game-!ended-round"])
+def test_a_reversal_with_an_old_round_id_leaves_the_new_round_alone(restarted_one_round_map, kind):
+    games, records, start, end = restarted_one_round_map
+    reversal = game_update(kind=kind, post={"kills": 9, "deaths": 1})
+    reversal["occurredAt"] = "2026-01-01T12:03:11Z"
+    reversal["events"][0]["target"] = {"id": "old-1"}
+    (games / "val/practice.json").write_text(json.dumps([*records, start, end, reversal]))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    replay = read_game(entry)
+    assert replay[1][1].started_at == start["occurredAt"]
+    assert replay[1][1].ended_at == end["occurredAt"]
+    assert replay.player_totals == {}
+    with pytest.raises(InvalidRounds, match="reversal appears without a matching round"):
+        read_game(entry, check_rounds=True)
+
+
+def test_import_accepts_an_end_without_a_start_when_an_independent_result_exists(restarted_one_round_map):
+    games, records, _, end = restarted_one_round_map
+    result = game_end()
+    result["occurredAt"] = "2026-01-01T12:03:11Z"
+    segments = end["events"][0]["seriesState"]["games"][0]["segments"]
+    result["events"][0].update(includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": segments}]})
+    end["events"][0]["seriesState"]["games"][0]["teams"] = player_report({"kills": 9, "deaths": 1})["games"][0]["teams"]
+    (games / "val/practice.json").write_text(json.dumps([*records, end, result]))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    validate_replay(entry)
+    replay = read_game(entry)
+    assert replay[1][1].winner == "blue"
+    assert replay.player_totals == {}
+
+
+@pytest.mark.parametrize("kind", ["game-ended-round", "game-!started-round", "game-!ended-round"])
+@pytest.mark.parametrize("later_report", [False, True], ids=["no-later-report", "later-full-report"])
+def test_an_unmatched_round_event_that_reports_totals_leaves_kd_unknown_until_a_full_report(
+    tmp_path, kind, later_report
+):
+    # No round in this attempt has the ID "old-1", and round 1 has its own ID, so nothing the event reports is used.
+    unmatched = game_update(kind=kind, post={"kills": 9, "deaths": 1})
+    unmatched["events"][0]["target"] = {"id": "old-1"}
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), unmatched]
+    if later_report:
+        records.append(game_update(post={"kills": 4, "deaths": 1}))
+    player = blue_player(tmp_path, records)
+    assert player["kd"] == (
+        {"ratio": 4.0, "kills": 4, "deaths": 1, "games": 1, "missing": {}} if later_report else None
+    )
+
+
+def round_end(records, number):
+    return next(
+        record
+        for record in records
+        if record["events"][0]["type"] == "game-ended-round"
+        and record["events"][0]["target"]["state"]["sequenceNumber"] == number
+    )
+
+
+def test_a_repeated_round_end_changes_nothing_in_replay(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    repeated = copy.deepcopy(round_end(records, 1))
+    repeated["occurredAt"] = "2026-01-01T12:01:40Z"
+    records.insert(records.index(round_end(records, 2)), repeated)
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert (rounds[1].ended_at, rounds[2].ended_at) == ("2026-01-01T12:01:01Z", "2026-01-01T12:01:46Z")
+
+
+def test_a_late_end_of_an_unended_round_counts_for_kd_but_changes_nothing_in_replay(tmp_path):
+    records = practice_records()
+    late = round_end(records, 1)
+    records.remove(late)
+    late["occurredAt"] = "2026-01-01T12:01:50Z"
+    records += [late, game_update(post={"kills": 3, "deaths": 1})]
+    player = blue_player(tmp_path, records)
+    assert player["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+    _, rounds = read_game(catalog(tmp_path / "games").entries[PRACTICE_ID])
+    assert (rounds[1].ended_at, rounds[2].ended_at) == (None, "2026-01-01T12:01:46Z")
+
+
+def test_a_round_id_names_one_round_in_an_attempt(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    for record in records:
+        target = record["events"][0].get("target") or {}
+        if target.get("id") == "drill-2":
+            target["id"] = "drill-1"
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    _, rounds = read_game(entry)
+    assert (rounds[1].ended_at, rounds[2].ended_at) == ("2026-01-01T12:01:01Z", "2026-01-01T12:01:46Z")
+    with pytest.raises(InvalidRounds, match="starts the same round more than once"):
+        read_game(entry, check_rounds=True)
 
 
 def restarted_map_records(*, kite_returns):
