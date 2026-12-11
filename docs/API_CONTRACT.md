@@ -34,6 +34,8 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
 | `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team bought in each round of that game, and the kind of round |
+| `GET /games/{game_id}/stats/utility` | `UtilityStats` | Each use of each ability in one game, and counts by side and part of the round |
+| `GET /stats/utility?game_id=…&game_id=…` | `UtilityStats` | The same, across the selected games |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
@@ -135,6 +137,87 @@ rounds, and any kill that could not be assigned stays in `excluded_kills`.
 A duplicate player ID returns 422. Filters apply to `pairs`. Matching player IDs are combined across games, with
 names, teams and agents recorded per game. An unknown game returns 404. An unreadable feed or invalid player
 observation returns 503.
+
+## Utility
+
+Where and when each ability was used. Every use is one cast that the Replay shows (a reversed cast is not a use).
+Uses are grouped per team, player and ability. The routes read the same corrected round replay as the round
+timeline, with the same round clock and the same positions.
+
+```json
+{
+  "rule": {"parts": ["before_plant", "after_plant"], "plant_event": "player-completed-plantBomb", "summary": "..."},
+  "filters": {"side": null, "part": null, "team_id": null, "player_id": null, "ability": null},
+  "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1, 2]}]},
+  "players": [{"team_id": "blue", "player_id": "kite", "name": "Kite", "agent": "Jett", "missing": {}}],
+  "abilities": [
+    {
+      "team_id": "blue", "player_id": "kite", "ability_id": "cloudburst",
+      "uses": [
+        {
+          "game_id": "practice.1.ascent", "round_number": 1, "at": "2026-01-01T12:00:14Z", "seconds": 9.0,
+          "team_id": "blue", "player_id": "kite", "ability_id": "cloudburst", "side": "attacker",
+          "part": "before_plant", "cast_position": {"x": 25.0, "y": 46.0}, "position_source": "supplement",
+          "missing": {}
+        }
+      ],
+      "sides": [
+        {
+          "side": "attacker",
+          "rounds_played": [{"game_id": "practice.1.ascent", "round_number": 1}],
+          "rounds_used": [{"game_id": "practice.1.ascent", "round_number": 1}],
+          "use_count": 1,
+          "parts": [
+            {"part": "before_plant", "use_count": 1, "rounds_used": [{"game_id": "practice.1.ascent", "round_number": 1}]},
+            {"part": "after_plant", "use_count": 0, "rounds_used": []}
+          ]
+        }
+      ]
+    }
+  ],
+  "excluded_rounds": [],
+  "excluded_uses": []
+}
+```
+
+- A use has `game_id`, `round_number`, `at`, `seconds`, `team_id`, `player_id`, `ability_id`, `side`, `part`,
+  `cast_position` and `position_source`. `seconds` is the time since the round started, the clock the Replay uses
+  to open a round, so `at` and `seconds` land on the same frame there. It counts from the round's start record and the service
+  does not take the buy phase off it.
+- **The position is where the ability was cast.** `cast_position` is where the player stood when casting, with the
+  same `position_source` as in the round timeline (`supplement` or `feed`). The feed records no landing point, so the
+  response has none and no field may be read as one. A cast with no recorded position has `cast_position: null` and
+  `position_source: null` with a reason in the use's `missing`. It is never `0, 0`.
+- `side` is `attacker` or `defender` for the caster's team in that round. A round that did not record it gives
+  `side: null` with a reason in `missing`. Such a use is listed under `uses` but belongs to no row of `sides`.
+- `part` is `before_plant` or `after_plant`, named by one rule (DECISIONS D-033) that `rule` repeats in every
+  response. A round with no plant is all `before_plant`.
+- Each entry in `sides` counts one side for that player and ability. `rounds_played` lists the rounds the player
+  played on that side, which is the "of N" the counts are over, and `rounds_used` lists the rounds with at least one
+  use, so "used in `len(rounds_used)` of `len(rounds_played)` rounds". `use_count` counts casts, so it can exceed
+  the number of rounds. `parts` gives the same counts by part, over the same `rounds_played`. A side the player
+  never played has no row. An ability the player held but never cast has `uses: []`, `use_count: 0` and the rounds
+  they played: that zero is a real count, because the rounds are listed.
+- `players` lists each player with their last recorded `name` and `agent`, for choosing an agent and then one of
+  their abilities. `abilities` is ordered by team, player, then ability. Uses follow the requested game order, then
+  round and time.
+- `counted_over.games` lists each game and the round numbers that were read. `excluded_rounds` names rounds left out
+  with the reason `no_timeline` (the round has no event stream). `excluded_uses` lists casts whose team could not be
+  verified in that round, with the reason `ambiguous_team` (the player was seen on both teams) or `unknown_team`
+  (the player has no known team), so a missing use is explained and never dropped.
+- Named map areas are not part of this response. The feed gives points, not area shapes, and the service holds no
+  shapes of the map. A screen that groups uses by area must do it from `cast_position` with the map's own data.
+
+Optional filters: `side` (`attacker` or `defender`), `part` (`before_plant` or `after_plant`), `team_id`,
+`player_id` and `ability`. `filters` repeats what was asked. A filter narrows the uses, and `side` also narrows
+`rounds_played` to that side. `part`, `team_id`, `player_id` and `ability` leave `rounds_played` alone, so a count
+over one part is still over every round the player played on that side. A filter that matches nothing returns empty
+lists, which means no evidence, not zero. `excluded_uses` follows `player_id` and `ability` only, because a use with
+no known team cannot be placed under a team or a side. An unknown `side` or `part` returns 422.
+
+The multi-game route requires at least one `game_id`. Repeated game IDs are counted once, in first-requested order.
+Players and abilities with the same IDs are combined across games, with `rounds_played` and `rounds_used` naming
+the game of each round. An unknown game returns 404. An unreadable feed or invalid player observation returns 503.
 
 ## Coach work
 

@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+from .round_parts import RoundPart
 
 
 class Observation(BaseModel):
@@ -218,3 +220,112 @@ class DuelStats(BaseModel):
     counted_over: DuelScope
     excluded_rounds: list[DuelExcludedRound]
     excluded_kills: list[DuelExcludedKill]
+
+
+type Side = Literal["attacker", "defender"]
+
+
+class RoundRef(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    game_id: str
+    round_number: int
+
+
+class UtilityGameScope(BaseModel):
+    game_id: str
+    round_numbers: list[int]
+
+
+class UtilityScope(BaseModel):
+    games: list[UtilityGameScope]
+
+
+class UtilityExcludedRound(BaseModel):
+    game_id: str
+    round_number: int
+    reason: Literal["no_timeline"]
+
+
+class UtilityPlayer(Observation):
+    team_id: str
+    player_id: str
+    name: str | None
+    agent: str | None
+
+
+class AbilityUse(Observation):
+    """One cast. The position is where the player stood when casting, never where the ability landed."""
+
+    game_id: str
+    round_number: int
+    at: datetime
+    seconds: float = Field(description="Seconds since the round started, the same clock as the Replay.")
+    team_id: str
+    player_id: str
+    ability_id: str
+    side: Side | None = Field(description="The round did not record this team's side as attacker or defender.")
+    part: RoundPart
+    cast_position: Position | None = Field(description="No caster position was recorded for this cast.")
+    position_source: Literal["supplement", "feed"] | None = Field(
+        description="No caster position was recorded for this cast."
+    )
+
+
+class UtilityExcludedUse(BaseModel):
+    game_id: str
+    round_number: int
+    at: datetime
+    player_id: str
+    ability_id: str
+    reason: Literal["ambiguous_team", "unknown_team"]
+
+
+class PartUsage(BaseModel):
+    part: RoundPart
+    use_count: int
+    rounds_used: list[RoundRef]
+
+
+class SideUsage(BaseModel):
+    side: Side
+    rounds_played: list[RoundRef] = Field(
+        description="The rounds this player played on this side. Every count here is over these."
+    )
+    rounds_used: list[RoundRef]
+    use_count: int
+    parts: list[PartUsage]
+
+
+class UtilityAbility(BaseModel):
+    team_id: str
+    player_id: str
+    ability_id: str
+    uses: list[AbilityUse]
+    sides: list[SideUsage]
+
+
+class PartRule(BaseModel):
+    """The one rule that names the part of a round (DECISIONS D-033)."""
+
+    parts: list[RoundPart]
+    plant_event: str
+    summary: str
+
+
+class UtilityFilters(BaseModel):
+    side: Side | None
+    part: RoundPart | None
+    team_id: str | None
+    player_id: str | None
+    ability: str | None
+
+
+class UtilityStats(BaseModel):
+    rule: PartRule
+    filters: UtilityFilters
+    counted_over: UtilityScope
+    players: list[UtilityPlayer]
+    abilities: list[UtilityAbility]
+    excluded_rounds: list[UtilityExcludedRound]
+    excluded_uses: list[UtilityExcludedUse]
