@@ -941,6 +941,33 @@ def test_a_cast_undo_whose_reading_cannot_be_read_gives_no_reading(actor_id, abi
     assert replay({"type": "ability", **ability}) == replay({"type": "ability", "id": ability["id"]})
 
 
+@pytest.mark.parametrize("team_id", [7, "   ", ["blue"]], ids=["number", "blank", "list"])
+@pytest.mark.parametrize("kind", ["player-used-ability", "player-!used-ability"], ids=["cast", "undo"])
+def test_a_casters_unreadable_state_team_keeps_their_known_team(kind, team_id):
+    # Invented: Kite casts on Blue, then a second cast or an undo gives a team ID that isn't nonblank text.
+    record = RoundData(1)
+    known = {"type": "player", "id": "kite", "state": {"teamId": "blue"}}
+    cast = {
+        "id": "invented-cast",
+        "type": "player-used-ability",
+        "actor": known,
+        "target": {"type": "ability", "id": "C", "state": {"charges": 1}},
+    }
+    odd = {
+        "id": "invented-odd-team",
+        "type": kind,
+        "actor": {**known, "state": {"teamId": team_id}},
+        "target": {"type": "ability", "id": "C", "state": {"charges": 2}},
+    }
+    caster = [{"id": "blue", "players": [{"id": "kite", "name": "Kite"}]}]
+    for second, (event, teams) in enumerate([(cast, caster), (odd, [])]):
+        at = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
+        record.observe_event(event, at, teams, [], {}, recorded_at=at)
+    players = record.timeline("invented-test").players
+    assert [player.team_id for player in players] == ["blue"] * len(players)
+    assert players[-1].abilities[0].charges == 2
+
+
 READING = "charge reading under test"
 KITE = {"type": "player", "id": "kite", "state": {"teamId": "blue"}}
 UPDATE = {"type": "player-updated-player"}

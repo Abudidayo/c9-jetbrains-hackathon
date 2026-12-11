@@ -90,7 +90,8 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   to fill gaps in kill labels and team colours. When an event names a player with a known team before their first
   sample, Replay shows them from that event onward: the killer and victim of a kill, the player in a spike action,
   or the caster of an ability. A kill's victim is dead, and anyone else's status is unknown unless already recorded
-  dead. Their position and equipment are unavailable until their own samples begin.
+  dead. Their position and equipment are unavailable until their own samples begin, except that a cast giving the
+  caster's remaining charges shows that ability's count.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
@@ -158,7 +159,8 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   refund and is accounted for once. An undo whose caster, ability or ability readings can't be read supplies no
   balance, and Replay goes on.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
-  actor and target, and their states and changes, only as objects, and their IDs only as text. Anything else can't
+  actor and target, and their states and changes, only as objects, and their IDs only as text. A team ID in their
+  state counts only as nonblank text, so a caster keeps the team already known for them. Anything else can't
   be read and counts as missing.
   The undo's reported state and independent changes to any player are kept.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.

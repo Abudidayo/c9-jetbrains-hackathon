@@ -110,6 +110,36 @@ it("shows a spike carrier and a caster from their event until their first sample
   expect(status(3)).toEqual([["kite", null, null], ["wren", true, first.position]]);
 });
 
+it("shows a caster's recorded charges from their casts until their first sample", () => {
+  const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
+  const cast = (s: number, ability_id: string, charges_left: number | null) => ({
+    kind: "cast" as const, at: at(s), time_recorded: true, player_id: "wren", ability_id, charges_left,
+    cast_position: null, position_source: null, missing: {},
+  });
+  const frame = indexRound({
+    game_id: "invented-test", round_number: 1, missing: {},
+    players: [{ ...first, at: at(6) }],
+    roster: [{ player_id: "wren", name: "Wren", team_id: "north", missing: {} }],
+    events: [
+      cast(1, "barrier_orb", null),
+      cast(2, "barrier_orb", 1),
+      cast(3, "slow_orb", 0),
+      cast(4, "barrier_orb", 0),
+      { kind: "kill", at: at(5), time_recorded: true, killer_id: "fern", victim_id: "wren" },
+    ],
+  });
+  const wren = (s: number) => frame(at(s)).players.find(player => player.player_id === "wren");
+  const orb = (charges: number) => ({ id: "barrier_orb", charges, missing: {} });
+  const slow = { id: "slow_orb", charges: 0, missing: {} };
+  expect(wren(1)).toMatchObject({ abilities: null, missing: { abilities: "No record of this player yet in this round." } });
+  expect(wren(2)?.abilities).toEqual([orb(1)]);
+  expect(wren(2)?.missing.abilities).toBeUndefined();
+  expect(wren(3)?.abilities).toEqual([orb(1), slow]);
+  expect(wren(4)).toMatchObject({ alive: null, abilities: [orb(0), slow] });
+  expect(wren(5)).toMatchObject({ alive: false, abilities: [orb(0), slow] });
+  expect(wren(6)).toEqual({ ...first, at: at(6) });
+});
+
 it("interpolates toward the last player sample at a shared time", () => {
   // Invented round with an unchanged event at 0:10 and two player changes at 0:20.
   const start = { ...first, at: "2030-01-01T11:00:00Z" };

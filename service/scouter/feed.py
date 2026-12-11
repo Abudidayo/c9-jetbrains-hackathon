@@ -60,6 +60,12 @@ def text_id(entity):
     return entity_id if isinstance(entity_id, str) else None
 
 
+def state_team_id(state):
+    """A team ID from an actor's or target's state when it is nonblank text. Any other value counts as missing."""
+    team_id = state.get("teamId")
+    return team_id if isinstance(team_id, str) and team_id.strip() else None
+
+
 def supplement_casts(entry: Entry) -> dict:
     if not entry.supplement or not entry.supplement.is_file():
         return {}
@@ -175,7 +181,7 @@ def record_roster(roster, event, teams, delta_teams):
             player = roster[player_id] = ReplayPlayer(player_id=player_id, name=None, team_id=None)
         if isinstance(name, str) and name != player.name and name.strip():
             player.name = name
-        if isinstance(team_id, str) and team_id and team_id != player.team_id:
+        if isinstance(team_id, str) and team_id.strip() and team_id != player.team_id:
             player.team_id = team_id
 
     for entity in (event.get("actor"), event.get("target")):
@@ -545,7 +551,7 @@ class RoundData:
         cost, measured = None, False
         if cast:
             previous = self.states.get(cast.player_id, {})
-            caster_team = event_object(event, "actor", "state").get("teamId") or previous.get("team_id")
+            caster_team = state_team_id(event_object(event, "actor", "state")) or previous.get("team_id")
             previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
             target_reading = (cast.player_id, cast.ability_id, cast.charges_left)
@@ -562,7 +568,7 @@ class RoundData:
                 and ability_id is not None
                 and (count is not None or (skipped and ("charges" in reading or "charges" in change)))
             ):
-                caster_team = actor_state.get("teamId") or self.states.get(caster, {}).get("team_id")
+                caster_team = state_team_id(actor_state) or self.states.get(caster, {}).get("team_id")
                 target_reading = (caster, ability_id, count)
                 target_change = charge_change(change.get("charges")) if skipped else None
 
