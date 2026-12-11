@@ -960,13 +960,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         ends_game = kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id
         # A new attempt has no results yet, even ones reported with its start, as a round start has none. A later
         # report can give them.
-        # A full report's results replace the earlier ones. Null results give none, so the earlier ones stay.
-        if full and game.get("segments") is not None and not starts_attempt:
-            segments = game["segments"]
-            if check_rounds and not isinstance(segments, list):
-                raise InvalidRounds("The file contains an unreadable round result.")
-            # Replay reads results that aren't a list as none.
-            final_segments = segments if isinstance(segments, list) else []
+        # A full report's results replace the earlier ones. Results given as null, or as anything but a list, give
+        # none, so the earlier ones stay. Adding a game has already rejected results that aren't a list.
+        segments = game.get("segments")
+        if full and isinstance(segments, list) and not starts_attempt:
+            final_segments = segments
             if kind == "game-ended-round" and matched.number in map(round_result_number, final_segments):
                 # The round's own end report gives its result. A later report can still change or drop it.
                 end_results.add(matched.number)
@@ -975,9 +973,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             reported_play = reported_play or bool(final_segments)
             # The round being played has no result yet, so only the report with its end, or the game end's own
             # report, can give it one. A report during the round that lists one, such as a result left over from an
-            # abandoned attempt, gives none.
+            # abandoned attempt, gives none. Once the game has ended, no round is being played.
             at_boundary = kind in {"game-started-round", "game-ended-round"} or ends_game
-            reported_during = current.number if current is not None and not at_boundary else None
+            playing = current is not None and not at_boundary and not game_ended
+            reported_during = current.number if playing else None
         if kind == "game-!started-round":
             # Undoing a round's start takes the round back. Totals that changed since it started may count play that
             # no longer happened, so they stay unknown until a full report gives them again, which may be this one.
@@ -1070,8 +1069,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         number = round_result_number(segment)
         if number is None or number < 1:
             continue
-        if number == reported_during:
-            # It was listed while that round was being played, so it isn't the round's result.
+        if number == reported_during or (current is not None and number == current.number and not game_ended):
+            # It was listed while that round was being played, so it isn't the round's result. A round still open at
+            # the end of the feed never ended, so without a game end it has no result.
             continue
         if restarted and number not in end_results and number not in game_end_results:
             # After a restart, a report can still list the abandoned attempt's results, so the new attempt takes a

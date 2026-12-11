@@ -1132,6 +1132,57 @@ def test_a_round_that_ends_without_a_result_takes_a_later_one_only_without_a_res
     assert (detail.rounds[0].score_after is None) is restarted
 
 
+def results_report(segments, at):
+    event = {"id": "invented-results", "type": "team-updated-team", "includesFullState": True}
+    event["seriesState"] = {"games": [{"id": "ascent", "segments": segments}]}
+    return {"occurredAt": at, "events": [event]}
+
+
+@pytest.mark.parametrize("undone", [False, True], ids=["game-ended", "game-end-undone"])
+def test_a_report_after_the_game_end_keeps_the_last_rounds_result_while_the_end_stands(tmp_path, undone):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    last_end = round_end(records, 2)
+    results = last_end["events"][0]["seriesState"]["games"][0]["segments"]
+    # The last round has no end of its own, so the game end's report gives its result, and a later report repeats it.
+    records.remove(last_end)
+    end = game_end()
+    end["events"][0].update(includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": results}]})
+    records.extend([end, results_report(results, "2026-01-01T12:02:05Z")])
+    if undone:
+        # Without the game end, the last round never ended, so it has no result.
+        undo = game_end("series-!ended-game")
+        undo["occurredAt"] = "2026-01-01T12:02:10Z"
+        records.append(undo)
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert rounds[2].ended_at is None
+    winner = next(team["id"] for team in results[1]["teams"] if team["won"])
+    assert rounds[2].winner == (None if undone else winner)
+    assert (detail.rounds[1].score_after is None) is undone
+    if undone:
+        with pytest.raises(PickError, match="round winners do not match"):
+            validate_replay(catalog(games).entries[PRACTICE_ID])
+    else:
+        validate_replay(catalog(games).entries[PRACTICE_ID])
+
+
+@pytest.mark.parametrize("unreadable", [{}, "1-1", 7], ids=["object", "text", "number"])
+def test_results_that_are_not_a_list_leave_the_earlier_ones_in_place(tmp_path, unreadable):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = [*practice_records(), results_report(unreadable, "2026-01-01T12:01:50Z")]
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert all(rounds[number].winner is not None for number in (1, 2))
+    assert detail.rounds[1].score_after is not None
+    with pytest.raises(InvalidRounds, match="unreadable round result"):
+        read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
+
+
 def malformed_results(records):
     results = copy.deepcopy(round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"])
     results[1]["teams"][1]["id"] = 7

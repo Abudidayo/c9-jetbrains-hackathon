@@ -81,7 +81,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   before the start, even ones undone since, later reports can still list the abandoned attempt's results, so the
   new attempt takes a result only for a round whose own end report lists one, or one the game end's own full report
   lists, until that end is undone or the round starts again. Each full report's results replace the earlier ones,
-  so a later one can still change or drop such a result; results given as null leave the earlier ones in place.
+  so a later one can still change or drop such a result. Results given as null, or as anything other than a list,
+  leave the earlier ones in place; within a list, an entry Replay can't read gives that round no result.
   An end or reversal that names a round of the abandoned attempt and none of the new one is a late report from the
   abandoned attempt, so nothing it reports counts, not even its teams. The start itself is outside a round. Replay
   skips player observations while no round
@@ -91,7 +92,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   undone start and a reopened round also lose the round's result, including one reported with them, and a later
   report can give it again. A round being played has no result yet, so a report made during it gives it none,
   such as a result left over from an abandoned attempt; only the report with its end, or the game end's own
-  report, can give it one. Adding a game still checks that such a result can be read, but doesn't use it.
+  report, can give it one. Once the game has ended, no round is being played. A round still open at the end of the
+  feed never ended, so it has no result unless the game end stands. Adding a game still checks that such a result
+  can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
