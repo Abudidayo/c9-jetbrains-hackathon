@@ -493,6 +493,38 @@ it("offers to retry the add when the job and Library copy are both missing", asy
   expect(requestsFor("/library/check")).toHaveLength(2);
 });
 
+it("checks the same add again when its progress answer is a plain 404 from something in between", async () => {
+  // Invented answer from a proxy while the add is still copying and its saved copy isn't there yet.
+  replies.set(`/api${jobPath}`, () => new Response("Not Found", { status: 404 }));
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.queryByText(/The progress of this add was lost/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+  respond(jobPath, job("done"));
+  respond(reviewPath, importedDetail);
+  await user.click(retry);
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+  expect(requestsFor(jobPath)).toHaveLength(2);
+});
+
+it("asks for a path when only spaces are entered", async () => {
+  openAddPage();
+  const user = userEvent.setup();
+  const input = await screen.findByRole("textbox", { name: "Game file or folder" });
+  await user.type(input, "   ");
+  await user.click(screen.getByRole("button", { name: "Find games" }));
+
+  expect(await screen.findByText("Enter the full path to a game file or folder.")).toBeVisible();
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(input).toHaveFocus();
+  expect(requestsFor("/library/check")).toHaveLength(0);
+});
+
 it("opens the saved copy after a restart even when the original path is gone", async () => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
   const user = await findGames();

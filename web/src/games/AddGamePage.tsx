@@ -219,7 +219,12 @@ export function AddGamePage() {
     event.preventDefault();
     // A pasted path often carries spaces or a line break at either end.
     const picked = path.trim();
-    if (!picked || request.current) return;
+    if (request.current) return;
+    if (!picked) {
+      setStep({ kind: "pick", error: "Enter the full path to a game file or folder." });
+      input.current?.focus();
+      return;
+    }
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -325,7 +330,8 @@ export function AddGamePage() {
     } catch (error) {
       if (signal.aborted) return;
       const reason = error instanceof ApiError ? error.message : "Something went wrong.";
-      if (job && error instanceof ApiError && error.status === 404) {
+      // Only the service's own 404 says this add request is gone; a plain one from something in between doesn't.
+      if (job && error instanceof ApiError && error.status === 404 && error.fromService) {
         update(await recoverAdd(pick, signal));
       } else if (job) {
         update({ phase: "retry-progress", job, done: job.status === "done", message: `Could not check progress. ${reason}` });
