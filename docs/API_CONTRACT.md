@@ -31,9 +31,9 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
 | `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
-| `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team bought in each round of that game, and the kind of round |
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
+| `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team bought in each round of that game, and the kind of round |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
@@ -153,7 +153,13 @@ use another local folder. Use the same folder after a restart. Match routes and 
 Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and
 returns 204 once the service has written a temporary file and renamed it into place. Other features can save
 independently. Send successive edits to the same document in order and wait for each response before sending the
-next one. The last replacement wins. The service does not use the timestamp to resolve competing edits.
+next one. Unconditional saves use the last replacement. The service does not use timestamps to resolve competing edits.
+
+A successful drawings `GET` includes an `ETag` based on the saved file bytes. For a drawings `PUT`, send that tag
+as `If-Match` to replace the version you read, or send `If-None-Match: *` to create the first saved version.
+The service checks the condition before replacing the file. If the condition fails, it returns 412 with a
+`detail` message and leaves the file untouched. Read the current drawings before merging and retrying.
+Drawings saves without either header are still accepted.
 
 A document carries a positive integer `schema_version` chosen by the feature, an `updated_at` timestamp with a
 UTC offset supplied by the client, and an opaque JSON `content` value. An evaluation also requires `status`
@@ -168,7 +174,8 @@ with one of the exact values `Not started`, `In progress` or `Done`. An invented
 }
 ```
 
-A first-time load of any unsaved document or team returns 404. A game with no evaluation has status `Not started`.
+A first-time load of any unsaved document or team returns 404 with the `detail` `No saved work here yet.`. The web
+app tells that answer from other 404s by its `detail`. A game with no evaluation has status `Not started`.
 An invalid save returns 422. A damaged document or filesystem error returns 503. If an evaluation cannot be read,
 the status request also returns 503 and the match list remains available. The web app should surface the error and
 retry before starting an edit from an empty document.

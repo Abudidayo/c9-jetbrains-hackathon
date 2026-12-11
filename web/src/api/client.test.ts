@@ -78,6 +78,18 @@ it.each([
   await expect(request).rejects.toMatchObject({ message: detail, status });
 });
 
+it.each([
+  { kind: "the service's error", answer: () => Response.json({ detail: "Storage unavailable." }, { status: 503 }), fromService: true },
+  { kind: "the service's refusal of a request", answer: () => Response.json({ detail: [] }, { status: 422 }), fromService: true },
+  { kind: "a plain-text server error", answer: () => new Response("Internal Server Error", { status: 500 }), fromService: false },
+  { kind: "a proxy error", answer: () => new Response(null, { status: 502 }), fromService: false },
+  { kind: "no answer", answer: () => Promise.reject(new TypeError("Failed to fetch")), fromService: false },
+])("says whether an error came from the service itself after $kind", async ({ answer, fromService }) => {
+  fetchMock.mockImplementation(async () => answer());
+
+  await expect(listGames()).rejects.toMatchObject({ name: "ApiError", fromService });
+});
+
 it("gives a readable fallback for a non-JSON HTTP error", async () => {
   fetchMock.mockResolvedValue(new Response("Internal Server Error", { status: 500 }));
 
@@ -179,8 +191,9 @@ it("keeps hosted work in the current tab without using the work API or browser s
   await expect(newTab.getMyTeam()).rejects.toMatchObject({ status: 404 });
   await expect(newTab.listEvaluationStatuses()).resolves.toEqual({});
   for (const kind of ["evaluation", "drawings", "questions"] as const) {
-    await expect(newTab.getGameWork(inventedGame.id, kind)).rejects.toMatchObject({ status: 404 });
+    await expect(newTab.getGameWork(inventedGame.id, kind)).rejects.toMatchObject({ status: 404, fromService: true });
   }
+  await expect(newTab.getDrawings(inventedGame.id)).rejects.toMatchObject({ status: 404, fromService: true });
   await newTab.saveMyTeam({ team_id: "another-invented-team" });
   await newTab.saveGameWork(inventedGame.id, "evaluation", { ...evaluation, status: "In progress" });
   await expect(firstTab.getMyTeam()).resolves.toEqual(team);
