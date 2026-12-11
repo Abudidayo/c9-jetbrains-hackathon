@@ -214,9 +214,13 @@ export async function checkLibraryGame(pick: GamePick, signal?: AbortSignal) {
         isRecord(choice) && isLibraryAvailability(choice) && isGameCard(choice.game))))) {
     throw new ApiError(unreadableResponse, 200);
   }
-  const reported = result.game_id;
-  const cardId = result.game?.id;
-  if (reported != null && cardId != null && cardId !== reported) throw new ApiError(unreadableResponse, 200);
+  const reported = result.game_id ?? null;
+  const cardId = result.game?.id ?? null;
+  // Without choices, a reply about one game needs that game's card, or the page has nothing to show.
+  const aboutOneGame = !result.choices?.length && (reported !== null || result.readable || result.already_in_library);
+  if ((aboutOneGame && cardId === null) || (reported !== null && cardId !== null && cardId !== reported)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
   // A check by ID can return no match, but it can't identify another game or ask the coach to choose again.
   const picked = pick.game_id;
   if (picked != null && ((reported != null && reported !== picked) || (cardId != null && cardId !== picked)

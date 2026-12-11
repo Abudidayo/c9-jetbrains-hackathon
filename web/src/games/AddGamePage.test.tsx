@@ -511,6 +511,10 @@ it.each([
     { game: { ...game, teams: [null] }, already_in_library: false },
   ] } },
   { kind: "an invalid availability flag", body: { already_in_library: "false" } },
+  { kind: "a game ready to add without its card", body: { game: undefined } },
+  { kind: "a game ready to add without its name or card", body: { game: null, game_id: null } },
+  { kind: "a game in the Library without its card", body: { readable: false, already_in_library: true, game: null } },
+  { kind: "a named game without its card", body: { readable: false, game: null } },
 ])("rejects a Find games reply with $kind", async ({ body }) => {
   respond("/library/check", {
     readable: true, already_in_library: false, game_id: game.id, game, message: "Ready to add.", can_retry: true,

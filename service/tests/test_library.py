@@ -311,6 +311,31 @@ def test_check_names_ability_records_in_a_folder_that_cannot_be_searched(client,
         folder.chmod(mode)
 
 
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
+def test_an_original_opens_without_an_ability_file_in_a_folder_that_cannot_be_searched(tmp_path, pick):
+    # Review reads an original game as on main, which leaves out an ability file it can't look up.
+    original = shutil.copytree(pick, tmp_path / "original")
+    folder = original / "val/abilities"
+    folder.mkdir()
+    (original / "val/casts.json").rename(folder / "casts.json")
+    index = original / "val/series.csv"
+    index.write_text(index.read_text().replace("val/casts.json", "val/abilities/casts.json"))
+    client = signed_in_client(original, library_dir=tmp_path / "added-games")
+    url = f"/games/{ADDED}"
+    mode = folder.stat().st_mode
+    try:
+        folder.chmod(0o600)
+        result = check(client, pick)
+        assert result["readable"] and result["already_in_library"]
+        assert not result["game"]["added"]
+        assert result["library_copy_problem"] is None
+        assert result["library_records_missing"] is None
+        assert client.get(url).status_code == 200
+        assert client.get(f"{url}/rounds/1").status_code == 200
+    finally:
+        folder.chmod(mode)
+
+
 def test_find_games_names_a_temporary_round_read_failure(client, pick, monkeypatch):
     source = pick / "val/practice.json"
     read_bytes = Path.read_bytes

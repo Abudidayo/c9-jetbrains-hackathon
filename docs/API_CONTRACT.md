@@ -481,7 +481,8 @@ copy opens or the game is absent. If the copy opens with some records missing, `
 the same reason as `missing.rounds` in game detail for added copies. For an original game whose details open but
 a timeline fails, Find games keeps the review link and puts the warning in `library_records_missing`. It names
 the ability file only if the rounds replay without it. Review still uses the original files and reports a
-failure when opening a broken round. Repeat the check with the chosen card's ID.
+failure when opening a broken round. As on `main`, an original game opens without a listed ability file that
+can't be found or looked up. Repeat the check with the chosen card's ID.
 A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
 A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
 "The game's ability records could not be read.", or "This game is marked as unfinished." for a copy marked unfinished.
@@ -498,7 +499,8 @@ checks apply even when both scores are blank.
 Poll the returned `job_id` while its `status` is `checking` or `copying`. The web app accepts a progress reply only
 when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also
 be about the chosen game when they name one. The page rejects replies about another game or replies with missing
-or invalid fields it needs to display a card or decide what to do next. It shows the unreadable-reply message.
+or invalid fields it needs to display a card or decide what to do next. A check reply without choices that names
+a game, or says it is ready to add or already in the Library, must include that game's card. It shows the unreadable-reply message.
 Every page that opens a game checks the full game details against the API schema. That includes all game fields,
 the text values in each missing-data map, and every round summary and its team and score entries when rounds are
 available. Recorded dates in game details must be readable as dates by Review. Invalid details count as an

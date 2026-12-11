@@ -346,7 +346,8 @@ def copy_version(entry: Entry) -> CopyVersion:
                 supplement = listed_file_version(entry.supplement, ABILITIES_UNREADABLE)
             except PickError as exc:
                 problem = str(exc)
-        elif S_ISREG(path_mode(entry.supplement, ABILITIES_UNREADABLE)):
+        elif entry.supplement.is_file():
+            # As on main, an original game opens without an ability file that can't be found or looked up.
             supplement = listed_file_version(entry.supplement, ABILITIES_UNREADABLE)
     return CopyVersion(
         entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, problem, entry.finished, entry
