@@ -459,9 +459,10 @@ Removing game work returns 204, including when the game has no saved work. The t
 Both POST calls accept a JSON object with a local `path` and an optional `game_id`. Pass the path to a folder
 containing `meta/games.csv` and `val/series.csv`, or to a game feed referenced by those indexes in the same folder
 tree. A standalone feed needs its indexes. Use an absolute path from the coach's machine.
-The optional `source` column in `meta/games.csv` marks invented games with the value `invented`, so copies
-of the sample keep their label. Both calls refuse selections that identify these games or point to the bundled
-sample. The check returns no card, and an import job fails.
+The service labels a game as `invented` if it comes from the bundled sample, shares a game ID with the bundled
+sample, or has `source` set to `invented` in `meta/games.csv`. Sample copies keep their label in the original
+collection and the Library, even if their index predates the `source` column. Both calls refuse selections that
+identify invented games or point to the bundled sample. The check returns no card, and an import job fails.
 
 If an add request includes a `game_id` and an add for that game is still checking or copying, the service returns
 HTTP 202 with the same job. Once that job finishes, a new request starts a new job. A request without a

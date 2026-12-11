@@ -21,10 +21,10 @@ ORIGINAL = "practice.1.ascent"
 ADDED = "another-drill.1.ascent"
 
 
-def copy_local_game(destination):
+def copy_legacy_sample(destination):
     folder = shutil.copytree(SAMPLE, destination)
     index = folder / "meta/games.csv"
-    # These fixtures stand in for a local game, so remove the sample's invented marker.
+    # Older copies of the sample predate the source column.
     with index.open(newline="") as stream:
         reader = csv.DictReader(stream)
         fields = [name for name in reader.fieldnames if name != "source"]
@@ -36,13 +36,17 @@ def copy_local_game(destination):
     return folder
 
 
+def copy_local_game(destination, series="another-drill"):
+    """Use a distinct series ID when a fixture stands in for a local game."""
+    folder = copy_legacy_sample(destination)
+    for index in (folder / "meta/games.csv", folder / "val/series.csv"):
+        index.write_text(index.read_text().replace("practice,", f"{series},"))
+    return folder
+
+
 @pytest.fixture
 def pick(tmp_path):
-    """Give a copy of the invented practice game a second series identity."""
-    folder = copy_local_game(tmp_path / "chosen")
-    for index in (folder / "meta/games.csv", folder / "val/series.csv"):
-        index.write_text(index.read_text().replace("practice,", "another-drill,"))
-    return folder
+    return copy_local_game(tmp_path / "chosen")
 
 
 @pytest.fixture
@@ -137,10 +141,10 @@ def test_original_wins_and_cannot_be_removed(tmp_path):
     assert check(client, original)["already_in_library"]
     assert start(client, original)["status"] == "done"
     assert not (tmp_path / "added-games").exists()
-    assert client.delete("/library/games/" + ORIGINAL).status_code == 409
+    assert client.delete("/library/games/" + ADDED).status_code == 409
     assert client.delete("/library/games/unknown").status_code == 404
     assert client.get("/library/imports/unknown").status_code == 404
-    assert client.get("/games/" + ORIGINAL).status_code == 200
+    assert client.get("/games/" + ADDED).status_code == 200
 
 
 @pytest.mark.parametrize("selection", ["folder", "file", "symlink"])
@@ -166,8 +170,10 @@ def test_check_and_import_refuse_the_bundled_sample(pick, tmp_path, selection):
 
 
 @pytest.mark.parametrize("selection", [".", "val/practice.json"])
-def test_copied_sample_keeps_its_label_and_cannot_be_added(pick, tmp_path, selection):
-    sample_copy = shutil.copytree(SAMPLE, tmp_path / "copied-sample")
+@pytest.mark.parametrize("legacy", [False, True], ids=["with-source", "without-source"])
+def test_copied_sample_keeps_its_label_and_cannot_be_added(pick, tmp_path, selection, legacy):
+    destination = tmp_path / "copied-sample"
+    sample_copy = copy_legacy_sample(destination) if legacy else shutil.copytree(SAMPLE, destination)
     sample_collection = signed_in_client(sample_copy, library_dir=tmp_path / "sample-library")
     client = signed_in_client(pick, library_dir=tmp_path / "added-games")
     before = client.get("/games").json()
@@ -176,12 +182,25 @@ def test_copied_sample_keeps_its_label_and_cannot_be_added(pick, tmp_path, selec
     imported = start(client, sample_copy / selection, game_id=ORIGINAL)
     (sample_game,) = sample_collection.get("/games").json()["games"]
     message = "These are the invented sample games that come with Team Scouter, so they can't be added to your Library."
+    assert (result["message"], imported["message"]) == (message, message)
     assert sample_game["id"] == ORIGINAL and sample_game["source"] == "invented"
-    assert not result["readable"] and result["message"] == message
+    assert not result["readable"]
     assert result["game"] is None and result["choices"] == []
-    assert imported["status"] == "failed" and imported["message"] == message
+    assert imported["status"] == "failed"
     assert client.get("/games").json() == before
     assert not (tmp_path / "added-games").exists()
+
+
+def test_legacy_sample_in_library_is_invented_and_cannot_be_added_by_id(pick, tmp_path):
+    added = tmp_path / "added-games"
+    added.mkdir()
+    copy_legacy_sample(added / folder_name(ORIGINAL))
+    client = signed_in_client(pick, library_dir=added)
+
+    games = {game["id"]: game for game in client.get("/games").json()["games"]}
+    assert games[ORIGINAL]["added"] and games[ORIGINAL]["source"] == "invented"
+    result = start(client, tmp_path / "missing", game_id=ORIGINAL)
+    assert result["status"] == "failed" and result["message"] == library.INVENTED_SAMPLE
 
 
 def test_explicit_add_refuses_a_sample_already_listed_as_invented(client, tmp_path):
@@ -291,12 +310,13 @@ def test_check_does_not_offer_retry_for_round_records_cut_off_mid_record(client,
     assert result["can_retry"] is False
 
 
-def test_missing_files_on_duplicate_still_reports_identity(client, tmp_path):
-    root = copy_local_game(tmp_path / "incomplete")
+def test_missing_files_on_duplicate_still_reports_identity(pick, tmp_path):
+    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
+    root = shutil.copytree(pick, tmp_path / "incomplete")
     (root / "val/practice.json").unlink()
     result = check(client, root)
-    assert not result["readable"] and result["already_in_library"] and result["game_id"] == ORIGINAL
-    assert result["game"]["id"] == ORIGINAL
+    assert not result["readable"] and result["already_in_library"] and result["game_id"] == ADDED
+    assert result["game"]["id"] == ADDED
 
 
 def test_copy_failure_leaves_nothing_and_can_retry(client, monkeypatch, pick, tmp_path):
@@ -373,7 +393,7 @@ def test_file_must_stay_in_selected_folder(client, pick, tmp_path):
 
 def test_overlapping_roots_never_write(pick, tmp_path):
     # The original is a disposable copy of the invented game.
-    original = copy_local_game(tmp_path / "original")
+    original = copy_local_game(tmp_path / "original", series="original-drill")
     added = original / "added-games"
     client = signed_in_client(original, library_dir=added)
     assert start(client, pick)["status"] == "failed"

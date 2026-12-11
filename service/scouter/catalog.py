@@ -38,6 +38,13 @@ def rows(path: Path):
         yield from csv.DictReader(stream)
 
 
+def indexed_game_id(row: dict) -> str:
+    return f"{row['series_id']}.{row['session']}.{row['game_id']}"
+
+
+SAMPLE_GAME_IDS = frozenset(indexed_game_id(row) for row in rows(SAMPLE / "meta/games.csv"))
+
+
 def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *, added: bool) -> Entry:
     teams = []
     for prefix in ("team1", "team2"):
@@ -53,10 +60,11 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
                 rounds_won=rounds_won,
             )
         )
+    invented = root == SAMPLE or game_id in SAMPLE_GAME_IDS or row.get("source") == "invented"
     game = Game(
         id=game_id,
         added=added,
-        source="invented" if root == SAMPLE or row.get("source") == "invented" else "local",
+        source="invented" if invented else "local",
         map=row["map"] or None,
         started_at=row["started_at"] or None,
         stage=info["stage"] or None,
@@ -78,7 +86,7 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
     for row in rows(root / "meta/games.csv"):
         if row["title"] != "val" or (row["session_valid"] or "").lower() != "true":
             continue
-        indexed_id = f"{row['series_id']}.{row['session']}.{row['game_id']}"
+        indexed_id = indexed_game_id(row)
         if game_id is not None and indexed_id != game_id:
             continue
         try:
