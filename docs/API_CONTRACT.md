@@ -109,12 +109,13 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   agent was seen for that player. An agent recorded by Riot's agent ID and the same agent recorded by name count as
   one agent, under its name. The main agent has the largest such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
-  the feed records more than one. If the feed reports a player on more than one team in a game, no team counts
-  that player's agents, K/D or appearances for that game. The game counts towards a team's player coverage only
-  if it has another player recorded for that team alone. Player data coverage can be lower than the team's Library
-  game count. The service caches the outcome of reading each game's players, including an unreadable feed,
-  until the game's summary, feed or ability file changes. It retries I/O failures on the next visit. A team
-  overview discards readings for games that are no longer in the Library.
+  the feed records more than one. If the feed reports a player on more than one team anywhere in the game,
+  including reports outside rounds, no team counts that player's agents, K/D or appearances for that game.
+  The game counts towards a team's player coverage only if it has another player recorded for that team alone.
+  Player data coverage can be lower than the team's Library game count. The service caches the outcome of reading
+  each game's players, including an unreadable feed, until the game's summary, feed or ability file changes. It
+  retries I/O failures on the next visit. A team overview discards readings for games that are no longer in the
+  Library.
 - K/D divides the sum of a player's kill totals by the sum of their death totals, one pair per game. The last report
   that touches either total must give both totals as non-negative whole numbers in a full report of that game. Kills
   and their reversals touch both players' totals, even when the feed doesn't record them as players. Either total in

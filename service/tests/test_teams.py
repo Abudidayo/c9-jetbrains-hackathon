@@ -723,7 +723,7 @@ def player_cache_api():
 
     def read_entry(entry):
         reads.append(entry.game.id)
-        return GameReplay(GameDetail(game=entry.game, rounds=None), {}, {})
+        return GameReplay(GameDetail(game=entry.game, rounds=None), {}, {}, {})
 
     app = FastAPI()
     app.include_router(teams_router(lambda refresh=False: listing, read_entry, nullcontext()))
@@ -1614,11 +1614,53 @@ def test_player_reported_on_two_teams_does_not_count_for_either_team(tmp_path, r
     assert player["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
 
 
+@pytest.mark.parametrize("when", ["game-end", "between-rounds", "game-end-with-unreadable-team"])
+def test_player_reported_on_another_team_outside_rounds_does_not_count(tmp_path, when):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    totals = {"kills": 4, "deaths": 2}
+    red_report = {"id": "ascent", "teams": [{"id": "red", "players": [{"id": "kite", **totals}]}]}
+    if when == "between-rounds":
+        first_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
+        change = game_update()
+        change["occurredAt"] = "2026-01-01T12:01:00Z"
+        change["events"][0]["seriesStateDelta"] = {"games": [red_report]}
+        records.insert(first_end + 1, change)
+        records.append(game_update(post=totals))
+    else:
+        end = game_end()
+        # The Ascent end can also carry a report for Bind. It doesn't affect Ascent's players.
+        bind = {"id": "bind", "teams": [{"id": "blue", "players": [{"id": "fern"}]}]}
+        end["events"][0].update(includesFullState=True, seriesState={"games": [red_report, bind]})
+        if when == "game-end-with-unreadable-team":
+            red_report["teams"].insert(0, {"id": "invented-unreadable", "players": "malformed"})
+        records.append(end)
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    replay = read_game(catalog(games).entries[PRACTICE_ID])
+    _, rounds = replay
+    assert all(round_data.reported_teams["kite"] == {"blue"} for round_data in rounds.values())
+    if when != "game-end-with-unreadable-team":
+        assert (replay.player_totals["kite"].kills, replay.player_totals["kite"].deaths) == (4, 2)
+
+    api = signed_in_client(games, tmp_path / "work")
+    local = {"source": "local"}
+    blue = api.get("/teams/blue", params=local).json()
+    assert blue["game_list"]["total_games"] == 1
+    assert blue["games_with_players"] == 0
+    assert blue["players"] is None
+
+    red = api.get("/teams/red", params=local).json()
+    assert red["games_with_players"] == 1
+    (fern,) = red["players"]
+    assert (fern["id"], fern["observed_games"], fern["games_with_agent"]) == ("fern", 1, 1)
+
+
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
     @dataclass
     class InventedRound:
         agent: str
-        reported_teams: dict[str, set[str]]
 
         def timeline(self, game_id):
             player = PlayerSample(
@@ -1634,7 +1676,7 @@ def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
             return Timeline(game_id=game_id, round_number=1, players=[player], events=None)
 
     def game(agent):
-        return game_players("example-agents", [InventedRound(agent, {})])["kite"]
+        return game_players("example-agents", [InventedRound(agent)], {})["kite"]
 
     recorded = ["Omen", "8E253930-4C05-31DD-1B6C-968525494517", " kay/o ", "KAYO", "Invented agent"]
     summary = player_summary("kite", [game(agent) for agent in recorded])

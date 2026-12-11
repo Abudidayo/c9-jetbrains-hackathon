@@ -110,12 +110,12 @@ class PlayerGame:
     deaths: int | None = None
 
 
-def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerGame]:
+def game_players(
+    game_id: str, rounds: Iterable[RoundData], reported_teams: dict[str, set[str]]
+) -> dict[str, PlayerGame]:
     players: dict[str, PlayerGame] = {}
     teams_by_player: dict[str, set[str]] = defaultdict(set)
     for round_data in rounds:
-        for player_id, team_ids in round_data.reported_teams.items():
-            teams_by_player[player_id].update(team_ids)
         for sample in round_data.timeline(game_id).players or ():
             if not sample.player_id.strip():
                 continue  # A blank ID can't be matched to a player.
@@ -124,7 +124,11 @@ def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerG
             player.name = sample.name or player.name
             if sample.agent and (agent := agent_name(sample.agent)):
                 player.agents.add(agent)
-    return {player_id: player for player_id, player in players.items() if len(teams_by_player[player_id]) == 1}
+    return {
+        player_id: player
+        for player_id, player in players.items()
+        if len(teams_by_player[player_id] | reported_teams.get(player_id, set())) == 1
+    }
 
 
 def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
@@ -349,7 +353,7 @@ def teams_router(
         try:
             replay = read_entry(entry)
             _, rounds = replay
-            players = game_players(game_id, rounds.values())
+            players = game_players(game_id, rounds.values(), replay.reported_teams)
         except OSError:
             # A temporary I/O failure must be retried on the next visit.
             raise

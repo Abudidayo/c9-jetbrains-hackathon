@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
@@ -179,6 +180,18 @@ def replay_teams(game, *, check_rounds):
         if team_id is not None:
             teams.append(team)
     return teams
+
+
+def team_memberships(game) -> Iterator[tuple[str, str]]:
+    """Each player and team ID pair in a game's team report. Anything unreadable is skipped, so it can't stop Replay."""
+    reports = game.get("teams") if isinstance(game, dict) else None
+    for team in reports if isinstance(reports, list) else ():
+        team_id = team.get("id") if isinstance(team, dict) else None
+        players = team.get("players") if isinstance(team_id, str) else None
+        for player in players if isinstance(players, list) else ():
+            player_id = player.get("id") if isinstance(player, dict) else None
+            if isinstance(player_id, str):
+                yield player_id, team_id
 
 
 def total_reports(report, selected_game) -> dict:
@@ -650,13 +663,21 @@ class PlayerTotals:
 
 
 class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
-    """A game read as the `(detail, rounds)` pair callers unpack, plus each player's known kill and death totals."""
+    """A `(detail, rounds)` pair with each player's totals and reported teams for the game."""
 
     player_totals: dict[str, PlayerTotals]
+    reported_teams: dict[str, set[str]]
 
-    def __new__(cls, detail: GameDetail, rounds: dict[int, RoundData], player_totals: dict[str, PlayerTotals]):
+    def __new__(
+        cls,
+        detail: GameDetail,
+        rounds: dict[int, RoundData],
+        player_totals: dict[str, PlayerTotals],
+        reported_teams: dict[str, set[str]],
+    ):
         replay = super().__new__(cls, (detail, rounds))
         replay.player_totals = player_totals
+        replay.reported_teams = reported_teams
         return replay
 
 
@@ -668,7 +689,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     ended = set()
     game_ended = False
     player_totals: dict[str, PlayerTotals] | None = {}
+    reported_teams: dict[str, set[str]] = defaultdict(set)
     for at, event, game, delta in game_events(records(entry.feed), entry):
+        for report in (game, delta):
+            for player_id, team_id in team_memberships(report):
+                reported_teams[player_id].add(team_id)
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:
@@ -799,4 +824,5 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     # Without a game end, the final score must show at least one round and all those rounds must have ended.
     if not game_ended and not (scored_rounds > 0 and all(number in ended for number in range(1, scored_rounds + 1))):
         player_totals = None
-    return GameReplay(GameDetail(game=entry.game, rounds=summaries or None), rounds, player_totals or {})
+    detail = GameDetail(game=entry.game, rounds=summaries or None)
+    return GameReplay(detail, rounds, player_totals or {}, reported_teams)
