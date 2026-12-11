@@ -752,20 +752,26 @@ def round_boundary_id(target, number):
     return nonblank_text(target.get("id"))
 
 
-def matching_round(rounds, number, round_id, abandoned_ids, other_ids=None):
+def matching_round(rounds, number, round_id, abandoned_ids, id_numbers=None):
     if round_id is not None:
         for round_ in reversed(rounds.values()):
             if round_.round_id == round_id:
                 return round_
-        # Another event may have given this ID, along with its number, to a round started without one.
-        round_ = (other_ids or {}).get(round_id)
-        if round_ is not None and rounds.get(round_.number) is round_:
+        # An ID keeps naming the round it was last given to in this attempt, even after that round starts again, as
+        # long as the round has no other ID.
+        round_ = rounds.get((id_numbers or {}).get(round_id))
+        if round_ is not None and round_.round_id is None:
             return round_
     round_ = rounds.get(number)
     # A round started without an ID matches by number, but not an ID that named a round of an abandoned attempt.
     if round_ is not None and (round_id is None or (round_.round_id is None and round_id not in abandoned_ids)):
         return round_
     return None
+
+
+def names_attempt_round(rounds, round_id, id_numbers) -> bool:
+    """Whether an ID names a round in Replay, by the round's own ID or one given to it in this attempt."""
+    return matching_round(rounds, None, round_id, set(), id_numbers) is not None
 
 
 def round_result_number(segment) -> int | None:
@@ -931,9 +937,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     end_results: set[int] = set()
     unmatched_ends = set()
     round_ids: dict[str, int] = {}
-    # The IDs that events other than a round's start and end give, along with its number, to a round started without
-    # one, so a later report that names the round only by such an ID still finds it.
-    other_round_ids: dict[str, RoundData] = {}
+    # The round number each ID was last given to in this attempt, by the round's start or end or, along with the
+    # number, by another event, so a later report that names the round only by that ID still finds it, even after the
+    # round starts again without one.
+    round_id_numbers: dict[str, int] = {}
     attempt_ids: set[str] = set()
     abandoned_ids: set[str] = set()
     restarted = False
@@ -975,7 +982,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             end_results.clear()
             unmatched_ends.clear()
             round_ids.clear()
-            other_round_ids.clear()
+            round_id_numbers.clear()
             reported_teams.clear()
             player_totals.clear()
             start_totals.clear()
@@ -988,7 +995,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             number = round_number(target)
             round_id = round_boundary_id(target, number)
             matched = (
-                matching_round(rounds, number, round_id, abandoned_ids, other_round_ids)
+                matching_round(rounds, number, round_id, abandoned_ids, round_id_numbers)
                 if kind != "game-started-round"
                 else None
             )
@@ -1008,7 +1015,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     and bool(rounds)
                     and number <= max(rounds)
                     and round_id in abandoned_ids
-                    and all(round_.round_id != round_id for round_ in rounds.values())
+                    and not names_attempt_round(rounds, round_id, round_id_numbers)
                 )
             else:
                 late = matched is None and round_id in abandoned_ids
@@ -1033,7 +1040,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         # map, so a later start of the map restarts it.
         reported_play = reported_play or bool(named_rounds) or names_end
         if not boundary and any(
-            named_id in abandoned_ids and all(round_.round_id != named_id for round_ in rounds.values())
+            named_id in abandoned_ids and not names_attempt_round(rounds, named_id, round_id_numbers)
             for named_id in named_ids
         ):
             # Any other event that names a round of an abandoned attempt, and none of this one, such as the late end of
@@ -1066,9 +1073,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             named_number, named_id = round_number(entity), nonblank_text(entity.get("id"))
             if named_number is None and named_id is None:
                 continue
-            match = matching_round(rounds, named_number, named_id, abandoned_ids, other_round_ids)
+            match = matching_round(rounds, named_number, named_id, abandoned_ids, round_id_numbers)
             if match is not None and match.round_id is None and named_id is not None:
-                other_round_ids.setdefault(named_id, match)
+                round_id_numbers[named_id] = match.number
             named_matches.append(match)
         latest = next(reversed(rounds.values()), None)
         # An event that names rounds but not the latest one the attempt has started either names only earlier ones,
@@ -1207,6 +1214,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             # A start makes its round the latest one, even when it reuses a round number.
             rounds.pop(number, None)
             current = rounds[number] = RoundData(number, round_id=round_id, started_at=at)
+            if round_id is not None:
+                round_id_numbers[round_id] = number
         if current is None or (after_game_end and not boundary):
             # Replay skips player observations while no round is being played. The game end's own report still
             # counts for a round left open, as a round end's does, and a round event still counts.
@@ -1248,8 +1257,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             current.ended_at = at
             # A round keeps the ID from its start, or the first one an end gives it when its start gave none, so a
             # later reversal can name it.
-            if current.round_id is None:
+            if current.round_id is None and round_id is not None:
                 current.round_id = round_id
+                round_id_numbers[round_id] = current.number
             current = None
 
     # Adding a game has already checked every results list as it came, so Replay skips what it can't read.

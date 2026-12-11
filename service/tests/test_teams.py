@@ -1613,6 +1613,36 @@ def test_a_reversal_with_an_old_round_id_leaves_the_new_round_alone(restarted_on
         read_game(entry, check_rounds=True)
 
 
+@pytest.mark.parametrize("named_by", ["buy-phase-end", "start"])
+def test_an_old_id_the_new_attempt_gives_keeps_naming_its_round_when_the_round_starts_again(
+    restarted_one_round_map, named_by
+):
+    # Invented practice feed: after the map restarts, the new attempt's round 1 starts with drill-1, an ID the
+    # abandoned attempt used, and then starts again without an ID. The end of its buy phase, or another start, then
+    # names round 1 only by drill-1, and so does its end.
+    games, records, start, end = restarted_one_round_map
+    start["events"][0]["target"]["id"] = "drill-1"
+    restart = copy.deepcopy(start)
+    restart["occurredAt"] = "2026-01-01T12:03:05Z"
+    del restart["events"][0]["target"]["id"]
+    if named_by == "buy-phase-end":
+        named = buy_phase_end("drill-1", 1)
+        del named["events"][0]["actor"]["state"]
+    else:
+        named = copy.deepcopy(start)
+    named["occurredAt"] = "2026-01-01T12:03:06Z"
+    end["events"][0]["target"]["id"] = "drill-1"
+    (games / "val/practice.json").write_text(json.dumps([*records, start, restart, named, end]))
+
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    # The new attempt gave drill-1 to round 1, so the event is round 1's, not a late report from the abandoned attempt.
+    if named_by == "buy-phase-end":
+        assert rounds[1].barriers_dropped_at == "2026-01-01T12:03:06Z"
+    else:
+        assert rounds[1].started_at == "2026-01-01T12:03:06Z"
+    assert rounds[1].ended_at == "2026-01-01T12:03:10Z"
+
+
 @pytest.mark.parametrize("repeated", [False, True], ids=["game-end-last", "repeated-by-a-later-report"])
 def test_import_accepts_an_end_without_a_start_when_an_independent_result_exists(restarted_one_round_map, repeated):
     games, records, _, end = restarted_one_round_map
@@ -3563,6 +3593,72 @@ def test_a_round_started_without_an_id_takes_the_one_its_buy_phase_end_gives(tmp
     assert late[0].rounds == detail.rounds
     assert (late.player_totals["kite"].kills, late.player_totals["kite"].deaths) == (3, 1)
     assert late_overview == overview
+
+
+@pytest.mark.parametrize("given_by", ["start", "buy-phase-end", "end"])
+@pytest.mark.parametrize("again", ["started-again", "undone-and-started-again"])
+def test_a_round_id_keeps_naming_its_round_when_the_round_starts_again_without_one(tmp_path, given_by, again):
+    # Invented practice feed: round 2's first play gets the ID round-alpha from its start, the end of its buy phase or
+    # its own end. Round 2 then starts again without an ID, either straight away or after its start is undone, and the
+    # end of its buy phase and its end name it only by round-alpha. A full report after that end gives Kite's totals.
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    start = next(
+        record
+        for record in records
+        if record["events"][0]["type"] == "game-started-round" and record["events"][0]["target"]["id"] == "drill-2"
+    )
+    buy_end = next(
+        record
+        for record in records
+        if record["events"][0]["type"] == "round-ended-freezetime" and record["events"][0]["actor"]["id"] == "drill-2"
+    )
+    end = round_end(records, 2)
+    second_buy_end = copy.deepcopy(buy_end)
+    if given_by == "start":
+        start["events"][0]["target"]["id"] = "round-alpha"
+    else:
+        del start["events"][0]["target"]["id"]
+    if given_by == "end":
+        del buy_end["events"][0]["actor"]["id"]
+    else:
+        buy_end["events"][0]["actor"]["id"] = "round-alpha"
+    first_play = []
+    if given_by == "end":
+        first_end = copy.deepcopy(end)
+        first_end["occurredAt"] = "2026-01-01T12:01:36Z"
+        first_end["events"][0]["target"]["id"] = "round-alpha"
+        first_play.append(first_end)
+    if again == "undone-and-started-again":
+        undo = copy.deepcopy(start)
+        undo["occurredAt"] = "2026-01-01T12:01:37Z"
+        undo["events"][0]["type"] = "game-!started-round"
+        first_play.append(undo)
+    restart = copy.deepcopy(start)
+    restart["occurredAt"] = "2026-01-01T12:01:38Z"
+    restart["events"][0]["target"].pop("id", None)
+    second_buy_end["occurredAt"] = "2026-01-01T12:01:40Z"
+    second_buy_end["events"][0]["actor"]["id"] = "round-alpha"
+    del second_buy_end["events"][0]["actor"]["state"]
+    end["events"][0]["target"]["id"] = "round-alpha"
+    del end["events"][0]["target"]["state"]
+    assert round_number(second_buy_end["events"][0]["actor"]) is None
+    assert round_number(end["events"][0]["target"]) is None
+    after_buy_end = records.index(buy_end) + 1
+    records[after_buy_end:after_buy_end] = [*first_play, restart, second_buy_end]
+
+    games = tmp_path / "replay"
+    local_copy(games)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    # round-alpha still names round 2, so the end of its buy phase and its end are round 2's.
+    assert (rounds[2].started_at, rounds[2].barriers_dropped_at, rounds[2].ended_at, rounds[2].winner) == (
+        "2026-01-01T12:01:38Z",
+        "2026-01-01T12:01:40Z",
+        "2026-01-01T12:01:46Z",
+        "red",
+    )
+    # Both rounds of the 1-1 final score have ended, so the game counts for K/D.
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
 
 
 @pytest.mark.parametrize("then", ["nothing-more", "a-full-report"])
