@@ -85,8 +85,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   leave the earlier ones in place; within a list, an entry Replay can't read gives that round no result.
   An end or reversal that names a round of the abandoned attempt and none of the new one is a late report from the
   abandoned attempt, so nothing it reports counts, not even its teams. The start itself is outside a round. Replay
-  skips player observations while no round
-  is open. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay,
+  skips player observations while no round is open, and after the game end, even when the last round never had an
+  end of its own; the game end's own report still counts for that round, as a round end's does, and so do round
+  events. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay,
   and undoing an end reopens it, unless a later round has started since. Rounds are played in order, so such a late
   undo is ignored along with its results and team and player reports, and its round stays as it was. A start, an
   undone start and a reopened round also lose the round's result, including one reported with them, and a later

@@ -901,6 +901,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             player_totals.clear()
             start_totals.clear()
             game_end_results.clear()
+        # Once the game has ended, no round is being played, even one that never had an end of its own.
+        after_game_end = game_ended
         boundary = kind in ROUND_BOUNDARIES
         if boundary:
             target = event.get("target")
@@ -1021,7 +1023,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             # A start makes its round the latest one, even when it reuses a round number.
             rounds.pop(number, None)
             current = rounds[number] = RoundData(number, round_id=round_id, started_at=at)
-        if current is None:
+        if current is None or (after_game_end and not boundary):
+            # Replay skips player observations while no round is being played. The game end's own report still
+            # counts for a round left open, as a round end's does, and a round event still counts.
             continue
         if kind in {"game-started-round", "game-!ended-round"}:
             # Replay can recover when an event opens a round with an unreadable actor or target; adding a game can't.

@@ -1169,6 +1169,35 @@ def test_a_report_after_the_game_end_keeps_the_last_rounds_result_while_the_end_
         validate_replay(catalog(games).entries[PRACTICE_ID])
 
 
+@pytest.mark.parametrize("game_end_report", [False, True], ids=["bare-game-end", "game-end-with-report"])
+def test_a_report_after_the_game_end_adds_no_player_to_the_open_last_round(tmp_path, game_end_report):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    last_end = round_end(records, 2)
+    # The last round has no end of its own, so it is still open when the game ends.
+    records.remove(last_end)
+    end = game_end()
+    if game_end_report:
+        end["events"][0].update(includesFullState=True, seriesState=copy.deepcopy(last_end["events"][0]["seriesState"]))
+    # After the game end, a team report first lists a reserve player.
+    snapshot = copy.deepcopy(
+        [record for record in records if record["events"][0]["type"] == "round-ended-freezetime"][1]
+    )
+    snapshot["occurredAt"] = "2026-01-01T12:02:05Z"
+    snapshot["events"][0]["type"] = "team-updated-team"
+    blue = snapshot["events"][0]["seriesState"]["games"][0]["teams"][0]
+    blue["players"].append({**blue["players"][0], "id": "reserve", "name": "Reserve"})
+    records.extend([end, snapshot])
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert "reserve" not in {sample.player_id for sample in rounds[2].timeline(PRACTICE_ID).players or ()}
+    api = signed_in_client(games, tmp_path / "work")
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    assert [player["id"] for player in overview["players"]] == ["kite"]
+
+
 @pytest.mark.parametrize("unreadable", [{}, "1-1", 7], ids=["object", "text", "number"])
 def test_results_that_are_not_a_list_leave_the_earlier_ones_in_place(tmp_path, unreadable):
     games = tmp_path / "games"
