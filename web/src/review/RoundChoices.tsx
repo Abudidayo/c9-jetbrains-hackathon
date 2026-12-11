@@ -1,10 +1,11 @@
-import { useId, type CSSProperties } from "react";
+import { useEffect, useId, useRef, type CSSProperties } from "react";
 import type { components } from "../api/schema";
-import { roundHalves, scoreAfter } from "./roundHalves";
+import { roundHalves } from "./roundHalves";
 import type { TeamColours } from "./useCoachTeam";
 
 type GameDetail = components["schemas"]["GameDetail"];
 type Round = components["schemas"]["Round"];
+type Team = components["schemas"]["Team"];
 
 /** Rounds picked for the Heatmap. Only rounds the team shown played on the side shown can be picked. */
 export interface RoundPicks {
@@ -29,14 +30,28 @@ interface RoundChoicesProps {
 export function RoundChoices({ detail, colours, selected, showScore, selectRound, pick }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
+  const list = useRef<HTMLFieldSetElement>(null);
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
-  const [first, second] = game.teams;
-  const score = selected !== undefined && rounds && first && second ? scoreAfter(rounds, selected, [first, second]) : null;
+  const round = rounds?.find((item) => item.number === selected);
+
+  // A narrow bar scrolls its rounds sideways. A round chosen elsewhere (the Economy chart) is brought into view by
+  // moving the list alone: scrollIntoView would also scroll the page, and any scrolling ancestor, toward the bar.
+  useEffect(() => {
+    const bar = list.current;
+    const chosen = bar?.querySelector("input:checked")?.parentElement;
+    if (!bar || !chosen) return;
+    const within = bar.getBoundingClientRect();
+    const chip = chosen.getBoundingClientRect();
+    // The bar's padding keeps the chosen round's pointer and focus ring clear of the edge.
+    const margin = 4;
+    if (chip.left < within.left + margin) bar.scrollLeft += chip.left - within.left - margin;
+    else if (chip.right > within.right - margin) bar.scrollLeft += chip.right - within.right + margin;
+  }, [selected]);
 
   return (
     <>
       {rounds?.length ? (
-        <fieldset className="review-rounds">
+        <fieldset ref={list} className="review-rounds">
           <legend className="sr-only">{pick ? "Pick rounds for the heat map" : "Choose a round"}</legend>
           {roundHalves(rounds, coachTeam).map((half, index) => (
             <div key={half.key} role="group" aria-labelledby={`${id}-${index}`} className="review-half"
@@ -72,19 +87,27 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
           ))}
         </fieldset>
       ) : <p className="review-rounds-missing">{detail.missing.rounds ?? "No rounds recorded."}</p>}
-      {selected !== undefined && showScore ? (
-        <p className="review-round-score">
-          {score ? (
-            <>
-              <b aria-hidden="true">{score[0]} - {score[1]}</b>
-              <span className="sr-only">
-                {`${first?.name?.trim() || "Team unknown"} ${score[0]}, ${second?.name?.trim() || "Team unknown"} ${score[1]}`}
-              </span>
-            </>
-          ) : <b title="The winner of an earlier round is unknown">? - ?</b>}{" "}
-          <span>after round {selected}</span>
-        </p>
-      ) : <span aria-hidden="true" />}
+      {round && showScore && <RoundScore round={round} teams={game.teams} />}
     </>
+  );
+}
+
+/** The score after a round, as the service counted it. */
+function RoundScore({ round, teams }: { round: Round; teams: Team[] }) {
+  const score = teams.map((team) => ({
+    name: team.name?.trim() || "Team unknown",
+    won: round.score_after?.find((item) => item.team_id === team.id)?.rounds_won,
+  }));
+  const known = score.length === 2 && score.every((team) => team.won !== undefined);
+  return (
+    <p className="review-round-score">
+      {known ? (
+        <>
+          <b aria-hidden="true">{score[0].won} - {score[1].won}</b>
+          <span className="sr-only">{score.map((team) => `${team.name} ${team.won}`).join(", ")}</span>
+        </>
+      ) : <span title={round.missing.score_after}>Score unknown</span>}{" "}
+      <span>after round {round.number}</span>
+    </p>
   );
 }

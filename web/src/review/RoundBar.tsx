@@ -1,18 +1,12 @@
 import type { CSSProperties } from "react";
 import type { components } from "../api/schema";
-import { roundDuration, timeLabel as shortTimeLabel } from "./roundClock";
+import { clockLabel, exactClockLabel, roundDuration } from "./roundClock";
 import { RoundChoices, type RoundPicks } from "./RoundChoices";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 
 type GameDetail = components["schemas"]["GameDetail"];
 type Round = components["schemas"]["Round"];
-
-function timeLabel(seconds: number) {
-  const whole = Math.floor(seconds);
-  const fraction = String(seconds).split(".")[1];
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}${fraction ? "." + fraction : ""}`;
-}
 
 interface RoundBarProps {
   detail: GameDetail;
@@ -49,14 +43,14 @@ export function RoundBar({ detail, colours, round, seconds, showResult = true, s
           <p className="review-clock-lead">
             <b>Round {round.number}</b>
             {duration !== null
-              ? <span><output htmlFor="review-time">{shortTimeLabel(seconds)}</output> / {shortTimeLabel(duration)}</span>
+              ? <span><output htmlFor="review-time">{clockLabel(seconds)}</output> / {clockLabel(duration)}</span>
               : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
           </p>
           <div className="review-clock">
             {/* Keep one-second keyboard steps. The last tick seeks to the exact recorded end. */}
             {duration !== null && (
               <input id="review-time" type="range" aria-label="Time in round"
-                aria-valuetext={timeLabel(seconds)} disabled={Boolean(pick)} min={0} max={Math.ceil(duration)} value={Math.ceil(seconds)}
+                aria-valuetext={exactClockLabel(seconds)} disabled={Boolean(pick)} min={0} max={Math.ceil(duration)} value={Math.ceil(seconds)}
                 style={{ "--progress": `${duration > 0 ? Math.min(seconds / duration, 1) * 100 : 0}%` } as CSSProperties}
                 onChange={(event) => seek(Math.min(event.currentTarget.valueAsNumber, duration))} />
             )}

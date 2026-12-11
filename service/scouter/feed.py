@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,6 +10,7 @@ from .models import (
     Cast,
     GameDetail,
     Kill,
+    PlayerSample,
     Round,
     RoundEvent,
     RoundTeam,
@@ -17,6 +18,7 @@ from .models import (
     Timeline,
 )
 from .replay import Edit, PlayerUpdate, edits_for_player, position
+from .score import running_score
 
 
 def records(path: Path):
@@ -246,6 +248,12 @@ class RoundData:
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
     history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
+    # Players whose whole ability inventory a full state reported. A partial state or a delta names only what
+    # changed, such as a cast's remaining charges, so it is not an inventory.
+    reported_inventory: set[str] = field(default_factory=set)
+    # Every team each player was reported on. A replayed state keeps one team per player, even when a single
+    # observation lists the player on two teams.
+    reported_teams: dict[str, set[str]] = field(default_factory=dict)
 
     def resolve_cast_refund(self, frame, event, teams, delta_teams):
         """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
@@ -290,6 +298,13 @@ class RoundData:
                 self.reverse_frame(matched)
 
         full = event.get("includesFullState", False)
+        for player_id, (team_id, report) in team_players(teams):
+            self.reported_teams.setdefault(player_id, set()).add(team_id)
+            if full and report.get("abilities") is not None:
+                self.reported_inventory.add(player_id)
+        if not full:
+            for player_id, (team_id, _) in team_players(delta_teams):
+                self.reported_teams.setdefault(player_id, set()).add(team_id)
         action = None if reverse else reported_event(event, at, supplement)
         cast = action if isinstance(action, Cast) else None
         caster_team, cost, measured = None, None, False
@@ -342,7 +357,7 @@ class RoundData:
         if not reverse:
             self.reversals.setdefault(key, []).append(frame)
 
-    def summary(self, game):
+    def summary(self, game, score_after):
         teams = []
         for team in game.teams:
             economy = self.economy.get(team.id, {})
@@ -361,19 +376,27 @@ class RoundData:
             winner_team_id=self.winner,
             end_reason=self.reason,
             teams=teams,
+            score_after=score_after,
         )
 
-    def timeline(self, game_id):
+    def replay(self) -> Iterator[tuple[list[PlayerSample], RoundEvent | None]]:
+        """Each frame's player samples and event, in feed order, which can differ from time order within an instant."""
         states = {}
-        samples = []
-        actions = []
         for frame in self.frames:
-            if frame.action and not frame.reversed_action:
-                actions.append(frame.action)
+            samples = []
             for change in frame.players:
                 state = change.apply(states, frame.reversed_action, frame.cast_increment)
                 if state is not None and "team_id" in state:
                     samples.append(change.sample(frame.at, state))
+            yield samples, frame.action if frame.action and not frame.reversed_action else None
+
+    def timeline(self, game_id):
+        samples = []
+        actions = []
+        for frame_samples, action in self.replay():
+            samples += frame_samples
+            if action:
+                actions.append(action)
         return Timeline(
             game_id=game_id,
             round_number=self.number,
@@ -524,5 +547,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
-    summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
+    scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
+    summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
     return GameDetail(game=entry.game, rounds=summaries or None), rounds

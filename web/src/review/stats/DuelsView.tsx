@@ -126,11 +126,12 @@ function DuelsGridView({ grid, state, caption, watch }: {
       <div className="duels-scroll" role="region" aria-label="Fights grid, scrolls sideways" tabIndex={0}>
         <table className="duels-grid" style={{ "--duels-cols": grid.cols.length } as CSSProperties}>
           <caption className="sr-only">{caption}</caption>
+          {/* A name cut short by the narrow column is given in full on hover. */}
           <thead>
             <tr>
               <td />
               {grid.cols.map((player) => (
-                <th key={player.id} scope="col" data-team="opponent" title={player.name ? undefined : player.missingName}>
+                <th key={player.id} scope="col" data-team="opponent" title={player.name?.trim() || player.missingName}>
                   <PlayerLabel player={player} />
                 </th>
               ))}
@@ -139,7 +140,7 @@ function DuelsGridView({ grid, state, caption, watch }: {
           <tbody>
             {grid.rows.map((rowPlayer) => (
               <tr key={rowPlayer.id}>
-                <th scope="row" data-team="coach" title={rowPlayer.name ? undefined : rowPlayer.missingName}>
+                <th scope="row" data-team="coach" title={rowPlayer.name?.trim() || rowPlayer.missingName}>
                   <PlayerLabel player={rowPlayer} />
                 </th>
                 {grid.cols.map((colPlayer) => {

@@ -20,11 +20,12 @@ Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127
 [service README](../service/README.md) for local data setup.
 
 To run a second copy beside the usual one, start the service on another port and point Vite at it with
-`SCOUTER_API_PORT`. For example, the hosted sample on ports 8010 and 5180:
+`SCOUTER_API_PORT`. Vite allows one dev server per checkout, so a second one from the same checkout needs
+`--bypass-lock`. For example, the hosted sample on ports 8010 and 5180:
 
 ```sh
 SCOUTER_HOSTED=1 PORT=8010 uv run --locked --directory service python server.py
-SCOUTER_API_PORT=8010 VITE_SCOUTER_HOSTED=1 npm --prefix web run dev -- --port 5180
+SCOUTER_API_PORT=8010 VITE_SCOUTER_HOSTED=1 VITE_SCOUTER_DEMO=1 npm --prefix web run dev -- --port 5180 --strictPort --bypass-lock
 ```
 
 Follow [Sign in setup](../README.md#sign-in-setup) to configure Auth0 on the service. Opening any page first checks
@@ -61,15 +62,16 @@ Otherwise, the first listed team uses teal. The other team keeps the opponent's 
 The match (teams, score, map, date and rounds) sits in the app's top bar, in the slot `Header` leaves after the logo.
 Stats shows the map with the coach's drawings, as Replay does, with its numbers in the side panel. The round bar groups
 the rounds by half, names the side the coach's team played when every round of that half recorded it, and shows the
-score after the chosen round. The Economy view leaves the score and the round's winner out.
+score after the chosen round as the service counted it (`score_after`), or "Score unknown". The Economy view leaves the
+score and the round's winner out.
 
 Heatmap (`src/review/heatmap/`) draws the service's counted squares from `getGameHeatmap` or, with other games on the
 same map added, `getHeatmap`. Each square's centre goes through the same projection as Replay, and the web app only
 smooths it into heat: it never counts. One answer holds every team, player and layer, so only a new side, part of the
-round, set of rounds or set of games asks the service again, and answers already given are kept for the visit. A
-picture built from fewer than 5 rounds, or fewer than 30 moments (10 kills or deaths), says it is too thin to read much
-into and is drawn fainter (`THIN` in `heatDrawing.ts`). With Pick rounds on, the round bar picks rounds instead of
-choosing one to replay.
+round, set of rounds or set of games asks the service again, and answers already given are kept for the visit. Every
+label is built from the filters the answer drawn was counted for. A picture built from fewer than 5 rounds, or fewer
+than 30 moments (10 kills or deaths), says it is too thin to read much into and is drawn fainter (`THIN` in
+`heatDrawing.ts`). With Pick rounds on, the round bar picks rounds instead of choosing one to replay.
 
 ## API
 

@@ -70,6 +70,20 @@ body {
   background: var(--color-header);
 }
 
+/* On a game review the match takes the room the account side does not need, so its details stay readable. The nav
+   moves right of centre to make that room, less so on a wide window. */
+@media (width > 42rem) {
+  .app-header:has(.review-match) {
+    grid-template-columns: minmax(0, 1fr) auto max-content;
+  }
+}
+
+@media (width >= 1500px) {
+  .app-header:has(.review-match) {
+    grid-template-columns: minmax(0, 2fr) auto minmax(max-content, 1fr);
+  }
+}
+
 .app-header-start {
   display: flex;
   align-items: center;
