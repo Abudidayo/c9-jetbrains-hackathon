@@ -3,7 +3,9 @@
 import copy
 import csv
 import json
+import os
 import shutil
+import sys
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -1826,6 +1828,49 @@ def test_team_overview_includes_players_whatever_happened_to_the_supplement(tmp_
     (player,) = overview["players"]
     assert player["name"] == "Kite"
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
+def test_team_overview_includes_players_when_the_supplement_folder_cannot_be_opened(tmp_path):
+    # Invented practice feed whose index lists a supplement in a folder the service may not open.
+    games = tmp_path / "games"
+    local_copy(games)
+    locked = games / "locked"
+    locked.mkdir()
+    (games / "val/casts.json").rename(locked / "casts.json")
+    series = games / "val/series.csv"
+    series.write_text(series.read_text().replace("val/casts.json", "locked/casts.json"))
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+    locked.chmod(0)
+    try:
+        overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    finally:
+        locked.chmod(0o700)
+    assert overview["games_with_players"] == 1
+    (player,) = overview["players"]
+    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+
+
+@pytest.mark.parametrize(
+    ("kind", "value"),
+    [("game-ended-round", "2026-01-01T12:00:04Z"), ("round-ended-freezetime", "2026-01-01T12:00:10")],
+    ids=["round-end-before-start", "barrier-drop-without-time-zone"],
+)
+def test_a_game_whose_rounds_replay_refuses_has_no_players(tmp_path, kind, value):
+    # Invented practice feed with full totals, whose first round has times Replay can't put in order.
+    games = tmp_path / "games"
+    local_copy(games)
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    next(record for record in records if record["events"][0]["type"] == kind)["occurredAt"] = value
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    assert api.get(f"/games/{PRACTICE_ID}/rounds/1").status_code == 503
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    assert overview["game_list"]["total_games"] == 1
+    assert (overview["players"], overview["games_with_players"]) == (None, 0)
 
 
 def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_path):

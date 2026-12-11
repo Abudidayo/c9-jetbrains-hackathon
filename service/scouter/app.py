@@ -318,8 +318,12 @@ def create_app(
 
     def read_team_game(entry: Entry):
         # My team counts players and K/D from the match feed alone, so a missing or unreadable ability file
-        # can't hide them.
-        return read_game(replace(entry, supplement=None))
+        # can't hide them. Rounds that Replay can't build make the game unreadable here too.
+        game = replace(entry, supplement=None)
+        replay = read_game(game)
+        _, rounds = replay
+        validate_timelines(game, rounds)
+        return replay
 
     # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
     app.include_router(teams_router(get_catalog, read_team_game, read_lock))

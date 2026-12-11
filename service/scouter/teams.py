@@ -318,27 +318,23 @@ def summarize_team(
 
 @dataclass(frozen=True)
 class EntryVersion:
-    """A game's summary and the files it is read from, so a refreshed Library reuses the players already read."""
+    """A game's summary and the feed it is read from, so a refreshed Library reuses the players already read."""
 
     summary: str
     grid_id: str
     session: int
-    files: tuple[tuple[str, int, int, int] | None, ...]
+    feed: tuple[str, int, int, int] | None
 
 
 def entry_version(entry: Entry) -> EntryVersion:
-    files = []
-    for path in (entry.feed, entry.supplement):
-        if path is None:
-            files.append(None)
-            continue
-        try:
-            status = path.stat()
-        except FileNotFoundError, NotADirectoryError:
-            files.append(None)
-            continue
-        files.append((str(path), status.st_size, status.st_mtime_ns, status.st_ino))
-    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, tuple(files))
+    # My team reads players and K/D from the match feed alone, so the ability file plays no part.
+    try:
+        status = entry.feed.stat()
+    except FileNotFoundError, NotADirectoryError:
+        feed = None
+    else:
+        feed = (str(entry.feed), status.st_size, status.st_mtime_ns, status.st_ino)
+    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, feed)
 
 
 def teams_router(

@@ -216,6 +216,19 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   await screen.findByText("No teams in your Library yet.");
 });
 
+it("reports a team overview it can't read instead of breaking My team", async () => {
+  respondWithTeams([blue, red], "local");
+  respond("/work/my-team", { team_id: blue.id });
+  // A games list where the overview should be.
+  respond(`/teams/overview?${new URLSearchParams({ team_id: blue.id, source: "local" })}`, {
+    games: [], matching_games: 0, total_games: 0,
+  });
+
+  await openApp("/");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("heading", { name: "Choose your team" })).not.toBeInTheDocument();
+});
+
 it("reports a plain saved-team 404 on My team without asking the coach to choose again", async () => {
   respondWithTeams([blue, red], "local");
   replies.set("/api/work/my-team", () => new Response("Not found", { status: 404 }));
