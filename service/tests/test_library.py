@@ -279,6 +279,43 @@ def test_check_refuses_a_position_that_is_not_a_finite_number(client, pick, tmp_
     assert not list((tmp_path / "added-games").glob("*"))
 
 
+def set_event_time(path, kind, value):
+    envelopes = json.loads(path.read_text())
+    next(env for env in envelopes if env["events"][0]["type"] == kind)["occurredAt"] = value
+    path.write_text(json.dumps(envelopes))
+
+
+# Times the Heatmap and Utility read themselves, though Replay plays the round without them.
+TAB_TIMES = [
+    pytest.param("round-ended-freezetime", "unknown", id="barrier-drop-text"),
+    pytest.param("round-ended-freezetime", 1767268810, id="barrier-drop-number"),
+    pytest.param("game-started-round", "1767268805", id="round-start-number-text"),
+]
+
+
+@pytest.mark.parametrize(("kind", "value"), TAB_TIMES)
+def test_check_refuses_round_times_the_tabs_cannot_read(client, pick, tmp_path, kind, value):
+    set_event_time(pick / "val/practice.json", kind, value)
+    result = check(client, pick)
+    assert not result["readable"]
+    assert result["message"] == library.ROUNDS_UNREADABLE
+    failed = start(client, pick)
+    assert failed["status"] == "failed"
+    assert not list((tmp_path / "added-games").glob("*"))
+
+
+@pytest.mark.parametrize(("kind", "value"), TAB_TIMES)
+def test_find_games_names_round_times_the_tabs_cannot_read_in_an_original(tmp_path, pick, kind, value):
+    original = shutil.copytree(pick, tmp_path / "original")
+    set_event_time(original / "val/practice.json", kind, value)
+    client = signed_in_client(original, library_dir=tmp_path / "added-games")
+    assert client.get(f"/games/{ADDED}").status_code == 200
+    assert client.get(f"/games/{ADDED}/stats/utility").status_code == 503
+    result = check(client, pick)
+    assert result["already_in_library"] and result["game_id"] == ADDED
+    assert result["library_records_missing"] == library.ROUNDS_UNREADABLE
+
+
 def test_check_names_unreadable_ability_records(client, pick, monkeypatch):
     # Simulate read denial on the invented game's ability file.
     ability = pick / "val/casts.json"

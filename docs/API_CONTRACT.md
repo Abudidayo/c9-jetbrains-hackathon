@@ -541,6 +541,8 @@ A check or failed job with `can_retry: false` needs a different selection or cor
 A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
 "The game's ability records could not be read.", or "This game is marked as unfinished." for a copy marked unfinished.
 The service builds every saved round's timeline before Find games can link to Review, including in unfinished copies.
+It also reads each round's start and the moment its barriers dropped as times, as the Heatmap and Utility do, so a
+round whose times those tabs can't read counts as unreadable round records, for an original game too.
 If the rounds and their timelines work without the listed ability file, Review opens those rounds without it. If the
 round records still can't be read or replayed, Find games reports the problem and hides the review link. After a
 failed read from disk, the service puts it on the file the error names. If the error names no file, it tries the

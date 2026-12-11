@@ -9,6 +9,7 @@ import sys
 from collections import Counter, deque
 from compression.zstd import ZstdError
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from functools import cached_property, lru_cache
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
@@ -210,6 +211,10 @@ def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
 def validate_timelines(entry: Entry, rounds: dict[int, RoundData]):
     for record in rounds.values():
         record.timeline(entry.game.id)
+        # The Heatmap and Utility read a round's start and the moment its barriers dropped as times themselves.
+        for moment in (record.started_at, record.barriers_dropped_at):
+            if moment is not None:
+                datetime.fromisoformat(moment)
 
 
 def read_playable_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
