@@ -6,8 +6,9 @@ import type { components } from "../../api/schema";
 
 export type EvaluationBlock = components["schemas"]["EvaluationBlock"];
 export type EvaluationStatus = components["schemas"]["EvaluationStatus"];
-/** The blocks a coach can add today. Snapshots come with the camera (C9-54) and little homie's text after C9-46. */
+/** The blocks a coach adds with the add buttons. Snapshots come from the camera, and little homie's text after C9-46. */
 export type NewBlockKind = "heading" | "text";
+export type SnapshotView = components["schemas"]["SnapshotView"];
 export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed";
 
 export interface Evaluation {
@@ -171,6 +172,13 @@ export function useEvaluation(gameId: string, defaultTitle: string, active: bool
     return block.id;
   }, [change]);
 
+  /** Adds a snapshot at the end of the evaluation, as the camera saves it. Returns its id. */
+  const addSnapshot = useCallback((snapshot: { view: SnapshotView; title: string; note: string }) => {
+    const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
+    change(current => ({ ...current, blocks: [...current.blocks, block] }));
+    return block.id;
+  }, [change]);
+
   const moveTo = useCallback((from: number, to: number) => change(current => {
     if (from === to || from < 0 || to < 0 || from >= current.blocks.length || to >= current.blocks.length) return current;
     return { ...current, blocks: moveItem(current.blocks, from, to) };
@@ -203,7 +211,7 @@ export function useEvaluation(gameId: string, defaultTitle: string, active: bool
   }, []);
 
   return {
-    load, evaluation, save, flush, retryLoad, setTitle, setText, add, moveTo, remove, restore, setStatus,
+    load, evaluation, save, flush, retryLoad, setTitle, setText, add, addSnapshot, moveTo, remove, restore, setStatus,
   };
 }
 

@@ -1,11 +1,11 @@
 import {
   useEffect, useLayoutEffect, useRef, useState,
-  type KeyboardEvent, type PointerEvent as ReactPointerEvent, type TextareaHTMLAttributes,
+  type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TextareaHTMLAttributes,
 } from "react";
 import { keepsWorkInTab } from "../../api/client";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
-  evaluationStatuses, type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock,
+  evaluationStatuses, type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock, type SnapshotView,
 } from "./useEvaluation";
 import "./evaluation.css";
 
@@ -61,6 +61,23 @@ function AddButtons({ add }: { add: (kind: NewBlockKind) => void }) {
       <button type="button" className="evaluation-add" onClick={() => add("heading")}><PlusIcon />Heading</button>
       <button type="button" className="evaluation-add" onClick={() => add("text")}><PlusIcon />Body text</button>
     </>
+  );
+}
+
+/** What the review gives the page for snapshots: their pictures, a way back to where each came from, and the camera. */
+export interface SnapshotTools {
+  picture: (view: SnapshotView) => ReactNode;
+  open: (view: SnapshotView) => void;
+  take: () => void;
+}
+
+function CameraIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M2.8 6.6h3.3l1.5-2.2h4.8l1.5 2.2h3.3v9.6H2.8z" fill="none" stroke="currentColor" strokeWidth="1.7"
+        strokeLinejoin="round" />
+      <circle cx="10" cy="11.2" r="2.9" fill="none" stroke="currentColor" strokeWidth="1.7" />
+    </svg>
   );
 }
 
@@ -123,9 +140,10 @@ interface BlockProps {
   move: (id: string, step: -1 | 1, focus: HTMLElement | null) => void;
   remove: (id: string) => void;
   grab: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void;
+  snapshots?: SnapshotTools;
 }
 
-function Block({ block, index, count, editor, register, addAt, move, remove, grab }: BlockProps) {
+function Block({ block, index, count, editor, register, addAt, move, remove, grab, snapshots }: BlockProps) {
   const first = index === 0;
   const last = index === count - 1;
 
@@ -188,8 +206,23 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
         {block.kind === "snapshot" ? (
           <div className="evaluation-snapshot">
             <b className="evaluation-snapshot-title">{block.title || "Snapshot"}</b>
+            {snapshots && <div className="evaluation-snapshot-picture">{snapshots.picture(block.view)}</div>}
             {textBox}
-            {block.note_by_little_homie && <div className="evaluation-snapshot-foot"><LittleHomieMark /></div>}
+            {(block.note_by_little_homie || snapshots) && (
+              <div className="evaluation-snapshot-foot">
+                {block.note_by_little_homie && <LittleHomieMark />}
+                {snapshots && (
+                  <button type="button" className="evaluation-open" onClick={() => snapshots.open(block.view)}
+                    aria-label={`Open in review: ${block.title || "Snapshot"}`}>
+                    Open in review
+                    <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M4 10h11M10.5 5.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8"
+                        strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : textBox}
       </div>
@@ -201,10 +234,12 @@ interface EvaluationPageProps {
   editor: EvaluationEditor;
   closing: boolean;
   close: () => void;
+  /** Snapshots' pictures and ways back into the review. Without them a snapshot shows its title and note. */
+  snapshots?: SnapshotTools;
 }
 
 /** The coach's write-up of the game: a page that slides in under the review tabs, over the review. */
-export function EvaluationPage({ editor, closing, close }: EvaluationPageProps) {
+export function EvaluationPage({ editor, closing, close, snapshots }: EvaluationPageProps) {
   const { evaluation, load } = editor;
   const { blocks } = evaluation;
   const page = useRef<HTMLElement>(null);
@@ -414,13 +449,20 @@ export function EvaluationPage({ editor, closing, close }: EvaluationPageProps) 
                 {blocks.length === 0 && (
                   <div className="evaluation-empty">
                     <b>Nothing here yet</b>
-                    <p>Add a heading or body text to start your evaluation.</p>
+                    {snapshots ? (
+                      <>
+                        <p>Snapshots you save from the review land here.</p>
+                        <button type="button" className="evaluation-button is-primary" onClick={snapshots.take}>
+                          <CameraIcon />Take a snapshot
+                        </button>
+                      </>
+                    ) : <p>Add a heading or body text to start your evaluation.</p>}
                   </div>
                 )}
                 <div ref={list} className="evaluation-blocks">
                   {blocks.map((block, index) => (
                     <Block key={block.id} block={block} index={index} count={blocks.length} editor={editor}
-                      register={register} addAt={addAt} move={move} remove={remove} grab={grab} />
+                      register={register} addAt={addAt} move={move} remove={remove} grab={grab} snapshots={snapshots} />
                   ))}
                   <div ref={dropLine} className="evaluation-drop" />
                 </div>

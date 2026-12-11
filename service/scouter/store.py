@@ -6,12 +6,22 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Header, HTTPException, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
-from .models import ErrorResponse
+from .models import ErrorResponse, HeatLayerKind, Side
+from .round_parts import RoundPart
 
 DEFAULT_STORE = Path(__file__).resolve().parents[2] / "data" / "coach-work"
 type EvaluationStatus = Literal["Not started", "In progress", "Done"]
@@ -49,13 +59,122 @@ class TextBlock(Block):
     text: BlockText
 
 
+type ViewId = Annotated[str, Field(min_length=1, max_length=200)]
+type RoundNumber = Annotated[int, Field(strict=True, ge=1)]
+# A drawing is kept as the web app saved it in the drawings document, which the service keeps opaque too.
+type SnapshotDrawings = Annotated[list[JsonValue], Field(max_length=500)]
+
+
+class ViewModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class MapRegion(ViewModel):
+    """The box the coach dragged on the map, in game coordinates, the units the drawings are saved in."""
+
+    x_min: float
+    y_min: float
+    x_max: float
+    y_max: float
+
+    @model_validator(mode="after")
+    def has_area(self) -> Self:
+        if self.x_max <= self.x_min or self.y_max <= self.y_min:
+            raise ValueError("A region needs a width and a height.")
+        return self
+
+
+class MapPart(ViewModel):
+    """The map or a box on it. The marks on it are drawn again from the match data each time it is shown."""
+
+    region: MapRegion | None = Field(description="Null when the coach took the whole map.")
+    drawings: SnapshotDrawings = Field(description="The coach's drawings when the snapshot was taken.")
+
+
+class UtilityChoice(ViewModel):
+    """The Utility tab's filters and choices, as far as the view needs them."""
+
+    side: Side | None
+    part: RoundPart | None
+    team_id: ViewId | None
+    player_id: ViewId | None
+    agent: ViewId | None
+    ability_id: ViewId | None
+    place: Annotated[str, Field(max_length=200)] | None = Field(description="The place kept in the WHERE list.")
+
+
+class HeatChoice(ViewModel):
+    """The Heatmap tab's filters and choices."""
+
+    team_id: ViewId | None
+    player_id: ViewId | None = Field(description="Null for the whole team.")
+    side: Side
+    part: RoundPart | None = Field(description="Null for the whole round.")
+    kind: HeatLayerKind
+    rounds: Annotated[list[RoundNumber], Field(max_length=100)] | None = Field(description="Picked rounds, or null.")
+    other_games: Annotated[list[ViewId], Field(max_length=50)] = Field(description="Games added to this one.")
+
+
+class ReplayMapView(MapPart):
+    kind: Literal["replay_map"]
+    round_number: RoundNumber
+    seconds: Annotated[float, Field(ge=0, le=36_000)] = Field(description="Seconds from the start of the round.")
+
+
+class UtilityMapView(MapPart):
+    kind: Literal["utility_map"]
+    utility: UtilityChoice
+
+
+class HeatMapView(MapPart):
+    kind: Literal["heat_map"]
+    heatmap: HeatChoice
+
+
+class HeatPlayerView(ViewModel):
+    """One player's small map on the Heatmap tab."""
+
+    kind: Literal["heat_player"]
+    heatmap: HeatChoice
+
+    @model_validator(mode="after")
+    def names_a_player(self) -> Self:
+        if self.heatmap.player_id is None:
+            raise ValueError("A player's heat needs the player.")
+        return self
+
+
+class DuelView(ViewModel):
+    """One cell of the Duels grid: a player of the coach's team against one of the opponents."""
+
+    kind: Literal["duel"]
+    row_player_id: ViewId
+    col_player_id: ViewId
+
+
+class EconomyTeamView(ViewModel):
+    """What one team bought in one round, on the Economy view."""
+
+    kind: Literal["economy_team"]
+    team_id: ViewId
+    round_number: RoundNumber
+
+
+type SnapshotView = Annotated[
+    ReplayMapView | UtilityMapView | HeatMapView | HeatPlayerView | DuelView | EconomyTeamView,
+    Field(discriminator="kind"),
+]
+
+
 class SnapshotBlock(Block):
-    """A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54)."""
+    """A part of the review the coach took with the camera, and the coach's note. It keeps where it came from, never
+    what was counted there: the picture is drawn again from the match data each time it is shown (DECISIONS D-037)."""
 
     kind: Literal["snapshot"]
     title: BlockText
     note: BlockText
     note_by_little_homie: bool = Field(description="Little homie wrote the note, at the coach's request.")
+    view: SnapshotView
 
 
 class LittleHomieBlock(Block):

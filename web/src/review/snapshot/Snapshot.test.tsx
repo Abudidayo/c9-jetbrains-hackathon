@@ -1,0 +1,404 @@
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { inventedGame } from "../../api/fixtures";
+import type { components } from "../../api/schema";
+import { useMapImage } from "../../map/useMapImage";
+import { GameReview } from "../GameReview";
+import { forgetPictureData } from "./pictureData";
+import { LITTLE_HOMIE_LATER } from "./SnapshotNote";
+
+// The map picture is loaded. jsdom loads no pictures, so the hook is replaced.
+vi.mock(import("../../map/useMapImage"), () => ({ useMapImage: vi.fn() }));
+vi.mock(import("../heatmap/floor"), async (importOriginal) => ({ ...await importOriginal(), readFloor: () => null }));
+
+type EvaluationDocument = components["schemas"]["EvaluationDocument"];
+type SnapshotBlock = components["schemas"]["SnapshotBlock"];
+type HeatLayer = components["schemas"]["HeatLayer"];
+
+// Invented practice game on Ascent between two invented teams: North attacks in round 12 and defends in round 13.
+const gameId = inventedGame.id;
+const path = `/games/${encodeURIComponent(gameId)}`;
+const evaluationPath = `/api/work${path}/evaluation`;
+const side = (team_id: string, value: string) => ({ team_id, side: value, credits: null, loadout_value: null, missing: {} });
+const detail: components["schemas"]["GameDetail"] = {
+  game: {
+    ...inventedGame,
+    teams: [
+      { id: "a", name: "North", rounds_won: 2, missing: {} },
+      { id: "b", name: "South", rounds_won: 0, missing: {} },
+    ],
+  },
+  rounds: [12, 13].map((number) => ({
+    number,
+    started_at: `2030-01-01T${number}:00:00Z`,
+    ended_at: `2030-01-01T${number}:01:30Z`,
+    winner_team_id: "a",
+    end_reason: null,
+    score_after: [{ team_id: "a", rounds_won: number - 11 }, { team_id: "b", rounds_won: 0 }],
+    teams: [side("a", number === 12 ? "attacker" : "defender"), side("b", number === 12 ? "defender" : "attacker")],
+    missing: {},
+  })),
+  missing: {},
+};
+
+const scope = (...round_numbers: number[]) => ({ games: [{ game_id: gameId, round_numbers }] });
+const heatScope = (...round_numbers: number[]) => ({ ...scope(...round_numbers), round_count: round_numbers.length });
+const at = (round: number, seconds: number) => new Date(Date.parse(`2030-01-01T${round}:00:00Z`) + seconds * 1000).toISOString();
+const duelPlayer = (player_id: string, team_id: string, name: string, agent: string) =>
+  ({ player_id, team_id, name, agent, missing: {} });
+const duels: components["schemas"]["DuelStats"] = {
+  rosters: [
+    { game_id: gameId, team_id: "a", players: [duelPlayer("ana", "a", "Ana", "Jett")] },
+    { game_id: gameId, team_id: "b", players: [duelPlayer("cy", "b", "Cy", "Omen")] },
+  ],
+  pairs: [{
+    player_ids: ["ana", "cy"], fight_count: 2, wins_by_player: { ana: 1, cy: 1 }, counted_over: scope(12, 13), missing: {},
+    fights: [
+      { game_id: gameId, round_number: 12, at: at(12, 20), killer_id: "ana", victim_id: "cy" },
+      { game_id: gameId, round_number: 13, at: at(13, 40), killer_id: "cy", victim_id: "ana" },
+    ],
+  }],
+  counted_over: scope(12, 13),
+  excluded_rounds: [],
+  excluded_kills: [],
+};
+const buy = (round: number, team: string, loadout: number) =>
+  ({ round_number: round, team_id: team, side: team === "a" ? "attack" : "defense", credits: 900, loadout_value: loadout, kind: "eco" as const, missing: {} });
+const economy: components["schemas"]["Economy"] = {
+  game_id: gameId,
+  counted_over: "each team's total at the end of the buy phase, one entry per team per round",
+  rule: { pistol_rounds: [1, 13], full_buy_from: 17500, half_buy_from: 10000, summary: "Invented rule summary." },
+  kinds: ["pistol", "full buy", "half buy", "eco"],
+  team_ids: ["a", "b"],
+  buys: [buy(12, "a", 2100), buy(12, "b", 1900), buy(13, "a", 3900), buy(13, "b", 4000)],
+  missing: {},
+};
+const layer = (unit: HeatLayer["unit"], cells: [number, number, number][]): HeatLayer => ({
+  unit, total: cells.reduce((sum, [, , count]) => sum + count, 0), unplaced: 0,
+  cells: cells.map(([cell_x, cell_y, count]) => ({ cell_x, cell_y, count })), counted_over: heatScope(12, 13), missing: {},
+});
+const layers = (cells: [number, number, number][]) =>
+  ({ positions: layer("moments", cells), kills: layer("kills", []), deaths: layer("deaths", []) });
+const heat = (filters: components["schemas"]["HeatStats"]["filters"]): components["schemas"]["HeatStats"] => ({
+  game_ids: [gameId],
+  map: "Ascent",
+  rule: { unit: "moments", cell_size: 400, lead_seconds: 2, summary: "Invented rule." },
+  filters,
+  grid: { cell_size: 400, bounds: { min_x: -4000, max_x: 4000, min_y: -4000, max_y: 4000 }, missing: {} },
+  counted_over: heatScope(12, 13),
+  excluded_rounds: [],
+  unassigned: 0,
+  unassigned_by_kind: [],
+  teams: [
+    {
+      team_id: "a", counted_over: heatScope(12, 13), missing: {}, ...layers([[0, 0, 9]]),
+      players: [{ player_id: "ana", team_id: "a", name: "Ana", agent: "Jett", counted_over: heatScope(12, 13), missing: {}, ...layers([[0, 0, 9]]) }],
+    },
+    {
+      team_id: "b", counted_over: heatScope(12, 13), missing: {}, ...layers([]),
+      players: [{ player_id: "cy", team_id: "b", name: "Cy", agent: "Omen", counted_over: heatScope(12, 13), missing: {}, ...layers([]) }],
+    },
+  ],
+});
+
+// Where things are on the screen. jsdom lays nothing out, so the parts the camera measures are given a place.
+const screenBoxes: [string, DOMRect][] = [
+  [".map-board", new DOMRect(300, 100, 600, 600)],
+  [".review-map", new DOMRect(280, 90, 700, 640)],
+  [".review-body", new DOMRect(0, 80, 1440, 820)],
+  [".economy-team", new DOMRect(1000, 400, 400, 280)],
+  [".heat-mini-wrap", new DOMRect(1000, 520, 130, 150)],
+  [".duels-grid td", new DOMRect(1100, 320, 90, 40)],
+];
+
+beforeEach(() => {
+  vi.mocked(useMapImage).mockImplementation(() => ({
+    image: Object.assign(document.createElement("img"), { src: "/invented/ascent.png" }), status: "loaded",
+  }));
+  vi.stubGlobal("innerWidth", 1440);
+  vi.stubGlobal("innerHeight", 900);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const found = screenBoxes.find(([selector]) => this.matches(selector));
+    return found ? found[1] : new DOMRect(0, 0, 0, 0);
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  forgetPictureData();
+});
+
+const nothingSaved = () => Response.json({ detail: "No saved work here yet." }, { status: 404 });
+
+/** A pretend local service with the invented game, keeping the evaluation in memory. */
+function openReview(saved?: EvaluationDocument) {
+  const service = { saved, saves: [] as EvaluationDocument[] };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === `/api${path}`) return Response.json(detail);
+    if (url === "/api/work/my-team") return Response.json({ team_id: "a" });
+    if (url === `/api/work${path}/drawings`) return nothingSaved();
+    if (url.startsWith(`/api${path}/rounds/`)) {
+      return Response.json({ game_id: gameId, round_number: Number(url.split("/").at(-1)), players: [], events: [], missing: {} });
+    }
+    if (url === `/api${path}/stats/duels`) return Response.json(duels);
+    if (url === `/api${path}/stats/economy`) return Response.json(economy);
+    if (url.includes("/stats/heatmap")) {
+      const asked = new URL(url, "http://localhost");
+      return Response.json(heat({
+        side: asked.searchParams.get("side") as "attacker" | "defender", part: null, rounds: null, team_id: null,
+        player_ids: null, show: ["positions", "kills", "deaths"],
+      }));
+    }
+    if (url === evaluationPath && options?.method === "PUT") {
+      const document = JSON.parse(String(options.body)) as EvaluationDocument;
+      service.saves.push(document);
+      service.saved = document;
+      return new Response(null, { status: 204 });
+    }
+    if (url === evaluationPath) return service.saved ? Response.json(service.saved) : nothingSaved();
+    throw new Error(`Unexpected URL: ${url}`);
+  }));
+  render(
+    <MemoryRouter initialEntries={[`/library${path}`]}>
+      <Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes>
+    </MemoryRouter>,
+  );
+  return { service, user: userEvent.setup() };
+}
+
+const camera = () => screen.getByRole("button", { name: "Take a snapshot" });
+const note = () => screen.getByRole("dialog", { name: /^(Map|Heatmap|Duels|Economy) - / });
+const savedSnapshots = (service: { saved?: EvaluationDocument }) =>
+  (service.saved?.content.blocks ?? []).filter((block): block is SnapshotBlock => block.kind === "snapshot");
+const pointer = (clientX: number, clientY: number) => ({ pointerId: 1, button: 0, clientX, clientY });
+
+/** Drags a box on the map, from and to points on the screen, as the mouse does. */
+function dragOnMap(from: [number, number], to: [number, number]) {
+  const board = document.querySelector(".review-map .map-board")!;
+  fireEvent.pointerDown(board, pointer(...from));
+  fireEvent.pointerMove(document, pointer((from[0] + to[0]) / 2, (from[1] + to[1]) / 2));
+  fireEvent.pointerMove(document, pointer(...to));
+  fireEvent.pointerUp(document, pointer(...to));
+  fireEvent.click(board, pointer(...to));
+}
+
+it("takes a box of the Replay's map by dragging, and saves it with a note to the evaluation", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  expect(screen.getByText("Click a highlighted part to save it, or drag a box on the map. Esc to cancel.")).toBeVisible();
+  expect(document.body).toHaveClass("is-snapshot-picking");
+
+  // A box over the lower left of the map: the left half and the bottom third of its 600 pixels.
+  dragOnMap([300, 500], [600, 700]);
+  const dialog = await waitFor(note);
+  expect(document.body).not.toHaveClass("is-snapshot-picking");
+  expect(within(dialog).getByText(/^Map - .+, round 12, 0:00$/)).toBeVisible();
+  // The buttons, in the prototype's order. Little homie's is shown but off, and says why.
+  const foot = within(dialog).getAllByRole("button").filter((button) => button.closest(".snapshot-note-foot"));
+  expect(foot.map((button) => button.textContent)).toEqual(["Cancel", "Let little homie write it", "Save to Evaluations"]);
+  expect(foot[1]).toHaveAttribute("aria-disabled", "true");
+  expect(foot[1]).toHaveAccessibleDescription(LITTLE_HOMIE_LATER);
+  await user.click(foot[1]);
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue("");
+
+  // The note goes beside the box, never over it.
+  const placed = dialog.style;
+  expect(Number.parseFloat(placed.left)).toBeGreaterThanOrEqual(600);
+
+  await user.type(within(dialog).getByRole("textbox", { name: "Note" }), "Invented note.");
+  await waitFor(() => expect(foot[2]).not.toHaveAttribute("aria-disabled"));
+  await user.click(foot[2]);
+  expect(await screen.findByText("Saved to Evaluations")).toBeVisible();
+  expect(camera()).toHaveFocus();
+  await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
+  const [saved] = savedSnapshots(service);
+  expect(saved.note).toBe("Invented note.");
+  expect(saved.note_by_little_homie).toBe(false);
+  expect(saved.view).toMatchObject({ kind: "replay_map", round_number: 12, seconds: 0, drawings: [] });
+  // The box is kept in game units, and is the lower left of the map.
+  const view = saved.view as Extract<SnapshotBlock["view"], { kind: "replay_map" }>;
+  expect(view.region).not.toBeNull();
+  expect(view.region!.x_max).toBeGreaterThan(view.region!.x_min);
+  expect(view.region!.y_max).toBeGreaterThan(view.region!.y_min);
+});
+
+it("takes the whole map from the keyboard", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  expect(screen.getByRole("button", { name: "Whole map" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveFocus();
+  expect(within(dialog).getByText("Map - Ascent, round 12, 0:00")).toBeVisible();
+  // Ctrl or Cmd with Enter saves.
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save to Evaluations" })).not.toHaveAttribute("aria-disabled"));
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
+  expect(savedSnapshots(service)[0].view).toMatchObject({ kind: "replay_map", region: null });
+});
+
+it("cancels with Escape while picking and while writing the note, and gives the focus back", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByText(/Esc to cancel/)).not.toBeInTheDocument();
+  expect(document.body).not.toHaveClass("is-snapshot-picking");
+  expect(camera()).toHaveFocus();
+
+  await user.click(camera());
+  await user.keyboard("{Enter}");
+  await waitFor(note);
+  await user.type(within(note()).getByRole("textbox", { name: "Note" }), "Not kept");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(camera()).toHaveFocus();
+
+  // The camera button stops picking too, and Cancel in the hint.
+  await user.click(camera());
+  await user.click(camera());
+  expect(screen.queryByText(/Esc to cancel/)).not.toBeInTheDocument();
+  await user.click(camera());
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByText(/Esc to cancel/)).not.toBeInTheDocument();
+  expect(service.saves).toEqual([]);
+});
+
+it("takes a team's column in Economy with its camera, and puts the note beside it", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  await user.click(await screen.findByRole("tab", { name: "Economy" }));
+  const part = await screen.findByRole("button", { name: "Snapshot: Economy: North bought, round 12" });
+  expect(part.querySelector("i svg")).not.toBeNull();
+  await user.click(part);
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Economy - North bought, round 12")).toBeVisible();
+  // The column is 1000 to 1400 across. The note sits on its left and does not reach it.
+  const left = Number.parseFloat(dialog.style.left);
+  const width = Number.parseFloat(dialog.style.width);
+  expect(left + width).toBeLessThanOrEqual(1000);
+  // The picture is drawn from the match data, as the column shows it.
+  expect(await within(dialog).findByRole("region", { name: "North bought, round 12" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(part).toHaveFocus();
+
+  await user.click(part);
+  await waitFor(() => expect(within(note()).getByRole("button", { name: "Save to Evaluations" })).not.toHaveAttribute("aria-disabled"));
+  await user.click(within(note()).getByRole("button", { name: "Save to Evaluations" }));
+  await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
+  expect(savedSnapshots(service)[0]).toMatchObject({
+    title: "Economy - North bought, round 12", view: { kind: "economy_team", team_id: "a", round_number: 12 },
+  });
+});
+
+it("takes a duels cell by clicking it while picking", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  const cell = (await screen.findByRole("button", { name: /Ana against Cy/ })).closest("td")!;
+  await user.click(camera());
+  fireEvent.pointerMove(cell, pointer(1120, 330));
+  expect(document.querySelector(".snapshot-outline")).toHaveAttribute("data-label", "Duels: Ana vs Cy");
+  fireEvent.pointerDown(cell, pointer(1120, 330));
+  fireEvent.pointerUp(cell, pointer(1120, 330));
+  fireEvent.click(cell, pointer(1120, 330));
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Duels - Ana vs Cy")).toBeVisible();
+  // The click was the camera's: the cell did not open its fights.
+  expect(screen.queryByRole("region", { name: /Ana vs Cy/ })).not.toBeInTheDocument();
+  expect(await within(dialog).findByText("1 - 1")).toBeVisible();
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save to Evaluations" })).not.toHaveAttribute("aria-disabled"));
+  await user.click(within(dialog).getByRole("button", { name: "Save to Evaluations" }));
+  await waitFor(() => expect(savedSnapshots(service)[0]?.view).toEqual({ kind: "duel", row_player_id: "ana", col_player_id: "cy" }));
+});
+
+it("takes a player's small map on the Heatmap with its camera", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
+  await user.click(await screen.findByRole("button", { name: "Snapshot: Heatmap: Ana" }));
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Heatmap - Ana, positions on attack")).toBeVisible();
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save to Evaluations" })).not.toHaveAttribute("aria-disabled"));
+  await user.click(within(dialog).getByRole("button", { name: "Save to Evaluations" }));
+  await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
+  expect(savedSnapshots(service)[0].view).toEqual({
+    kind: "heat_player",
+    heatmap: { team_id: "a", player_id: "ana", side: "attacker", part: null, kind: "positions", rounds: null, other_games: [] },
+  });
+});
+
+const savedWith = (...blocks: SnapshotBlock[]): EvaluationDocument => ({
+  schema_version: 1, updated_at: "2030-01-02T12:00:00Z", status: "In progress",
+  content: { title: "Invented title", blocks },
+});
+const snapshotBlock = (id: string, title: string, view: SnapshotBlock["view"]): SnapshotBlock =>
+  ({ id, kind: "snapshot", title, note: "Invented note.", note_by_little_homie: false, view });
+
+it("shows a saved snapshot as a block with its picture, and opens the review where it came from", async () => {
+  const { user } = openReview(savedWith(
+    snapshotBlock("s-eco", "Economy - South bought, round 13", { kind: "economy_team", team_id: "b", round_number: 13 }),
+    snapshotBlock("s-map", "Map - Ascent, round 13, 0:30",
+      { kind: "replay_map", round_number: 13, seconds: 30, region: null, drawings: [] }),
+  ));
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  const page = screen.getByRole("dialog", { name: "Evaluations" });
+  const block = await within(page).findByRole("group", { name: "Snapshot, block 1 of 2" });
+  expect(within(block).getByText("Economy - South bought, round 13")).toBeVisible();
+  expect(await within(block).findByRole("region", { name: "South bought, round 13" })).toBeInTheDocument();
+  expect(within(block).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+
+  await user.click(within(block).getByRole("button", { name: "Open in review: Economy - South bought, round 13" }));
+  expect(screen.getByRole("tab", { name: "Stats" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: "Economy" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByRole("region", { name: "South bought, round 13", hidden: false })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+  expect(screen.getByRole("tab", { name: "Stats" })).toHaveFocus();
+
+  await user.click(screen.getByRole("button", { name: "Evaluations" }));
+  const mapBlock = await within(screen.getByRole("dialog", { name: "Evaluations" }))
+    .findByRole("group", { name: "Snapshot, block 2 of 2" });
+  await user.click(within(mapBlock).getByRole("button", { name: /^Open in review/ }));
+  expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByText("0:30 of 1:30")).toBeVisible();
+});
+
+it("says what a snapshot can no longer draw, never an empty picture", async () => {
+  const { user } = openReview(savedWith(
+    snapshotBlock("s-gone", "Duels - Ana vs Zed", { kind: "duel", row_player_id: "ana", col_player_id: "zed" }),
+    snapshotBlock("s-round", "Map - Ascent, round 40, 0:10",
+      { kind: "replay_map", round_number: 40, seconds: 10, region: null, drawings: [] }),
+  ));
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  const page = screen.getByRole("dialog", { name: "Evaluations" });
+  expect(await within(page).findByText("These two players are not in this game's fights any more.")).toBeVisible();
+  expect(within(page).getByText("Round 40 is not in this game's record.")).toBeVisible();
+});
+
+it("starts picking from an empty evaluation", async () => {
+  const { user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  const page = screen.getByRole("dialog", { name: "Evaluations" });
+  expect(await within(page).findByText("Snapshots you save from the review land here.")).toBeVisible();
+  await user.click(within(page).getByRole("button", { name: "Take a snapshot" }));
+  expect(await screen.findByText(/Esc to cancel/)).toBeVisible();
+  await act(async () => {});
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+});
+
+it("keeps snapshots in the tab on the hosted sample site", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(within(note()).getByRole("button", { name: "Save to Evaluations" })).not.toHaveAttribute("aria-disabled"));
+  await user.click(within(note()).getByRole("button", { name: "Save to Evaluations" }));
+  await user.click(await screen.findByRole("button", { name: "Open" }));
+  const page = screen.getByRole("dialog", { name: "Evaluations" });
+  expect(await within(page).findByText("Map - Ascent, round 12, 0:00")).toBeVisible();
+  expect(within(page).getByText("Kept in this tab only. Reloading the page clears it.")).toBeVisible();
+  expect(service.saves).toEqual([]);
+});

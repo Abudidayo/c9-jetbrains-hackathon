@@ -33,6 +33,16 @@ export interface MapViewProps {
   children?: MapLayer;
   /** A line in the notices row above the map, before the map's own notices (e.g. a key to the marks). */
   notices?: ReactNode;
+  /** Only this part of the board, in board units, drawn at the size it has (a snapshot of a box on the map). */
+  region?: BoardBox;
+}
+
+/** A box on the board, in the board's units (0 to MAP_SIZE across). */
+export interface BoardBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 function playerName(player: Player) {
@@ -76,7 +86,7 @@ function SpikeIcon() {
 }
 
 export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker", showPlayers = true,
-  underlay, children, notices }: MapViewProps) {
+  underlay, children, notices, region }: MapViewProps) {
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
   const art = useMapImage(mapImageUrl(mapName));
@@ -130,8 +140,10 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
 
   return (
     <figure className="map-view" aria-label={`${map.name} round map`}>
-      <svg ref={board} className="map-board" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} preserveAspectRatio="xMidYMid meet"
-        role="group" aria-label={`${map.name} map`}>
+      <svg ref={board} className="map-board"
+        viewBox={region ? `${region.x} ${region.y} ${region.width} ${region.height}` : `0 0 ${MAP_SIZE} ${MAP_SIZE}`}
+        style={region ? { aspectRatio: `${region.width} / ${region.height}` } : undefined}
+        preserveAspectRatio="xMidYMid meet" role="group" aria-label={`${map.name} map`}>
         {art.image && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}

@@ -1,0 +1,265 @@
+import { useMemo, type CSSProperties, type ReactNode } from "react";
+import { getEconomy, getGameDuels, getGameHeatmap, getGameUtility, getHeatmap } from "../../api/client";
+import type { components } from "../../api/schema";
+import { getMapByName, mapImageUrl, MapView } from "../../map";
+import { mapProjection, type MapProjection } from "../../map/projection";
+import { useMapImage } from "../../map/useMapImage";
+import { StillDrawings } from "../draw/CoachDrawings";
+import { leftOutMayHold, noTeamNote, thinPicture } from "../heatmap/heatDrawing";
+import { HeatMini } from "../heatmap/HeatmapPanel";
+import { HeatSpots } from "../heatmap/HeatSpots";
+import { drawnSpots, isThin, miniPictures, shownOf } from "../heatmap/shown";
+import { ReplayMap } from "../ReplayMap";
+import { roundDuration } from "../roundClock";
+import { buildDuelsGrid } from "../stats/duelsGrid";
+import { DuelCard } from "../stats/DuelsView";
+import { TeamBlock } from "../stats/EconomyView";
+import type { TeamColours } from "../useCoachTeam";
+import { UtilityMap } from "../utility/UtilityMap";
+import { utilityView } from "../utility/utilityView";
+import { usePictureData } from "./pictureData";
+import { SnapshotContext } from "./snapshotParts";
+import { boxOf, readSnapshotDrawings, type HeatChoice, type MapSnapshotView, type SnapshotView } from "./snapshotView";
+
+type GameDetail = components["schemas"]["GameDetail"];
+type HeatStats = components["schemas"]["HeatStats"];
+
+export interface PictureGame {
+  detail: GameDetail;
+  coachTeamId: string | undefined;
+  colours: TeamColours;
+}
+
+const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {} };
+const emptyTime = "1970-01-01T00:00:00Z";
+// The tallest a map picture is drawn, as on the prototype.
+const MAP_HEIGHT = 260;
+
+function Missing({ children }: { children: ReactNode }) {
+  return <p className="snapshot-missing">{children}</p>;
+}
+
+/** Says why the data behind a picture is not drawn: on its way, or not loaded. */
+function Waiting({ error, what }: { error: Error | null; what: string }) {
+  return error
+    ? <Missing>Could not load {what}. {error.message}</Missing>
+    : <Missing><span role="status">Loading {what}...</span></Missing>;
+}
+
+/** The box saved, as wide as it can be up to the picture's height, at the box's own shape. */
+function MapFrame({ mapName, view, children }: {
+  mapName: string | null; view: MapSnapshotView;
+  children: (box: ReturnType<typeof boxOf> | undefined) => ReactNode;
+}) {
+  const map = getMapByName(mapName);
+  const projection = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const box = view.region && projection ? boxOf(view.region, projection) : undefined;
+  const ratio = box ? box.width / box.height : 1;
+  return (
+    <div className="snapshot-map" data-whole={view.region ? undefined : ""}>
+      <div className="snapshot-map-frame"
+        style={{ "--ratio": ratio, width: `min(100%, ${MAP_HEIGHT * ratio}px)` } as CSSProperties}>
+        {children(box)}
+      </div>
+    </div>
+  );
+}
+
+function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "replay_map" }>; game: PictureGame }) {
+  const round = game.detail.rounds?.find((item) => item.number === view.round_number);
+  const duration = roundDuration(round?.started_at, round?.ended_at);
+  const drawings = readSnapshotDrawings(view);
+  if (!round) return <Missing>Round {view.round_number} is not in this game's record.</Missing>;
+  return (
+    <MapFrame mapName={game.detail.game.map} view={view}>
+      {(box) => (
+        <ReplayMap game={game.detail.game} round={round} blueTeamId={game.coachTeamId} region={box}
+          seconds={duration === null ? view.seconds : Math.min(view.seconds, duration)}>
+          {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+        </ReplayMap>
+      )}
+    </MapFrame>
+  );
+}
+
+function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "utility_map" }>; game: PictureGame }) {
+  const { detail } = game;
+  const { side, part } = view.utility;
+  const gameId = detail.game.id;
+  const answer = usePictureData(`utility|${gameId}|${side ?? ""}|${part ?? ""}`, () => getGameUtility(gameId, { side, part }));
+  const drawings = readSnapshotDrawings(view);
+  if (!answer.data) return <Waiting error={answer.error} what="the ability uses" />;
+  const choice = view.utility;
+  const state = {
+    teamId: choice.team_id ?? undefined,
+    player: choice.player_id ? { playerId: choice.player_id, agent: choice.agent } : undefined,
+    abilityId: choice.ability_id ?? undefined,
+    keptPlace: choice.place ?? undefined,
+    pointedPlace: undefined,
+    shown: answer.data,
+    stale: false,
+  };
+  const coachTeam = detail.game.teams.find((team) => team.id === game.coachTeamId);
+  const opponentTeam = detail.game.teams.find((team) => team.id !== game.coachTeamId);
+  const shown = utilityView(answer.data, state, opponentTeam?.id ?? coachTeam?.id);
+  // A player or ability no longer in the record is said, never swapped for another one.
+  if (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability)) {
+    return <Missing>This player's ability is not in the record of this game any more.</Missing>;
+  }
+  return (
+    <MapFrame mapName={detail.game.map} view={view}>
+      {(box) => (
+        <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={state} region={box} still
+          watch={() => {}}>
+          {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+        </UtilityMap>
+      )}
+    </MapFrame>
+  );
+}
+
+/** The heat answer a snapshot was taken from: this game, or this game with others, for the filters saved. */
+function useHeat(gameId: string, choice: HeatChoice) {
+  const ids = [gameId, ...[...choice.other_games].sort()];
+  const filters = { side: choice.side, part: choice.part, rounds: choice.rounds ?? undefined };
+  const noPicks = choice.rounds !== null && choice.rounds.length === 0;
+  const answer = usePictureData<HeatStats | null>(`heat|${JSON.stringify([ids, filters])}`,
+    () => noPicks ? Promise.resolve(null) : ids.length === 1 ? getGameHeatmap(gameId, filters) : getHeatmap(ids, filters));
+  return { answer, noPicks };
+}
+
+function cellSideOf(projection: MapProjection, cellSize: number) {
+  const origin = projection.project({ x: 0, y: 0 });
+  const edge = projection.project({ x: cellSize, y: 0 });
+  return Math.hypot(edge.x - origin.x, edge.y - origin.y);
+}
+
+function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat_map" }>; game: PictureGame }) {
+  const { detail } = game;
+  const choice = view.heatmap;
+  const { answer, noPicks } = useHeat(detail.game.id, choice);
+  const art = useMapImage(mapImageUrl(detail.game.map));
+  const drawings = readSnapshotDrawings(view);
+  const data = answer.data ?? null;
+  const teamId = choice.team_id ?? game.coachTeamId;
+  const shown = shownOf(data, { teamId, playerId: choice.player_id, kind: choice.kind }, detail.game.teams);
+  const map = getMapByName(detail.game.map);
+  const projection = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const { layer } = shown;
+  const cellSize = data?.grid.cell_size ?? 400;
+  const thin = layer ? thinPicture(shown.roundCount, layer.total, layer.unit) : null;
+  const spots = useMemo(() => projection
+    ? drawnSpots(layer, choice.kind, cellSize, projection.project, cellSideOf(projection, cellSize), { thin: Boolean(thin) }).spots
+    : [], [projection, layer, choice.kind, cellSize, thin]);
+  if (noPicks) return <Missing>No rounds were picked for this heat map.</Missing>;
+  if (!answer.data) return <Waiting error={answer.error} what="the heat map" />;
+  const noTeam = choice.kind !== "positions" ? noTeamNote(answer.data.unassigned_by_kind, choice.kind, answer.data.game_ids.length > 1) : null;
+  const leftOut = leftOutMayHold(answer.data.excluded_rounds, teamId ?? "", choice.kind);
+  // Nothing drawn is never shown as an empty map: it says why.
+  const message = choice.player_id && !shown.player ? "This player is not in the record of these games any more."
+    : !layer || layer.total === null ? "Not recorded."
+      : layer.total === 0 ? (layer.unplaced ? "Where these happened was not recorded." : noTeam || leftOut ? "None placed." : "None.")
+        : art.status === "failed" ? "Heat needs the map picture."
+          : null;
+  return (
+    <MapFrame mapName={detail.game.map} view={view}>
+      {(box) => (
+        <>
+          <MapView mapName={detail.game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId={game.coachTeamId ?? ""}
+            showPlayers={false} region={box}
+            underlay={(at) => !message && art.image
+              ? <HeatSpots layerKey="snapshot" spots={spots} mask={{ href: art.image.src, rotation: at.rotation }} />
+              : null}>
+            {(at) => <StillDrawings drawings={drawings} view={at} />}
+          </MapView>
+          {message && <p className="snapshot-map-note">{message}</p>}
+          {!message && thin && <p className="snapshot-map-thin">Too few to read much into</p>}
+        </>
+      )}
+    </MapFrame>
+  );
+}
+
+function HeatPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat_player" }>; game: PictureGame }) {
+  const { detail } = game;
+  const choice = view.heatmap;
+  const { answer, noPicks } = useHeat(detail.game.id, choice);
+  const art = useMapImage(mapImageUrl(detail.game.map));
+  const map = getMapByName(detail.game.map);
+  const projection = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const teamId = choice.team_id ?? game.coachTeamId;
+  const data = answer.data ?? null;
+  const players = useMemo(() => data?.teams.find((team) => team.team_id === teamId)?.players ?? [], [data, teamId]);
+  const cellSize = data?.grid.cell_size ?? 400;
+  // Drawn on the scale of the whole team's small maps, as the coach saw it.
+  const mini = useMemo(() => projection
+    ? miniPictures(players, choice.kind, cellSize, projection.project, cellSideOf(projection, cellSize))
+      .find((item) => item.player.player_id === choice.player_id)
+    : undefined, [projection, players, choice.kind, cellSize, choice.player_id]);
+  if (noPicks) return <Missing>No rounds were picked for this heat map.</Missing>;
+  if (!answer.data) return <Waiting error={answer.error} what="the heat map" />;
+  if (!map) return <Missing>{detail.game.map ? `Map unavailable for ${detail.game.map}.` : "Map name unavailable."}</Missing>;
+  const player = players.find((item) => item.player_id === choice.player_id);
+  if (!player) return <Missing>This player is not in the record of these games any more.</Missing>;
+  const noTeam = choice.kind !== "positions" ? noTeamNote(answer.data.unassigned_by_kind, choice.kind, answer.data.game_ids.length > 1) : null;
+  const unsure = Boolean(noTeam || leftOutMayHold(answer.data.excluded_rounds, teamId ?? "", choice.kind));
+  return (
+    <div className="snapshot-heat-player heat-mini">
+      <HeatMini player={player} kind={choice.kind} spots={mini?.spots ?? []} thin={isThin(player[choice.kind])}
+        stale={false} unsure={unsure} art={art.image ?? null} view={projection ?? null} layerKey="snapshot" />
+      {art.status === "failed" && <span className="snapshot-map-note">Heat needs the map picture.</span>}
+    </div>
+  );
+}
+
+function DuelPicture({ view, game }: { view: Extract<SnapshotView, { kind: "duel" }>; game: PictureGame }) {
+  const { detail, coachTeamId } = game;
+  const gameId = detail.game.id;
+  const answer = usePictureData(`duels|${gameId}`, () => getGameDuels(gameId));
+  const opponent = detail.game.teams.find((team) => team.id !== coachTeamId);
+  if (!answer.data) return <Waiting error={answer.error} what="the fights" />;
+  if (!coachTeamId || !opponent) return <Missing>Both teams are needed to show fights.</Missing>;
+  const grid = buildDuelsGrid(answer.data, detail.rounds, gameId, coachTeamId, opponent.id);
+  return <DuelCard grid={grid} rowId={view.row_player_id} colId={view.col_player_id} />;
+}
+
+function EconomyPicture({ view, game }: { view: Extract<SnapshotView, { kind: "economy_team" }>; game: PictureGame }) {
+  const { detail, colours } = game;
+  const gameId = detail.game.id;
+  const answer = usePictureData(`economy|${gameId}`, () => getEconomy(gameId));
+  const team = detail.game.teams.find((item) => item.id === view.team_id);
+  if (!answer.data) return <Waiting error={answer.error} what="the economy" />;
+  if (!team) return <Missing>This team is not in this game's record.</Missing>;
+  if (!answer.data.buys) return <Missing>{answer.data.missing.buys ?? "No round records were available for this game."}</Missing>;
+  const buy = answer.data.buys.find((item) => item.round_number === view.round_number && item.team_id === team.id);
+  return (
+    <TeamBlock entry={{ team, colour: colours.get(team.id) ?? "opponent", buy }} colours={colours}
+      round={view.round_number} />
+  );
+}
+
+function PictureOf({ view, game }: { view: SnapshotView; game: PictureGame }) {
+  switch (view.kind) {
+    case "replay_map": return <ReplayPicture view={view} game={game} />;
+    case "utility_map": return <UtilityPicture view={view} game={game} />;
+    case "heat_map": return <HeatPicture view={view} game={game} />;
+    case "heat_player": return <HeatPlayerPicture view={view} game={game} />;
+    case "duel": return <DuelPicture view={view} game={game} />;
+    case "economy_team": return <EconomyPicture view={view} game={game} />;
+  }
+}
+
+/**
+ * A snapshot's picture, drawn again from the match data each time it is shown: nothing counted is kept with the
+ * snapshot (DECISIONS D-037). What can no longer be drawn says why, and is never shown as empty or as zero. The
+ * picture is only looked at, so nothing in it takes a click or the keyboard.
+ */
+export function SnapshotPicture({ view, game }: { view: SnapshotView; game: PictureGame }) {
+  return (
+    <div className="snapshot-picture" data-kind={view.kind} inert>
+      <SnapshotContext.Provider value={null}>
+        <PictureOf view={view} game={game} />
+      </SnapshotContext.Provider>
+    </div>
+  );
+}

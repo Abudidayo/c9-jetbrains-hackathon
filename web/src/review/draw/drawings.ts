@@ -63,7 +63,7 @@ function isDrawingContent(value: unknown): value is DrawingContent {
   }
 }
 
-function isDrawing(value: unknown): value is Drawing {
+export function isDrawing(value: unknown): value is Drawing {
   return isDrawingContent(value) && "id" in value && typeof value.id === "string" && value.id.length > 0;
 }
 

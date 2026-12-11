@@ -69,7 +69,11 @@ export interface HeatmapState {
   answer: HeatAnswer;
   /** Asks again after an error. */
   retry: () => void;
+  /** Puts back filters saved with a snapshot: the team, player, side, part, layer, picked rounds and other games. */
+  restore: (choice: HeatChoice) => void;
 }
+
+type HeatChoice = components["schemas"]["HeatChoice"];
 
 // The service counts a round on a side only when the round record says "attacker" or "defender", exactly. A round in
 // any other words is counted on neither side, so it is never offered.
@@ -196,5 +200,24 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     },
     answer,
     retry: () => setAnswers((previous) => previous.filter((item) => item.key !== key)),
+    restore: (choice) => {
+      const team = choice.team_id ?? coachTeamId ?? "";
+      setTeam(choice.team_id ?? coachTeamId);
+      setPlayerId(choice.player_id);
+      setSide(choice.side);
+      setPart(choice.part ?? "whole");
+      setKind(choice.kind);
+      setGamesByTeam((previous) => ({ ...previous, [team]: choice.other_games }));
+      setPicking(Boolean(choice.rounds) && choice.other_games.length === 0);
+      // Picks are kept per side: the side saved gets the rounds saved, the other side keeps its own.
+      if (choice.rounds) {
+        const saved = choice.rounds;
+        setPicksByTeam((previous) => {
+          const otherSide = (previous[team] ?? []).filter((number) => !saved.includes(number)
+            && !rounds?.some((round) => round.number === number && sideOf(round, team) === choice.side));
+          return { ...previous, [team]: [...otherSide, ...saved] };
+        });
+      }
+    },
   };
 }

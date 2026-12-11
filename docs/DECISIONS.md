@@ -173,9 +173,9 @@ Proposed on 2026-12-11 (C9-51), for Abudi to confirm.
   game's drawings. It is read with `GET` and saved whole with `PUT /work/games/{game_id}/evaluation`. It never holds
   match data, so it can stay after the hackathon data is gone.
 - **One shape, owned by the service:** the evaluation is a title and a list of blocks: heading, body text, snapshot and
-  little homie's text, each with its own ID. The service refuses a block it can't show. Snapshots (C9-54) and little
-  homie's text (after C9-46) are in the shape already, so the page shows them when they are there, but nothing adds
-  them yet.
+  little homie's text, each with its own ID. The service refuses a block it can't show. Snapshots come from the camera
+  (C9-54, D-037). Little homie's text (after C9-46) is in the shape already, so the page shows it when it is there,
+  but nothing adds it yet.
 - **Saved as the coach writes:** typing is saved after a short pause and every other change straight away, one save
   after another, so the last change wins. Leaving the review sends what is waiting. The game cards wait for a save on
   its way, so a card always shows the status the coach just set.
@@ -185,3 +185,27 @@ Proposed on 2026-12-11 (C9-51), for Abudi to confirm.
 - **The hosted sample site keeps nothing:** its service has no coach-work routes and takes no writes from visitors
   (D-030). The page keeps the evaluation in the tab's memory and says so: "Kept in this tab only. Reloading the page
   clears it." Nothing is written to browser storage.
+
+## D-037 What a snapshot keeps - Proposed
+
+Proposed on 2026-12-11 (C9-54), for Abudi to confirm.
+
+- **Where it came from, not a picture:** a snapshot keeps a description of the view: the tab, the round and moment,
+  the box on the map, the filters and the part (a duels pair, a team's buy in a round, a player's small heat map). It
+  keeps no picture and no number. Each time the evaluation opens, the picture is drawn again from the service's match
+  data, the same way the review draws it. So the evaluation still holds no match data (D-036), and it stays small.
+- **Box in game units:** a box on the map is kept in the map's own coordinates, as the drawings are, so it is the same
+  place whichever way the map is turned. The coach's drawings in the box are copied into the snapshot as they were.
+- **One shape, owned by the service:** the view is a `SnapshotView` with a `kind` for each place a snapshot comes
+  from. The service refuses an unknown kind, a missing or extra field and a box with no area.
+- **Missing shows as missing:** when the data a snapshot needs is not there (the map picture is not installed, the
+  round, player or pair is not in the record, an answer can't be loaded), the picture says so in words. It is never
+  drawn empty and never shows a zero.
+- **Titles in the screen's words, without counts:** "Map - B Lobby, round 12, 0:32", "Duels - Ana vs Cy", "Economy -
+  North bought, round 12". The prototype puts scores in some titles; they are left out so the saved text holds no
+  number counted from the match.
+- **Open in review** goes back to the tab, round, moment and filters. A box goes back to the whole map, which the
+  review always shows.
+- The cost: a snapshot shows what the data says now. A game whose record changes (a re-import) changes its
+  snapshots. A bitmap would keep the old look, but it would be match data kept in the evaluation.
+

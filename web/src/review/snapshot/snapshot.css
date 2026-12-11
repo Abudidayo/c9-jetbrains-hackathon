@@ -1,0 +1,388 @@
+/* ---- The camera, at the foot of the map ---- */
+.snapshot-camera {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid var(--color-border-strong);
+  background: var(--color-raised);
+  box-shadow: 3px 3px 0 #05090d;
+  color: var(--color-accent);
+  cursor: pointer;
+  transition: background-color .12s steps(2), border-color .12s steps(2);
+}
+.snapshot-camera svg { display: block; width: 20px; height: 20px; }
+.snapshot-camera:hover { border-color: var(--color-accent); }
+.snapshot-camera.is-on { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-canvas); }
+/* Over the dimmed screen while picking, so the camera stops picking where it started. */
+body.is-snapshot-picking .snapshot-camera { z-index: 46; }
+
+/* A short name beside a control, on hover or focus. */
+.snapshot-tip {
+  position: absolute;
+  z-index: 5;
+  right: calc(100% + 8px);
+  top: 50%;
+  padding: 5px 9px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-selected);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .4);
+  color: var(--color-ink);
+  font: 400 12px/1.3 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity .12s ease-out;
+}
+.snapshot-camera:hover .snapshot-tip, .snapshot-camera:focus-visible .snapshot-tip { opacity: 1; }
+
+/* ---- Cameras on parts: a 32px target around a 24px chip, shown on hover or focus ---- */
+.snapshot-part-camera {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--color-ink);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s ease-out;
+}
+.snapshot-part-camera i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 5px;
+  background: var(--color-selected);
+  transition: border-color .12s ease-out, color .12s ease-out;
+}
+.snapshot-part-camera svg { display: block; width: 14px; height: 14px; }
+.snapshot-part-camera:hover i { border-color: var(--color-accent); color: var(--color-accent); }
+.snapshot-part-camera:focus-visible { outline: none; opacity: 1; }
+.snapshot-part-camera:focus-visible i { outline: 2px solid var(--color-ink); outline-offset: 1px; }
+.heat-mini-wrap:hover .snapshot-part-camera, .heat-mini-wrap:focus-within .snapshot-part-camera,
+.duels-open:hover .snapshot-part-camera, .duels-open:focus-within .snapshot-part-camera,
+.economy-team:hover .snapshot-part-camera, .economy-team:focus-within .snapshot-part-camera { opacity: 1; }
+/* Without hover (a touch screen) the cameras are always shown. */
+@media (hover: none) {
+  .snapshot-part-camera { opacity: 1; }
+}
+
+/* A player's small map: the camera sits inside its top corner, clear of the next small map. */
+.heat-mini-wrap { position: relative; display: block; min-width: 0; }
+.heat-mini-wrap .heat-mini { width: 100%; }
+.heat-mini-camera { position: absolute; top: -2px; right: -2px; z-index: 3; }
+.economy-team-camera, .duels-open-camera { margin: -4px -4px -4px 0; }
+
+/* ---- Picking ---- */
+body.is-snapshot-picking, body.is-snapshot-picking * { cursor: crosshair !important; }
+body.is-snapshot-picking .snapshot-hint, body.is-snapshot-picking .snapshot-hint * { cursor: default !important; }
+body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapshot-camera { cursor: pointer !important; }
+
+.snapshot-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+  animation: snapshot-fade .2s ease-out;
+}
+/* The part under the pointer shows through the dim, with its outline and its name. */
+.snapshot-outline {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-radius: 3px;
+  box-shadow: 0 0 0 4000px rgba(5, 9, 13, .58);
+  transition: left .14s ease-out, top .14s ease-out, width .14s ease-out, height .14s ease-out;
+}
+.snapshot-outline.is-on { outline: 1.5px solid var(--color-accent); }
+.snapshot-outline.is-on::after {
+  content: attr(data-label);
+  position: absolute;
+  left: -1.5px;
+  bottom: calc(100% + 4px);
+  padding: 3px 8px;
+  background: var(--color-accent);
+  color: var(--color-canvas);
+  font: 600 12px/1.3 var(--font-sans);
+  white-space: nowrap;
+}
+.snapshot-outline.is-on.is-inside::after { left: 6px; top: 6px; bottom: auto; }
+.snapshot-box {
+  position: absolute;
+  border: 1.5px dashed var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+
+.snapshot-hint {
+  position: fixed;
+  z-index: 47;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-raised);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+  color: var(--color-ink);
+  font-size: 13.5px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: snapshot-fade .2s ease-out;
+}
+.snapshot-hint > svg { flex: none; width: 16px; height: 16px; color: var(--color-accent); }
+.snapshot-hint button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-ink);
+  font-size: 13px;
+  transition: border-color .15s ease-out;
+}
+.snapshot-hint button:hover { border-color: var(--color-accent); }
+.snapshot-hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- The note ---- */
+.snapshot-note {
+  position: fixed;
+  z-index: 50;
+  overflow: auto;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-raised);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .55);
+  scrollbar-width: thin;
+  animation: snapshot-pop .2s ease-out;
+}
+.snapshot-note-body { padding: 14px 16px 16px; }
+.snapshot-note-head { display: flex; align-items: flex-start; gap: 10px; }
+.snapshot-note-head > div { flex: 1; min-width: 0; }
+.snapshot-eyebrow {
+  display: block;
+  color: var(--color-muted);
+  font: 600 12px/1.4 var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.snapshot-note-title {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-ink);
+  font: 600 20px/1.2 var(--font-display);
+  letter-spacing: .03em;
+}
+.snapshot-close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px -8px 0 0;
+  color: var(--color-muted);
+  transition: color .15s ease-out;
+}
+.snapshot-close:hover { color: var(--color-ink); }
+.snapshot-preview {
+  position: relative;
+  overflow: hidden;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
+}
+.snapshot-note-text {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  margin-top: 12px;
+  padding: 9px 11px;
+  overflow: hidden;
+  resize: none;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font: 400 14px/1.45 var(--font-sans);
+  outline: none;
+  transition: border-color .15s ease-out;
+}
+.snapshot-note-text:focus { border-color: var(--color-accent); }
+.snapshot-note-text::placeholder { color: var(--color-faint); }
+.snapshot-note-problem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.snapshot-note-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.snapshot-note-grow { flex: 1; }
+.snapshot-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 13.5px;
+  white-space: nowrap;
+  transition: border-color .15s ease-out, background-color .15s ease-out, color .15s ease-out;
+}
+.snapshot-button:hover { border-color: var(--color-border-hover); }
+.snapshot-button.is-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-canvas);
+  font-weight: 600;
+}
+.snapshot-button.is-primary:hover { border-color: var(--color-accent-hover); background: var(--color-accent-hover); }
+.snapshot-button[aria-disabled="true"] { opacity: .45; cursor: default; }
+.snapshot-button.is-primary[aria-disabled="true"]:hover { border-color: var(--color-accent); background: var(--color-accent); }
+.snapshot-button.is-off:hover { border-color: var(--color-border-strong); }
+/* Why little homie's button is off, above it on hover or focus. */
+.snapshot-later { position: relative; display: inline-flex; }
+.snapshot-later .snapshot-tip {
+  right: auto;
+  left: 50%;
+  top: auto;
+  bottom: calc(100% + 8px);
+  max-width: 280px;
+  white-space: normal;
+  text-align: center;
+  width: max-content;
+  transform: translateX(-50%);
+}
+.snapshot-later:hover .snapshot-tip, .snapshot-later:focus-within .snapshot-tip { opacity: 1; }
+
+/* ---- The picture of a snapshot ---- */
+.snapshot-picture { position: relative; }
+.snapshot-map { margin: -10px -12px; background: #0e1821; }
+.snapshot-map-frame { position: relative; margin: 0 auto; aspect-ratio: var(--ratio, 1); }
+.snapshot-map-frame .review-map-content { position: absolute; inset: 0; }
+.snapshot-map-frame .map-view { background: transparent; }
+.snapshot-map-frame .map-board { aspect-ratio: auto; }
+/* On a picture of the whole map the area names would crowd one another, so only a part of the map names them. */
+.snapshot-map[data-whole] .map-areas { display: none; }
+.snapshot-map-frame .review-map-notices, .snapshot-map-frame .map-notices { font-size: 11.5px; color: var(--color-muted); }
+.snapshot-map-note {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border-strong);
+  background: rgba(12, 20, 28, .92);
+  color: #b7c1c8;
+  font-size: 13px;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+.snapshot-map-thin {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  margin: 0;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--color-sample) 45%, var(--color-border-strong));
+  background: rgba(12, 20, 28, .88);
+  color: var(--color-sample);
+  font-size: 11.5px;
+}
+.snapshot-missing { margin: 0; padding: 18px 4px; color: var(--color-muted); font-size: 13.5px; text-align: center; }
+.snapshot-heat-player { position: relative; width: min(100%, 300px); margin: 0 auto; border: 0; background: none; padding: 0; }
+.snapshot-heat-player .heat-mini-art svg { background: #0e1821; }
+.snapshot-heat-player .heat-mini-name { margin-top: 6px; padding: 0; }
+.snapshot-picture .economy-team { margin-top: 0; }
+.snapshot-picture .economy-team-head { padding-bottom: 4px; }
+
+/* A pair of players, as a snapshot shows it. */
+.duel-card-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+.duel-card-head > .duels-player:last-child { flex-direction: row-reverse; text-align: right; }
+.duel-card .duels-player > span { display: flex; flex-direction: column; line-height: 1.15; }
+.duel-card .duels-player b { color: var(--color-ink); font-weight: 600; }
+.duel-card .duels-player small { color: var(--color-muted); font-size: 12px; }
+.duel-card .duels-portrait { width: 36px; height: 36px; }
+.duel-card-score { font: 600 28px/1 var(--font-display); color: var(--color-ink); }
+.duel-card-score[data-lead="coach"] { color: var(--color-team-coach); }
+.duel-card-score[data-lead="opponent"] { color: var(--color-team-opponent); }
+.duel-card-score[data-lead="missing"] { font: 400 13px var(--font-sans); color: var(--color-muted); }
+.duel-card-fights { margin: 0; padding: 0; list-style: none; }
+.duel-card-fights li {
+  display: grid;
+  grid-template-columns: 64px 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+}
+.duel-card-fights li:last-child { border-bottom: 0; }
+.duel-card-none, .duel-card-more, .duel-card-scope { margin: 6px 0 0; color: var(--color-muted); font-size: 12.5px; }
+
+/* ---- Saved ---- */
+.snapshot-toast {
+  position: fixed;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-selected);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  color: var(--color-ink);
+  font-size: 14px;
+  white-space: nowrap;
+  animation: snapshot-pop .18s ease-out;
+}
+.snapshot-toast > svg { flex: none; width: 16px; height: 16px; color: var(--color-accent); }
+.snapshot-toast button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  color: var(--color-accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: border-color .15s ease-out;
+}
+.snapshot-toast button:hover { border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border-strong)); }
+
+@keyframes snapshot-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes snapshot-pop { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .snapshot-dim, .snapshot-hint, .snapshot-note, .snapshot-toast { animation: none; }
+  .snapshot-outline, .snapshot-camera, .snapshot-part-camera, .snapshot-part-camera i, .snapshot-tip, .snapshot-button,
+  .snapshot-note-text, .snapshot-toast button { transition: none; }
+}

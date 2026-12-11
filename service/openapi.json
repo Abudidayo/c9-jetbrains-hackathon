@@ -698,6 +698,30 @@
         "title": "DuelStats",
         "type": "object"
       },
+      "DuelView": {
+        "additionalProperties": false,
+        "description": "One cell of the Duels grid: a player of the coach's team against one of the opponents.",
+        "properties": {
+          "col_player_id": {
+            "$ref": "#/components/schemas/ViewId"
+          },
+          "kind": {
+            "const": "duel",
+            "title": "Kind",
+            "type": "string"
+          },
+          "row_player_id": {
+            "$ref": "#/components/schemas/ViewId"
+          }
+        },
+        "required": [
+          "kind",
+          "row_player_id",
+          "col_player_id"
+        ],
+        "title": "DuelView",
+        "type": "object"
+      },
       "Economy": {
         "properties": {
           "buys": {
@@ -762,6 +786,30 @@
           "missing"
         ],
         "title": "Economy",
+        "type": "object"
+      },
+      "EconomyTeamView": {
+        "additionalProperties": false,
+        "description": "What one team bought in one round, on the Economy view.",
+        "properties": {
+          "kind": {
+            "const": "economy_team",
+            "title": "Kind",
+            "type": "string"
+          },
+          "round_number": {
+            "$ref": "#/components/schemas/RoundNumber"
+          },
+          "team_id": {
+            "$ref": "#/components/schemas/ViewId"
+          }
+        },
+        "required": [
+          "kind",
+          "team_id",
+          "round_number"
+        ],
+        "title": "EconomyTeamView",
         "type": "object"
       },
       "EmailInput": {
@@ -1191,6 +1239,91 @@
         "title": "HeatCell",
         "type": "object"
       },
+      "HeatChoice": {
+        "additionalProperties": false,
+        "description": "The Heatmap tab's filters and choices.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/HeatLayerKind"
+          },
+          "other_games": {
+            "description": "Games added to this one.",
+            "items": {
+              "$ref": "#/components/schemas/ViewId"
+            },
+            "maxItems": 50,
+            "title": "Other Games",
+            "type": "array"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "enum": [
+                  "before_plant",
+                  "after_plant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the whole round.",
+            "title": "Part"
+          },
+          "player_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the whole team."
+          },
+          "rounds": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoundNumber"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Picked rounds, or null.",
+            "title": "Rounds"
+          },
+          "side": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "team_id",
+          "player_id",
+          "side",
+          "part",
+          "kind",
+          "rounds",
+          "other_games"
+        ],
+        "title": "HeatChoice",
+        "type": "object"
+      },
       "HeatExcludedRound": {
         "properties": {
           "game_id": {
@@ -1450,6 +1583,42 @@
         ],
         "type": "string"
       },
+      "HeatMapView": {
+        "additionalProperties": false,
+        "properties": {
+          "drawings": {
+            "$ref": "#/components/schemas/SnapshotDrawings",
+            "description": "The coach's drawings when the snapshot was taken."
+          },
+          "heatmap": {
+            "$ref": "#/components/schemas/HeatChoice"
+          },
+          "kind": {
+            "const": "heat_map",
+            "title": "Kind",
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapRegion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the coach took the whole map."
+          }
+        },
+        "required": [
+          "region",
+          "drawings",
+          "kind",
+          "heatmap"
+        ],
+        "title": "HeatMapView",
+        "type": "object"
+      },
       "HeatPlayer": {
         "properties": {
           "agent": {
@@ -1539,6 +1708,26 @@
           "missing"
         ],
         "title": "HeatPlayer",
+        "type": "object"
+      },
+      "HeatPlayerView": {
+        "additionalProperties": false,
+        "description": "One player's small map on the Heatmap tab.",
+        "properties": {
+          "heatmap": {
+            "$ref": "#/components/schemas/HeatChoice"
+          },
+          "kind": {
+            "const": "heat_player",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "heatmap"
+        ],
+        "title": "HeatPlayerView",
         "type": "object"
       },
       "HeatRule": {
@@ -1867,6 +2056,36 @@
         "title": "LittleHomieBlock",
         "type": "object"
       },
+      "MapRegion": {
+        "additionalProperties": false,
+        "description": "The box the coach dragged on the map, in game coordinates, the units the drawings are saved in.",
+        "properties": {
+          "x_max": {
+            "title": "X Max",
+            "type": "number"
+          },
+          "x_min": {
+            "title": "X Min",
+            "type": "number"
+          },
+          "y_max": {
+            "title": "Y Max",
+            "type": "number"
+          },
+          "y_min": {
+            "title": "Y Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x_min",
+          "y_min",
+          "x_max",
+          "y_max"
+        ],
+        "title": "MapRegion",
+        "type": "object"
+      },
       "MyTeam": {
         "properties": {
           "team_id": {
@@ -2170,6 +2389,50 @@
         "title": "RefusedRequest",
         "type": "object"
       },
+      "ReplayMapView": {
+        "additionalProperties": false,
+        "properties": {
+          "drawings": {
+            "$ref": "#/components/schemas/SnapshotDrawings",
+            "description": "The coach's drawings when the snapshot was taken."
+          },
+          "kind": {
+            "const": "replay_map",
+            "title": "Kind",
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapRegion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the coach took the whole map."
+          },
+          "round_number": {
+            "$ref": "#/components/schemas/RoundNumber"
+          },
+          "seconds": {
+            "description": "Seconds from the start of the round.",
+            "maximum": 36000.0,
+            "minimum": 0.0,
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "region",
+          "drawings",
+          "kind",
+          "round_number",
+          "seconds"
+        ],
+        "title": "ReplayMapView",
+        "type": "object"
+      },
       "Round": {
         "properties": {
           "end_reason": {
@@ -2286,6 +2549,10 @@
             "$ref": "#/components/schemas/Spike"
           }
         ]
+      },
+      "RoundNumber": {
+        "minimum": 1.0,
+        "type": "integer"
       },
       "RoundRef": {
         "properties": {
@@ -2439,7 +2706,7 @@
       },
       "SnapshotBlock": {
         "additionalProperties": false,
-        "description": "A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54).",
+        "description": "A part of the review the coach took with the camera, and the coach's note. It keeps where it came from, never\nwhat was counted there: the picture is drawn again from the match data each time it is shown (DECISIONS D-037).",
         "properties": {
           "id": {
             "$ref": "#/components/schemas/BlockId"
@@ -2459,6 +2726,9 @@
           },
           "title": {
             "$ref": "#/components/schemas/BlockText"
+          },
+          "view": {
+            "$ref": "#/components/schemas/SnapshotView"
           }
         },
         "required": [
@@ -2466,10 +2736,51 @@
           "kind",
           "title",
           "note",
-          "note_by_little_homie"
+          "note_by_little_homie",
+          "view"
         ],
         "title": "SnapshotBlock",
         "type": "object"
+      },
+      "SnapshotDrawings": {
+        "items": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "maxItems": 500,
+        "type": "array"
+      },
+      "SnapshotView": {
+        "discriminator": {
+          "mapping": {
+            "duel": "#/components/schemas/DuelView",
+            "economy_team": "#/components/schemas/EconomyTeamView",
+            "heat_map": "#/components/schemas/HeatMapView",
+            "heat_player": "#/components/schemas/HeatPlayerView",
+            "replay_map": "#/components/schemas/ReplayMapView",
+            "utility_map": "#/components/schemas/UtilityMapView"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ReplayMapView"
+          },
+          {
+            "$ref": "#/components/schemas/UtilityMapView"
+          },
+          {
+            "$ref": "#/components/schemas/HeatMapView"
+          },
+          {
+            "$ref": "#/components/schemas/HeatPlayerView"
+          },
+          {
+            "$ref": "#/components/schemas/DuelView"
+          },
+          {
+            "$ref": "#/components/schemas/EconomyTeamView"
+          }
+        ]
       },
       "Spike": {
         "properties": {
@@ -2879,6 +3190,101 @@
         "title": "UtilityAbility",
         "type": "object"
       },
+      "UtilityChoice": {
+        "additionalProperties": false,
+        "description": "The Utility tab's filters and choices, as far as the view needs them.",
+        "properties": {
+          "ability_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "part": {
+            "anyOf": [
+              {
+                "enum": [
+                  "before_plant",
+                  "after_plant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place kept in the WHERE list.",
+            "title": "Place"
+          },
+          "player_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "side",
+          "part",
+          "team_id",
+          "player_id",
+          "agent",
+          "ability_id",
+          "place"
+        ],
+        "title": "UtilityChoice",
+        "type": "object"
+      },
       "UtilityCount": {
         "description": "The count a screen shows for one ability: over the rounds the filters select.\n\nWithout a side filter it is over every round the player played on this agent, also rounds with no recorded side.\nWith `part` set to `after_plant` it is over the rounds with a plant (D-033).",
         "properties": {
@@ -3128,6 +3534,42 @@
         "title": "UtilityGameScope",
         "type": "object"
       },
+      "UtilityMapView": {
+        "additionalProperties": false,
+        "properties": {
+          "drawings": {
+            "$ref": "#/components/schemas/SnapshotDrawings",
+            "description": "The coach's drawings when the snapshot was taken."
+          },
+          "kind": {
+            "const": "utility_map",
+            "title": "Kind",
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapRegion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the coach took the whole map."
+          },
+          "utility": {
+            "$ref": "#/components/schemas/UtilityChoice"
+          }
+        },
+        "required": [
+          "region",
+          "drawings",
+          "kind",
+          "utility"
+        ],
+        "title": "UtilityMapView",
+        "type": "object"
+      },
       "UtilityPlayer": {
         "description": "One player on one agent. A player who changed agent between games has one row for each agent.",
         "properties": {
@@ -3343,6 +3785,11 @@
         ],
         "title": "ValidationIssue",
         "type": "object"
+      },
+      "ViewId": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
       },
       "WorkDocument": {
         "additionalProperties": false,

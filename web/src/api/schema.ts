@@ -696,6 +696,19 @@ export interface components {
             /** Rosters */
             rosters: components["schemas"]["DuelRoster"][];
         };
+        /**
+         * DuelView
+         * @description One cell of the Duels grid: a player of the coach's team against one of the opponents.
+         */
+        DuelView: {
+            col_player_id: components["schemas"]["ViewId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "duel";
+            row_player_id: components["schemas"]["ViewId"];
+        };
         /** Economy */
         Economy: {
             /**
@@ -726,6 +739,19 @@ export interface components {
              * @description The teams this list was limited to; both teams when not filtered.
              */
             team_ids: string[];
+        };
+        /**
+         * EconomyTeamView
+         * @description What one team bought in one round, on the Economy view.
+         */
+        EconomyTeamView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "economy_team";
+            round_number: components["schemas"]["RoundNumber"];
+            team_id: components["schemas"]["ViewId"];
         };
         /** EmailInput */
         EmailInput: {
@@ -877,6 +903,32 @@ export interface components {
             /** Count */
             count: number;
         };
+        /**
+         * HeatChoice
+         * @description The Heatmap tab's filters and choices.
+         */
+        HeatChoice: {
+            kind: components["schemas"]["HeatLayerKind"];
+            /**
+             * Other Games
+             * @description Games added to this one.
+             */
+            other_games: components["schemas"]["ViewId"][];
+            /**
+             * Part
+             * @description Null for the whole round.
+             */
+            part: ("before_plant" | "after_plant") | null;
+            /** @description Null for the whole team. */
+            player_id: components["schemas"]["ViewId"] | null;
+            /**
+             * Rounds
+             * @description Picked rounds, or null.
+             */
+            rounds: components["schemas"]["RoundNumber"][] | null;
+            side: components["schemas"]["Side"];
+            team_id: components["schemas"]["ViewId"] | null;
+        };
         /** HeatExcludedRound */
         HeatExcludedRound: {
             /** Game Id */
@@ -960,6 +1012,19 @@ export interface components {
         };
         /** @enum {string} */
         HeatLayerKind: "positions" | "kills" | "deaths";
+        /** HeatMapView */
+        HeatMapView: {
+            /** @description The coach's drawings when the snapshot was taken. */
+            drawings: components["schemas"]["SnapshotDrawings"];
+            heatmap: components["schemas"]["HeatChoice"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "heat_map";
+            /** @description Null when the coach took the whole map. */
+            region: components["schemas"]["MapRegion"] | null;
+        };
         /** HeatPlayer */
         HeatPlayer: {
             /** Agent */
@@ -981,6 +1046,18 @@ export interface components {
             positions: components["schemas"]["HeatLayer"] | null;
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * HeatPlayerView
+         * @description One player's small map on the Heatmap tab.
+         */
+        HeatPlayerView: {
+            heatmap: components["schemas"]["HeatChoice"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "heat_player";
         };
         /**
          * HeatRule
@@ -1108,6 +1185,20 @@ export interface components {
             kind: "little_homie";
             text: components["schemas"]["BlockText"];
         };
+        /**
+         * MapRegion
+         * @description The box the coach dragged on the map, in game coordinates, the units the drawings are saved in.
+         */
+        MapRegion: {
+            /** X Max */
+            x_max: number;
+            /** X Min */
+            x_min: number;
+            /** Y Max */
+            y_max: number;
+            /** Y Min */
+            y_min: number;
+        };
         /** MyTeam */
         MyTeam: {
             /** Team Id */
@@ -1221,6 +1312,24 @@ export interface components {
             /** Detail */
             detail: string | components["schemas"]["ValidationIssue"][];
         };
+        /** ReplayMapView */
+        ReplayMapView: {
+            /** @description The coach's drawings when the snapshot was taken. */
+            drawings: components["schemas"]["SnapshotDrawings"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "replay_map";
+            /** @description Null when the coach took the whole map. */
+            region: components["schemas"]["MapRegion"] | null;
+            round_number: components["schemas"]["RoundNumber"];
+            /**
+             * Seconds
+             * @description Seconds from the start of the round.
+             */
+            seconds: number;
+        };
         /** Round */
         Round: {
             /** End Reason */
@@ -1246,6 +1355,7 @@ export interface components {
             winner_team_id: string | null;
         };
         RoundEvent: components["schemas"]["Cast"] | components["schemas"]["Kill"] | components["schemas"]["Spike"];
+        RoundNumber: number;
         /** RoundRef */
         RoundRef: {
             /** Game Id */
@@ -1303,7 +1413,8 @@ export interface components {
         };
         /**
          * SnapshotBlock
-         * @description A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54).
+         * @description A part of the review the coach took with the camera, and the coach's note. It keeps where it came from, never
+         *     what was counted there: the picture is drawn again from the match data each time it is shown (DECISIONS D-037).
          */
         SnapshotBlock: {
             id: components["schemas"]["BlockId"];
@@ -1319,7 +1430,10 @@ export interface components {
              */
             note_by_little_homie: boolean;
             title: components["schemas"]["BlockText"];
+            view: components["schemas"]["SnapshotView"];
         };
+        SnapshotDrawings: components["schemas"]["JsonValue"][];
+        SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"];
         /** Spike */
         Spike: {
             /** Action */
@@ -1494,6 +1608,24 @@ export interface components {
             uses: components["schemas"]["AbilityUse"][];
         };
         /**
+         * UtilityChoice
+         * @description The Utility tab's filters and choices, as far as the view needs them.
+         */
+        UtilityChoice: {
+            ability_id: components["schemas"]["ViewId"] | null;
+            agent: components["schemas"]["ViewId"] | null;
+            /** Part */
+            part: ("before_plant" | "after_plant") | null;
+            /**
+             * Place
+             * @description The place kept in the WHERE list.
+             */
+            place: string | null;
+            player_id: components["schemas"]["ViewId"] | null;
+            side: components["schemas"]["Side"] | null;
+            team_id: components["schemas"]["ViewId"] | null;
+        };
+        /**
          * UtilityCount
          * @description The count a screen shows for one ability: over the rounds the filters select.
          *
@@ -1587,6 +1719,19 @@ export interface components {
             /** Round Numbers */
             round_numbers: number[];
         };
+        /** UtilityMapView */
+        UtilityMapView: {
+            /** @description The coach's drawings when the snapshot was taken. */
+            drawings: components["schemas"]["SnapshotDrawings"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "utility_map";
+            /** @description Null when the coach took the whole map. */
+            region: components["schemas"]["MapRegion"] | null;
+            utility: components["schemas"]["UtilityChoice"];
+        };
         /**
          * UtilityPlayer
          * @description One player on one agent. A player who changed agent between games has one row for each agent.
@@ -1660,6 +1805,7 @@ export interface components {
             /** Type */
             type: string;
         };
+        ViewId: string;
         /** WorkDocument */
         WorkDocument: {
             content: components["schemas"]["JsonValue"];

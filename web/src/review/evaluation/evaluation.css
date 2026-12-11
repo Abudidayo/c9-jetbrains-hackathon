@@ -110,6 +110,14 @@
 }
 .evaluation-button svg { flex: none; width: 16px; height: 16px; }
 .evaluation-button:hover { border-color: var(--color-border-hover); }
+.evaluation-button.is-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-canvas);
+  font-weight: 600;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+.evaluation-button.is-primary:hover { border-color: var(--color-accent-hover); background: var(--color-accent-hover); }
 
 .evaluation-scroll {
   position: relative;
@@ -300,6 +308,29 @@
   letter-spacing: .03em;
 }
 .evaluation-snapshot-foot { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 4px; }
+/* The picture: drawn again from the match data each time the page opens. */
+.evaluation-snapshot-picture {
+  position: relative;
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
+}
+.evaluation-snapshot .evaluation-text.is-snapshot { margin-top: 10px; }
+.evaluation-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin: 0 -4px 0 auto;
+  padding: 0 4px;
+  color: var(--color-muted);
+  cursor: pointer;
+  font-size: 13px;
+  transition: color .15s ease-out;
+}
+.evaluation-open svg { width: 14px; height: 14px; }
+.evaluation-open:hover { color: var(--color-accent); }
 
 /* Where a dragged block will land. */
 .evaluation-drop {
@@ -333,7 +364,7 @@
 }
 .evaluation-empty p, .evaluation-message p { margin: 4px 0 0; color: var(--color-muted); font-size: 14px; }
 .evaluation-message { color: var(--color-muted); }
-.evaluation-message .evaluation-button { margin-top: 18px; }
+.evaluation-message .evaluation-button, .evaluation-empty .evaluation-button { margin-top: 18px; }
 
 .evaluation-undo {
   position: absolute;

@@ -42,7 +42,10 @@ const nothingSaved = () => Response.json({ detail: "No saved work here yet." }, 
 const everyKind: EvaluationBlock[] = [
   { id: "b-heading", kind: "heading", text: "Invented heading" },
   { id: "b-text", kind: "text", text: "Invented body text." },
-  { id: "b-snapshot", kind: "snapshot", title: "Invented snapshot", note: "Invented note.", note_by_little_homie: true },
+  {
+    id: "b-snapshot", kind: "snapshot", title: "Invented snapshot", note: "Invented note.", note_by_little_homie: true,
+    view: { kind: "duel", row_player_id: "p-north-1", col_player_id: "p-south-1" },
+  },
   { id: "b-homie", kind: "little_homie", text: "Invented words from little homie." },
 ];
 
@@ -340,7 +343,9 @@ it("shows snapshots and little homie's text that are saved, without offering to 
   const homie = within(page).getByRole("group", { name: "Little homie's text, block 4 of 4" });
   expect(within(homie).getByText("Written by little homie")).toBeVisible();
   expect(within(homie).getByRole("textbox", { name: "Little homie's text" })).toHaveValue("Invented words from little homie.");
-  expect(within(page).queryByRole("button", { name: /snapshot|little homie/i })).not.toBeInTheDocument();
+  // Snapshots come from the camera and little homie's text from little homie: neither has an add button.
+  expect(within(page).queryByRole("button", { name: /^(snapshot|little homie)/i })).not.toBeInTheDocument();
+  expect(within(snapshot).getByRole("button", { name: "Open in review: Invented snapshot" })).toBeVisible();
   expect(within(page).getByRole("radio", { name: "In progress" })).toBeChecked();
 });
 

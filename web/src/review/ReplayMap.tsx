@@ -3,7 +3,7 @@ import { getRound } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { getMapByName, MapView } from "../map";
-import type { MapLayer } from "../map";
+import type { BoardBox, MapLayer } from "../map";
 import { replayTime } from "./roundClock";
 
 interface ReplayMapProps {
@@ -12,6 +12,8 @@ interface ReplayMapProps {
   seconds: number;
   blueTeamId?: string;
   children?: MapLayer;
+  /** Only this part of the map (a snapshot of a box on it). */
+  region?: BoardBox;
 }
 
 const emptyTimeline: components["schemas"]["Timeline"] = {
@@ -19,7 +21,7 @@ const emptyTimeline: components["schemas"]["Timeline"] = {
 };
 const emptyTime = "1970-01-01T00:00:00Z";
 
-export function ReplayMap({ game, round, seconds, blueTeamId, children }: ReplayMapProps) {
+export function ReplayMap({ game, round, seconds, blueTeamId, children, region }: ReplayMapProps) {
   const number = round?.number;
   const load = useCallback((signal: AbortSignal) =>
     number === undefined ? Promise.resolve(null) : getRound(game.id, number, signal), [game.id, number]);
@@ -36,7 +38,7 @@ export function ReplayMap({ game, round, seconds, blueTeamId, children }: Replay
   return (
     <div className="review-map-content">
       {map && <MapView mapName={game.map} timeline={data ?? emptyTimeline} at={at ?? emptyTime}
-        coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers}>{children}</MapView>}
+        coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} region={region}>{children}</MapView>}
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No round is available to replay.</p>}
         {round && loading && <p role="status">Loading round {number}...</p>}

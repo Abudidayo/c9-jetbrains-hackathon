@@ -224,10 +224,62 @@ EVERY_KIND = {
             "title": "Invented snapshot",
             "note": "An invented note on the snapshot.",
             "note_by_little_homie": True,
+            "view": {"kind": "duel", "row_player_id": "invented-blue-1", "col_player_id": "invented-red-1"},
         },
         {"id": "b-homie", "kind": "little_homie", "text": "Invented text little homie wrote."},
     ],
 }
+
+INVENTED_PEN = {
+    "id": "invented-pen",
+    "kind": "Pen",
+    "colour": "Red",
+    "size": "Medium",
+    "points": [{"x": 1200.5, "y": -300}, {"x": 1400, "y": -250.25}],
+}
+INVENTED_HEAT = {
+    "team_id": "blue",
+    "player_id": "invented-blue-1",
+    "side": "attacker",
+    "part": None,
+    "kind": "positions",
+    "rounds": [1, 2],
+    "other_games": [],
+}
+# One snapshot of every kind the camera takes, each with only where it came from.
+EVERY_VIEW = [
+    {
+        "kind": "replay_map",
+        "round_number": 2,
+        "seconds": 31.5,
+        "region": {"x_min": 1000, "y_min": -500, "x_max": 2500.5, "y_max": 400},
+        "drawings": [INVENTED_PEN],
+    },
+    {"kind": "replay_map", "round_number": 1, "seconds": 0, "region": None, "drawings": []},
+    {
+        "kind": "utility_map",
+        "region": None,
+        "drawings": [],
+        "utility": {
+            "side": "defender",
+            "part": "after_plant",
+            "team_id": "red",
+            "player_id": "invented-red-1",
+            "agent": "Sage",
+            "ability_id": "invented-ability",
+            "place": "named:B Site",
+        },
+    },
+    {
+        "kind": "heat_map",
+        "region": {"x_min": -10, "y_min": -10, "x_max": 10, "y_max": 10},
+        "drawings": [INVENTED_PEN],
+        "heatmap": INVENTED_HEAT | {"player_id": None, "rounds": None, "other_games": ["invented.2.ascent"]},
+    },
+    {"kind": "heat_player", "heatmap": INVENTED_HEAT | {"kind": "deaths", "part": "before_plant"}},
+    {"kind": "duel", "row_player_id": "invented-blue-1", "col_player_id": "invented-red-1"},
+    {"kind": "economy_team", "team_id": "red", "round_number": 13},
+]
 
 
 def test_evaluation_blocks_come_back_in_order_after_a_restart(tmp_path):
@@ -259,6 +311,12 @@ def test_evaluation_blocks_come_back_in_order_after_a_restart(tmp_path):
         {
             "title": "Invented",
             "blocks": [
+                {"id": "b1", "kind": "snapshot", "title": "Invented", "note": "", "note_by_little_homie": False}
+            ],
+        },
+        {
+            "title": "Invented",
+            "blocks": [
                 {"id": "b1", "kind": "heading", "text": "Invented"},
                 {"id": "b1", "kind": "text", "text": "The same ID twice"},
             ],
@@ -271,4 +329,62 @@ def test_evaluation_refuses_blocks_it_cannot_show(tmp_path, content):
     saved = document(EVERY_KIND, status="Done")
     assert api.put(path, json=saved).status_code == 204
     assert api.put(path, json=saved | {"content": content}).status_code == 422
+    assert api.get(path).json() == saved
+
+
+def snapshot(view, block_id="b-camera"):
+    return {
+        "id": block_id,
+        "kind": "snapshot",
+        "title": "Invented snapshot",
+        "note": "",
+        "note_by_little_homie": False,
+        "view": view,
+    }
+
+
+def test_snapshots_of_every_kind_come_back_after_a_restart(tmp_path):
+    path = f"{WORK}/evaluation"
+    blocks = [snapshot(view, f"b{index}") for index, view in enumerate(EVERY_VIEW)]
+    saved = document({"title": "Invented snapshots", "blocks": blocks}, status="In progress")
+    assert client(tmp_path).put(path, json=saved).status_code == 204
+
+    assert client(tmp_path).get(path).json() == saved
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        {"kind": "screenshot", "png": "aW52ZW50ZWQ="},
+        {"kind": "replay_map", "round_number": 1, "seconds": 0, "drawings": []},
+        {"kind": "replay_map", "round_number": 0, "seconds": 0, "region": None, "drawings": []},
+        {"kind": "replay_map", "round_number": 1, "seconds": -1, "region": None, "drawings": []},
+        {
+            "kind": "replay_map",
+            "round_number": 1,
+            "seconds": 0,
+            "region": {"x_min": 10, "y_min": 0, "x_max": 10, "y_max": 5},
+            "drawings": [],
+        },
+        {
+            "kind": "replay_map",
+            "round_number": 1,
+            "seconds": 0,
+            "region": None,
+            "drawings": [],
+            "players": [{"x": 1, "y": 2}],
+        },
+        {"kind": "heat_player", "heatmap": INVENTED_HEAT | {"player_id": None}},
+        {"kind": "heat_map", "region": None, "drawings": [], "heatmap": INVENTED_HEAT | {"side": None}},
+        {"kind": "heat_map", "region": None, "drawings": [], "heatmap": INVENTED_HEAT | {"rounds": [0]}},
+        {"kind": "duel", "row_player_id": "", "col_player_id": "invented-red-1"},
+        {"kind": "economy_team", "team_id": "red", "round_number": 1, "loadout_value": 800},
+    ],
+)
+def test_snapshots_keep_where_they_came_from_and_nothing_counted(tmp_path, view):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    saved = document({"title": "Invented", "blocks": [snapshot(EVERY_VIEW[0])]}, status="In progress")
+    assert api.put(path, json=saved).status_code == 204
+    assert api.put(path, json=saved | {"content": {"title": "Invented", "blocks": [snapshot(view)]}}).status_code == 422
     assert api.get(path).json() == saved

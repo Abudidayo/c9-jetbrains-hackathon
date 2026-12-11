@@ -90,3 +90,15 @@ export function miniPictures(players: HeatPlayer[], kind: HeatKind, cellSize: nu
     spots: own.length ? drawnSpots(player[kind], kind, cellSize, project, cellSide, { ...options, k }).spots : [],
   }));
 }
+
+/**
+ * What a player's small map can say about a layer. Counted, but none of it placed on the map: said so, never drawn as
+ * an empty map with a 0. Nothing placed, but some could be in kills or deaths with no team or in rounds left out
+ * (`unsure`): not a zero either.
+ */
+export function miniFacts(layer: HeatLayer | null | undefined, unsure: boolean) {
+  const total = layer?.total;
+  const missing = total === null || total === undefined;
+  const placeless = total === 0 && (layer?.unplaced ?? 0) > 0;
+  return { layer: layer ?? null, total: missing ? null : total, missing, placeless, unsure: total === 0 && !placeless && unsure };
+}

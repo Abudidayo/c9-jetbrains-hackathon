@@ -484,8 +484,25 @@ D-036). Each block has an `id` of its own (1 to 64 characters, unique in the doc
 |---|---|---|
 | `heading` | `text` | the coach |
 | `text` | `text`, body text | the coach |
-| `snapshot` | `title`, `note`, `note_by_little_homie` | the camera, from C9-54 |
+| `snapshot` | `title`, `note`, `note_by_little_homie`, `view` | the camera (C9-54) |
 | `little_homie` | `text` that little homie wrote and the coach kept | little homie, after C9-46 |
+
+A snapshot's `view` says where it came from, never what it showed (DECISIONS D-037). The web app draws the picture
+again from the match data each time. Its `kind` is one of:
+
+| `kind` | Fields | Where it came from |
+|---|---|---|
+| `replay_map` | `round_number`, `seconds`, `region`, `drawings` | the Replay's map at a moment |
+| `utility_map` | `utility`, `region`, `drawings` | the Utility tab's map |
+| `heat_map` | `heatmap`, `region`, `drawings` | the Heatmap tab's map |
+| `heat_player` | `heatmap`, with its `player_id` | a player's small heat map |
+| `duel` | `row_player_id`, `col_player_id` | a pair in Duels |
+| `economy_team` | `team_id`, `round_number` | what one team bought in a round |
+
+`region` is a box in game units (`x_min`, `y_min`, `x_max`, `y_max`), or null for the whole map. `drawings` are the
+coach's drawings in the box when the snapshot was taken, as the drawings document keeps them. `utility` holds the
+Utility tab's side, part, team, player, agent, ability and kept place; `heatmap` holds the Heatmap tab's team, player
+(null for the whole team), side, part, layer, picked rounds (null for all) and other games.
 
 A block of another kind, a missing field, an extra field or a repeated ID is refused with 422 and the saved
 evaluation is left as it was. An invented evaluation request body follows.
@@ -498,7 +515,9 @@ evaluation is left as it was. An invented evaluation request body follows.
     "title": "Invented practice review",
     "blocks": [
       {"id": "b1", "kind": "heading", "text": "Practice review"},
-      {"id": "b2", "kind": "text", "text": "Invented notes on the practice round."}
+      {"id": "b2", "kind": "text", "text": "Invented notes on the practice round."},
+      {"id": "b3", "kind": "snapshot", "title": "Duels - North One vs South One", "note": "Invented note.",
+       "note_by_little_homie": false, "view": {"kind": "duel", "row_player_id": "p-north-1", "col_player_id": "p-south-1"}}
     ]
   },
   "status": "In progress"
