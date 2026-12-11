@@ -105,18 +105,18 @@ UNFINISHED = "This game is marked as unfinished."
 FINISHED_JOB_LIMIT = 128
 
 
-def path_mode(path: Path) -> int:
+def path_mode(path: Path, unreadable: str = FOLDER_UNREADABLE) -> int:
     try:
         return path.stat().st_mode
     except FileNotFoundError, NotADirectoryError:
         return 0
     except OSError:
-        raise PickError(FOLDER_UNREADABLE) from None
+        raise PickError(unreadable) from None
 
 
-def local_file(root: Path, path: Path) -> Path:
+def local_file(root: Path, path: Path, unreadable: str = FOLDER_UNREADABLE) -> Path:
     resolved = path.resolve()
-    if not resolved.is_relative_to(root) or not S_ISREG(path_mode(resolved)):
+    if not resolved.is_relative_to(root) or not S_ISREG(path_mode(resolved, unreadable)):
         raise PickError(FILE_MISSING)
     return resolved
 
@@ -131,9 +131,9 @@ class Candidate:
     def check_files(self):
         if self.row["finished"].lower() != "true":
             raise PickError(UNFINISHED, can_retry=False)
-        self.entry.feed = local_file(self.root, self.entry.feed)
+        self.entry.feed = local_file(self.root, self.entry.feed, ROUNDS_UNREADABLE)
         if self.entry.supplement:
-            self.entry.supplement = local_file(self.root, self.entry.supplement)
+            self.entry.supplement = local_file(self.root, self.entry.supplement, ABILITIES_UNREADABLE)
             listed_file_version(self.entry.supplement, ABILITIES_UNREADABLE)
 
     def stage(self, directory: Path):
@@ -214,8 +214,8 @@ def validate_replay(entry: Entry):
         validate_rounds(entry, rounds)
     except InvalidRounds as exc:
         raise PickError(str(exc), can_retry=False) from None
-    except READ_ERRORS:
-        raise PickError(unreadable_records(entry)) from None
+    except READ_ERRORS as exc:
+        raise PickError(unreadable_records(entry), can_retry=isinstance(exc, OSError)) from None
 
 
 def unreadable_records(entry: Entry) -> str:
@@ -412,7 +412,13 @@ class Library:
             # means the Library can't be read, not that it is empty.
             folders = []
         for folder in folders:
-            if not re.fullmatch(r"game-[0-9a-f]{64}", folder.name) or not folder.is_dir(follow_symlinks=False):
+            if not re.fullmatch(r"game-[0-9a-f]{64}", folder.name):
+                continue
+            try:
+                mode = folder.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            if not S_ISDIR(mode):
                 continue
             stored = read_added_game(folder)
             if isinstance(stored, UnreadableGame):

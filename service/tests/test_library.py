@@ -264,6 +264,33 @@ def test_check_names_an_ability_file_that_cannot_be_parsed(client, pick):
     assert result["message"] == "The game's ability records could not be read."
 
 
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
+def test_check_names_ability_records_in_a_folder_that_cannot_be_searched(client, pick):
+    # Move the invented game's ability file into a folder that can be listed but not searched.
+    folder = pick / "val/abilities"
+    folder.mkdir()
+    (pick / "val/casts.json").rename(folder / "casts.json")
+    index = pick / "val/series.csv"
+    index.write_text(index.read_text().replace("val/casts.json", "val/abilities/casts.json"))
+    mode = folder.stat().st_mode
+    try:
+        folder.chmod(0o600)
+        result = check(client, pick)
+        assert not result["readable"]
+        assert result["message"] == "The game's ability records could not be read."
+    finally:
+        folder.chmod(mode)
+
+
+def test_check_does_not_offer_retry_for_round_records_cut_off_mid_record(client, pick):
+    # Cut off an invented round record halfway through its first field.
+    (pick / "val/practice.json").write_text('{"sequenceNum')
+    result = check(client, pick)
+    assert not result["readable"]
+    assert result["message"] == "The game's round records could not be read."
+    assert result["can_retry"] is False
+
+
 def test_missing_files_on_duplicate_still_reports_identity(client, tmp_path):
     root = copy_local_game(tmp_path / "incomplete")
     (root / "val/practice.json").unlink()
@@ -576,6 +603,21 @@ def test_list_and_detail_report_a_library_whose_folder_cannot_be_searched(pick, 
     finally:
         parent.chmod(mode)
     assert ADDED in [game["id"] for game in client.get("/games").json()["games"]]
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
+def test_list_reports_an_added_games_folder_that_cannot_be_searched(client, pick, tmp_path):
+    # Save a copy of the invented game before restricting the Library folder.
+    assert start(client, pick)["status"] == "done"
+    folder = tmp_path / "added-games"
+    mode = folder.stat().st_mode
+    try:
+        folder.chmod(0o600)
+        response = client.get("/games")
+        assert response.status_code == 503
+        assert response.json() == {"detail": "The Library folders could not be read."}
+    finally:
+        folder.chmod(mode)
 
 
 def test_added_game_keeps_its_saved_evaluation_after_removal(pick, tmp_path):
