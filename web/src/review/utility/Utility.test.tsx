@@ -234,8 +234,8 @@ it("shows what every count is over and what is missing from it", async () => {
   expect(screen.getByText(/Inventory not recorded in 1 round \(13\), so an ability not used there is unknown/)).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText(/nearest named place within 15 metres/)).toBeVisible();
-  // Omen's other abilities have no row: unknown, never shown as unused.
-  expect(screen.getByText(/Shrouded Step, From the Shadows: no record in this game/)).toBeVisible();
+  // Omen's other abilities have no row in the rounds counted: unknown, never shown as unused.
+  expect(screen.getByText(/Shrouded Step, From the Shadows: no record in the rounds counted/)).toBeVisible();
 });
 
 it("shows only one place's uses while pointing at it, and keeps it on a click with its rounds", async () => {
@@ -305,7 +305,7 @@ it("picks the coach's team, a player and an ability", async () => {
   expect(screen.queryByText(/Each mark is where/)).toBeNull();
 
   await user.click(within(panel()).getByRole("button", { name: "Dee, Raze" }));
-  expect(screen.getByText("No ability of Dee was recorded in this game.")).toBeVisible();
+  expect(screen.getByText("No ability of Dee was recorded in the rounds counted.")).toBeVisible();
 
   await user.click(within(panel()).getByRole("button", { name: "North" }));
   expect(screen.getByRole("heading", { name: "Jett Cloudburst" })).toBeVisible();
@@ -475,6 +475,20 @@ it.each([
     excluded_rounds: excluded ? [{ ...ref(14), team_id: null, reason: "times_unusable" }] : [],
   })));
   expect(await screen.findByText(/No player of this team/)).toHaveTextContent(expected);
+});
+
+it.each([
+  [true, "the rounds counted"],
+  [false, "this game"],
+] as const)("scopes an ability with no record to the evidence when rounds were left out: %s", async (excluded, scope) => {
+  const { user } = await openUtilityTab(() => Response.json(stats({
+    excluded_rounds: excluded ? [{ ...ref(14), team_id: null, reason: "times_unusable" }] : [],
+  })));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  expect(screen.getByText(/^Shrouded Step, From the Shadows: no record/))
+    .toHaveTextContent(`Shrouded Step, From the Shadows: no record in ${scope}, so not known whether they were used.`);
+  await user.click(within(panel()).getByRole("button", { name: "Dee, Raze" }));
+  expect(screen.getByText(/^No ability of Dee was recorded/)).toHaveTextContent(`No ability of Dee was recorded in ${scope}.`);
 });
 
 it("shows what was left out even when no player of the team is left to pick", async () => {
