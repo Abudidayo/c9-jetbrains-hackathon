@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,6 +10,7 @@ from .models import (
     Cast,
     GameDetail,
     Kill,
+    PlayerSample,
     Round,
     RoundEvent,
     RoundTeam,
@@ -363,17 +364,24 @@ class RoundData:
             teams=teams,
         )
 
-    def timeline(self, game_id):
+    def replay(self) -> Iterator[tuple[list[PlayerSample], RoundEvent | None]]:
+        """Each frame's player samples and event, in feed order, which can differ from time order within an instant."""
         states = {}
-        samples = []
-        actions = []
         for frame in self.frames:
-            if frame.action and not frame.reversed_action:
-                actions.append(frame.action)
+            samples = []
             for change in frame.players:
                 state = change.apply(states, frame.reversed_action, frame.cast_increment)
                 if state is not None and "team_id" in state:
                     samples.append(change.sample(frame.at, state))
+            yield samples, frame.action if frame.action and not frame.reversed_action else None
+
+    def timeline(self, game_id):
+        samples = []
+        actions = []
+        for frame_samples, action in self.replay():
+            samples += frame_samples
+            if action:
+                actions.append(action)
         return Timeline(
             game_id=game_id,
             round_number=self.number,

@@ -26,6 +26,7 @@ from .models import (
     GameList,
     HeatLayerKind,
     HeatStats,
+    RefusedRequest,
     Side,
     Timeline,
 )
@@ -209,7 +210,10 @@ def create_app(
             raise HTTPException(404, problem)
         return count_heat(games, query)
 
-    heat_errors = {404: {"model": ErrorResponse}}
+    heat_errors = {
+        404: {"model": ErrorResponse},
+        422: {"model": RefusedRequest, "description": "Games on different maps, or a filter that could not be read"},
+    }
 
     @app.get("/games/{game_id}/stats/heatmap", operation_id="getGameHeatmap", responses=heat_errors)
     def get_game_heatmap(game_id: str, query: Annotated[HeatQuery, Depends(heat_query)]) -> HeatStats:

@@ -11,6 +11,7 @@ from test_service import starter as starter
 from test_service import write_feed
 
 from scouter import app as scouter_app
+from scouter import models as scouter_models
 from scouter.catalog import SAMPLE
 from scouter.heatmap import CELL_SIZE, GameHeat, HeatQuery, Reading, RoundHeat, cell_of, count_heat
 from scouter.models import Position
@@ -233,8 +234,8 @@ def test_sample_game_agrees_with_replay():
     fern = who(red, "fern")
     assert fern["positions"]["total"] == 0 and fern["positions"]["cells"] == []
     assert fern["counted_over"]["round_count"] == 2
-    # Round 2: Replay shows Kite at the same spot before the barriers drop and again, dead, at the kill. That second
-    # sample is a live reading at a repeated spot (not dropped as a repeat) but the player is dead, so it is no moment.
+    # Round 2: Replay shows Kite at the same spot before the barriers drop and again, dead, at the kill. The first is
+    # before the counting window and the player is dead at the second, so neither is a moment.
     kite_round_two = [p for p in replay[2]["players"] if p["player_id"] == "kite"]
     assert [p["alive"] for p in kite_round_two] == [True, False]
     assert kite_round_two[0]["position"] == kite_round_two[1]["position"]
@@ -388,6 +389,32 @@ def test_a_dead_players_readings_are_not_moments(drill_root):
     assert cells(wren["positions"]) == {(10, -8): 1}
     assert cells(wren["deaths"]) == {(10, -8): 1}  # still drawn where wren was last recorded alive at the kill
     assert "dead" in body["rule"]["summary"]
+
+
+def test_a_death_is_drawn_where_the_player_was_before_the_kill_not_after_it(drill_root):
+    # One feed batch: moth kills wren, then both are read at new places in the same instant, after the kill.
+    envelopes = drill()
+    at = next(i for i, e in enumerate(envelopes) if e["events"][0]["type"] == "player-killed-player")
+    after = move(50, "wren", -3000, 4000)["events"] + move(50, "moth", 6000, 2000)["events"]
+    envelopes[at]["events"] += after
+    write_feed(drill_root, envelopes)
+    blue, red = get(signed_in_client(drill_root))["teams"]
+    assert cells(who(blue, "wren")["deaths"]) == {(10, -8): 1}
+    assert cells(who(red, "moth")["kills"]) == {(-8, 10): 1}
+
+
+def test_coming_back_to_life_at_the_same_spot_is_not_a_new_moment(drill_root):
+    envelopes = drill()
+    at = next(i for i, e in enumerate(envelopes) if e["occurredAt"] == stamp(60))
+    revive = frame(55, "player-revived-player", actor=player("wren", 4150, -2950), patches=[("wren", {"alive": True})])
+    envelopes.insert(at, revive)  # wren was killed at 50 at this spot and is revived where it fell
+    write_feed(drill_root, envelopes)
+    client = signed_in_client(drill_root)
+    wren = who(team(get(client), BLUE), "wren")
+    assert cells(wren["positions"]) == {(10, -8): 1}
+    assert {p["player_id"]: cells(p["positions"]) for t in get(client)["teams"] for p in t["players"]} == (
+        replay_moments(client)
+    )
 
 
 # Filters.
@@ -577,6 +604,21 @@ def test_a_round_without_a_barrier_time_keeps_its_kills_and_deaths_but_has_no_po
     assert get(client, show="kills")["excluded_rounds"] == []
 
 
+def test_a_round_with_no_barrier_time_alone_has_missing_positions_not_zero(drill_root):
+    write_feed(drill_root, without_barrier_time_in_round_three())
+    body = get(signed_in_client(drill_root), round=[3])
+    assert body["excluded_rounds"] == [
+        {"game_id": GAME, "round_number": 3, "team_id": None, "reason": "no_barrier_time_positions_only"}
+    ]
+    blue = team(body, BLUE)
+    for entity in (blue, who(blue, "kite")):
+        assert entity["positions"]["total"] is None and entity["positions"]["unplaced"] is None
+        assert {"total", "unplaced"} <= set(entity["positions"]["missing"])
+        assert entity["positions"]["cells"] == []
+    # The round still counts for kills and deaths, so those are real numbers.
+    assert who(blue, "kite")["deaths"]["total"] == 1 and blue["kills"]["total"] == 0
+
+
 def test_a_round_with_no_player_records_is_excluded(drill_root):
     envelopes = drill()
     target = {"type": "round", "id": "drill-4", "state": {"sequenceNumber": 4}}
@@ -662,6 +704,24 @@ def test_the_response_names_the_map_and_refuses_games_on_different_maps(drill_ro
     assert client.get(MULTI_PATH, params={"game_id": [SECOND_GAME, GAME], "round": [1]}).status_code == 422
 
 
+def test_the_declared_422_matches_both_kinds_of_refusal(drill_root):
+    # The web types are generated from the declared responses, so the 422 must describe what the service sends.
+    second_game(drill_root, drill(), map_name="Bind")
+    client = signed_in_client(drill_root)
+    refused = [
+        client.get(MULTI_PATH, params={"game_id": [GAME, SECOND_GAME]}),  # a sentence
+        client.get(PATH, params={"round": [0]}),  # a list of query values that could not be read
+    ]
+    assert [r.status_code for r in refused] == [422, 422]
+    paths = client.get("/openapi.json").json()["paths"]
+    for path in ("/games/{game_id}/stats/heatmap", MULTI_PATH):
+        schema = paths[path]["get"]["responses"]["422"]["content"]["application/json"]["schema"]
+        model = getattr(scouter_models, schema["$ref"].rsplit("/", 1)[1], None)
+        assert model is not None, schema
+        for response in refused:
+            model.model_validate(response.json())
+
+
 def test_games_on_one_map_share_it_and_a_game_with_no_map_is_refused(drill_root):
     second_game(drill_root, drill())
     client = signed_in_client(drill_root)
@@ -697,14 +757,14 @@ def test_counting_a_large_game_is_fast_enough_for_filters_to_feel_instant():
     # Twenty-four rounds, ten players, six hundred readings each: far more than a real game records.
     rounds_ = {}
     for number in range(1, 25):
-        readings = {f"p{i}": [Reading(float(t), (t, t), (t // 7 % 40 - 20, i)) for t in range(600)] for i in range(10)}
+        moments = {f"p{i}": [Reading(float(t), (t // 7 % 40 - 20, i)) for t in range(600)] for i in range(10)}
         rounds_[number] = RoundHeat(
             number,
             plant_at=300.0,
             live_from=0.0,
             sides={"a": "attacker", "b": "defender"},
             teams={f"p{i}": "a" if i < 5 else "b" for i in range(10)},
-            readings=readings,
+            moments=moments,
         )
     game = GameHeat(
         "big",

@@ -147,7 +147,9 @@ are added across games. The multi-game route needs at least one `game_id`.
 
 The response names the `map` the games were played on. One grid is never built from two maps: when the selected games
 are on different maps, or the map of one of them is not recorded, the request returns 422 with
-`Selected games are on different maps`.
+`Selected games are on different maps`. A filter value that cannot be read (such as `round=0`) also returns 422, with
+`detail` as a list of the values that could not be read. Both are declared as one `RefusedRequest`, whose `detail` is
+a sentence or that list.
 
 **The unit is a moment, never a second.** The feed records a player's position only when something happened (an
 ability, damage, a spike action). So the service counts moments: one recorded position of one player. `rule.unit` is
@@ -155,16 +157,17 @@ ability, damage, a spike action). So the service counts moments: one recorded po
 
 - Moments count from 2 seconds before the barriers drop (`rule.lead_seconds`), as the prototype says. Positions
   recorded in the buy phase are not counted.
-- A position that repeats the player's previous recorded position is the same reading carried forward, not a new
-  moment. Repeats are judged only among the readings inside the counting window, and the first reading at or after
-  the window start always counts, even at the spot of the last buy-phase reading. Two different positions in the same
-  cell are two moments. The part of the round (before or after the plant) is applied after this, so the two parts add
+- Only a change of place is a new moment. A position that repeats the player's last moment is the same place carried
+  forward, even when the player died and came back to life there in between. Repeats are judged only among the
+  moments inside the counting window, and the first live reading at or after the window start always counts, even at
+  the spot of the last buy-phase reading. Two different positions in the same cell are two moments. The part of the round (before or after the plant) is applied after this, so the two parts add
   up to the whole.
 - A reading of a player who is dead is not a moment.
 - A position the feed reports as unknown is not a moment on the map. It adds to `unplaced` and is never counted in a cell.
 
 Kills and deaths are their own layers. A kill and a death are drawn where that player was last recorded at or before
-the kill, which can be earlier than the kill. A kill counts only when the feed labels it a kill between opponents. A
+the kill, which can be earlier than the kill. A position the feed records after the kill in the same instant (later in
+the same feed batch) is not used. A kill counts only when the feed labels it a kill between opponents. A
 death counts for every kill, teamkill and self-kill, so deaths can exceed kills (DECISIONS D-031).
 
 ### The grid
@@ -208,9 +211,10 @@ An unreadable feed returns 503.
   `{cell_x, cell_y, count}`. `total` is the sum of `cells` and does not include `unplaced`.
 - **Thin results:** `round_count` on `counted_over` is how many rounds the result is built from, for the whole result,
   each team and each player. Rounds that counted nothing, because the player was not in them, are not in it.
-- **Missing is not zero:** a layer for a team or player with no counted round has `total: null`, `unplaced: null`
-  and a reason for each. A layer with counted rounds and nothing recorded has `total: 0` and `unplaced: 0`, which are
-  real zeros.
+- **Missing is not zero:** a layer for a team or player with no round that could count it has `total: null`,
+  `unplaced: null` and a reason for each. A round with no barrier time counts for kills and deaths but not for
+  positions, so when it is the only round, `positions` is null while `kills` and `deaths` have numbers. A layer with
+  counted rounds and nothing recorded has `total: 0` and `unplaced: 0`, which are real zeros.
 - `excluded_rounds` lists rounds left out and why, with `team_id` when only one team was left out:
   `no_timeline` (no player or event records), `no_barrier_time_positions_only` (the barrier drop was not recorded, so
   there is no counting window for positions. The round is left out of the positions layer only, and its kills and

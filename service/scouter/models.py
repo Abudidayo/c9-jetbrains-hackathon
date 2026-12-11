@@ -96,6 +96,20 @@ class ErrorResponse(BaseModel):
     detail: str
 
 
+class ValidationIssue(BaseModel):
+    """One query value the service could not read."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class RefusedRequest(BaseModel):
+    """A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read."""
+
+    detail: str | list[ValidationIssue]
+
+
 class GameDetail(Observation):
     game: Game
     rounds: list[Round] | None = Field(description="No round records were available for this game.")
@@ -283,8 +297,8 @@ class HeatCell(BaseModel):
 
 class HeatLayer(Observation):
     unit: Literal["moments", "kills", "deaths"]
-    total: int | None = Field(description="No round matched these filters.")
-    unplaced: int | None = Field(description="No round matched these filters.")
+    total: int | None = Field(description="No round that matched these filters could count this layer.")
+    unplaced: int | None = Field(description="No round that matched these filters could count this layer.")
     cells: list[HeatCell]
 
 

@@ -819,7 +819,7 @@ export interface components {
             };
             /**
              * Total
-             * @description No round matched these filters.
+             * @description No round that matched these filters could count this layer.
              */
             total: number | null;
             /**
@@ -829,7 +829,7 @@ export interface components {
             unit: "moments" | "kills" | "deaths";
             /**
              * Unplaced
-             * @description No round matched these filters.
+             * @description No round that matched these filters could count this layer.
              */
             unplaced: number | null;
         };
@@ -998,6 +998,14 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /**
+         * RefusedRequest
+         * @description A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read.
+         */
+        RefusedRequest: {
+            /** Detail */
+            detail: string | components["schemas"]["ValidationIssue"][];
         };
         /** Round */
         Round: {
@@ -1168,6 +1176,18 @@ export interface components {
             /** Message */
             msg: string;
             /** Error Type */
+            type: string;
+        };
+        /**
+         * ValidationIssue
+         * @description One query value the service could not read.
+         */
+        ValidationIssue: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
             type: string;
         };
         /** WorkDocument */
@@ -1780,13 +1800,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Games on different maps, or a filter that could not be read */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["RefusedRequest"];
                 };
             };
             /** @description Service unavailable */
@@ -2135,13 +2155,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Games on different maps, or a filter that could not be read */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["RefusedRequest"];
                 };
             };
             /** @description Service unavailable */

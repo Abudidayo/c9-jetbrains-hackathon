@@ -1172,7 +1172,7 @@
                 "type": "null"
               }
             ],
-            "description": "No round matched these filters.",
+            "description": "No round that matched these filters could count this layer.",
             "title": "Total"
           },
           "unit": {
@@ -1193,7 +1193,7 @@
                 "type": "null"
               }
             ],
-            "description": "No round matched these filters.",
+            "description": "No round that matched these filters could count this layer.",
             "title": "Unplaced"
           }
         },
@@ -1714,6 +1714,30 @@
         "title": "Position",
         "type": "object"
       },
+      "RefusedRequest": {
+        "description": "A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationIssue"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "RefusedRequest",
+        "type": "object"
+      },
       "Round": {
         "properties": {
           "end_reason": {
@@ -2213,6 +2237,40 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationIssue": {
+        "description": "One query value the service could not read.",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationIssue",
         "type": "object"
       },
       "WorkDocument": {
@@ -3079,11 +3137,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RefusedRequest"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Games on different maps, or a filter that could not be read"
           },
           "503": {
             "content": {
@@ -3638,11 +3696,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RefusedRequest"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Games on different maps, or a filter that could not be read"
           },
           "503": {
             "content": {

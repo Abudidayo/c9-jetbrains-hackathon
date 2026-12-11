@@ -48,10 +48,11 @@ RULE = HeatRule(
     lead_seconds=LEAD_SECONDS,
     summary=(
         "A moment is one recorded position of a player. The feed records a position only when something happened, "
-        "so this counts moments, not seconds. A position that repeats the one before it is not a new moment. "
+        "so this counts moments, not seconds. A position that repeats the player's last moment is not a new moment, "
+        "even when the player died and came back in between. "
         f"Moments count from {LEAD_SECONDS} seconds before the barriers drop, and the first position recorded "
         "after that always counts. Positions recorded while a player is dead are not counted. A kill or a death is "
-        "drawn where that player was last recorded."
+        "drawn where that player was last recorded at the kill, never after it."
     ),
 )
 
@@ -73,12 +74,11 @@ def cell_of(position: Position | None) -> Cell | None:
 
 @dataclass(frozen=True, slots=True)
 class Reading:
-    """One recorded position of a player. A player with no known position has `point` and `cell` of None."""
+    """One recorded position of a player. A position the feed reports as unknown has a `cell` of None."""
 
     at: float
-    point: Point | None
     cell: Cell | None
-    alive: bool | None = None
+    order: int = 0  # The feed frame it was recorded in, which orders readings and kills within one instant.
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +98,7 @@ class RoundHeat:
     live_from: float | None = None  # None when the barrier drop was not recorded: no counting window for positions.
     sides: dict[str, str | None] = field(default_factory=dict)
     teams: dict[str, str] = field(default_factory=dict)
-    readings: dict[str, list[Reading]] = field(default_factory=dict)
+    moments: dict[str, list[Reading]] = field(default_factory=dict)  # Inside the counting window only.
     kills: list[Strike] = field(default_factory=list)
     deaths: list[Strike] = field(default_factory=list)
 
@@ -121,9 +121,11 @@ def shared_map(games: Iterable[GameHeat]) -> str:
     return maps.pop()
 
 
-def last_cell(series: list[Reading] | None, at: float) -> Cell | None:
-    """The cell of the latest reading at or before `at`, or None when the player had none yet."""
-    index = bisect_right(series or (), at, key=lambda reading: reading.at)
+def last_cell(series: list[Reading] | None, at: float, order: int) -> Cell | None:
+    """The cell of the latest reading at or before the feed frame `order` at `at`, or None when there was none yet.
+
+    A reading recorded after the kill in the same instant comes later in the feed, so it is not used."""
+    index = bisect_right(series or (), (at, order), key=lambda reading: (reading.at, reading.order))
     return series[index - 1].cell if series and index else None
 
 
@@ -137,48 +139,54 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
     for number in sorted(rounds):
         data = rounds[number]
         heat = evidence.rounds[number] = RoundHeat(number, sides=sides.get(number, {}))
-        timeline = data.timeline(game.id)
-        for sample in timeline.players or []:
+        # Sorted by time as Replay shows them. The sort is stable, so the feed order holds within one instant.
+        frames = list(data.replay())
+        samples = sorted(
+            ((sample, order) for order, (frame, _) in enumerate(frames) for sample in frame), key=lambda s: s[0].at
+        )
+        events = sorted(((e, order) for order, (_, e) in enumerate(frames) if e is not None), key=lambda e: e[0].at)
+        for sample, _ in samples:
             if sample.team_id not in team_ids:
                 continue
             heat.teams[sample.player_id] = sample.team_id
             name, agent = evidence.roster.get((sample.team_id, sample.player_id), (None, None))
             evidence.roster[sample.team_id, sample.player_id] = (sample.name or name, sample.agent or agent)
-        if timeline.players is None or timeline.events is None:
+        if not samples or not data.started_at:
             heat.problem = "no_timeline"
             continue
         if data.barriers_dropped_at is not None:
             heat.live_from = datetime.fromisoformat(data.barriers_dropped_at).timestamp() - LEAD_SECONDS
         heat.plant_at = next(
-            (e.at.timestamp() for e in timeline.events if isinstance(e, Spike) and e.action.lower() == PLANT_ACTION),
+            (e.at.timestamp() for e, _ in events if isinstance(e, Spike) and e.action.lower() == PLANT_ACTION),
             None,
         )
-        for sample in timeline.players:
+        trail: dict[str, list[Reading]] = {}  # Every reading, dead or alive, to place kills and deaths.
+        last_moment: dict[str, Point | None] = {}
+        for sample, order in samples:
             if sample.team_id not in team_ids:
                 continue
-            series = heat.readings.setdefault(sample.player_id, [])
-            point = (sample.position.x, sample.position.y) if sample.position else None
             at = sample.at.timestamp()
             cell = cell_of(sample.position)
             if cell is not None:
                 low_x, high_x, low_y, high_y = extent or (cell[0], cell[0], cell[1], cell[1])
                 extent = (min(low_x, cell[0]), max(high_x, cell[0]), min(low_y, cell[1]), max(high_y, cell[1]))
-            # Same place again is carried over, not a new reading. That is judged inside the counting window only,
-            # so a live reading at the spot of the last buy-phase reading is kept: the first one in the window counts.
-            previous = series[-1] if series else None
-            opens_window = (
-                heat.live_from is not None
-                and at >= heat.live_from
-                and (previous is None or previous.at < heat.live_from)
-            )
-            if previous is None or opens_window or (previous.point, previous.alive) != (point, sample.alive):
-                series.append(Reading(at, point, cell, sample.alive))
-        for event in timeline.events:
+            reading = Reading(at, cell, order)
+            trail.setdefault(sample.player_id, []).append(reading)
+            if heat.live_from is None or at < heat.live_from or sample.alive is False:
+                continue
+            # Only a change of place is a new moment. It is judged against the player's last moment, inside the
+            # counting window, so the first live reading always counts and dying and coming back adds nothing.
+            point = (sample.position.x, sample.position.y) if sample.position else None
+            if sample.player_id in last_moment and last_moment[sample.player_id] == point:
+                continue
+            last_moment[sample.player_id] = point
+            heat.moments.setdefault(sample.player_id, []).append(reading)
+        for event, order in events:
             if isinstance(event, Kill):
                 at = event.at.timestamp()
                 if event.label == "kill":  # Teamkills and self-kills are deaths but not kills (D-031).
-                    heat.kills.append(Strike(at, event.killer_id, last_cell(heat.readings.get(event.killer_id), at)))
-                heat.deaths.append(Strike(at, event.victim_id, last_cell(heat.readings.get(event.victim_id), at)))
+                    heat.kills.append(Strike(at, event.killer_id, last_cell(trail.get(event.killer_id), at, order)))
+                heat.deaths.append(Strike(at, event.victim_id, last_cell(trail.get(event.victim_id), at, order)))
     evidence.extent = extent
     return evidence
 
@@ -240,16 +248,17 @@ class Layer:
 class Tally:
     layers: dict[str, Layer] = field(default_factory=lambda: {kind: Layer() for kind in LAYERS})
     rounds: dict[str, list[int]] = field(default_factory=dict)
+    counted: Counter[str] = field(default_factory=Counter)  # Rounds each layer was counted over.
 
     def scope(self) -> HeatScope:
         games = [HeatGameScope(game_id=g, round_numbers=sorted(n)) for g, n in self.rounds.items() if n]
         return HeatScope(games=games, round_count=sum(len(game.round_numbers) for game in games))
 
 
-def layer_result(kind: str, layer: Layer, scope: HeatScope) -> HeatLayer:
+def layer_result(kind: str, layer: Layer, counted: bool) -> HeatLayer:
     # A layer with no round behind it is missing. A layer with rounds behind it and nothing recorded is a real zero.
+    # Positions can have fewer rounds behind them than kills and deaths: a round with no barrier time counts for those.
     cells = [HeatCell(cell_x=x, cell_y=y, count=n) for (x, y), n in sorted(layer.cells.items())]
-    counted = scope.round_count > 0
     return HeatLayer(
         unit=UNITS[kind],
         total=sum(layer.cells.values()) if counted else None,
@@ -311,10 +320,11 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
             for player_id, team_id in admitted.items():
                 tally = tallies.setdefault((team_id, player_id), Tally())
                 tally.rounds.setdefault(game.game_id, []).append(number)
+                tally.counted.update(kind for kind in query.show if kind != "positions" or counts_positions)
                 if counts_positions:
                     positions = tally.layers["positions"]
-                    for reading in heat.readings.get(player_id, ()):
-                        if reading.at >= heat.live_from and reading.alive is not False and in_part(reading.at):
+                    for reading in heat.moments.get(player_id, ()):
+                        if in_part(reading.at):
                             positions.add(reading.cell)
             for kind, strikes in (("kills", heat.kills), ("deaths", heat.deaths)):
                 if kind not in query.show:  # Not asked for, so not counted, and not part of `unassigned` either.
@@ -347,6 +357,7 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
             tally = tallies.get((team_id, player_id), Tally())
             for kind in LAYERS:
                 team_tally.layers[kind].merge(tally.layers[kind])
+            team_tally.counted.update(tally.counted)
             for game_id, numbers in tally.rounds.items():
                 team_tally.rounds.setdefault(game_id, []).extend(numbers)
                 game_rounds[game_id].update(numbers)
@@ -360,7 +371,9 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
                     agent=agent,
                     counted_over=scope,
                     **{
-                        kind: layer_result(kind, tally.layers[kind], scope) if kind in query.show else None
+                        kind: layer_result(kind, tally.layers[kind], tally.counted[kind] > 0)
+                        if kind in query.show
+                        else None
                         for kind in LAYERS
                     },
                 )
@@ -373,7 +386,9 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
                 counted_over=scope,
                 players=players,
                 **{
-                    kind: layer_result(kind, team_tally.layers[kind], scope) if kind in query.show else None
+                    kind: layer_result(kind, team_tally.layers[kind], team_tally.counted[kind] > 0)
+                    if kind in query.show
+                    else None
                     for kind in LAYERS
                 },
             )
