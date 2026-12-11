@@ -50,6 +50,18 @@ KILL_EVENTS = {
 TOTAL_FIELDS = {"kills", "deaths"}
 
 
+def mentions_totals(record: object) -> bool:
+    """Whether a player's own state or change in an event names a kill or death total, at any level."""
+    if not isinstance(record, dict):
+        return False
+    if TOTAL_FIELDS & record.keys():
+        return True
+    return any(
+        isinstance(level, dict) and bool(TOTAL_FIELDS & level.keys())
+        for level in (record.get("series"), record.get("game"), record.get("round"))
+    )
+
+
 def event_total_players(event: dict) -> set[str]:
     """Find players whose kill or death totals this action could change."""
     is_kill = event["type"].replace("-!", "-") in KILL_EVENTS
@@ -58,8 +70,7 @@ def event_total_players(event: dict) -> set[str]:
         entity = event.get(role) or {}
         if entity.get("type") != "player":
             continue
-        delta = entity.get("stateDelta") or {}
-        if is_kill or any(TOTAL_FIELDS.intersection(delta.get(level) or {}) for level in ("game", "series")):
+        if is_kill or mentions_totals(entity.get("state")) or mentions_totals(entity.get("stateDelta")):
             player_id = entity.get("id")
             if not isinstance(player_id, str) or not player_id.strip():
                 raise ValueError("A player observation has no valid player ID.")
@@ -444,22 +455,24 @@ def game_events(envelopes: Iterable, entry: Entry):
             continue
         for event in events:
             kind = event["type"]
-            # A reversal can arrive after the next map has started. It goes to the map it names, and the map in
-            # progress stays the same.
+            # A reversal can arrive after the next map has started. It goes to the map it names, or to the map
+            # in progress when it names none, and the map in progress stays the same.
             reversal_role = MAP_REVERSAL_ROLES.get(kind)
-            event_game = (event.get(reversal_role) or {}).get("id") if reversal_role else None
             games = (event.get("seriesState") or {}).get("games") or []
             changed = (event.get("seriesStateDelta") or {}).get("games") or []
-            if not event_game:
-                if kind in {"series-started-game", "series-!started-game", "series-ended-game", "series-!ended-game"}:
+            if reversal_role:
+                event_game = (event.get(reversal_role) or {}).get("id") or current_game
+            else:
+                if kind in {"series-started-game", "series-ended-game"}:
                     current_game = event["target"]["id"]
-                elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
+                elif kind in {"game-started-round", "game-ended-round"}:
                     current_game = event["actor"]["id"]
                 elif changed:
                     current_game = changed[-1]["id"]
                 elif len(games) == 1:
                     current_game = games[0]["id"]
-            if (event_game or current_game) == entry.grid_id:
+                event_game = current_game
+            if event_game == entry.grid_id:
                 state = next((g for g in games if g["id"] == entry.grid_id), {})
                 delta = next((g for g in changed if g["id"] == entry.grid_id), {})
                 yield envelope["occurredAt"], event, state, delta

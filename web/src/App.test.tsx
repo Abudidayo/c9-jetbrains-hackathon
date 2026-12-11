@@ -765,6 +765,18 @@ it("numbers opponents that would otherwise read the same", async () => {
   expect(screen.getByRole("button", { name: "Remove Unknown opponent (2)" })).toBeVisible();
 });
 
+it("labels a blank opponent name on a My team game card", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const [coach, opponent] = blueGame.game.teams;
+  const game = { ...blueGame.game, teams: [coach, { ...opponent, name: "   " }] };
+  respondWithTeam(teamOverview(blue, [{ ...blueGame, game }]));
+
+  await openApp("/", true);
+  const games = await screen.findByRole("list", { name: "Games" });
+  expect(within(games).getByRole("link", { name: /Unknown opponent/ })).toBeVisible();
+});
+
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red, green]);

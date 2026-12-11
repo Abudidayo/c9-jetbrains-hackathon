@@ -317,6 +317,35 @@ def test_kd_needs_full_totals_after_a_player_action(tmp_path, kind, kite_role, s
     assert blue_player(tmp_path / "same-report", records)["kd"] == expected
 
 
+@pytest.mark.parametrize(
+    ("role", "state"),
+    [
+        ("actor", {"game": {"kills": 1}}),
+        ("target", {"game": {"deaths": 2}}),
+        ("actor", {"kills": 1}),
+        ("actor", {"round": {"kills": 1}}),
+    ],
+    ids=["actor-game-kills", "target-game-deaths", "actor-top-level-kills", "actor-round-kills"],
+)
+def test_kd_needs_full_totals_after_a_players_own_state_report(tmp_path, role, state):
+    update = game_update()
+    update["events"][0][role] = {"type": "player", "id": "kite", "state": state}
+    records = [*practice_records(), game_update(post={"kills": 0, "deaths": 1}), update]
+
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    totals = {"kills": 1, "deaths": 1}
+    records.append(game_update(post=totals))
+    assert blue_player(tmp_path / "later-report", records)["kd"] == {
+        "ratio": 1.0,
+        **totals,
+        "games": 1,
+        "missing": {},
+    }
+
+
 @pytest.mark.parametrize("player_id", [" ", 42], ids=["blank", "not-text"])
 def test_kd_is_unknown_for_the_whole_game_after_a_kill_with_an_invalid_player_id(tmp_path, player_id):
     update = game_update(kind="player-killed-player")
@@ -443,6 +472,20 @@ def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
     # A reversed game end means the feed no longer shows the game ended.
     records.append(game_end("series-!ended-game"))
     assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
+
+
+def test_kd_applies_a_game_end_reversal_without_a_map_id(tmp_path):
+    totals = {"kills": 3, "deaths": 1}
+    records = [*practice_records(), game_update(post=totals), game_end()]
+    expected = {"ratio": 3.0, **totals, "games": 1, "missing": {}}
+    assert blue_player(tmp_path / "before-reversal", records, unfinished=True)["kd"] == expected
+
+    reversal = game_end("series-!ended-game")
+    del reversal["events"][0]["target"]["id"]
+    records.append(reversal)
+    player = blue_player(tmp_path, records, unfinished=True)
+    assert (player["name"], player["observed_games"]) == ("Kite", 1)
+    assert player["kd"] is None
 
 
 def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
@@ -609,6 +652,33 @@ def test_kd_requires_the_final_round_to_remain_ended(tmp_path):
         }
     )
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+
+def test_kd_applies_a_round_end_reversal_without_a_map_id(tmp_path):
+    records = practice_records()
+    target = records[-1]["events"][0]["target"]
+    totals = {"kills": 3, "deaths": 1}
+    records.append(game_update(post=totals))
+    expected = {"ratio": 3.0, **totals, "games": 1, "missing": {}}
+    assert blue_player(tmp_path / "before-reversal", records)["kd"] == expected
+
+    # The change for another map must not move the current map away from Ascent.
+    records.append(
+        {
+            "occurredAt": "2026-01-01T12:01:48Z",
+            "events": [
+                {
+                    "type": "game-!ended-round",
+                    "actor": {"type": "game"},
+                    "target": target,
+                    "seriesStateDelta": {"games": [{"id": "bind"}]},
+                }
+            ],
+        }
+    )
+    player = blue_player(tmp_path, records)
+    assert (player["name"], player["observed_games"]) == ("Kite", 1)
+    assert player["kd"] is None
 
 
 def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
