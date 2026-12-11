@@ -8,6 +8,7 @@ type Team = components["schemas"]["Team"];
 type Watch = StatsViewProps["watch"];
 
 const excludedRoundReason = {
+  times_missing: "some event times weren't recorded",
   no_timeline: "no recording of what happened",
   no_opposing_players: "no opposing players found",
 } as const;

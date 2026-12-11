@@ -392,6 +392,7 @@
           "reason": {
             "enum": [
               "no_timeline",
+              "times_missing",
               "no_opposing_players"
             ],
             "title": "Reason",
@@ -1108,6 +1109,7 @@
           "reason": {
             "enum": [
               "no_timeline",
+              "times_missing",
               "no_player_records",
               "no_barrier_time",
               "no_barrier_time_positions_only",
@@ -1971,6 +1973,52 @@
         "title": "RefusedRequest",
         "type": "object"
       },
+      "ReplayPlayer": {
+        "properties": {
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "player_id",
+          "name",
+          "team_id",
+          "missing"
+        ],
+        "title": "ReplayPlayer",
+        "type": "object"
+      },
       "Round": {
         "properties": {
           "end_reason": {
@@ -2477,6 +2525,13 @@
             "description": "No timed player observations were recorded for this round.",
             "title": "Players"
           },
+          "roster": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayPlayer"
+            },
+            "title": "Roster",
+            "type": "array"
+          },
           "round_number": {
             "title": "Round Number",
             "type": "integer"
@@ -2593,6 +2648,7 @@
           "reason": {
             "enum": [
               "no_timeline",
+              "times_missing",
               "no_side"
             ],
             "title": "Reason",

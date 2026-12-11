@@ -65,7 +65,8 @@ const duels: components["schemas"]["DuelStats"] = {
     },
   ],
   counted_over: scope(12, 13),
-  excluded_rounds: [{ game_id: gameId, round_number: 14, reason: "no_timeline" }],
+  excluded_rounds: [{ game_id: gameId, round_number: 14, reason: "no_timeline" },
+    { game_id: gameId, round_number: 15, reason: "times_missing" }],
   excluded_kills: [{ game_id: gameId, round_number: 12, at: at(12, 9), killer_id: "zed", victim_id: "ana", reason: "unknown_team" }],
 };
 
@@ -142,6 +143,11 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
+});
+
+it("explains rounds left out of Duels because some event times weren't recorded", async () => {
+  await openStatsTab();
+  expect(await screen.findByText("Round 15 left out: some event times weren't recorded.")).toBeVisible();
 });
 
 it("names each cell starting with the text shown on it", async () => {

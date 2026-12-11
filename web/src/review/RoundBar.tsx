@@ -32,6 +32,12 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
     const known = players.get(sample.player_id);
     if (!known?.name?.trim()) players.set(sample.player_id, { name: sample.name, team: sample.team_id });
   }
+  for (const player of timeline?.roster ?? []) {
+    const sample = players.get(player.player_id);
+    players.set(player.player_id, {
+      name: sample?.name?.trim() || player.name, team: sample?.team || player.team_id || "",
+    });
+  }
   const marks: Mark[] = [];
   let hasDefuse = false;
   for (const event of timeline?.events ?? []) {

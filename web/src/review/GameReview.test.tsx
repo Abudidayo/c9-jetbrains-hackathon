@@ -938,6 +938,19 @@ it("paints a team-coloured last kill above the taller end tick at the same momen
   expect(end.compareDocumentPosition(kill)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
+it("labels and colours a kill from the game roster when the killer has no round sample", async () => {
+  const [round] = detail.rounds;
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
+      { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
+    players: [{ player_id: "kite", team_id: "a", name: null, agent: null, alive: true, at: round.started_at,
+      previous_event_at: null, position: null, abilities: [], missing: {} }],
+    events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "fern", victim_id: "kite" }],
+  } satisfies components["schemas"]["Timeline"]));
+  expect(await screen.findByTitle("1:30 Fern killed Kite")).toHaveAttribute("data-team", "opponent");
+});
+
 it("places marks with unrecorded times at their feed position and labels the missing time", async () => {
   const at = "2030-01-01T12:00:45Z";
   openReview(Response.json(detail), undefined, number => Response.json({

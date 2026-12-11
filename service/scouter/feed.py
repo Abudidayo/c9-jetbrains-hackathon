@@ -13,6 +13,7 @@ from .models import (
     GameDetail,
     Kill,
     PlayerSample,
+    ReplayPlayer,
     Round,
     RoundEvent,
     RoundTeam,
@@ -104,6 +105,36 @@ def team_players(teams):
             if not isinstance(player, dict) or not isinstance(player.get("id"), str):
                 raise ValueError("A player observation has no player ID.")
             yield player["id"], (team["id"], player)
+
+
+def record_roster(roster, event, teams, delta_teams):
+    """Keep each player's last known name and team, including reports outside round playback.
+
+    The roster only fills gaps in labels, so anything it can't read is skipped and never stops the replay.
+    """
+
+    def remember(player_id, name, team_id):
+        if not isinstance(player_id, str) or not player_id:
+            return
+        player = roster.get(player_id)
+        if player is None:
+            player = roster[player_id] = ReplayPlayer(player_id=player_id, name=None, team_id=None)
+        if isinstance(name, str) and name != player.name and name.strip():
+            player.name = name
+        if isinstance(team_id, str) and team_id and team_id != player.team_id:
+            player.team_id = team_id
+
+    for entity in (event.get("actor"), event.get("target")):
+        if isinstance(entity, dict) and entity.get("type") == "player":
+            state = entity.get("state")
+            state = state if isinstance(state, dict) else {}
+            remember(entity.get("id"), state.get("name"), state.get("teamId"))
+    for reports in (delta_teams, teams):
+        for team in reports if isinstance(reports, list) else []:
+            players = team.get("players") if isinstance(team, dict) else None
+            for player in players if isinstance(players, list) else []:
+                if isinstance(player, dict):
+                    remember(player.get("id"), player.get("name"), team.get("id"))
 
 
 def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increment=None):
@@ -255,6 +286,19 @@ class ReplayFrame:
 
 
 @dataclass
+class RoundEnd:
+    clock_before: tuple[str | None, datetime | None]
+    at: str | None
+    time_recorded: bool
+    event: dict
+    teams: list
+    delta_teams: list
+
+    def observe(self, record, at, supplement):
+        record.observe_event(self.event, at, self.teams, self.delta_teams, supplement, time_recorded=self.time_recorded)
+
+
+@dataclass
 class RoundData:
     number: int
     started_at: datetime | None = None
@@ -264,6 +308,9 @@ class RoundData:
     sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
     barriers_dropped_at: datetime | None = None
+    times_missing: bool = False
+    pending_end: RoundEnd | None = None
+    roster: list[ReplayPlayer] = field(default_factory=list)
     states: dict = field(default_factory=dict)
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | Literal["untimed"] | None]] = field(default_factory=dict)
@@ -317,10 +364,14 @@ class RoundData:
         moment = parse_event_time(at)
         if moment is None:
             # Before the feed clock starts, there is nowhere to put this event. Reserve its place in the
-            # pairing stack so a later undo cannot remove a different action.
+            # pairing stack so a later undo cannot remove a different action. The round is then missing an event,
+            # so Stats leave it out.
+            self.times_missing = True
             if not reverse:
                 self.reversals.setdefault(key, []).append("untimed")
             return
+        if not time_recorded:
+            self.times_missing = True
         if moment != self.event_at:
             # Events reported together share the same previous event time.
             self.previous_event_at, self.event_at = self.event_at, moment
@@ -443,6 +494,7 @@ class RoundData:
             if action:
                 actions.append(action)
         return Timeline(
+            roster=self.roster,
             game_id=game_id,
             round_number=self.number,
             players=sorted(samples, key=lambda p: p.at) or None,
@@ -526,6 +578,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     ended = set()
     latest_at, latest_time = None, None
     clock_before_round = {}
+    roster = {}
     for at, event, game, delta in game_events(records(entry.feed), entry):
         before_event = latest_at, latest_time
         # Preserve feed order when a timestamp goes backwards.
@@ -537,6 +590,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 latest_at, latest_time = at, event_time
         kind = event["type"]
         full = event.get("includesFullState", False)
+        teams = game.get("teams") or []
+        delta_teams = delta.get("teams") or []
+        record_roster(roster, event, teams, delta_teams)
         if full and "segments" in game:
             final_segments = game["segments"] or []
         target = event.get("target") or {}
@@ -555,6 +611,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
             current = rounds.get(round_number(target))
             if current:
                 current.ended_at = None
+                if current.pending_end:
+                    end = current.pending_end
+                    latest_at, latest_time = end.clock_before
+                    end.observe(current, latest_at, supplement)
+                    current.pending_end = None
         if kind == "game-started-round":
             number = round_number(target)
             current = RoundData(number, started_at=parse_event_time(at)) if number is not None else None
@@ -563,7 +624,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 clock_before_round[number] = before_event
         if current is None:
             continue
-        teams = game.get("teams") or []
         if kind == "round-!ended-freezetime":
             current.economy.clear()
             current.barriers_dropped_at = None
@@ -576,14 +636,16 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         for team in teams:
             if team.get("side"):
                 current.sides[team["id"]] = team["side"]
-        # Player observations and actions follow feed order even when their own timestamp is unreadable.
-        # The round and barrier timestamps above and below still require a readable boundary event.
-        current.observe_event(
-            event, latest_at, teams, delta.get("teams") or [], supplement, time_recorded=event_time is not None
-        )
         if kind == "game-ended-round":
+            # Hold the end's player updates until its clock is settled. If the end is undone,
+            # its independent changes and the undo then share the last surviving feed time.
+            current.pending_end = RoundEnd(before_event, latest_at, event_time is not None, event, teams, delta_teams)
             current.ended_at = parse_event_time(at)
             current = None
+        else:
+            current.observe_event(
+                event, latest_at, teams, delta_teams, supplement, time_recorded=event_time is not None
+            )
 
     result_numbers = set()
     team_ids = {team.id for team in entry.game.teams}
@@ -610,6 +672,12 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
+    players = list(roster.values())
+    for record in rounds.values():
+        record.roster = players
+        if record.pending_end:
+            record.pending_end.observe(record, record.pending_end.at, supplement)
+            record.pending_end = None
     scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
     summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
     return GameDetail(game=entry.game, rounds=summaries or None), rounds

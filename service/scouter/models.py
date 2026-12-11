@@ -178,7 +178,14 @@ class Spike(Observation):
 type RoundEvent = Annotated[Cast | Kill | Spike, Field(discriminator="kind")]
 
 
+class ReplayPlayer(Observation):
+    player_id: str
+    name: str | None
+    team_id: str | None
+
+
 class Timeline(Observation):
+    roster: list[ReplayPlayer] = Field(default_factory=list)
     game_id: str
     round_number: int
     players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
@@ -210,7 +217,7 @@ class DuelScope(BaseModel):
 class DuelExcludedRound(BaseModel):
     game_id: str
     round_number: int
-    reason: Literal["no_timeline", "no_opposing_players"]
+    reason: Literal["no_timeline", "times_missing", "no_opposing_players"]
 
 
 class DuelFight(BaseModel):
@@ -345,6 +352,7 @@ class HeatExcludedRound(BaseModel):
     team_id: str | None
     reason: Literal[
         "no_timeline",
+        "times_missing",
         "no_player_records",
         "no_barrier_time",
         "no_barrier_time_positions_only",
@@ -384,7 +392,7 @@ class UtilityScope(BaseModel):
 class UtilityExcludedRound(BaseModel):
     game_id: str
     round_number: int
-    reason: Literal["no_timeline", "no_side"]
+    reason: Literal["no_timeline", "times_missing", "no_side"]
     team_id: str | None = Field(
         default=None,
         description="Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",

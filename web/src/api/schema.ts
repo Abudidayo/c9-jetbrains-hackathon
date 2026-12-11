@@ -603,7 +603,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_opposing_players";
+            reason: "no_timeline" | "times_missing" | "no_opposing_players";
             /** Round Number */
             round_number: number;
         };
@@ -861,7 +861,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
+            reason: "no_timeline" | "times_missing" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
             /** Round Number */
             round_number: number;
             /** Team Id */
@@ -1147,6 +1147,19 @@ export interface components {
             /** Detail */
             detail: string | components["schemas"]["ValidationIssue"][];
         };
+        /** ReplayPlayer */
+        ReplayPlayer: {
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /** Team Id */
+            team_id: string | null;
+        };
         /** Round */
         Round: {
             /** End Reason */
@@ -1322,6 +1335,8 @@ export interface components {
              * @description No timed player observations were recorded for this round.
              */
             players: components["schemas"]["PlayerSample"][] | null;
+            /** Roster */
+            roster?: components["schemas"]["ReplayPlayer"][];
             /** Round Number */
             round_number: number;
         };
@@ -1370,7 +1385,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_side";
+            reason: "no_timeline" | "times_missing" | "no_side";
             /** Round Number */
             round_number: number;
             /**

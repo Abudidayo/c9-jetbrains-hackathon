@@ -94,7 +94,7 @@ class Strike:
 class RoundHeat:
     number: int
     # no_timeline: nothing was recorded. no_player_records: events, but no player of the game's teams was recorded.
-    problem: Literal["no_timeline", "no_player_records"] | None = None
+    problem: Literal["no_timeline", "times_missing", "no_player_records"] | None = None
     plant_at: float | None = None
     live_from: float | None = None  # None when the barrier drop was not recorded: no counting window for positions.
     sides: dict[str, str | None] = field(default_factory=dict)
@@ -188,6 +188,9 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
             heat.teams[sample.player_id] = sample.team_id
             name, agent = evidence.roster.get((sample.team_id, sample.player_id), (None, None))
             evidence.roster[sample.team_id, sample.player_id] = (sample.name or name, sample.agent or agent)
+        if data.times_missing:
+            heat.problem = "times_missing"
+            continue
         if not data.started_at or not (samples or events):
             heat.problem = "no_timeline"
             continue
@@ -321,16 +324,16 @@ def layer_result(kind: str, layer: Layer, game_order: list[str]) -> HeatLayer:
 
 
 type Exclusion = Literal[
-    "no_timeline", "no_plant", "no_player_records", "no_barrier_time", "no_barrier_time_positions_only"
+    "times_missing", "no_timeline", "no_plant", "no_player_records", "no_barrier_time", "no_barrier_time_positions_only"
 ]
 # Reasons that leave the round out of every layer. The others still count what the round can give.
-WHOLE_ROUND = {"no_timeline", "no_plant", "no_barrier_time"}
+WHOLE_ROUND = {"times_missing", "no_timeline", "no_plant", "no_barrier_time"}
 
 
 def exclusion(heat: RoundHeat, query: HeatQuery) -> Exclusion | None:
     """Why a round is left out of the layers asked for, in whole or in part, or None when it counts in full."""
-    if heat.problem == "no_timeline":
-        return "no_timeline"
+    if heat.problem in ("no_timeline", "times_missing"):
+        return heat.problem
     if query.part == "after_plant" and heat.plant_at is None:
         return "no_plant"
     if heat.problem == "no_player_records":

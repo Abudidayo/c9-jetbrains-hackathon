@@ -270,6 +270,103 @@ def test_cancelled_round_attempt_restores_the_clock_before_its_start(starter):
     assert (first["started_at"], first["ended_at"]) == (floor, envelopes[end]["occurredAt"])
 
 
+@pytest.mark.parametrize("corrected, expected", [("01:20", "01:20"), ("00:55", "01:00")])
+def test_undone_end_restores_the_preceding_clock(starter, corrected, expected):
+    root, envelopes = starter
+    end = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-ended-round")
+    original = deepcopy(envelopes[end])
+    original["occurredAt"] = "2026-01-01T12:01:30Z"
+
+    def place(env, x):
+        env["events"][0]["seriesState"]["games"][0]["teams"] = [
+            {"id": "blue", "players": [{"id": "kite", "position": {"x": x, "y": 50}}]}
+        ]
+
+    place(original, 31)
+    undo = deepcopy(original)
+    place(undo, 32)
+    undo["occurredAt"] = "2026-01-01T12:01:31Z"
+    undo["events"][0]["type"] = "game-!ended-round"
+    envelopes[end]["occurredAt"] = f"2026-01-01T12:{corrected}Z"
+    envelopes[end:end] = [original, undo]
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    first = client.get(GAME).json()["rounds"][0]
+    assert first["ended_at"] == f"2026-01-01T12:{expected}Z"
+    samples = client.get(ROUND + "1").json()["players"]
+    assert all(s["at"] <= first["ended_at"] for s in samples)
+    assert all(s["previous_event_at"] is None or s["previous_event_at"] < s["at"] for s in samples)
+    moves = [s for s in samples if s["position"] and s["position"]["x"] in (31, 32)]
+    assert [(s["position"]["x"], s["at"]) for s in moves] == [
+        (31, "2026-01-01T12:01:00Z"),
+        (32, "2026-01-01T12:01:00Z"),
+    ]
+
+
+@pytest.mark.parametrize("kind", ["player-killed-player", "player-updated-player"])
+def test_stats_exclude_round_with_borrowed_time_while_replay_and_economy_keep_it(starter, kind):
+    root, _ = starter
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "",
+                kind,
+                actor={"id": "fern", "type": "player"},
+                target={"id": "kite", "type": "player"},
+                state={"position": {"x": 36, "y": 18}},
+            )
+        ],
+    )
+    if kind == "player-killed-player":
+        assert any(e["kind"] == "kill" and not e["time_recorded"] for e in replay["events"])
+    assert any(p["position"] == {"x": 36, "y": 18} for p in replay["players"])
+    client = signed_in_client(root)
+    assert {b["round_number"] for b in client.get(GAME + "/stats/economy").json()["buys"]} == {1, 2}
+    for module in ("duels", "utility", "heatmap"):
+        response = client.get(GAME + "/stats/" + module)
+        assert response.status_code == 200
+        stats = response.json()
+        assert [(r["round_number"], r["reason"]) for r in stats["excluded_rounds"]] == [(1, "times_missing")], module
+        assert stats["counted_over"]["games"][0]["round_numbers"] == [2], module
+
+
+def test_stats_exclude_a_round_whose_events_came_before_any_readable_time(starter):
+    # Invented feed whose first events, up to round 1's start, have no readable time.
+    root, envelopes = starter
+    start = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-started-round")
+    for envelope in envelopes[: start + 1]:
+        envelope["occurredAt"] = ""
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    for module in ("duels", "utility", "heatmap"):
+        stats = client.get(GAME + "/stats/" + module).json()
+        assert [(r["round_number"], r["reason"]) for r in stats["excluded_rounds"]] == [(1, "times_missing")], module
+        assert stats["counted_over"]["games"][0]["round_numbers"] == [2], module
+
+
+def test_unreadable_player_reports_outside_a_round_do_not_stop_the_replay(starter):
+    # Invented update after the last round end, whose actor and team entries can't be read.
+    root, envelopes = starter
+    late = deepcopy(envelopes[-1])
+    late["occurredAt"] = "2026-01-01T12:01:50Z"
+    event = late["events"][0]
+    event.update(type="player-updated-player", actor=[], target={"type": "player", "state": "unreadable"})
+    event["seriesState"]["games"][0]["teams"] = [
+        "unreadable",
+        {"id": "blue", "players": "unreadable"},
+        {"players": [7]},
+    ]
+    envelopes.append(late)
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    assert client.get(GAME).status_code == 200
+    replay = client.get(ROUND + "1")
+    assert replay.status_code == 200
+    assert {player["player_id"] for player in replay.json()["roster"]} >= {"kite", "fern"}
+
+
 def test_replay_keeps_out_of_order_times_in_feed_order(starter):
     # Invented round with a late stationary observation before the player moves.
     root, envelopes = starter
