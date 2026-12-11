@@ -1,6 +1,7 @@
 """My team counts and saved choices, using invented reports and the invented practice game."""
 
 import copy
+import csv
 import json
 import shutil
 from contextlib import nullcontext
@@ -32,7 +33,33 @@ from scouter.teams import (
 )
 
 SOURCE = {"source": "invented"}
-PRACTICE_ID = "practice.1.ascent"
+SAMPLE_ID = "practice.1.ascent"
+# Copies of the invented sample stand in for local games under their own series ID (see local_copy).
+LOCAL_SERIES = "practice-copy"
+PRACTICE_ID = f"{LOCAL_SERIES}.1.ascent"
+# A second map in the local copy's series.
+BIND_ROW = f"val,{LOCAL_SERIES},bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n"
+
+
+def local_copy(destination, **options):
+    """Copy the invented sample to stand in for a local game.
+
+    A copy that keeps the sample's game ID or its invented source stays invented, so this copy gets its own
+    series ID and leaves out the source column, as test_library's copy_local_game does.
+    """
+    folder = shutil.copytree(SAMPLE, destination, **options)
+    index = folder / "meta/games.csv"
+    with index.open(newline="") as stream:
+        reader = csv.DictReader(stream)
+        fields = [name for name in reader.fieldnames if name != "source"]
+        rows = list(reader)
+    with index.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fields, extrasaction="ignore", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    for path in (index, folder / "val/series.csv"):
+        path.write_text(path.read_text().replace("practice,", f"{LOCAL_SERIES},"))
+    return folder
 
 
 def test_hosted_teams_only_read_the_invented_sample():
@@ -45,7 +72,7 @@ def test_hosted_teams_only_read_the_invented_sample():
     team = api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()
     assert team["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
     (recent,) = team["recent"]["games"]
-    assert (recent["game_id"], recent["outcome"]) == (PRACTICE_ID, "draw")
+    assert (recent["game_id"], recent["outcome"]) == (SAMPLE_ID, "draw")
     assert team["games_with_players"] == 1
     (player,) = team["players"]
     assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
@@ -72,7 +99,7 @@ def test_my_team_opens_a_team_whatever_its_id_holds(tmp_path, team_id):
     # Team IDs come from the feed, so one can hold any text. It travels as a query parameter, so none of it can
     # change which route answers.
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
     text = index.read_text()
     assert text.count(",blue,Cloud9,") == 1
@@ -98,7 +125,7 @@ def test_my_team_opens_a_team_whatever_its_id_holds(tmp_path, team_id):
 
 def test_a_blank_name_in_a_newer_game_keeps_the_older_team_name():
     # Two invented games with the same team ID and different recorded names.
-    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    sample = catalog(SAMPLE).entries[SAMPLE_ID]
     blue, red = sample.game.teams
     entries = [
         replace(
@@ -118,7 +145,7 @@ def test_a_blank_name_in_a_newer_game_keeps_the_older_team_name():
 
 def test_a_blank_name_in_a_newer_game_keeps_the_older_opponent_name():
     # Two invented games against the same opponent, with the newer name left blank.
-    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    sample = catalog(SAMPLE).entries[SAMPLE_ID]
     blue, red = sample.game.teams
     entries = [
         replace(
@@ -150,7 +177,7 @@ def test_saved_choice_drives_the_overview_after_restart(tmp_path):
         assert restarted.get("/work/my-team").json() == {"team_id": selected}
         overview = restarted.get("/teams/overview", params={"team_id": selected} | SOURCE).json()
         assert overview["team"]["id"] == selected
-        assert overview["game_list"]["games"][0]["game"]["id"] == PRACTICE_ID
+        assert overview["game_list"]["games"][0]["game"]["id"] == SAMPLE_ID
         assert restarted.put("/work/my-team", json={"team_id": "red"}).status_code == 204
 
 
@@ -170,7 +197,7 @@ def test_empty_team_reports_no_matches_or_observations():
 
 
 def make_matches():
-    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    sample = catalog(SAMPLE).entries[SAMPLE_ID]
     blue, red = sample.game.teams
     entries = []
     for day in range(1, 14):
@@ -226,7 +253,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
 
 
 def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_filtered():
-    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    sample = catalog(SAMPLE).entries[SAMPLE_ID]
     blue, red = sample.game.teams
 
     def game(game_id, blue_score, red_score, red_id):
@@ -267,7 +294,7 @@ def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
 
 @pytest.fixture
 def matches_with_padded_map_names():
-    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    sample = catalog(SAMPLE).entries[SAMPLE_ID]
     entries = [
         replace(sample, game=sample.game.model_copy(update={"id": f"invented-map-{i}", "map": name}))
         for i, name in enumerate(["Ascent", " Ascent ", "  ", None, "ascent"])
@@ -326,7 +353,7 @@ def game_end(kind="series-ended-game"):
 
 def blue_player(tmp_path, records, *, unfinished=False):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games, dirs_exist_ok=True)
+    local_copy(games, dirs_exist_ok=True)
     (games / "val/practice.json").write_text(json.dumps(records))
     if unfinished:
         # An unfinished game has no final score in the index.
@@ -665,7 +692,7 @@ def test_kd_stays_unknown_after_an_unreadable_count_until_a_complete_report(tmp_
 @pytest.mark.parametrize("other_player", [None, {"id": "fern", "kills": 5}], ids=["absent", "partial"])
 def test_kd_recovers_only_players_with_both_totals_in_a_later_full_report(tmp_path, other_player):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     initial = game_update(post={"kills": 5, "deaths": 2})
     initial["events"][0]["seriesState"]["games"][0]["teams"][0]["players"].append(
         {"id": "fern", "kills": 3, "deaths": 1}
@@ -744,7 +771,7 @@ def records_with_mid_round_map_restart(restart, *before_next_round):
 
 def test_map_restart_with_an_unreadable_player_leaves_replay_and_my_team_readable(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     restart = game_update(post={"kills": 4, "deaths": 2})
     restart["events"][0]["seriesState"]["games"][0]["teams"][0]["players"].append({"name": "Practice Reserve"})
     (games / "val/practice.json").write_text(json.dumps(records_with_mid_round_map_restart(restart)))
@@ -770,7 +797,7 @@ def test_map_restart_with_an_unreadable_player_leaves_replay_and_my_team_readabl
 
 def test_an_update_before_the_restarted_maps_first_round_stays_out_of_replay(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     update = game_update(delta={"name": "Between attempts", "character": {"name": "Omen"}})
     update["occurredAt"] = "2026-01-01T12:01:20Z"
     records = records_with_mid_round_map_restart(game_update(), update)
@@ -793,7 +820,7 @@ def first_round_of_restarted_map():
 
 def test_late_end_reversal_cannot_reopen_an_abandoned_round(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     first_end = next(record["events"][0] for record in records if record["events"][0]["type"] == "game-ended-round")
     reversal = game_update(kind="game-!ended-round")
@@ -812,7 +839,7 @@ def test_late_end_reversal_cannot_reopen_an_abandoned_round(tmp_path):
 
 def test_a_new_round_cannot_inherit_the_abandoned_round_result(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = [*practice_records(), game_end("series-started-game"), first_round_of_restarted_map()]
     (games / "val/practice.json").write_text(json.dumps(records))
     detail, _ = read_game(catalog(games).entries[PRACTICE_ID])
@@ -827,7 +854,7 @@ def test_a_new_round_cannot_inherit_the_abandoned_round_result(tmp_path):
 @pytest.mark.parametrize("kind", ["game-ended-round", "game-!ended-round", "game-!started-round"])
 def test_import_requires_a_round_in_the_latest_attempt_for_a_boundary(tmp_path, kind):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     old_end = records[-1]["events"][0]
     boundary = game_update(kind=kind)
@@ -843,7 +870,7 @@ def test_import_requires_a_round_in_the_latest_attempt_for_a_boundary(tmp_path, 
 @pytest.fixture
 def restarted_one_round_map(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
     index.write_text(index.read_text().replace("red,Team Liquid,1", "red,Team Liquid,0"))
     records = [*practice_records(), game_end("series-started-game")]
@@ -970,7 +997,7 @@ def test_a_restart_after_an_undone_round_start_still_keeps_old_results_out(tmp_p
     ][0]["segments"]
     records += [undo, game_end("series-started-game"), snapshot]
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     (games / "val/practice.json").write_text(json.dumps(records))
 
     detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
@@ -993,7 +1020,7 @@ def test_kd_waits_for_a_round_played_after_the_final_score(tmp_path):
 @pytest.mark.parametrize("report", ["round-start", "mid-round"])
 def test_a_restarted_map_takes_results_only_for_rounds_it_has_ended(tmp_path, report):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     old_results = round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"]
     later = [first_round_of_restarted_map()]
@@ -1119,7 +1146,7 @@ def end_reversal(records, number):
 def test_a_late_undo_of_a_round_boundary_changes_nothing(tmp_path, kind):
     def replay(records, name):
         games = tmp_path / name
-        shutil.copytree(SAMPLE, games)
+        local_copy(games)
         (games / "val/practice.json").write_text(json.dumps(records))
         entry = catalog(games).entries[PRACTICE_ID]
         detail, rounds = read_game(entry)
@@ -1146,7 +1173,7 @@ def test_a_late_undo_of_a_round_boundary_changes_nothing(tmp_path, kind):
 
 def test_undoing_the_end_of_a_restarted_round_reopens_it(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     # Round 1 starts again after round 2 and ends, then that end is undone.
     restart = copy.deepcopy(next(record for record in records if record["events"][0]["type"] == "game-started-round"))
@@ -1164,7 +1191,7 @@ def test_undoing_the_end_of_a_restarted_round_reopens_it(tmp_path):
 
 def test_a_repeated_round_end_changes_nothing_in_replay(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     repeated = copy.deepcopy(round_end(records, 1))
     repeated["occurredAt"] = "2026-01-01T12:01:40Z"
@@ -1219,7 +1246,7 @@ def test_a_skipped_round_boundary_still_reports_teams(tmp_path, skipped):
     records.insert(second_start + 1, boundary)
     records.append(game_update(post={"kills": 4, "deaths": 2}))
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
@@ -1234,7 +1261,7 @@ def test_a_skipped_round_boundary_still_reports_teams(tmp_path, skipped):
 
 def test_a_map_restart_report_gives_the_new_attempt_no_results(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     old_results = next(
         event["seriesState"]["games"][0]["segments"]
@@ -1273,7 +1300,7 @@ def test_a_round_end_gives_its_id_to_a_round_started_without_one(tmp_path):
     }
     records += [reversal, game_update(post={"kills": 4, "deaths": 2})]
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     (games / "val/practice.json").write_text(json.dumps(records))
 
     _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
@@ -1285,7 +1312,7 @@ def test_a_round_end_gives_its_id_to_a_round_started_without_one(tmp_path):
 def test_a_repeated_round_end_keeps_newer_results(tmp_path):
     def replay_rounds(records):
         games = tmp_path / f"games-{len(records)}"
-        shutil.copytree(SAMPLE, games)
+        local_copy(games)
         (games / "val/practice.json").write_text(json.dumps(records))
         detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
         return detail.rounds, {number: (r.ended_at, r.winner) for number, r in rounds.items()}
@@ -1300,7 +1327,7 @@ def test_a_repeated_round_end_keeps_newer_results(tmp_path):
 def test_a_round_start_without_a_number_changes_nothing_in_replay(tmp_path):
     def replay_rounds(records):
         games = tmp_path / f"games-{len(records)}"
-        shutil.copytree(SAMPLE, games)
+        local_copy(games)
         (games / "val/practice.json").write_text(json.dumps(records))
         detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
         return detail.rounds, {number: (r.ended_at, r.winner) for number, r in rounds.items()}
@@ -1317,7 +1344,7 @@ def test_a_round_start_without_a_number_changes_nothing_in_replay(tmp_path):
 @pytest.mark.parametrize("kind", ["game-started-round", "game-!started-round", "game-!ended-round"])
 def test_a_restarted_or_reversed_round_loses_its_earlier_result(tmp_path, kind):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     # The new start or the reversal comes without a fresh results list.
     reversal = game_update(kind=kind)
     reversal["occurredAt"] = "2026-01-01T12:01:50Z"
@@ -1336,7 +1363,7 @@ def test_a_restarted_or_reversed_round_loses_its_earlier_result(tmp_path, kind):
 def test_import_checks_the_reports_of_an_ignored_round_end(tmp_path, restarted_one_round_map, late):
     if late:
         games = tmp_path / "late"
-        shutil.copytree(SAMPLE, games)
+        local_copy(games)
         records = practice_records()
         end = round_end(records, 1)
         records.remove(end)
@@ -1363,7 +1390,7 @@ def test_import_checks_the_reports_of_an_ignored_round_end(tmp_path, restarted_o
 
 def test_a_round_id_names_one_round_in_an_attempt(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     for record in records:
         target = record["events"][0].get("target") or {}
@@ -1381,7 +1408,7 @@ def test_a_round_id_names_one_round_in_an_attempt(tmp_path):
 @pytest.mark.parametrize("reused_by", ["same-round", "next-round"])
 def test_a_round_id_keeps_naming_its_round_after_the_start_is_undone(tmp_path, reused_by):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     start = next(record for record in records if record["events"][0]["type"] == "game-started-round")
     # Round 1 starts as drill-1, that start is undone, and round 1 starts again.
@@ -1413,7 +1440,7 @@ def test_a_round_id_keeps_naming_its_round_after_the_start_is_undone(tmp_path, r
 )
 def test_import_rejects_a_report_that_cannot_be_read(tmp_path, damage):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     # A player update inside round 2.
     update = game_update(delta={"name": "Kite"})
@@ -1473,7 +1500,7 @@ def restarted_map_records(*, kite_returns):
 
 def test_my_team_omits_players_only_seen_in_an_earlier_map_attempt(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     (games / "val/practice.json").write_text(json.dumps(restarted_map_records(kite_returns=False)))
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
@@ -1603,7 +1630,7 @@ def test_kd_applies_a_game_end_reversal_without_a_map_id(tmp_path):
 
 def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     reads = []
 
     def read_entry(entry):
@@ -1643,7 +1670,7 @@ def player_cache_api():
 
 def test_visiting_a_team_with_more_than_256_games_twice_reads_each_feed_only_once(player_cache_api):
     api, listing, reads = player_cache_api
-    practice = catalog(SAMPLE).entries[PRACTICE_ID]
+    practice = catalog(SAMPLE).entries[SAMPLE_ID]
     for number in range(257):
         game = practice.game.model_copy(update={"id": f"invented-{number:03}"})
         listing.entries[game.id] = replace(practice, game=game)
@@ -1658,37 +1685,37 @@ def test_visiting_a_team_with_more_than_256_games_twice_reads_each_feed_only_onc
 
 def test_player_cache_drops_a_game_when_it_leaves_the_library(player_cache_api):
     api, listing, reads = player_cache_api
-    practice = catalog(SAMPLE).entries[PRACTICE_ID]
-    listing.entries[PRACTICE_ID] = practice
+    practice = catalog(SAMPLE).entries[SAMPLE_ID]
+    listing.entries[SAMPLE_ID] = practice
 
     assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
     listing.entries.clear()
     assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()["game_list"]["total_games"] == 0
-    listing.entries[PRACTICE_ID] = practice
+    listing.entries[SAMPLE_ID] = practice
 
     assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
-    assert reads == [PRACTICE_ID, PRACTICE_ID]
+    assert reads == [SAMPLE_ID, SAMPLE_ID]
 
 
 def test_player_cache_replaces_the_previous_version_of_a_game(player_cache_api):
     api, listing, reads = player_cache_api
-    practice = catalog(SAMPLE).entries[PRACTICE_ID]
-    listing.entries[PRACTICE_ID] = practice
+    practice = catalog(SAMPLE).entries[SAMPLE_ID]
+    listing.entries[SAMPLE_ID] = practice
 
     assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
     updated = practice.game.model_copy(update={"event": "Invented renamed event"})
-    listing.entries[PRACTICE_ID] = replace(practice, game=updated)
+    listing.entries[SAMPLE_ID] = replace(practice, game=updated)
     assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
-    listing.entries[PRACTICE_ID] = practice
+    listing.entries[SAMPLE_ID] = practice
 
     assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
-    assert reads == [PRACTICE_ID, PRACTICE_ID, PRACTICE_ID]
+    assert reads == [SAMPLE_ID, SAMPLE_ID, SAMPLE_ID]
 
 
 def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):
     # Invented practice feed with two versions of the final player totals.
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     feed = games / "val/practice.json"
     records = practice_records()
     feed.write_text(json.dumps([*records, game_update(post={"kills": 3, "deaths": 1})]))
@@ -1710,7 +1737,7 @@ def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):
 )
 def test_replay_skips_unattributed_observations_but_import_rejects_them(tmp_path, field, damage):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     frame = next(record for record in records if record["events"][0]["type"] == "round-ended-freezetime")
     event = frame["events"][0]
@@ -1752,7 +1779,7 @@ def test_replay_skips_unattributed_observations_but_import_rejects_them(tmp_path
 
 def test_import_rejects_a_null_player_reported_after_the_last_round(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     update = game_update(delta={})
     update["events"][0]["seriesStateDelta"]["games"][0]["teams"][0]["players"].append(None)
     records = [*practice_records(), game_update(post={"kills": 4, "deaths": 2}), update]
@@ -1767,7 +1794,7 @@ def test_import_rejects_a_null_player_reported_after_the_last_round(tmp_path):
 @pytest.mark.parametrize("damage", ["team-id", "player-id"])
 def test_replay_still_rejects_non_text_team_and_player_ids(tmp_path, damage):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     event = next(record["events"][0] for record in records if record["events"][0]["type"] == "game-started-round")
     team = event["seriesState"]["games"][0]["teams"][0]
@@ -1781,11 +1808,15 @@ def test_replay_still_rejects_non_text_team_and_player_ids(tmp_path, damage):
         read_game(catalog(games).entries[PRACTICE_ID])
 
 
-def test_team_overview_includes_players_when_the_supplement_is_missing(tmp_path):
-    # Invented practice feed whose index still points to the deleted supplement.
+@pytest.mark.parametrize("supplement", ["missing", "unreadable"])
+def test_team_overview_includes_players_whatever_happened_to_the_supplement(tmp_path, supplement):
+    # Invented practice feed whose index still points to a deleted or unreadable supplement.
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
-    (games / "val/casts.json").unlink()
+    local_copy(games)
+    if supplement == "missing":
+        (games / "val/casts.json").unlink()
+    else:
+        (games / "val/casts.json").write_text("not a list of casts")
     records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
@@ -1800,7 +1831,7 @@ def test_team_overview_includes_players_when_the_supplement_is_missing(tmp_path)
 def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_path):
     # Invented practice feed with known totals and a name-only player in its game-end snapshot.
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     end = game_end()
     snapshot = player_report({"kills": 3, "deaths": 1})
     snapshot["games"][0]["teams"][0]["players"].append({"name": "Practice Reserve"})
@@ -1832,7 +1863,7 @@ def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_p
 )
 def test_a_non_object_event_entity_after_the_last_round_only_makes_kd_unknown(tmp_path, kind, role):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     update = game_update(kind=kind)
     update["events"][0][role] = [{"id": "kite"}]
     records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), update]
@@ -1931,7 +1962,7 @@ def test_an_actor_or_target_that_cannot_be_read_counts_as_missing_in_replay(case
 )
 def test_a_round_end_with_an_unreadable_actor_ends_the_round_and_keeps_the_review(tmp_path, actor):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     # Round 2's own end, while the round is open.
     round_end(records, 2)["events"][0]["actor"] = actor
@@ -1956,7 +1987,7 @@ def test_a_round_end_with_an_unreadable_actor_ends_the_round_and_keeps_the_revie
 @pytest.mark.parametrize("actor", [[{"id": "ascent"}], {"id": []}], ids=["non-object", "non-text-id"])
 def test_a_round_end_reversal_with_an_unreadable_actor_keeps_the_review(tmp_path, actor):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     target = records[-1]["events"][0]["target"]
     records.append(game_update(post={"kills": 3, "deaths": 1}))
@@ -1992,7 +2023,7 @@ def test_a_round_end_reversal_with_an_unreadable_actor_keeps_the_review(tmp_path
 )
 def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, target, keeps_kd):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     end = game_update(kind="game-ended-round")
     end["events"][0].update(actor={"id": "ascent"}, target=target)
     totals = {"kills": 3, "deaths": 1}
@@ -2015,7 +2046,7 @@ def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, tar
 
 def test_a_null_round_id_with_a_sequence_number_can_end_the_round(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     last = records[-1]
     last["events"][0]["target"]["id"] = None
@@ -2035,7 +2066,7 @@ def test_a_null_round_id_with_a_sequence_number_can_end_the_round(tmp_path):
 @pytest.mark.parametrize("kind", ["game-ended-round", "game-!ended-round", "game-started-round"])
 def test_an_unnumbered_round_event_does_not_interrupt_the_round_in_progress(tmp_path, kind, target):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     kill = next(i for i, record in enumerate(records) if record["occurredAt"] == "2026-01-01T12:01:45Z")
     boundary = game_update(kind=kind)
@@ -2060,7 +2091,7 @@ def test_an_unnumbered_round_event_does_not_interrupt_the_round_in_progress(tmp_
 @pytest.mark.parametrize("kind", ["game-started-round", "game-!ended-round"])
 def test_import_rejects_an_unreadable_actor_when_an_event_opens_a_round(tmp_path, kind, damage):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     actor = {"id": []} if damage == "non-text-id" else ["ascent"]
     if kind == "game-started-round":
@@ -2081,7 +2112,7 @@ def test_import_rejects_an_unreadable_actor_when_an_event_opens_a_round(tmp_path
 
 def test_import_rejects_an_unreadable_actor_on_a_start_while_the_previous_round_is_open(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     first_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
     records.pop(first_end)
@@ -2121,7 +2152,7 @@ def test_import_rejects_an_unreadable_actor_on_a_start_while_the_previous_round_
 )
 def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_path, damage):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     segments = records[-1]["events"][0]["seriesState"]["games"][0]["segments"]
     if damage == "null-segment":
@@ -2168,7 +2199,7 @@ def test_a_full_report_with_null_results_keeps_the_earlier_ones(tmp_path):
     update["occurredAt"] = "2026-01-01T12:01:50Z"
     update["events"][0]["seriesState"]["games"][0]["segments"] = None
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     (games / "val/practice.json").write_text(json.dumps([*practice_records(), update]))
 
     detail, _ = read_game(catalog(games).entries[PRACTICE_ID])
@@ -2178,7 +2209,7 @@ def test_a_full_report_with_null_results_keeps_the_earlier_ones(tmp_path):
 
 def test_round_values_of_the_wrong_type_read_as_not_recorded(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     buy = next(
         record
@@ -2339,7 +2370,7 @@ def test_kd_requires_the_final_round_to_remain_ended(tmp_path):
 
 def test_kd_requires_a_restarted_round_to_end_again(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     previous_end = records[-1]["events"][0]
     target, actor = previous_end["target"], previous_end["actor"]
@@ -2423,10 +2454,10 @@ def test_kd_routes_a_round_end_reversal_by_its_change_then_by_the_map_in_progres
 def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
     # Invented two-map practice feed: Ascent's last round end is reversed after Bind has been played.
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
     with index.open("a") as rows:
-        rows.write("val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n")
+        rows.write(BIND_ROW)
 
     records = practice_records()
     ascent_end = records[-1]["events"][0]
@@ -2476,9 +2507,9 @@ def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
 def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path, kind):
     # Invented two-map practice feed: a reversal naming Ascent arrives while Bind is in progress.
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     with (games / "meta/games.csv").open("a") as rows:
-        rows.write("val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n")
+        rows.write(BIND_ROW)
 
     records = practice_records()
     ascent_end = records[-1]["events"][0]
@@ -2529,15 +2560,13 @@ def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path
 @pytest.mark.parametrize("late_kind", ["series-ended-game", "player-updated-player"])
 def test_kd_keeps_the_current_map_after_a_late_event_names_an_earlier_map(tmp_path, late_kind):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
     index_text = index.read_text()
     if late_kind == "series-ended-game":
         # With no final score, Ascent only counts when it receives the late game end.
         index_text = index_text.replace(",ascent,1,true,true,", ",ascent,1,true,false,")
-    index.write_text(
-        index_text + "val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n"
-    )
+    index.write_text(index_text + BIND_ROW)
 
     records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
     records.append(
@@ -2570,7 +2599,7 @@ def test_kd_keeps_the_current_map_after_a_late_event_names_an_earlier_map(tmp_pa
 
     entries = catalog(games).entries
     ascent = read_game(entries[PRACTICE_ID]).player_totals["kite"]
-    bind = read_game(entries["practice.1.bind"]).player_totals["kite"]
+    bind = read_game(entries["practice-copy.1.bind"]).player_totals["kite"]
     ascent_kills = 3 if late_kind == "series-ended-game" else 4
     assert (ascent.kills, ascent.deaths) == (ascent_kills, 1)
     assert (bind.kills, bind.deaths) == (8, 2)
@@ -2611,11 +2640,9 @@ def test_kd_routes_reports_and_changes_past_games_without_usable_ids(tmp_path, f
 @pytest.mark.parametrize("kind", ["game-started-round", "series-started-game"])
 def test_unreadable_start_does_not_switch_maps_or_drop_the_next_event(tmp_path, kind):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
-    index.write_text(
-        index.read_text() + "val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n"
-    )
+    index.write_text(index.read_text() + BIND_ROW)
     bad_start = {"type": kind, "target": {"id": None}}
     if kind == "game-started-round":
         bad_start["actor"] = {"id": "ascent"}
@@ -2631,7 +2658,7 @@ def test_unreadable_start_does_not_switch_maps_or_drop_the_next_event(tmp_path, 
     records = [*practice_records()]
     records.extend({"occurredAt": f"2026-01-01T13:00:0{i}Z", "events": [event]} for i, event in enumerate(events))
     (games / "val/practice.json").write_text(json.dumps(records))
-    entry = catalog(games).entries["practice.1.bind"]
+    entry = catalog(games).entries["practice-copy.1.bind"]
     _, rounds = read_game(entry)
     (kill,) = rounds[1].timeline(entry.game.id).events
     assert kill.victim_id == "kite"
@@ -2640,11 +2667,9 @@ def test_unreadable_start_does_not_switch_maps_or_drop_the_next_event(tmp_path, 
 def test_kd_switches_to_the_map_a_start_names_even_when_its_changes_end_with_another_map(tmp_path):
     # Invented two-map practice feed: Bind's start also carries a change for Ascent, listed last.
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
-    index.write_text(
-        index.read_text() + "val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n"
-    )
+    index.write_text(index.read_text() + BIND_ROW)
     start = {
         "type": "series-started-game",
         "target": {"id": "bind"},
@@ -2669,7 +2694,7 @@ def test_kd_switches_to_the_map_a_start_names_even_when_its_changes_end_with_ano
 
     entries = catalog(games).entries
     ascent = read_game(entries[PRACTICE_ID]).player_totals["kite"]
-    bind = read_game(entries["practice.1.bind"]).player_totals["kite"]
+    bind = read_game(entries["practice-copy.1.bind"]).player_totals["kite"]
     assert (ascent.kills, ascent.deaths) == (3, 1)
     assert (bind.kills, bind.deaths) == (8, 2)
 
@@ -2677,7 +2702,7 @@ def test_kd_switches_to_the_map_a_start_names_even_when_its_changes_end_with_ano
 def test_kd_needs_a_game_end_when_the_final_score_is_zero_zero(tmp_path):
     # Invented practice feed with a 0-0 index score that stops during the first round.
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
     index.write_text(index.read_text().replace(",1,red,Team Liquid,1", ",0,red,Team Liquid,0"))
     records = practice_records()
@@ -2696,7 +2721,7 @@ def test_kd_needs_a_game_end_when_the_final_score_is_zero_zero(tmp_path):
 @pytest.mark.parametrize("red_sample", [True, False], ids=["seen-in-replay", "report-only"])
 def test_player_reported_on_two_teams_does_not_count_for_either_team(tmp_path, red_sample):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     start = next(
         record["events"][0] for record in reversed(records) if record["events"][0]["type"] == "game-started-round"
@@ -2742,7 +2767,7 @@ def test_player_reported_on_two_teams_does_not_count_for_either_team(tmp_path, r
 @pytest.mark.parametrize("when", ["game-end", "between-rounds", "game-end-with-unreadable-team"])
 def test_player_reported_on_another_team_outside_rounds_does_not_count(tmp_path, when):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     totals = {"kills": 4, "deaths": 2}
     red_report = {"id": "ascent", "teams": [{"id": "red", "players": [{"id": "kite", **totals}]}]}
@@ -2797,7 +2822,7 @@ def test_a_blank_team_in_a_late_report_does_not_count_as_another_team(tmp_path, 
 
 def test_a_whitespace_team_id_on_a_cast_uses_the_previous_player_team(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     cast = next(record["events"][0] for record in records if record["events"][0]["type"] == "player-used-ability")
     cast["actor"]["state"]["teamId"] = "  "
@@ -2822,7 +2847,7 @@ def test_a_whitespace_team_id_on_a_cast_uses_the_previous_player_team(tmp_path):
 )
 def test_a_player_event_between_rounds_can_report_another_team(tmp_path, role, field, level):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     records = practice_records()
     first_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
     update = game_update()
@@ -2959,7 +2984,7 @@ def test_agent_names_match_the_web_app():
 
 def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     feed = games / "val/practice.json"
     feed.write_text(feed.read_text().replace('"x": 20', '"x": "not a number"', 1))
 
@@ -2975,7 +3000,7 @@ def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp
 
 def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_path, monkeypatch):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     feed = games / "val/practice.json"
     healthy = feed.read_text()
     records = practice_records()
@@ -3023,7 +3048,7 @@ def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_pat
 
 def test_an_opponent_recorded_without_an_id_keeps_its_name_in_recent_form_and_the_filter(tmp_path):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
     index.write_text(index.read_text().replace(",red,Team Liquid,", ",,Team Liquid,", 1))
     api = signed_in_client(games, tmp_path / "work")
@@ -3046,12 +3071,12 @@ def test_an_opponent_recorded_without_an_id_keeps_its_name_in_recent_form_and_th
 @pytest.mark.parametrize("name", [None, "Team Liquid"], ids=["unnamed", "named"])
 def test_whitespace_opponent_id_is_absent_in_the_picker_and_filters(tmp_path, name):
     games = tmp_path / "games"
-    shutil.copytree(SAMPLE, games)
+    local_copy(games)
     index = games / "meta/games.csv"
     text = index.read_text().replace(",red,Team Liquid,", f",  ,{name or ''},", 1)
     if name:
         # The opponent with an empty ID and the same name should be grouped with the whitespace ID.
-        text += "val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,,Team Liquid,1\n"
+        text += "val,practice-copy,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,,Team Liquid,1\n"
     index.write_text(text)
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}

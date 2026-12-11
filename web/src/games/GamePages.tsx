@@ -5,14 +5,14 @@ import { GameCard } from "./GameCard";
 
 interface GamePageProps {
   sampleDataLoaded: boolean;
-  hosted?: boolean;
+  canAddGames?: boolean;
 }
 
 interface GameListProps extends GamePageProps {
   coachTeamId: string | null;
 }
 
-function GameList({ coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
+function GameList({ coachTeamId, sampleDataLoaded, canAddGames }: GameListProps) {
   const { data, loading: loadingGames, error } = useApi(listGames);
   const evaluations = useApi(listEvaluationStatuses);
   const source = sampleDataLoaded ? "invented" : "local";
@@ -35,7 +35,7 @@ function GameList({ coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
         </details>
       )}
       <ul className="game-grid" aria-label="Games" role="list">
-        {!hosted && (
+        {canAddGames && (
           <li>
             <Link to="add" className="add-game-link">
               <span className="add-game-icon" aria-hidden="true">+</span>
@@ -73,7 +73,7 @@ function GameList({ coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
   );
 }
 
-export function LibraryPage({ sampleDataLoaded, hosted }: GamePageProps) {
+export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
   const team = useApi(getMyTeam);
   const noSavedTeam = isNothingSaved(team.error);
 
@@ -81,13 +81,13 @@ export function LibraryPage({ sampleDataLoaded, hosted }: GamePageProps) {
     <>
       <title>Library | Team Scouter</title>
       <h1 className="page-title">Library</h1>
-      {!hosted && (
+      {canAddGames && (
         <p className="mt-2 text-muted">Every game you have added. Open one to review it, or add a new one.</p>
       )}
       {team.error && !noSavedTeam && (
         <p className="mt-2 text-muted" role="alert">Could not load your team choice.</p>
       )}
-      <GameList coachTeamId={team.data?.team_id ?? null} sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
+      <GameList coachTeamId={team.data?.team_id ?? null} sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />
     </>
   );
 }

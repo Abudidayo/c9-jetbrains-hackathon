@@ -846,10 +846,20 @@ export interface components {
         GameCheck: {
             /** Already In Library */
             already_in_library: boolean;
+            /**
+             * Can Retry
+             * @default true
+             */
+            can_retry: boolean;
             /** Choices */
             choices?: components["schemas"]["LibraryChoice"][];
+            game?: components["schemas"]["Game"] | null;
             /** Game Id */
             game_id?: string | null;
+            /** Library Copy Problem */
+            library_copy_problem?: string | null;
+            /** Library Records Missing */
+            library_records_missing?: string | null;
             /** Message */
             message: string;
             /** Readable */
@@ -1095,6 +1105,11 @@ export interface components {
         };
         /** ImportJob */
         ImportJob: {
+            /**
+             * Can Retry
+             * @default true
+             */
+            can_retry: boolean;
             /** Game Id */
             game_id?: string | null;
             /** Job Id */
@@ -1130,6 +1145,10 @@ export interface components {
             /** Already In Library */
             already_in_library: boolean;
             game: components["schemas"]["Game"];
+            /** Library Copy Problem */
+            library_copy_problem?: string | null;
+            /** Library Records Missing */
+            library_records_missing?: string | null;
         };
         /** LibraryTeam */
         LibraryTeam: {

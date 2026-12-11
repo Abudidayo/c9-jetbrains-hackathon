@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
 import {
+  addLibraryGame,
   ApiError,
+  checkLibraryGame,
   getEconomy,
   getGame,
   getGameWork,
@@ -117,12 +119,36 @@ it.each([
   await expect(listGames()).rejects.toMatchObject({ name: "ApiError", fromService });
 });
 
+it("explains a 422 validation answer for an invalid game path", async () => {
+  fetchMock.mockResolvedValue(Response.json({
+    detail: [{ type: "string_too_short", loc: ["body", "path"], msg: "String should have at least 1 character", input: "" }],
+  }, { status: 422 }));
+
+  await expect(checkLibraryGame({ path: "" })).rejects.toMatchObject({
+    message: "Enter the full path to a game file or folder.",
+    status: 422,
+    fromService: true,
+  });
+});
+
+it("explains any other 422 validation answer in plain words", async () => {
+  fetchMock.mockResolvedValue(Response.json({
+    detail: [{ type: "missing", loc: ["body", "game_id"], msg: "Field required", input: {} }],
+  }, { status: 422 }));
+
+  await expect(checkLibraryGame({ path: "/invented/game" })).rejects.toMatchObject({
+    message: "Some information was missing or invalid. Check the details and try again.",
+    status: 422,
+    fromService: true,
+  });
+});
+
 it("gives a readable fallback for a non-JSON HTTP error", async () => {
   fetchMock.mockResolvedValue(new Response("Internal Server Error", { status: 500 }));
 
   await expect(listGames()).rejects.toMatchObject({
     name: "ApiError",
-    message: "The match service request failed (HTTP 500).",
+    message: "The local match service could not answer. Check that it is running, then try again.",
     status: 500,
   });
 });
@@ -151,6 +177,19 @@ it("reports a malformed successful response as unreadable", async () => {
   await expect(listGames()).rejects.toMatchObject({
     message: "The match service returned an unreadable response.",
     status: 200,
+  });
+});
+
+it("rejects a start reply naming a different game from the pick", async () => {
+  // The selection and the reply refer to two different invented games.
+  fetchMock.mockResolvedValue(Response.json({
+    job_id: "practice-job", game_id: "invented:another", status: "checking", message: "Checking the game.",
+  }, { status: 202 }));
+
+  await expect(addLibraryGame({ path: "/practice/invented-games", game_id: inventedGame.id })).rejects.toMatchObject({
+    name: "ApiError",
+    message: "The match service returned an unreadable response.",
+    status: 202,
   });
 });
 

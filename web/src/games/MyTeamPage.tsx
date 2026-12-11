@@ -183,12 +183,12 @@ function PlayerCard({ player }: { player: Player }) {
   );
 }
 
-function TeamView({ current, label, source, coachTeamId, hosted, controls }: {
+function TeamView({ current, label, source, coachTeamId, canAddGames, controls }: {
   current: LibraryTeam;
   label: TeamLabel;
   source: Source;
   coachTeamId: string;
-  hosted: boolean;
+  canAddGames: boolean;
   controls: ReactNode;
 }) {
   const loadOverview = useCallback(
@@ -204,7 +204,7 @@ function TeamView({ current, label, source, coachTeamId, hosted, controls }: {
       {error && <p className="text-muted" role="alert">{error.message}</p>}
       {data && (
         <>
-          <TeamGames key={current.id} overview={data} source={source} coachTeamId={coachTeamId} hosted={hosted} />
+          <TeamGames key={current.id} overview={data} source={source} coachTeamId={coachTeamId} canAddGames={canAddGames} />
           <section className="my-team-roster" aria-labelledby="my-team-players">
             <h2 id="my-team-players" className="my-team-label">Players</h2>
             {data.players ? (
@@ -229,7 +229,11 @@ function TeamView({ current, label, source, coachTeamId, hosted, controls }: {
   );
 }
 
-export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoaded: boolean; hosted?: boolean }) {
+export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = false }: {
+  sampleDataLoaded: boolean;
+  hosted?: boolean;
+  canAddGames?: boolean;
+}) {
   const source = sampleDataLoaded || hosted ? "invented" : "local";
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
   const directory = useApi(loadTeams);
@@ -289,7 +293,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
                   ))}
                 </ul>
               </section>
-            ) : <TeamEmpty hosted={hosted}>No teams in your Library yet.</TeamEmpty>}
+            ) : <TeamEmpty canAddGames={canAddGames}>No teams in your Library yet.</TeamEmpty>}
         </>
       ) : (
         <TeamView
@@ -297,7 +301,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
           label={labelOf(current)}
           coachTeamId={coachTeamId}
           source={source}
-          hosted={hosted}
+          canAddGames={canAddGames}
           controls={
             <div className="my-team-switcher">
               <button

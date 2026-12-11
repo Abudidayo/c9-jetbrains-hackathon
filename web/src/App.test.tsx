@@ -156,7 +156,9 @@ it("keeps the hosted notices out of the local invented demo", async () => {
 
   expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
   expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Add a game/ })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Add a game/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Add a game/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Every game you have added/)).not.toBeInTheDocument();
 });
 
 it("shows the hosted tab's work while moving between Library and My team without using the work API", async () => {
@@ -182,10 +184,10 @@ it("shows the hosted tab's work while moving between Library and My team without
   ]);
 });
 
-it("returns to Library when a visitor opens the hosted add-game URL", async () => {
-  await openApp("/library/add", true, true);
+it.each([true, false])("returns to Library from the sample add-game URL (hosted: %s)", async (hosted) => {
+  await openApp("/library/add", true, hosted);
 
-  expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Library" })).toBeVisible();
   expect(await screen.findByText("Your library is empty.")).toBeVisible();
 });
 
@@ -219,7 +221,9 @@ it("reports a plain saved-team 404 on My team without asking the coach to choose
   replies.set("/api/work/my-team", () => new Response("Not found", { status: 404 }));
 
   await openApp("/");
-  expect(await screen.findByRole("alert")).toHaveTextContent("The match service request failed (HTTP 404).");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The local match service could not answer. Check that it is running, then try again.",
+  );
   expect(screen.queryByRole("heading", { name: "Choose your team" })).not.toBeInTheDocument();
 });
 
@@ -279,7 +283,7 @@ it("loads a game card and opens its review with Enter", async () => {
   expect(content.getByText("Not started")).toBeVisible();
   expect(content.queryByRole("button")).not.toBeInTheDocument();
 
-  for (let step = 0; step < 7; step += 1) {
+  for (let step = 0; step < 6; step += 1) {
     await user.tab();
   }
   expect(card).toHaveFocus();
@@ -781,6 +785,26 @@ it("points to Add a game with an empty Library, including when a saved team has 
   expect(await screen.findByText("No games for your team yet.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Add a game" })).toHaveAttribute("href", "/library/add");
   expect(screen.getByText("Record unavailable")).toBeVisible();
+});
+
+it("points to the Library instead of Add a game with sample data loaded", async () => {
+  const user = await openApp("/my-team", true);
+  expect(await screen.findByText("No teams in your Library yet.")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Add a game" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("link", { name: "Open Library" }));
+  expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
+});
+
+it("points to the Library from a team with no games on the hosted site", async () => {
+  const removed = { id: "invented-removed", name: null, missing: { name: "Team unavailable." } };
+  respondWithTeam(teamOverview(removed));
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  await saveMyTeam({ team_id: removed.id });
+  const user = await openApp("/my-team", true, true);
+  expect(await screen.findByText("No games for your team yet.")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Add a game" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("link", { name: "Open Library" }));
+  expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
 });
 
 it("shows player coverage for a saved team with no games in the Library", async () => {

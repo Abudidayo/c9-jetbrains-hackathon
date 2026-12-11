@@ -51,6 +51,7 @@ unknown team balance gives `credits: null` and a `missing.credits` explanation. 
 `reason`, an `added` flag and the game `id` when known. An unusable ID is `null` with an explanation in `missing.id`.
 A malformed row can appear alongside readable cards. If all eligible rows are unreadable, the request still
 returns 200 with an empty `games` array and the reasons. A failure to read an original collection index file returns 503.
+`GET /games` and `GET /games/{game_id}` return 503 with a reason when the added-games folder cannot be listed.
 Listing games refreshes the added copies. An unreadable added copy with a known ID can be removed by that ID.
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
@@ -63,7 +64,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
   `null`, every later round's score is `null` too.
-- A missing round list is null. A known round with no recoverable timeline still has a round summary. A round
+- A missing round list is null. A known round with no recoverable timeline still has a round summary.
+  If an added copy no longer passes the add checks, game detail returns the rounds it can read with the
+  reason in `missing.rounds`, including when the list still has rounds. A round
   start needs a readable round number. One without it is ignored along with its results and team and player
   reports, and the round in progress stays open. A round keeps the ID from its start, or the first ID an end gives
   it when its start gave none. An end or reversal matches by ID when both give one, or by number when either ID is
@@ -217,7 +220,13 @@ team choice lives in tab memory.
   action. A missing stream is null.
 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
-feed returns 503. After changing the contract, update this document, export the schema and regenerate existing
+feed returns 503 with "The local match feed could not be read.", on every game route and for every failure that Find
+games reports as records that could not be read. That includes a time that can't be read, a round whose times don't
+all give a time zone or all leave it out, a round whose start, barrier drop and end are out of order, and a player
+position that isn't a finite number (such as `"NaN"`), which counts as unreadable like a position given as text. The
+round timeline checks the times of the round it returns, and the Heatmap, Utility and Duels routes check every round
+they read, including when counting across games, for an original game as for an added copy. An original game's
+details and Economy still open when its round summaries can be read, as on `main`. After changing the contract, update this document, export the schema and regenerate existing
 web types in the same pull request.
 
 ## Duels
@@ -616,16 +625,52 @@ Removing game work returns 204, including when the game has no saved work. The t
 Both POST calls accept a JSON object with a local `path` and an optional `game_id`. Pass the path to a folder
 containing `meta/games.csv` and `val/series.csv`, or to a game feed referenced by those indexes in the same folder
 tree. A standalone feed needs its indexes. Use an absolute path from the coach's machine.
+The service labels a game as `invented` if it comes from the bundled sample, shares a game ID with the bundled
+sample, or has `source` set to `invented` in `meta/games.csv`. Sample copies keep their label in the original
+collection and the Library, even if their index predates the `source` column. Both calls refuse selections that
+identify invented games or point to the bundled sample. The check returns no card, and an import job fails.
+
+If an add request includes a `game_id` and an add for that game is still checking or copying, the service returns
+HTTP 202 with the same job. Once that job finishes, a new request starts a new job. A request without a
+`game_id` always starts a new job.
 
 The check returns `readable`, `already_in_library`, the identified `game_id` if available, and a plain `message`.
+When it identifies a single game, `game` contains its game card, even if it is already in the Library or its files
+fail validation. When saved game details are readable, the card uses those details. The field is null when a
+single game card could not be identified. A path with no games index, or with no game matching the selection,
+returns the message "No games found here. Check the path and try again."
 The service skips unreadable index rows when finding choices. A malformed row for another game does not block
 checking or importing the selected game. When the selection covers several games, each item in `choices` contains
-a game card and its `already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
-has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
-with no gaps or repeats. A rolled-back round may reuse its round number. A map restart discards the earlier
-attempt's rounds and results, so the new attempt can reuse its round numbers. Round boundaries need a readable
-number, and a reversal needs a matching round from that attempt. Each round ID names one round in an attempt,
-even after that round's start is undone.
+a game card and its `already_in_library` flag. The top-level result and each choice include
+`library_copy_problem`, the reason an existing Library copy cannot be opened. This field is `null` when the
+copy opens or the game is absent. If the copy opens with some records missing, `library_records_missing` contains
+the same reason as `missing.rounds` in game detail for added copies. For an original game whose details open but
+a timeline fails, Find games keeps the review link and puts the warning in `library_records_missing`. It names
+the ability file only if the rounds replay without it. Review still uses the original files and reports a
+failure when opening a broken round. As on `main`, an original game opens without a listed ability file that
+can't be found or looked up. When an original game can't be opened, `library_copy_problem` names the ability
+file the same way: only if the rounds and their timelines read without it. After a failed read from disk, it names the file
+that failed, as for a picked game. Repeat the check with the chosen card's ID.
+A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
+That includes a picked game whose index row can't give a usable ID, a readable final score or its details, and
+an index whose columns can't be read. When the game files can't be read, `can_retry` stays true only after an
+error reading the disk.
+A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
+"The game's ability records could not be read.", or "This game is marked as unfinished." for a copy marked unfinished.
+The service builds every saved round's timeline before Find games can link to Review, including in unfinished copies.
+It also reads each round's start and the moment its barriers dropped as times, as the Heatmap and Utility do, so a
+round whose times those tabs can't read counts as unreadable round records, for an original game too. A round's
+times must all give a time zone or all leave it out, since the review compares them with one another, for example
+its end with its start for the round's length. Its start, barrier drop and end must come in that order.
+If the rounds and their timelines work without the listed ability file, Review opens those rounds without it. If the
+round records still can't be read or replayed, Find games reports the problem and hides the review link. After a
+failed read from disk, the service puts it on the file the error names. If the error names no file, it tries the
+ability file on its own before deciding whether to try the rounds without it.
+A complete game has a finished index entry, the listed feed and any listed ability file, and readable rounds
+numbered from one with no gaps or repeats. A rolled-back round may reuse its round number. A map restart
+discards the earlier attempt's rounds and results, so the new attempt can reuse its round numbers. Round
+boundaries need a readable number, and a reversal needs a matching round from that attempt. Each round ID
+names one round in an attempt, even after that round's start is undone.
 An end must agree with the open round's number and its ID when both give one, and can't name a round of an
 abandoned attempt without matching one in the latest attempt. An end with no start is accepted if a separate result
 records that round in the latest attempt; after a restart, that result must come from the game end's full report.
@@ -643,9 +688,20 @@ with its list of maps a list of objects that each have a nonblank text map ID; R
 check also rejects null team or player observations and team observations with missing, null or blank IDs in
 reports and changes, including outside a round.
 
-Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
-use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
-`message`. Job IDs last until the local service restarts. An unknown job returns 404.
+Poll the returned `job_id` while its `status` is `checking` or `copying`. The web app accepts a progress reply only
+when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also
+be about the chosen game when they name one. The page rejects replies about another game or replies with missing
+or invalid fields it needs to display a card or decide what to do next. A check reply without choices that names
+a game, or says it is ready to add or already in the Library, must include that game's card. It shows the unreadable-reply message.
+Every page that opens a game checks the full game details against the API schema. That includes all game fields,
+the text values in each missing-data map, and every round summary and its team and score entries when rounds are
+available. Recorded dates in game details must be readable as dates by Review. Invalid details count as an
+unreadable reply, so Add a game only links to details Review can show.
+On `done`, find the saved copy by the chosen game ID. Adding a game whose ID is already in the Library also
+returns `done`, even if the selected path is gone. On `failed`, show the `message`.
+The service keeps active jobs and the 128 most recently finished jobs until it restarts. Unknown or expired jobs
+return 404. Recheck the selected path and game ID to see whether the copy was saved. If the recheck can't add the
+game, whether or not it found it, show its message and use `can_retry` to decide whether to offer Try again.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
 replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application

@@ -21,12 +21,12 @@ export function TeamInitials({ team }: { team: LibraryTeam }) {
   return <span className="my-team-initials" aria-hidden="true">{initials || "?"}</span>;
 }
 
-export function TeamEmpty({ children, hosted }: { children: ReactNode; hosted: boolean }) {
+export function TeamEmpty({ children, canAddGames }: { children: ReactNode; canAddGames: boolean }) {
   return (
     <div className="my-team-empty">
       <p>{children}</p>
-      <Link className="my-team-button" to={hosted ? "/library" : "/library/add"}>
-        {hosted ? "Open Library" : "Add a game"}
+      <Link className="my-team-button" to={canAddGames ? "/library/add" : "/library"}>
+        {canAddGames ? "Add a game" : "Open Library"}
       </Link>
     </div>
   );
@@ -128,11 +128,11 @@ function opponentLabels(opponents: Opponent[]) {
   }));
 }
 
-export function TeamGames({ overview, source, coachTeamId, hosted }: {
+export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
   overview: TeamOverview;
   source: TeamGameQuery["source"];
   coachTeamId: string;
-  hosted: boolean;
+  canAddGames: boolean;
 }) {
   const [opponent, setOpponent] = useState<string>();
   const [map, setMap] = useState<string>();
@@ -179,7 +179,7 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
     return (
       <section className="my-team-games" aria-labelledby="my-team-games">
         <h2 id="my-team-games">Games</h2>
-        <TeamEmpty hosted={hosted}>No games for your team yet.</TeamEmpty>
+        <TeamEmpty canAddGames={canAddGames}>No games for your team yet.</TeamEmpty>
       </section>
     );
   }

@@ -10,6 +10,7 @@ interface GameCardProps {
   status: components["schemas"]["EvaluationStatus"] | null;
   coachTeamId: string | null;
   outcome?: components["schemas"]["TeamGameResult"]["outcome"];
+  linked?: boolean;
 }
 
 type Team = components["schemas"]["Team"];
@@ -64,7 +65,7 @@ function cardMapName(name: string | null): string | null {
   return name?.trim() || null;
 }
 
-export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) {
+export function GameCard({ game, status, coachTeamId, outcome, linked = true }: GameCardProps) {
   const [first, second] = game.teams;
   const firstScore = first?.rounds_won ?? null;
   const secondScore = second?.rounds_won ?? null;
@@ -77,8 +78,8 @@ export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) 
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
   const cardTeamId = game.teams.some((team) => team.id === coachTeamId) ? coachTeamId : null;
 
-  return (
-    <Link className="game-card" to={`/library/games/${encodeURIComponent(game.id)}`}>
+  const content = (
+    <>
       <span className="game-art">
         <CardPicture key={picture} src={picture} />
         {outcome !== undefined && (
@@ -122,6 +123,10 @@ export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) 
         </span>
         <TeamLabel team={second} coachTeamId={cardTeamId} />
       </span>
-    </Link>
+    </>
   );
+
+  return linked
+    ? <Link className="game-card" to={`/library/games/${encodeURIComponent(game.id)}`}>{content}</Link>
+    : <div className="game-card">{content}</div>;
 }
