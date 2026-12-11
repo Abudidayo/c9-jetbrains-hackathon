@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
-  addLibraryGame, ApiError, checkLibraryGame, getGame, getLibraryImport, getMyTeam, listEvaluationStatuses, listGames,
+  addLibraryGame, ApiError, checkLibraryGame, getLibraryImport, getMyTeam, getSavedGame, isUnreadableResponse,
+  listEvaluationStatuses, listGames,
 } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
@@ -127,7 +128,7 @@ function existingCopy(result: Pick<Choice, "library_copy_problem" | "library_rec
 }
 
 async function savedGameDetail(gameId: string, signal: AbortSignal): Promise<AddState> {
-  const saved = await getGame(gameId, signal);
+  const saved = await getSavedGame(gameId, signal);
   if (!saved.rounds?.length) {
     return {
       phase: "existing",
@@ -207,6 +208,7 @@ export function AddGamePage() {
   const team = useApi(getMyTeam);
   const [statusVersion, setStatusVersion] = useState(0);
   const evaluations = useReviewStatuses(statusVersion);
+  const cardError = [team.error, evaluations.error].find(isUnreadableResponse);
   const busy = [...adds.values()].some(({ phase }) => phase === "checking" || phase === "copying");
   const hasPendingJob = [...adds.values()].some(({ phase }) => phase === "retry-start" || phase === "retry-progress");
 
@@ -372,6 +374,7 @@ export function AddGamePage() {
               Pick another file or folder
             </button>
           </div>
+          {cardError && <p className="add-game-error" role="status">{cardError.message}</p>}
           <ul className="game-grid" aria-label="Games found" role="list">
             {step.choices.map((choice) => {
               const { game, already_in_library: existing } = choice;

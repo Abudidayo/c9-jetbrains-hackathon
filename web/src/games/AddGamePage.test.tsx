@@ -503,6 +503,71 @@ it("rejects a Find games reply whose card and game ID disagree", async () => {
   expect(screen.queryByRole("list", { name: "Games found" })).toBeNull();
 });
 
+const unreadableReply = "The match service returned an unreadable response.";
+
+it.each([
+  { kind: "a card without teams", body: { game: { ...game, teams: undefined } } },
+  { kind: "a choice with invalid team records", body: { game: null, game_id: null, choices: [
+    { game: { ...game, teams: [null] }, already_in_library: false },
+  ] } },
+  { kind: "an invalid availability flag", body: { already_in_library: "false" } },
+])("rejects a Find games reply with $kind", async ({ body }) => {
+  respond("/library/check", {
+    readable: true, already_in_library: false, game_id: game.id, game, message: "Ready to add.", can_retry: true,
+    ...body,
+  });
+  await findGames();
+
+  expect(await screen.findByText(unreadableReply)).toBeVisible();
+  expect(screen.queryByRole("list", { name: "Games found" })).toBeNull();
+});
+
+it.each([
+  { kind: "a card without teams", body: { ...importedDetail, game: { ...importedGame, teams: undefined } } },
+  { kind: "a string in place of the rounds", body: { ...importedDetail, rounds: "unreadable" } },
+  { kind: "an invalid missing-rounds reason", body: { ...importedDetail, missing: { rounds: { problem: "missing" } } } },
+])("checks progress again when saved details contain $kind", async ({ body }) => {
+  respond(jobPath, job("done"));
+  respond(reviewPath, body);
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.getByText(`Could not check progress. ${unreadableReply}`)).toBeVisible();
+  respond(reviewPath, importedDetail);
+  await user.click(retry);
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+});
+
+it.each([
+  { kind: "no list of unreadable games", body: { games: [importedGame] } },
+  { kind: "an invalid saved card", body: { games: [{ ...importedGame, teams: undefined }], unreadable: [] } },
+  { kind: "no reason for an unreadable game", body: { games: [], unreadable: [{ id: game.id }] } },
+])("checks progress again when the Library reply has $kind", async ({ body }) => {
+  respond(jobPath, job("done"));
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  respond("/games", body);
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.getByText(`Could not check progress. ${unreadableReply}`)).toBeVisible();
+  respond(reviewPath, importedDetail);
+  await user.click(retry);
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+});
+
+it.each([
+  { kind: "review statuses", path: "/work/evaluation-statuses", body: { [game.id]: { status: "Done" } } },
+  { kind: "the coach's team", path: "/work/my-team", body: { team_id: ["blue"] } },
+])("shows an unreadable reply message for $kind and keeps the game card usable", async ({ path, body }) => {
+  respond(path, body);
+  await findGames();
+
+  expect(await screen.findByText(unreadableReply)).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Add to Library" })).toBeEnabled();
+});
+
 it("opens the saved copy when another tab added a game from a folder of several games and the folder is gone", async () => {
   checked({
     game: null,
@@ -853,6 +918,7 @@ it.each([
   { kind: "an unknown status", reply: { ...job("checking"), status: "unexpected" } },
   { kind: "a failed status without a message", reply: { job_id: "practice-job", game_id: game.id, status: "failed" } },
   { kind: "a failed status with a blank message", reply: job("failed", " ") },
+  { kind: "an invalid retry flag", reply: { ...job("failed", reason), can_retry: "false" } },
   { kind: "a game ID that is not text", reply: { ...job("done"), game_id: 7 } },
   { kind: "another job's ID", reply: { ...job("failed", reason), job_id: "another-job" } },
   { kind: "another game's ID", reply: { ...job("done"), game_id: existingGame.id }, wrongGame: true },

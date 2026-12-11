@@ -283,6 +283,15 @@ def test_check_names_an_ability_file_that_cannot_be_parsed(client, pick):
     assert result["message"] == "The game's ability records could not be read."
 
 
+def test_check_names_an_ability_file_whose_records_the_rounds_cannot_use(client, pick):
+    # The invented ability file reads on its own, but gives a cast's charges used as text.
+    ability = pick / "val/casts.json"
+    ability.write_text(json.dumps([{**record, "charges_consumed": "1"} for record in json.loads(ability.read_text())]))
+    result = check(client, pick)
+    assert not result["readable"] and not result["can_retry"]
+    assert result["message"] == library.ABILITIES_UNREADABLE
+
+
 @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
 def test_check_names_ability_records_in_a_folder_that_cannot_be_searched(client, pick):
     # Move the invented game's ability file into a folder that can be listed but not searched.
@@ -299,6 +308,25 @@ def test_check_names_ability_records_in_a_folder_that_cannot_be_searched(client,
         assert result["message"] == "The game's ability records could not be read."
     finally:
         folder.chmod(mode)
+
+
+def test_find_games_names_a_temporary_round_read_failure(client, pick, monkeypatch):
+    source = pick / "val/practice.json"
+    read_bytes = Path.read_bytes
+    failed = False
+
+    def read(path):
+        nonlocal failed
+        if not failed and path == source:
+            failed = True
+            raise OSError("simulated round read failure")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    result = check(client, pick)
+    assert not result["readable"] and result["can_retry"]
+    assert result["message"] == library.ROUNDS_UNREADABLE
+    assert check(client, pick)["readable"]
 
 
 def test_check_does_not_offer_retry_for_round_records_cut_off_mid_record(client, pick):
@@ -945,30 +973,54 @@ def test_check_retries_an_unchanged_saved_copy_after_an_io_error(client, pick, t
     assert result["library_records_missing"] is None
 
 
+def test_saved_round_read_failure_does_not_hide_readable_abilities(client, pick, tmp_path, monkeypatch):
+    assert start(client, pick)["status"] == "done"
+    saved = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
+    read_bytes = Path.read_bytes
+    failed = False
+
+    def read(path):
+        nonlocal failed
+        if not failed and path == saved:
+            failed = True
+            raise OSError("simulated round read failure")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    result = check(client, pick)
+    assert result["library_copy_problem"] == library.ROUNDS_UNREADABLE
+    assert result["library_records_missing"] is None
+
+    assert check(client, pick)["library_copy_problem"] is None
+    round_ = client.get(f"/games/{ADDED}/rounds/1")
+    assert round_.status_code == 200
+    assert round_.json()["events"][0]["position_source"] == "supplement"
+
+
 def test_utility_retries_an_unchanged_saved_ability_file_after_an_io_error(client, pick, tmp_path, monkeypatch):
     assert start(client, pick)["status"] == "done"
     saved = tmp_path / "added-games" / folder_name(ADDED) / "val/casts.json"
     read_bytes = Path.read_bytes
-    failed = False
+    failing = True
     reads = 0
 
     def read(path):
-        nonlocal reads, failed
+        nonlocal reads
         if path == saved:
             reads += 1
-            if not failed:
-                failed = True
+            if failing:
                 raise OSError("simulated ability read failure")
         return read_bytes(path)
 
     monkeypatch.setattr(Path, "read_bytes", read)
     url = f"/games/{ADDED}/stats/utility"
     assert client.get(url).status_code == 200
-    assert reads == 1
+    assert reads == 2  # The replay read and the ability-only check both fail.
+    failing = False
     assert client.get(url).status_code == 200
-    assert reads == 2
+    assert reads == 3
     assert client.get(url).status_code == 200
-    assert reads == 2
+    assert reads == 3
 
 
 def test_replay_reads_the_ability_file_after_its_version_was_checked(client, pick, tmp_path, monkeypatch):
@@ -1076,7 +1128,7 @@ def test_added_detail_keeps_readable_rounds_and_reports_a_truncated_copy(client,
     assert [round_["number"] for round_ in detail.json()["rounds"]] == [1]
 
 
-@pytest.mark.parametrize("damage", ["missing", "unreadable", "corrupt"])
+@pytest.mark.parametrize("damage", ["missing", "unreadable", "corrupt", "unusable"])
 def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(client, pick, tmp_path, monkeypatch, damage):
     assert start(client, pick)["status"] == "done"
     assert check(client, pick)["library_copy_problem"] is None
@@ -1097,9 +1149,14 @@ def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(clien
         elif damage == "unreadable":
             patch.setattr(Path, "open", skip_ability)
             problem = "The game's ability records could not be read."
-        else:
+        elif damage == "corrupt":
             # The file opens, but its contents can't be read as ability records.
             saved_ability.write_text("Corrupt ability records.")
+            problem = "The game's ability records could not be read."
+        else:
+            # The records read on their own, but give a cast's charges used as text.
+            unusable = [{**record, "charges_consumed": "1"} for record in json.loads(original)]
+            saved_ability.write_text(json.dumps(unusable))
             problem = "The game's ability records could not be read."
         result = check(client, pick)
         assert result["already_in_library"] and result["readable"]

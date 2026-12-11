@@ -21,7 +21,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
 from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games
-from .feed import InvalidRounds, RoundData, read_game
+from .feed import InvalidRounds, RoundData, read_game, supplement_casts
 from .models import ErrorResponse, Game, GameDetail, UnreadableGame
 
 
@@ -215,20 +215,38 @@ def validate_replay(entry: Entry):
     except InvalidRounds as exc:
         raise PickError(str(exc), can_retry=False) from None
     except READ_ERRORS as exc:
-        raise PickError(unreadable_records(entry), can_retry=isinstance(exc, OSError)) from None
+        reason, can_retry = unreadable_records(entry, exc)
+        raise PickError(reason, can_retry=can_retry) from None
 
 
-def unreadable_records(entry: Entry) -> str:
-    """Name the ability file when the rounds pass the same checks without it."""
+def unreadable_records(entry: Entry, exc: Exception) -> tuple[str, bool]:
+    """Name the file that stopped the check, and whether reading it again may help.
+
+    An I/O failure is put on the ability file only while that file can't be read on its own. Otherwise the ability
+    file is named when the rounds pass the same checks without it.
+    """
+    can_retry = isinstance(exc, OSError)
     if entry.supplement is None:
-        return ROUNDS_UNREADABLE
+        return ROUNDS_UNREADABLE, can_retry
+    ability_error = ability_read_error(entry)
+    if can_retry and ability_error is None:
+        return ROUNDS_UNREADABLE, can_retry
+    can_retry = can_retry or isinstance(ability_error, OSError)
     try:
-        entry = replace(entry, supplement=None)
-        _, rounds = read_game(entry, check_rounds=True)
-        validate_rounds(entry, rounds)
-    except (InvalidRounds, PickError, *READ_ERRORS):
-        return ROUNDS_UNREADABLE
-    return ABILITIES_UNREADABLE
+        rounds_only = replace(entry, supplement=None)
+        _, rounds = read_game(rounds_only, check_rounds=True)
+        validate_rounds(rounds_only, rounds)
+    except (PickError, *READ_ERRORS) as rounds_error:
+        return ROUNDS_UNREADABLE, can_retry or isinstance(rounds_error, OSError)
+    return ABILITIES_UNREADABLE, can_retry
+
+
+def ability_read_error(entry: Entry) -> Exception | None:
+    try:
+        supplement_casts(entry)
+    except READ_ERRORS as exc:
+        return exc
+    return None
 
 
 def folder_name(game_id: str) -> str:
@@ -345,8 +363,12 @@ def read_version(version: CopyVersion):
     except READ_ERRORS as exc:
         if not entry.game.added or entry.supplement is None:
             raise
+        ability_error = ability_read_error(entry)
+        if isinstance(exc, OSError) and ability_error is None:
+            # The ability file reads on its own, so the I/O failure was in the round records.
+            raise
         # Review can still open the round records alone.
-        retry_read = retry_read or isinstance(exc, OSError)
+        retry_read = retry_read or isinstance(exc, OSError) or isinstance(ability_error, OSError)
         problem = problem or ABILITIES_UNREADABLE
         detail, rounds = read_game(replace(entry, supplement=None))
     else:

@@ -105,8 +105,52 @@ async function readJson(response: Response, signal?: AbortSignal | null) {
   }
 }
 
-export function listGames(signal?: AbortSignal) {
-  return request<"listGames">("/games", { signal });
+export function isUnreadableResponse(error: Error | null): error is ApiError {
+  return error instanceof ApiError && !error.fromService && error.message === unreadableResponse;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonemptyText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function nullableText(value: unknown) {
+  return value === null || typeof value === "string";
+}
+
+function optionalText(value: unknown) {
+  return value === undefined || nullableText(value);
+}
+
+function optionalRetry(value: unknown) {
+  return value === undefined || typeof value === "boolean";
+}
+
+// Only check the game fields the card uses. Other metadata and round contents belong to Review.
+function isGameCard(game: unknown) {
+  return isRecord(game) && nonemptyText(game.id)
+    && nullableText(game.map) && nullableText(game.event) && nullableText(game.stage) && nullableText(game.started_at)
+    && Array.isArray(game.teams) && game.teams.every((team: unknown) => isRecord(team)
+      && typeof team.id === "string" && nullableText(team.name)
+      && (team.rounds_won === null || (typeof team.rounds_won === "number" && Number.isFinite(team.rounds_won))));
+}
+
+function isLibraryAvailability(value: Record<string, unknown>) {
+  return typeof value.already_in_library === "boolean"
+    && optionalText(value.library_copy_problem) && optionalText(value.library_records_missing);
+}
+
+export async function listGames(signal?: AbortSignal) {
+  const listing = await request<"listGames">("/games", { signal });
+  if (!isRecord(listing) || !Array.isArray(listing.games) || !listing.games.every(isGameCard)
+    || !Array.isArray(listing.unreadable) || !listing.unreadable.every((game: unknown) =>
+      isRecord(game) && (game.id === null || nonemptyText(game.id)) && nonemptyText(game.reason))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return listing;
 }
 
 type GamePick = operations["checkLibraryGame"]["requestBody"]["content"]["application/json"];
@@ -116,10 +160,9 @@ const importStatuses = new Set<ImportJob["status"]>(["checking", "copying", "don
 // A reply the page can follow names the job and one of its four statuses, and has a message, which a
 // failed job must fill with the reason to show the coach.
 function requireImportJob(job: ImportJob, status: number, gameId?: string | null): ImportJob {
-  const named = (value: unknown) => typeof value === "string" && value.trim() !== "";
-  if (!named(job?.job_id) || !importStatuses.has(job.status) || typeof job.message !== "string"
-    || (job.status === "failed" && !named(job.message))
-    || (job.game_id != null && (!named(job.game_id) || (gameId != null && job.game_id !== gameId)))) {
+  if (!nonemptyText(job?.job_id) || !importStatuses.has(job.status) || typeof job.message !== "string"
+    || !optionalRetry(job.can_retry) || (job.status === "failed" && !nonemptyText(job.message))
+    || (job.game_id != null && (!nonemptyText(job.game_id) || (gameId != null && job.game_id !== gameId)))) {
     throw new ApiError(unreadableResponse, status);
   }
   return job;
@@ -127,11 +170,18 @@ function requireImportJob(job: ImportJob, status: number, gameId?: string | null
 
 export async function checkLibraryGame(pick: GamePick, signal?: AbortSignal) {
   const result = await request<"checkLibraryGame">("/library/check", postJson(pick, signal));
-  const reported = result?.game_id;
-  const cardId = result?.game?.id;
-  if (!result || (reported != null && cardId != null && cardId !== reported)) {
+  if (!isRecord(result) || !isLibraryAvailability(result) || typeof result.readable !== "boolean"
+    || typeof result.message !== "string" || !optionalRetry(result.can_retry)
+    || (result.game_id != null && !nonemptyText(result.game_id))
+    || (result.game != null && !isGameCard(result.game))
+    || (result.choices != null && (!Array.isArray(result.choices)
+      || !result.choices.every((choice: unknown) =>
+        isRecord(choice) && isLibraryAvailability(choice) && isGameCard(choice.game))))) {
     throw new ApiError(unreadableResponse, 200);
   }
+  const reported = result.game_id;
+  const cardId = result.game?.id;
+  if (reported != null && cardId != null && cardId !== reported) throw new ApiError(unreadableResponse, 200);
   // A check by ID can return no match, but it can't identify another game or ask the coach to choose again.
   const picked = pick.game_id;
   if (picked != null && ((reported != null && reported !== picked) || (cardId != null && cardId !== picked)
@@ -154,6 +204,15 @@ export async function getLibraryImport(jobId: string, gameId: string, signal?: A
 export async function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
   const detail = await request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
   if (detail?.game?.id !== gameId) throw new ApiError(unreadableResponse, 200);
+  return detail;
+}
+
+export async function getSavedGame(gameId: string, signal?: AbortSignal) {
+  const detail = await getGame(gameId, signal);
+  if (!isGameCard(detail.game) || (detail.rounds !== null && !Array.isArray(detail.rounds))
+    || (detail.missing != null && (!isRecord(detail.missing) || !optionalText(detail.missing.rounds)))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
   return detail;
 }
 
@@ -201,7 +260,9 @@ function jsonPut(document: unknown, signal?: AbortSignal): RequestInit {
 
 export async function getMyTeam(signal?: AbortSignal) {
   if (usesTabWork()) return readTabWork(tabTeam, signal);
-  return request<"getMyTeam">("/work/my-team", { signal });
+  const team = await request<"getMyTeam">("/work/my-team", { signal });
+  if (!nonemptyText(team?.team_id)) throw new ApiError(unreadableResponse, 200);
+  return team;
 }
 
 export async function listEvaluationStatuses(signal?: AbortSignal): Promise<EvaluationStatuses> {
@@ -209,7 +270,12 @@ export async function listEvaluationStatuses(signal?: AbortSignal): Promise<Eval
     signal?.throwIfAborted();
     return Object.fromEntries(Array.from(tabDocuments.evaluation, ([gameId, { status }]) => [gameId, status]));
   }
-  return request<"listEvaluationStatuses">("/work/evaluation-statuses", { signal });
+  const statuses = await request<"listEvaluationStatuses">("/work/evaluation-statuses", { signal });
+  if (!isRecord(statuses) || !Object.values(statuses).every((status) =>
+    status === "Not started" || status === "In progress" || status === "Done")) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return statuses;
 }
 
 export async function saveMyTeam(
