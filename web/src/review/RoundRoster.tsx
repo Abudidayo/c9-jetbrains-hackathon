@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import { getAgentByName } from "../map/catalog";
 import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
-import { agentName, isGameId, playerName, weaponUnavailable } from "../map/playerDisplay";
+import { agentName, playerName, weaponUnavailable } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { timeLabel } from "./roundClock";
 import { TeamName } from "./TeamName";
@@ -27,9 +27,13 @@ function abilityName(id: string, agent: ReturnType<typeof getAgentByName>) {
   const known = agent?.abilities?.find(ability => ability.slot.toLowerCase() === key
     || ability.name.toLowerCase().replace(/[^a-z0-9]/g, "") === key);
   if (known) return known.name;
-  if (!key || isGameId(id.trim())) return "Unknown ability";
-  return id.trim().replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ")
-    .replace(/\S+/g, word => word[0].toUpperCase() + word.slice(1).toLowerCase());
+  switch (key) {
+    case "grenade": return "C ability";
+    case "ability1": return "Q ability";
+    case "ability2": return "E ability";
+    case "ultimate": return "Ultimate";
+    default: return "Unknown ability";
+  }
 }
 
 const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities, missing, carrier }: {
@@ -60,7 +64,8 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
         <ul className="review-abilities" aria-label={`Ability charges for ${playerName(name)}`}>
           {abilities.map(({ id, charges }) => {
             const label = abilityName(id, catalogAgent);
-            return <li key={id} data-spent={charges === 0 || undefined} title={`${label}, ${charges ?? "unknown"} charges left`}>
+            const remaining = `${charges ?? "unknown"} ${charges === 1 ? "charge" : "charges"} left`;
+            return <li key={id} data-spent={charges === 0 || undefined} title={`${label}, ${remaining}`}>
               {label} <b>{charges ?? "unknown"}</b>
             </li>;
           })}

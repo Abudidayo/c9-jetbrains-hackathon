@@ -83,8 +83,8 @@ const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) 
   ));
 });
 
-function RoundScrubber({ playback, duration, marks, disabled }: {
-  playback: RoundPlayback; duration: number; marks: Mark[]; disabled: boolean;
+function RoundScrubber({ playback, duration, marks, disabled, describedBy }: {
+  playback: RoundPlayback; duration: number; marks: Mark[]; disabled: boolean; describedBy?: string;
 }) {
   const { seconds, seek, setScrubbing, scrubbing } = playback;
   const [hovered, setHovered] = useState<[Mark, ...Mark[]]>();
@@ -144,7 +144,7 @@ function RoundScrubber({ playback, duration, marks, disabled }: {
         <div className="review-scrubber-fill" style={{ transform: `scaleX(${progress / 100})` }} />
         <ScrubberMarks marks={marks} />
       </div>
-      <input id="review-time" type="range" aria-label="Time in round" aria-valuetext={label}
+      <input id="review-time" type="range" aria-label="Time in round" aria-valuetext={label} aria-describedby={describedBy}
         min={0} max={duration} step="any" value={seconds} disabled={disabled || duration === 0}
         onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={onKeyDown}
         onPointerDown={event => { if (event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
@@ -168,10 +168,12 @@ export function RoundBar({ detail, colours, playback, active }: {
 }) {
   const { game, rounds } = detail;
   const { index, round, start, duration, seconds, playing, speed, selectRound, request } = playback;
+  const timeline = request.data;
   const result = useMemo(() => round && roundResult(round, game.teams), [round, game.teams]);
-  const marks = useMemo(() => playbackMarks(request.data, start, duration, result?.how, colours),
-    [request.data, start, duration, result?.how, colours]);
+  const marks = useMemo(() => playbackMarks(timeline, start, duration, result?.how, colours),
+    [timeline, start, duration, result?.how, colours]);
   const playLabel = playing ? "Pause" : "Play";
+  const eventsUnavailable = timeline?.events === null;
 
   return (
     <section className="review-round-bar" aria-label="Round selection">
@@ -188,15 +190,22 @@ export function RoundBar({ detail, colours, playback, active }: {
             <button type="button" aria-label="Next round" title="Next round" disabled={!active || index === (rounds?.length ?? 1) - 1}
               onClick={() => selectRound(index + 1)}><PlaybackGlyph kind="next" /></button>
           </div>
-          <button type="button" className="review-speed" aria-label="Playback speed" title="Playback speed" aria-description={`${speed}x`}
+          <button type="button" className="review-speed" aria-label={`Playback speed, ${speed}x`} title="Playback speed"
             disabled={!active} onClick={playback.cycleSpeed}>{speed}x</button>
           <span className="review-playback-time">
             <b>Round {round.number}</b>
             {duration !== null && <span>{timeLabel(seconds)} / {timeLabel(duration)}</span>}
           </span>
         </div>
-        {duration !== null ? <RoundScrubber playback={playback} duration={duration} marks={marks} disabled={!active} />
-          : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
+        <div className="review-clock-scrubber">
+          {duration !== null
+            ? <RoundScrubber playback={playback} duration={duration} marks={marks} disabled={!active}
+                describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
+            : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
+          {eventsUnavailable && <p id="review-events-unavailable" className="review-events-unavailable" title={timeline.missing.events}>
+            Kills and spike events unavailable
+          </p>}
+        </div>
         {result && <p className="review-round-result" title={result.title} data-team={result.winner && colours.get(result.winner.id)}>
           {result.label}
         </p>}

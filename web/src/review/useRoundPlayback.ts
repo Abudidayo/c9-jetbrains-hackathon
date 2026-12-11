@@ -9,7 +9,7 @@ import { roundDuration } from "./roundClock";
 type Round = components["schemas"]["Round"];
 
 const speeds = [1, 2, 4, 8] as const;
-const maxStepSeconds = 0.25;
+const maxElapsedSeconds = 0.25;
 
 export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
   const [position, setPosition] = useState({ index: 0, seconds: 0, playing: false });
@@ -92,7 +92,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
     function tick(now: number) {
       if (document.hidden) return;
       if (previous !== undefined && now > previous) {
-        const step = Math.min((now - previous) * speed / 1000, maxStepSeconds);
+        const step = Math.min((now - previous) / 1000, maxElapsedSeconds) * speed;
         setPosition(current => {
           if (!current.playing || current.index !== index) return current;
           const next = clocks[index + 1];

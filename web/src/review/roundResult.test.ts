@@ -30,7 +30,11 @@ it.each([
   expect(result.how).toBe(how);
   expect(result.label).toBe(`North won, ${how}`);
   expect(result.label).not.toContain(end_reason);
-  expect(result.title).toBeUndefined();
+  if (how === "how it ended unavailable") {
+    expect(result.title).toBe("The record's wording for how the round ended wasn't recognised.");
+  } else {
+    expect(result.title).toBeUndefined();
+  }
 });
 
 it.each([
@@ -43,5 +47,23 @@ it.each([
 it("explains why a missing round reason is unavailable", () => {
   expect(roundResult(round, teams)).toMatchObject({
     how: "how it ended unavailable", label: "North won, how it ended unavailable", title: unavailable,
+  });
+});
+
+it("explains why the winner is unknown even when how the round ended is known", () => {
+  const winnerUnavailable = "No winner was recorded.";
+  expect(roundResult({
+    ...round, end_reason: "explosion", winner_team_id: null, missing: { winner_team_id: winnerUnavailable },
+  }, teams)).toMatchObject({
+    label: "Winner unknown, spike exploded", title: winnerUnavailable,
+  });
+});
+
+it("includes both missing reasons when neither the winner nor end reason was recorded", () => {
+  const winnerUnavailable = "No winner was recorded.";
+  expect(roundResult({
+    ...round, winner_team_id: null, missing: { ...round.missing, winner_team_id: winnerUnavailable },
+  }, teams)).toMatchObject({
+    label: "Winner unknown, how it ended unavailable", title: `${winnerUnavailable} ${unavailable}`,
   });
 });

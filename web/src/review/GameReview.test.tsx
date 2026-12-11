@@ -291,16 +291,16 @@ function playbackButton(name: "Play" | "Pause") {
 }
 
 async function waitForTimeline() {
-  await within(screen.getByRole("region", { name: "Replay map" })).findByText("No player positions for this round.");
+  await within(await screen.findByRole("region", { name: "Replay map" })).findByText("No player positions for this round.");
 }
 
-it("plays at the chosen speed, caps a late frame, and pauses while dragging or on Pause", async () => {
+it("plays at the chosen speed and pauses while dragging or on Pause", async () => {
   openReview(Response.json(detail));
   await screen.findByRole("tabpanel");
   await waitForTimeline();
   const frame = mockFrames();
   const slider = scrubber();
-  const speed = screen.getByRole("button", { name: "Playback speed" });
+  const speed = screen.getByRole("button", { name: /^Playback speed/ });
   expect(speed).toHaveTextContent("4x");
   expect(speed).toHaveAttribute("title", "Playback speed");
   expect(slider).toHaveValue("0");
@@ -308,8 +308,6 @@ it("plays at the chosen speed, caps a late frame, and pauses while dragging or o
   await frame();
   await frame(50);
   expect(slider).toHaveValue("0.2");
-  await frame(1000);
-  expect(slider).toHaveValue("0.45");
   expect(slider).toHaveAttribute("aria-valuetext", "0:00 of 1:30");
 
   fireEvent.pointerDown(slider, { button: 0, pointerId: 1 });
@@ -333,6 +331,30 @@ it("plays at the chosen speed, caps a late frame, and pauses while dragging or o
   await frame();
   await frame(50);
   expect(slider).toHaveValue("2.55");
+});
+
+it("plays at 8x on slow frames and caps real time before multiplying the speed", async () => {
+  openReview(Response.json(detail));
+  await waitForTimeline();
+  const frame = mockFrames();
+  fireEvent.click(screen.getByTitle("Playback speed"));
+  fireEvent.click(playbackButton("Play"));
+
+  await frame();
+  await frame(100);
+  expect(scrubber()).toHaveValue("0.8");
+  await frame(1000);
+  expect(scrubber()).toHaveValue("2.8");
+});
+
+it("includes the current speed in the speed button's accessible name", async () => {
+  openReview(Response.json(detail));
+  const speed = await screen.findByTitle("Playback speed");
+  expect(speed).toHaveAccessibleName("Playback speed, 4x");
+  for (const value of ["8x", "1x", "2x", "4x"]) {
+    fireEvent.click(speed);
+    expect(speed).toHaveAccessibleName(`Playback speed, ${value}`);
+  }
 });
 
 it("shows the end of a round, keeps playing from zero in the next, and stops at the last end", async () => {
@@ -429,7 +451,7 @@ it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own 
     expect(slider).toHaveValue("0");
   }
 
-  const speed = screen.getByRole("button", { name: "Playback speed" });
+  const speed = screen.getByRole("button", { name: /^Playback speed/ });
   fireEvent.keyDown(speed, { key: "]" });
   expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
   fireEvent.keyDown(speed, { key: "ArrowRight" });
@@ -556,7 +578,7 @@ it("pauses on leaving Replay and when the browser tab is hidden, keeping the rou
   fireEvent.click(playbackButton("Play"));
   await frame();
   await frame(250);
-  expect(scrubber()).toHaveValue("0.25");
+  expect(scrubber()).toHaveValue("1");
 
   fireEvent.click(screen.getByRole("tab", { name: "Stats" }));
   await frame(1000);
@@ -564,7 +586,7 @@ it("pauses on leaving Replay and when the browser tab is hidden, keeping the rou
   fireEvent.keyDown(screen.getByRole("tabpanel"), { key: "[" });
   fireEvent.click(screen.getByRole("tab", { name: "Replay" }));
   expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
-  expect(scrubber()).toHaveValue("0.25");
+  expect(scrubber()).toHaveValue("1");
   expect(playbackButton("Play")).toBeEnabled();
   expect(load.mock.calls).toEqual([[12], [13]]);
 
@@ -574,12 +596,12 @@ it("pauses on leaving Replay and when the browser tab is hidden, keeping the rou
   hidden.mockReturnValue(true);
   fireEvent(document, new Event("visibilitychange"));
   await frame(1000);
-  expect(scrubber()).toHaveValue("0.5");
+  expect(scrubber()).toHaveValue("2");
   expect(playbackButton("Play")).toBeVisible();
   hidden.mockReturnValue(false);
   fireEvent(document, new Event("visibilitychange"));
   await frame(1000);
-  expect(scrubber()).toHaveValue("0.5");
+  expect(scrubber()).toHaveValue("2");
   expect(load.mock.calls).toEqual([[12], [13]]);
 });
 
@@ -590,7 +612,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   const at = (second: string) => `2030-01-01T10:00:${second}Z`;
   const abilities: components["schemas"]["Ability"][] = [
     { id: "ability1", charges: 2, missing: {} },
-    { id: "bright_flash", charges: 0, missing: {} },
+    { id: "ability2", charges: 0, missing: {} },
     { id: "00000000-0000-4000-8000-000000000001", charges: null, missing: { charges: "Charges unavailable." } },
   ];
   const lark = {
@@ -632,7 +654,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(larkRow.getByText("Weapon unavailable")).toBeVisible();
   expect(larkRow.getByRole("img", { name: "Has the spike" })).toBeVisible();
   expect(larkRow.getByTitle("Slow Orb, 2 charges left")).toHaveTextContent("Slow Orb 2");
-  expect(larkRow.getByTitle("Bright Flash, 0 charges left")).toHaveAttribute("data-spent");
+  expect(larkRow.getByTitle("Healing Orb, 0 charges left")).toHaveAttribute("data-spent");
   expect(larkRow.getByTitle("Unknown ability, unknown charges left")).toHaveTextContent("Unknown ability unknown");
   expect(larkRow.queryByText(lark.abilities[2].id, { exact: false })).not.toBeInTheDocument();
 
@@ -650,7 +672,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(roster.getByText("0:05 of 0:10")).toBeVisible();
   expect(roster.getByText("Spike planted")).toBeVisible();
   expect(larkRow.queryByRole("img", { name: "Has the spike" })).not.toBeInTheDocument();
-  expect(larkRow.getByTitle("Slow Orb, 1 charges left")).toBeVisible();
+  expect(larkRow.getByTitle("Slow Orb, 1 charge left")).toBeVisible();
   expect(map.getByRole("button", { name: /^Fern/ })).toHaveAttribute("data-dead", "true");
   expect(roster.getByText("Dead").closest("li")).toHaveAttribute("data-dead", "true");
 
@@ -663,6 +685,42 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(screen.getByTitle("0:08 Spike defused")).toHaveAttribute("data-kind", "defused");
   expect(screen.getByTitle("0:10 Round over, spike exploded")).toHaveAttribute("data-kind", "end");
   expect(load.mock.calls).toEqual([[round.number]]);
+});
+
+it.each([
+  ["gRe-NaDe", "C ability"],
+  ["ABILITY_1", "Q ability"],
+  ["Ability-2", "E ability"],
+  ["ULTI_MATE", "Ultimate"],
+  ["bright_flash", "Unknown ability"],
+])("labels the ability %s when the catalog has no name", async (id, label) => {
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, events: [], missing: {},
+    players: [{
+      player_id: "lark", name: "Lark", agent: null, team_id: "b", position: null,
+      at: detail.rounds[0].started_at, alive: true, abilities: [{ id, charges: 2, missing: {} }],
+      missing: { agent: "No agent recorded.", position: "No position recorded." },
+    }],
+  } satisfies components["schemas"]["Timeline"]));
+  const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
+  expect(await roster.findByTitle(`${label}, 2 charges left`)).toHaveTextContent(`${label} 2`);
+});
+
+it("explains missing kills and spike events beside the slider only when events are null", async () => {
+  const reason = "No events could be read for this round.";
+  const user = openReview(Response.json(detail), undefined, number => number === 12 ? Response.json({
+    game_id: inventedGame.id, round_number: number, players: [], events: null, missing: { events: reason },
+  } satisfies components["schemas"]["Timeline"]) : emptyTimeline(number));
+  const notice = await screen.findByText("Kills and spike events unavailable");
+  expect(notice).toBeVisible();
+  expect(notice).toHaveAttribute("title", reason);
+  expect(scrubber()).toHaveAccessibleDescription("Kills and spike events unavailable");
+  expect(screen.getByTitle("1:30 Round over, how it ended unavailable")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  await waitForTimeline();
+  expect(notice).not.toBeInTheDocument();
+  expect(scrubber()).not.toHaveAccessibleDescription();
 });
 
 it("names each side in the roster in a coach's words, and a side code it doesn't know as unknown", async () => {
@@ -711,6 +769,9 @@ it.each([
   const result = await screen.findByText(label);
   expect(result).toBeVisible();
   if (reason === null) expect(result).toHaveAttribute("title", unavailable);
+  if (reason === "roundVoided") {
+    expect(result).toHaveAttribute("title", "The record's wording for how the round ended wasn't recognised.");
+  }
   expect(screen.getByRole("radio").parentElement).toHaveAttribute("title", `Round 12, ${label}`);
   expect(screen.getByTitle(`1:30 Round over, ${how}`)).toBeInTheDocument();
 });

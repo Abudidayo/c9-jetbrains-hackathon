@@ -10,17 +10,21 @@ export function roundResult(round: Round, teams: Team[]) {
   const reason = round.end_reason?.trim().toLowerCase() || null;
   // "Overtime" says when the round was played, not how it ended, so its "time" is not time running out.
   const cause = reason?.replace(/overtime/g, "") ?? "";
-  let how = "how it ended unavailable";
+  let how: string | undefined;
   if (cause.includes("elimin")) how = other && winner ? `all of ${other} killed` : "all opponents killed";
   else if (cause.includes("defus")) how = "spike defused";
   else if (cause.includes("explo") || cause.includes("detonat")) how = "spike exploded";
   else if (cause.includes("surrender") || cause.includes("forfeit")) {
     how = other && winner ? `${other} surrendered` : "opponents surrendered";
   } else if (cause.includes("time")) how = "time ran out";
+  const winnerNote = name ? undefined : round.missing.winner_team_id;
+  const reasonNote = reason === null ? round.missing.end_reason
+    : how === undefined ? "The record's wording for how the round ended wasn't recognised." : undefined;
+  const ending = how ?? "how it ended unavailable";
   return {
     winner,
-    how,
-    label: `${name ? `${name} won` : "Winner unknown"}, ${how}`,
-    title: reason === null ? round.missing.end_reason : undefined,
+    how: ending,
+    label: `${name ? `${name} won` : "Winner unknown"}, ${ending}`,
+    title: [winnerNote, reasonNote].filter(Boolean).join(" ") || undefined,
   };
 }
