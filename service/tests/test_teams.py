@@ -978,6 +978,18 @@ def test_a_restart_after_an_undone_round_start_still_keeps_old_results_out(tmp_p
     assert detail.rounds is None
 
 
+def test_kd_waits_for_a_round_played_after_the_final_score(tmp_path):
+    records = practice_records()
+    # The index gives a final score of 1-1, but the feed goes on to start round 3 and report its totals.
+    third = copy.deepcopy(next(record for record in records if record["events"][0]["target"].get("id") == "drill-2"))
+    third["occurredAt"] = "2026-01-01T12:01:50Z"
+    third["events"][0]["target"].update(id="drill-3", state={"sequenceNumber": 3})
+    totals = game_update(post={"kills": 4, "deaths": 2})
+    totals["occurredAt"] = "2026-01-01T12:01:55Z"
+    assert blue_player(tmp_path / "before", [*records, totals])["kd"]["kills"] == 4
+    assert blue_player(tmp_path / "after", [*records, third, totals])["kd"] is None
+
+
 @pytest.mark.parametrize("report", ["round-start", "mid-round"])
 def test_a_restarted_map_takes_results_only_for_rounds_it_has_ended(tmp_path, report):
     games = tmp_path / "games"
@@ -1033,14 +1045,24 @@ def test_a_reversal_with_an_old_round_id_leaves_the_new_round_alone(restarted_on
         read_game(entry, check_rounds=True)
 
 
-def test_import_accepts_an_end_without_a_start_when_an_independent_result_exists(restarted_one_round_map):
+@pytest.mark.parametrize("repeated", [False, True], ids=["game-end-last", "repeated-by-a-later-report"])
+def test_import_accepts_an_end_without_a_start_when_an_independent_result_exists(restarted_one_round_map, repeated):
     games, records, _, end = restarted_one_round_map
     result = game_end()
     result["occurredAt"] = "2026-01-01T12:03:11Z"
     segments = end["events"][0]["seriesState"]["games"][0]["segments"]
     result["events"][0].update(includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": segments}]})
     end["events"][0]["seriesState"]["games"][0]["teams"] = player_report({"kills": 9, "deaths": 1})["games"][0]["teams"]
-    (games / "val/practice.json").write_text(json.dumps([*records, end, result]))
+    later = []
+    if repeated:
+        # A full report after the game end repeats the result the game end gave.
+        update = game_update()
+        update["occurredAt"] = "2026-01-01T12:03:12Z"
+        update["events"][0].update(
+            includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": segments}]}
+        )
+        later.append(update)
+    (games / "val/practice.json").write_text(json.dumps([*records, end, result, *later]))
     entry = catalog(games).entries[PRACTICE_ID]
 
     validate_replay(entry)
@@ -2083,7 +2105,17 @@ def test_import_rejects_an_unreadable_actor_on_a_start_while_the_previous_round_
 
 
 @pytest.mark.parametrize(
-    "damage", ["null-segment", "null-number", "null-team", "non-text-team-id", "missing-team-id", "blank-team-id"]
+    "damage",
+    [
+        "null-segment",
+        "text-segment",
+        "results-not-a-list",
+        "null-number",
+        "null-team",
+        "non-text-team-id",
+        "missing-team-id",
+        "blank-team-id",
+    ],
 )
 def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_path, damage):
     games = tmp_path / "games"
@@ -2092,6 +2124,10 @@ def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_pa
     segments = records[-1]["events"][0]["seriesState"]["games"][0]["segments"]
     if damage == "null-segment":
         segments.append(None)
+    elif damage == "text-segment":
+        segments.append("round")
+    elif damage == "results-not-a-list":
+        segments = 5
     elif damage == "null-number":
         segments.append({"type": "round", "sequenceNumber": None})
     else:

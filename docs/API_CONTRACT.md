@@ -76,7 +76,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   report, the service discards all earlier rounds, results and events for that map. The new attempt has no results
   yet, even ones reported with its start, as a round start has none. If round events or results were reported
   before the start, even ones undone since, later reports can still list the abandoned attempt's results, so the
-  new attempt takes a result only for a round it has ended, unless the game end's own full report gives it. An end
+  new attempt takes a result only for a round it has ended or one the game end's own full report lists, until that
+  end is undone or the round starts again. A later report can repeat or change such a result. An end
   or reversal that names a round of the abandoned attempt and none of the new one is a late report from the
   abandoned attempt, so nothing it reports counts, not even its teams. The start itself is outside a round. Replay
   skips player observations while no round
@@ -177,7 +178,7 @@ team choice lives in tab memory.
   reversal routed to the map clears that end. A start that names this map in its own target record begins a new
   attempt and clears the earlier game end, round ends and player totals. A full report on the start or later can
   establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
-  0-0, and every round up to that score's last round must be closed.
+  0-0, every round up to that score's last round must be closed, and the feed must show no round after it.
   A round that starts again or has its end reversed needs another end. `kills` and `deaths` are the summed totals
   and `games` counts the games used. A player with no such game has a null K/D object. If the counted games have
   zero deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still
@@ -631,7 +632,8 @@ The service ignores the unmatched end and its report, but the report must still 
 an undo of a round's start or end after a later round has started in the same way, as Replay does.
 Each available team score must match that team's round wins. Blank scores remain `null` with an explanation in the
 team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable final
-round results. A null result, a null team entry, or a team entry without a nonblank text ID fails the check. On an
+round results. Results that aren't a list, a result that isn't an object, a null team entry, or a team entry
+without a nonblank text ID fails the check; Replay skips them. On an
 event that opens or reopens a round, an actor or target that is given must be an object with a text ID if it has
 one, even if another round is still open. Every report and change sent with the game's events must be an object,
 with its list of maps a list of objects that each have a nonblank text map ID; Replay skips one that isn't. The
