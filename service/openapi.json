@@ -1982,6 +1982,21 @@
             "title": "Number",
             "type": "integer"
           },
+          "score_after": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeamScore"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The score after this round cannot be counted: an earlier round, or the winner of this round or an earlier one, was not recorded.",
+            "title": "Score After"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -2020,6 +2035,7 @@
           "winner_team_id",
           "end_reason",
           "teams",
+          "score_after",
           "missing"
         ],
         "title": "Round",
@@ -2365,6 +2381,24 @@
           "missing"
         ],
         "title": "TeamBuy",
+        "type": "object"
+      },
+      "TeamScore": {
+        "properties": {
+          "rounds_won": {
+            "title": "Rounds Won",
+            "type": "integer"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "rounds_won"
+        ],
+        "title": "TeamScore",
         "type": "object"
       },
       "Timeline": {

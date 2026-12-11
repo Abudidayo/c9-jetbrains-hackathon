@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { components } from "../../api/schema";
+import { agentPortraitUrl } from "../../map";
 import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
 import type { StatsViewProps } from "./useStatsState";
 
@@ -61,6 +62,19 @@ function cellLabel(cell: Cell, row: Contender, col: Contender, scope: string | n
     : `${who}: ${missingExplanation(cell, row, col)}`;
 }
 
+function PlayerLabel({ player }: { player: Contender }) {
+  const portrait = player.agent ? agentPortraitUrl(player.agent) : undefined;
+  return (
+    <span className="duels-player">
+      {portrait && <img className="duels-portrait" src={portrait} alt="" />}
+      <span>
+        <b>{playerName(player)}</b>
+        <small>{player.agent ?? "Agent unknown"}</small>
+      </span>
+    </span>
+  );
+}
+
 function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contender; col: Contender; watch: Watch }) {
   const byId = new Map([row, col].map((player) => [player.id, player]));
   const nameOf = (id: string) => {
@@ -112,13 +126,13 @@ function DuelsGridView({ grid, state, caption, watch }: {
       <div className="duels-scroll" role="region" aria-label="Fights grid, scrolls sideways" tabIndex={0}>
         <table className="duels-grid" style={{ "--duels-cols": grid.cols.length } as CSSProperties}>
           <caption className="sr-only">{caption}</caption>
+          {/* A name cut short by the narrow column is given in full on hover. */}
           <thead>
             <tr>
               <td />
               {grid.cols.map((player) => (
-                <th key={player.id} scope="col" data-team="opponent" title={player.name ? undefined : player.missingName}>
-                  <b>{playerName(player)}</b>
-                  <small>{player.agent ?? "Agent unknown"}</small>
+                <th key={player.id} scope="col" data-team="opponent" title={player.name?.trim() || player.missingName}>
+                  <PlayerLabel player={player} />
                 </th>
               ))}
             </tr>
@@ -126,9 +140,8 @@ function DuelsGridView({ grid, state, caption, watch }: {
           <tbody>
             {grid.rows.map((rowPlayer) => (
               <tr key={rowPlayer.id}>
-                <th scope="row" data-team="coach" title={rowPlayer.name ? undefined : rowPlayer.missingName}>
-                  <b>{playerName(rowPlayer)}</b>
-                  <small>{rowPlayer.agent ?? "Agent unknown"}</small>
+                <th scope="row" data-team="coach" title={rowPlayer.name?.trim() || rowPlayer.missingName}>
+                  <PlayerLabel player={rowPlayer} />
                 </th>
                 {grid.cols.map((colPlayer) => {
                   const cell = grid.cell(rowPlayer, colPlayer);

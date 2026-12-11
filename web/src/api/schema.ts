@@ -1144,6 +1144,11 @@ export interface components {
             };
             /** Number */
             number: number;
+            /**
+             * Score After
+             * @description The score after this round cannot be counted: an earlier round, or the winner of this round or an earlier one, was not recorded.
+             */
+            score_after: components["schemas"]["TeamScore"][] | null;
             /** Started At */
             started_at: string | null;
             /** Teams */
@@ -1269,6 +1274,13 @@ export interface components {
             round_number: number;
             /** Side */
             side: string | null;
+            /** Team Id */
+            team_id: string;
+        };
+        /** TeamScore */
+        TeamScore: {
+            /** Rounds Won */
+            rounds_won: number;
             /** Team Id */
             team_id: string;
         };

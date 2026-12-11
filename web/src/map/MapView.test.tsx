@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { MapView } from "./MapView";
@@ -38,7 +38,7 @@ const props: MapViewProps = {
   },
 };
 
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 it("puts each face and both layer slots on the same rotated map", () => {
   const dot: MapLayer = ({ project }) => {
@@ -287,6 +287,28 @@ it("keeps every named area at a distinct label position on both sides of every m
       }
     }
   }
+});
+
+it("keeps the area names readable on a small screen and at the prototype's size on a large one", () => {
+  let resize: (width: number, height: number) => void = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: ResizeObserverCallback) {
+      resize = (width, height) => callback([{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry], this);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const { container } = render(<MapView {...props} />);
+  const areas = container.querySelector<SVGGElement>(".map-areas")!;
+  const onScreen = (side: number) => parseFloat(areas.style.getPropertyValue("--map-label-size")) * side / 1024;
+
+  // A 1280 x 800 window leaves the map about 560 pixels a side. The names stay 11 pixels tall there.
+  act(() => resize(900, 560));
+  expect(onScreen(560)).toBeCloseTo(11, 5);
+  // On a board as big as the prototype's, they keep the prototype's 15 map units.
+  act(() => resize(1024, 1100));
+  expect(areas.style.getPropertyValue("--map-label-size")).toBe("15px");
 });
 
 it("describes missing art in plain words and sends the setup command to the console", () => {
