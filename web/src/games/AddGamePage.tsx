@@ -183,11 +183,9 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
     // A finished add is in the Library even when its copy can't be found or read now, such as when its folder
     // can't be opened.
     if (done) return { phase: "existing", copyProblem: "The Library can't find or read it now." };
-    if (result.game_id === pick.game_id && !result.readable) return failedAdd(result.message, result.can_retry);
-    return {
-      phase: "failed",
-      message: result.readable ? missingJob : `${missingJob} The original file or folder can't be reached now.`,
-    };
+    // A recheck that can't add the game says why, as a failed first check does.
+    if (!result.readable) return failedAdd(result.message, result.can_retry);
+    return { phase: "failed", message: missingJob };
   } catch (error) {
     const reason = error instanceof ApiError ? error.message : "Something went wrong.";
     const message = `Could not check progress. ${reason}`;

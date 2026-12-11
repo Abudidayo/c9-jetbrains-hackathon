@@ -570,8 +570,8 @@ unreadable reply, so Add a game only links to details Review can show.
 On `done`, find the saved copy by the chosen game ID. Adding a game whose ID is already in the Library also
 returns `done`, even if the selected path is gone. On `failed`, show the `message`.
 The service keeps active jobs and the 128 most recently finished jobs until it restarts. Unknown or expired jobs
-return 404. Recheck the selected path and game ID to see whether the copy was saved. If the recheck finds the game
-but says it can't be added, show its message and use `can_retry` to decide whether to offer Try again.
+return 404. Recheck the selected path and game ID to see whether the copy was saved. If the recheck can't add the
+game, whether or not it found it, show its message and use `can_retry` to decide whether to offer Try again.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
 replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application

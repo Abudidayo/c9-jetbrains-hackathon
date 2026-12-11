@@ -743,14 +743,15 @@ it("shows a copy problem when the saved game is listed but still can't be opened
 });
 
 it.each([
-  { message: "This game is marked as unfinished.", canRetry: false },
-  { message: "The game's round records could not be read.", canRetry: true },
-])("shows the service's recheck reason after a lost add when can_retry is $canRetry", async ({ message, canRetry }) => {
+  { message: "This game is marked as unfinished.", canRetry: false, found: true },
+  { message: "The game's round records could not be read.", canRetry: true, found: true },
+  { message: "The recorded final score could not be read.", canRetry: false, found: false },
+])("shows the service's recheck reason after a lost add when can_retry is $canRetry and the game is found: $found", async ({ message, canRetry, found }) => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
   respond(reviewPath, { detail: "Game not found." }, 404);
   const user = await findGames();
   const add = await screen.findByRole("button", { name: "Add to Library" });
-  checked({ readable: false, message, can_retry: canRetry });
+  checked({ readable: false, message, can_retry: canRetry, ...(found ? {} : { game: null, game_id: null }) });
   await user.click(add);
 
   expect(await screen.findByText(`Could not add this game. ${message} Your Library has not changed.`)).toBeVisible();
@@ -760,7 +761,7 @@ it.each([
   expect(requestsFor("/library/imports")).toHaveLength(1);
 });
 
-it("explains when neither the saved copy nor the original path can be found after a restart", async () => {
+it("says why when neither the saved copy nor the original path can be found after a restart", async () => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
   respond(reviewPath, { detail: "Game not found." }, 404);
   const user = await findGames();
@@ -769,7 +770,7 @@ it("explains when neither the saved copy nor the original path can be found afte
   await user.click(add);
 
   expect(await screen.findByText(
-    "The progress of this add was lost, usually because the local match service restarted. Your Library has not changed. The original file or folder can't be reached now.",
+    "Could not add this game. The selected file or folder could not be found. Your Library has not changed.",
   )).toBeVisible();
   expect(screen.getByRole("button", { name: "Pick another file or folder" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Check progress again" })).toBeNull();
