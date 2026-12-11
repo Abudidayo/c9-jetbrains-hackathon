@@ -200,7 +200,12 @@ export async function installAssets(directory: string, rawMaps: RawMap[], rawAge
       { folder: "minimap", id: map.uuid, url: map.displayIcon },
       { folder: "card", id: map.uuid, url: map.listViewIcon || map.splash },
     ]),
-    ...rawAgents.map(agent => ({ folder: "portrait", id: agent.uuid, url: agent.displayIcon || agent.displayIconSmall })),
+    ...rawAgents.flatMap(agent => [
+      { folder: "portrait", id: agent.uuid, url: agent.displayIcon || agent.displayIconSmall },
+      // Named by agent and slot, the way the Utility screen looks an ability up.
+      ...toAgentInfo(agent).abilities.map(ability =>
+        ({ folder: "ability", id: `${agent.uuid}-${ability.slot.toLowerCase()}`, url: ability.iconUrl })),
+    ]),
   ];
   const missingImages: string[] = [];
   const failures: string[] = [];
@@ -227,7 +232,8 @@ export async function installAssets(directory: string, rawMaps: RawMap[], rawAge
     "maps.json": rawMaps,
     "catalog.json": {
       maps: catalog.maps,
-      agents: catalog.agents.map(({ id, name }) => ({ id, name })),
+      agents: catalog.agents.map(({ id, name, abilities }) =>
+        ({ id, name, abilities: abilities.map(ability => ({ slot: ability.slot, name: ability.name })) })),
       mapPictures: rawMaps.map(map => ({ id: map.uuid, name: map.displayName })),
       missingImages,
     },

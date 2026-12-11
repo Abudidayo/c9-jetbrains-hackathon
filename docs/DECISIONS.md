@@ -133,6 +133,21 @@ app may repeat the rule. Utility and Heatmap both use it.
   screen's reading of the recorded times, not a rule in the service.
 - **Never tied to who won:** a part describes when something happened. It says nothing about why the round was won.
 
+## D-034 When a use usually happens (Utility) - Accepted
+
+Decided by Abudi on 2026-12-11 (C9-49). One function, `usual_time` in `service/scouter/utility.py`, says when an
+ability is usually used, and the screen only puts its answer into words.
+
+- **Time after the barriers drop:** the time is the in-game timer, counted from the moment the barriers drop (the
+  end of the buy phase). A use before the drop is said as such ("5 seconds before the barriers drop"), never as 0:00.
+- **Fewer than four timed uses:** the range covers all of them, said as "between 0:05 and 0:40".
+- **Four or more timed uses:** the range covers the middle half, the 25th to the 75th percentile by nearest rank,
+  said as "usually between 0:05 and 0:20".
+- **Five-second steps:** the bounds are widened to whole five-second steps, so the range always holds the uses it
+  says it covers.
+- **Always counted over:** the screen always says how many timed uses the range is counted over ("3 of 4 timed
+  uses"). A use whose round did not record when the barriers dropped has no time and is named, not counted.
+
 ## D-035 When a heat picture is thin (Heatmap) - Accepted
 
 Decided by Abudi on 2026-12-11 (C9-50). The rule is `THIN` and `thinPicture` in `web/src/review/heatmap/heatDrawing.ts`,
@@ -148,4 +163,3 @@ and nothing else may repeat it.
 - **Heat only on the map picture:** heat is kept to the floor the map picture shows. With no picture (pictures turned
   off or missing) no heat is drawn on the main map or the small maps, and the screen says "Heat needs the map
   picture". The counts, the busiest places and the text summary are still shown.
-

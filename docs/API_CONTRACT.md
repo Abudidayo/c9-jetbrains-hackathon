@@ -155,6 +155,7 @@ timeline, with the same round clock and the same positions.
 ```json
 {
   "rule": {"parts": ["before_plant", "after_plant"], "plant_event": "player-completed-plantBomb", "summary": "..."},
+  "place_rule": {"radius": 1500.0, "summary": "..."},
   "filters": {"side": null, "part": null, "team_id": null, "player_id": null, "ability": null},
   "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1, 2]}]},
   "players": [
@@ -172,7 +173,7 @@ timeline, with the same round clock and the same positions.
           "seconds_after_buy_phase": 4.0, "team_id": "blue", "player_id": "kite", "agent": "Jett",
           "ability_id": "cloudburst", "side": "attacker",
           "part": "before_plant", "cast_position": {"x": 25.0, "y": 46.0}, "position_source": "supplement",
-          "missing": {}
+          "place": "Attacker Side Spawn", "place_status": "named", "missing": {}
         }
       ],
       "sides": [
@@ -192,16 +193,34 @@ timeline, with the same round clock and the same positions.
             }
           ]
         }
-      ]
+      ],
+      "overall": {
+        "rounds_played": [{"game_id": "practice.1.ascent", "round_number": 1}, {"game_id": "practice.1.ascent", "round_number": 2}],
+        "rounds_used": [{"game_id": "practice.1.ascent", "round_number": 1}],
+        "rounds_unknown": [],
+        "use_count": 1,
+        "parts": ["... as in a side row ..."],
+        "usual_time": {
+          "from_seconds": 0, "to_seconds": 5, "covers": "all", "uses_timed": 1, "uses_in_range": 1
+        },
+        "uses_untimed": 0,
+        "places": [
+          {
+            "place": "Attacker Side Spawn", "status": "named", "use_count": 1,
+            "rounds_used": [{"game_id": "practice.1.ascent", "round_number": 1}]
+          }
+        ]
+      }
     }
   ],
   "excluded_rounds": [],
-  "excluded_uses": []
+  "excluded_uses": [],
+  "excluded_use_rounds": []
 }
 ```
 
 - A use has `game_id`, `round_number`, `at`, `seconds`, `seconds_after_buy_phase`, `team_id`, `player_id`, `agent`,
-  `ability_id`, `side`, `part`, `cast_position` and `position_source`. `seconds` is the time since the round started,
+  `ability_id`, `side`, `part`, `cast_position`, `position_source`, `place` and `place_status`. `seconds` is the time since the round started,
   the clock the Replay uses to open a round, so `at` and `seconds` land on the same frame there. It counts from the
   round's start record and **includes the buy phase**, so it is not the in-game timer.
 - `seconds_after_buy_phase` is the in-game timer: `seconds` less the time the buy phase ended (the feed's
@@ -246,14 +265,39 @@ timeline, with the same round clock and the same positions.
   it and their casts there have `side: null`; the entry has that `team_id`). `excluded_uses` lists casts whose team
   could not be verified, with the reason `ambiguous_team` (the player was seen on both teams anywhere in the game,
   including one observation that lists them on both, the same rule as Duels, so every one of their casts in that
-  game is left out) or `unknown_team` (the player has no
-  known team in that game), so a missing use is explained and never dropped. As in Duels, the team is decided per
+  game is left out) or `unknown_team` (the player has no known team in that game), so a missing use is explained
+  and never dropped. `excluded_use_rounds` lists the rounds those uses were in, each once, so a screen can say
+  "3 uses left out (rounds 4, 7)" without counting. As in Duels, the team is decided per
   game: a player with one known team in the game played a round when they were observed in it or took an action in
   it (a cast, a kill, being killed, or a spike action such as a plant or defuse), even with no observation of them
   there. Such a round has no inventory recorded. When a round's observations do not name a player's agent or name, the one they were seen
   with in that game is used, if it is the only one.
-- Named map areas are not part of this response. The feed gives points, not area shapes, and the service holds no
-  shapes of the map. A screen that groups uses by area must do it from `cast_position` with the map's own data.
+- **Each use has a place.** `place` is the nearest named place on the map (the map's own named points, the ones
+  the map labels show) to where the player stood, if one is within `place_rule.radius` (1500 game units, 15
+  metres), with `place_status: "named"`. A use farther than that from every named point has `place: null` and
+  `place_status: "elsewhere"`. A use with no position has `place: null` and `place_status: "no_position"`; a use
+  with a position on a map with no named points has `place: null` and `place_status: "no_named_places"`. Every null
+  has a reason in `missing`. The map has points, not area shapes, so a place
+  is a nearest named point and never "inside" an area. `place_rule.summary` says this in words for the screen.
+- **`overall` is the count a screen shows** for one ability: over the rounds the filters select. Without `side` it
+  is over every round the player played on this agent, also a round with no recorded side; with `side` it is that
+  side's rounds; with `part: "after_plant"` it is only the rounds with a plant (D-033). It has `rounds_played`,
+  `rounds_used`, `use_count` and `parts` as a side row does, and these:
+  - `rounds_unknown`: the rounds in `rounds_played` with no use whose inventory was not recorded (the player's
+    `rounds_without_inventory`), so whether the ability was used there is not known. A screen says "not used" only
+    for the other rounds with no use: "Not used in round 1; round 2 not known". Every count of use a screen shows
+    (a tile, a sentence, a place) is over the known rounds, `rounds_played` less `rounds_unknown`, and says so:
+    "1 of 2 known rounds (round 3 not known)". When no round is known it says "not known", never "0 of 1".
+  - `usual_time` (DECISIONS D-034): when the ability is usually used, as seconds after the barriers dropped (the
+    in-game timer). With fewer than four timed uses the range covers all of them (`covers: "all"`); with four or
+    more it covers the middle half, the 25th to the 75th percentile by nearest rank (`covers: "middle_half"`). The bounds are widened
+    to whole five-second steps, so the range always holds the uses it says. A negative bound is before the barriers
+    dropped. It is `null` when no use has a time. It is computed from the unrounded times.
+  - `uses_untimed`: the uses whose round did not record when the barriers dropped, so they have no time. It is sent
+    also when `usual_time` is `null`, so a screen can say why there is no usual time.
+  - `places`: the uses by place, with `use_count` and the `rounds_used` there (a round with uses at two places is in
+    both), most rounds first, then elsewhere, then no position, then no named places. "Used here in 5 of 12 rounds" is
+    `len(rounds_used)` of `len(overall.rounds_played)`, less `overall.rounds_unknown` when there are any.
 
 Optional filters: `side` (`attacker` or `defender`), `part` (`before_plant` or `after_plant`), `team_id`,
 `player_id` and `ability`. `filters` repeats what was asked. A filter narrows the uses. `side` also narrows

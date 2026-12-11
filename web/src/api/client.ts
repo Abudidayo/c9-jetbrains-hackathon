@@ -159,6 +159,21 @@ export function getHeatmap(gameIds: string[], filters: HeatFilters, signal?: Abo
   return request<"getHeatmap">(`/stats/heatmap${heatQuery(filters, gameIds)}`, { signal });
 }
 
+type UtilityQuery = NonNullable<operations["getGameUtility"]["parameters"]["query"]>;
+
+/** Where and when each ability was used in one game, counted by the service over the side and part asked for. */
+export function getGameUtility(
+  gameId: operations["getGameUtility"]["parameters"]["path"]["game_id"],
+  filters: Pick<UtilityQuery, "side" | "part">,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams();
+  if (filters.side) query.set("side", filters.side);
+  if (filters.part) query.set("part", filters.part);
+  const search = query.size ? `?${query}` : "";
+  return request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
+}
+
 function usesTabWork() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
