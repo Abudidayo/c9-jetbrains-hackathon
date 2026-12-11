@@ -3,6 +3,7 @@ import json
 import shutil
 from compression import zstd
 from copy import deepcopy
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -221,7 +222,8 @@ def test_replay_keeps_previous_event_time_when_no_player_state_changes():
     round_data = RoundData(1, started_at=start)
     for at, x in [(start, 10), (unchanged, 10), (moved, 10), (moved, 30)]:
         teams = [{"id": "north", "players": [{"id": "wren", "position": {"x": x, "y": 20}, "alive": True}]}]
-        round_data.observe_event({"type": "player-updated-player"}, at, teams, [], {})
+        moment = datetime.fromisoformat(at)
+        round_data.observe_event({"type": "player-updated-player"}, moment, teams, [], {}, recorded_at=moment)
 
     first, later = round_data.timeline("invented-test").model_dump(mode="json")["players"]
     assert (first["at"], first["previous_event_at"]) == (start, None)
@@ -238,7 +240,15 @@ def test_replay_groups_equivalent_event_timestamps():
     round_data = RoundData(1, started_at=start)
     for at, x, charges in [(start, 10, 2), (unchanged, 10, 2), (ability, 10, 1), (moved, 30, 1)]:
         player = {"id": "wren", "position": {"x": x, "y": 20}, "abilities": [{"id": "dash", "charges": charges}]}
-        round_data.observe_event({"type": "player-updated-player"}, at, [{"id": "north", "players": [player]}], [], {})
+        moment = datetime.fromisoformat(at)
+        round_data.observe_event(
+            {"type": "player-updated-player"},
+            moment,
+            [{"id": "north", "players": [player]}],
+            [],
+            {},
+            recorded_at=moment,
+        )
 
     samples = round_data.timeline("invented-test").model_dump(mode="json")["players"]
     assert [(sample["at"], sample["previous_event_at"]) for sample in samples[1:]] == [
@@ -270,6 +280,99 @@ def test_cancelled_round_attempt_restores_the_clock_before_its_start(starter):
     assert (first["started_at"], first["ended_at"]) == (floor, envelopes[end]["occurredAt"])
 
 
+def assert_timing_scope(client, *, excluded):
+    for module in ("duels", "utility", "heatmap"):
+        response = client.get(GAME + "/stats/" + module)
+        assert response.status_code == 200
+        stats = response.json()
+        reasons = [(r["round_number"], r["reason"]) for r in stats["excluded_rounds"]]
+        assert reasons == ([(1, "times_unusable")] if excluded else []), module
+        assert stats["counted_over"]["games"][0]["round_numbers"] == ([2] if excluded else [1, 2]), module
+
+
+def test_stats_exclude_cast_moved_to_plant_time(starter):
+    root, envelopes = starter
+    cast = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    plant = envelopes[cast + 1]
+    assert plant["events"][0]["type"] == "player-completed-plantBomb"
+    # The round starts at :05. The plant at 0:20 arrives before the cast stamped 0:12.
+    plant["occurredAt"] = "2026-01-01T12:00:25Z"
+    envelopes[cast]["occurredAt"] = "2026-01-01T12:00:17Z"
+    envelopes[cast : cast + 2] = [plant, envelopes[cast]]
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    planted, cast_event, _ = client.get(ROUND + "1").json()["events"]
+    assert planted["action"] == "player-completed-plantBomb" and cast_event["kind"] == "cast"
+    assert cast_event["at"] == planted["at"] == plant["occurredAt"]
+    assert cast_event["time_recorded"] is True
+    assert {b["round_number"] for b in client.get(GAME + "/stats/economy").json()["buys"]} == {1, 2}
+    assert_timing_scope(client, excluded=True)
+
+
+@pytest.mark.parametrize("kind", ["game-started-round", "round-ended-freezetime"])
+def test_stats_exclude_a_moved_round_boundary(starter, kind):
+    root, envelopes = starter
+    next(env for env in envelopes if env["events"][0]["type"] == kind)["occurredAt"] = "2026-01-01T12:00:00Z"
+    write_feed(root, envelopes)
+    assert_timing_scope(signed_in_client(root), excluded=True)
+
+
+@pytest.mark.parametrize(
+    "undo_seconds, next_end, placed_end, placed_undo, excluded",
+    [(15, 25, 15, 15, True), (31, 40, 30, 31, False)],
+    ids=["pulled-end", "all-in-order"],
+)
+def test_undone_end_and_undo_keep_their_own_changes_in_order(
+    starter, undo_seconds, next_end, placed_end, placed_undo, excluded
+):
+    root, envelopes = starter
+
+    def at(seconds):
+        return f"2026-01-01T12:00:{seconds + 5:02}Z"
+
+    freeze = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "round-ended-freezetime")
+    end = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-ended-round")
+    envelopes[freeze]["occurredAt"] = at(10)
+    boundary = {key: envelopes[end]["events"][0][key] for key in ("actor", "target")}
+    original = observation(at(30), "game-ended-round", **boundary, state={"position": {"x": 51, "y": 52}})
+    undo = observation(
+        at(undo_seconds), "game-!ended-round", **boundary, delta={"abilities": [{"id": "cloudburst", "charges": -1}]}
+    )
+    envelopes[end]["occurredAt"] = at(next_end)
+    # The same instant written differently is still in order.
+    same_time = observation(at(10).replace("Z", ".000+00:00"), "player-updated-player")
+    envelopes[freeze + 1 : end] = [same_time, original, undo]
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    assert client.get(GAME).json()["rounds"][0]["ended_at"] == at(next_end)
+    kite = [p for p in client.get(ROUND + "1").json()["players"] if p["player_id"] == "kite"]
+    moved = [p for p in kite if p["position"] == {"x": 51, "y": 52}]
+    assert [(p["at"], p["abilities"][0]["charges"]) for p in moved] == [(at(placed_end), 2), (at(placed_undo), 1)]
+    assert_timing_scope(client, excluded=excluded)
+
+
+@pytest.mark.parametrize("next_readable", ["2026-01-01T12:01:12Z", None], ids=["later-event", "end-of-feed"])
+def test_undo_looks_past_unreadable_updates_without_losing_them(starter, next_readable):
+    root, envelopes = starter
+    end = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-ended-round")
+    original = envelopes[end]
+    original["occurredAt"] = "2026-01-01T12:01:30Z"
+    boundary = {key: original["events"][0][key] for key in ("actor", "target")}
+    undo_at = "2026-01-01T12:01:16Z"
+    undo = observation(undo_at, "game-!ended-round", **boundary, state={"position": {"x": 30, "y": 40}})
+    untimed = observation("", "player-updated-player", state={"position": {"x": 31, "y": 40}})
+    tail = [undo, untimed]
+    if next_readable:
+        tail.append(observation(next_readable, "player-updated-player", state={"position": {"x": 32, "y": 40}}))
+    write_feed(root, envelopes[: end + 1] + tail)
+    replay = signed_in_client(root).get(ROUND + "1").json()
+    moves = [(s["at"], s["position"]["x"]) for s in replay["players"] if s["player_id"] == "kite" and s["position"]]
+    expected = [(next_readable or undo_at, 30), (next_readable or undo_at, 31)]
+    if next_readable:
+        expected.append((next_readable, 32))
+    assert moves[-len(expected) :] == expected
+
+
 @pytest.mark.parametrize("corrected, expected", [("01:20", "01:20"), ("00:55", "01:00")])
 def test_undone_end_restores_the_preceding_clock(starter, corrected, expected):
     root, envelopes = starter
@@ -298,8 +401,8 @@ def test_undone_end_restores_the_preceding_clock(starter, corrected, expected):
     assert all(s["previous_event_at"] is None or s["previous_event_at"] < s["at"] for s in samples)
     moves = [s for s in samples if s["position"] and s["position"]["x"] in (31, 32)]
     assert [(s["position"]["x"], s["at"]) for s in moves] == [
-        (31, "2026-01-01T12:01:00Z"),
-        (32, "2026-01-01T12:01:00Z"),
+        (31, first["ended_at"]),
+        (32, first["ended_at"]),
     ]
 
 
@@ -324,12 +427,7 @@ def test_stats_exclude_round_with_borrowed_time_while_replay_and_economy_keep_it
     assert any(p["position"] == {"x": 36, "y": 18} for p in replay["players"])
     client = signed_in_client(root)
     assert {b["round_number"] for b in client.get(GAME + "/stats/economy").json()["buys"]} == {1, 2}
-    for module in ("duels", "utility", "heatmap"):
-        response = client.get(GAME + "/stats/" + module)
-        assert response.status_code == 200
-        stats = response.json()
-        assert [(r["round_number"], r["reason"]) for r in stats["excluded_rounds"]] == [(1, "times_missing")], module
-        assert stats["counted_over"]["games"][0]["round_numbers"] == [2], module
+    assert_timing_scope(client, excluded=True)
 
 
 def test_stats_exclude_a_round_whose_events_came_before_any_readable_time(starter):
@@ -340,10 +438,7 @@ def test_stats_exclude_a_round_whose_events_came_before_any_readable_time(starte
         envelope["occurredAt"] = ""
     write_feed(root, envelopes)
     client = signed_in_client(root)
-    for module in ("duels", "utility", "heatmap"):
-        stats = client.get(GAME + "/stats/" + module).json()
-        assert [(r["round_number"], r["reason"]) for r in stats["excluded_rounds"]] == [(1, "times_missing")], module
-        assert stats["counted_over"]["games"][0]["round_numbers"] == [2], module
+    assert_timing_scope(client, excluded=True)
 
 
 def test_unreadable_player_reports_outside_a_round_do_not_stop_the_replay(starter):

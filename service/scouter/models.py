@@ -217,7 +217,7 @@ class DuelScope(BaseModel):
 class DuelExcludedRound(BaseModel):
     game_id: str
     round_number: int
-    reason: Literal["no_timeline", "times_missing", "no_opposing_players"]
+    reason: Literal["no_timeline", "times_unusable", "no_opposing_players"]
 
 
 class DuelFight(BaseModel):
@@ -352,7 +352,7 @@ class HeatExcludedRound(BaseModel):
     team_id: str | None
     reason: Literal[
         "no_timeline",
-        "times_missing",
+        "times_unusable",
         "no_player_records",
         "no_barrier_time",
         "no_barrier_time_positions_only",
@@ -392,7 +392,7 @@ class UtilityScope(BaseModel):
 class UtilityExcludedRound(BaseModel):
     game_id: str
     round_number: int
-    reason: Literal["no_timeline", "times_missing", "no_side"]
+    reason: Literal["no_timeline", "times_unusable", "no_side"]
     team_id: str | None = Field(
         default=None,
         description="Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",

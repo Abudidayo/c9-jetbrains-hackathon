@@ -134,12 +134,12 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
 
     for number, timeline in timelines.items():
         data = rounds[number]
-        if timeline.events is None or data.started_at is None or data.times_missing:
+        if timeline.events is None or data.started_at is None or data.times_unusable:
             evidence.excluded_rounds.append(
                 UtilityExcludedRound(
                     game_id=game.id,
                     round_number=number,
-                    reason="times_missing" if data.times_missing else "no_timeline",
+                    reason="times_unusable" if data.times_unusable else "no_timeline",
                 )
             )
             continue

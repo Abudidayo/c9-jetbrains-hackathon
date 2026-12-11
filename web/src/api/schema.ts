@@ -603,7 +603,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "times_missing" | "no_opposing_players";
+            reason: "no_timeline" | "times_unusable" | "no_opposing_players";
             /** Round Number */
             round_number: number;
         };
@@ -861,7 +861,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "times_missing" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
+            reason: "no_timeline" | "times_unusable" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
             /** Round Number */
             round_number: number;
             /** Team Id */
@@ -1385,7 +1385,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "times_missing" | "no_side";
+            reason: "no_timeline" | "times_unusable" | "no_side";
             /** Round Number */
             round_number: number;
             /**

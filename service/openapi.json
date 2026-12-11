@@ -392,7 +392,7 @@
           "reason": {
             "enum": [
               "no_timeline",
-              "times_missing",
+              "times_unusable",
               "no_opposing_players"
             ],
             "title": "Reason",
@@ -1109,7 +1109,7 @@
           "reason": {
             "enum": [
               "no_timeline",
-              "times_missing",
+              "times_unusable",
               "no_player_records",
               "no_barrier_time",
               "no_barrier_time_positions_only",
@@ -2648,7 +2648,7 @@
           "reason": {
             "enum": [
               "no_timeline",
-              "times_missing",
+              "times_unusable",
               "no_side"
             ],
             "title": "Reason",

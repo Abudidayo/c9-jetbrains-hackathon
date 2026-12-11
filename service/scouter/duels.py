@@ -99,12 +99,12 @@ def collect_duel_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
     )
 
     for number, kills in round_kills.items():
-        if kills is None or rounds[number].times_missing:
+        if kills is None or rounds[number].times_unusable:
             game_evidence.excluded_rounds.append(
                 DuelExcludedRound(
                     game_id=game.id,
                     round_number=number,
-                    reason="times_missing" if rounds[number].times_missing else "no_timeline",
+                    reason="times_unusable" if rounds[number].times_unusable else "no_timeline",
                 )
             )
             continue

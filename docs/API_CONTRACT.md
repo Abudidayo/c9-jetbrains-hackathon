@@ -103,14 +103,23 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   or returns null. Only casts linked to round events are included. There is no landing field.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
-  skipping the reversed action's own effect. Independent spends, gains and positions retain their original times.
+  skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order.
   An event with a missing or unreadable time takes the latest time already read, like an event that arrives
   with an earlier timestamp. Its player updates, charge changes and reversals apply in feed order.
   On casts, kills and spike events, `at` is the replay time. `time_recorded` is false when the source time was
   missing or unreadable, so the slider places the mark at `at` and labels its time "Time not recorded".
+  A readable time keeps `time_recorded: true` even when Replay moves the event to keep feed order.
+  Duels, Utility and the Heatmap count a round only when every event is placed at its own recorded time.
+  A borrowed time, an event skipped before the first readable time, or an event moved earlier or later excludes
+  the whole round with `times_unusable`. This includes player updates, round boundaries, the barrier drop and
+  their undos. Two timestamps for the same instant count as equal. Replay and Economy keep the round.
   Round start, round end and barrier-drop times stay null when their own timestamp is missing or unreadable.
-  Undoing a round start or end restores the last feed time before that boundary. A replacement still follows
-  earlier surviving observations in feed order.
+  Undoing a round start restores the last feed time before that start.
+  When a round end is undone, its changes apply first, then the undo's changes. Each keeps its own time when it
+  fits. Neither can precede the last time before the end, and the undo cannot pass the next readable event after
+  it. The end cannot pass its undo. An unreadable time uses the last time before the end. If there is no earlier
+  time, there is no lower bound. If there is no later readable event, there is no upper bound on the undo.
+  Playback continues from the undo's placement.
   Before the first readable time, the replay skips the event but remembers it for reversal pairing. Undoing
   such an event keeps the reported state and other players' changes, and skips the inverse changes for its players.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
@@ -143,9 +152,8 @@ have one unambiguous team for the game. Teamkills, self-kills, reversed kills an
   When the pair had no recorded fights, both counts are null and `fights` is empty. `missing.fight_count` and
   `missing.wins_by_player` are `never_met` if the pair has usable rounds or `no_evidence` if it has none.
 - `excluded_rounds` identifies rounds by `game_id` and `round_number`. `no_timeline` means the round lacked an
-  event stream. `times_missing` means some event times weren't recorded, so the entire round is left out.
-  `no_opposing_players` means the service found no pair of opponents from observations or corrected
-  kills. A game with no round records has an empty `round_numbers` list and no excluded round entries.
+  event stream. `times_unusable` means some event times were missing or out of order, so the entire round is left
+  out. `no_opposing_players` means the service found no pair of opponents from observations or corrected kills. A game with no round records has an empty `round_numbers` list and no excluded round entries.
 - `excluded_kills` lists corrected Replay kills whose opposing teams could not be verified. Each entry has the same
   fields as a fight plus `reason`. `ambiguous_team` means at least one player had conflicting team observations.
   `unknown_team` means at least one player had no known team in the game. A round can still contain usable evidence
@@ -256,9 +264,9 @@ timeline, with the same round clock and the same positions.
   their abilities. `rounds_without_inventory` is narrowed by the `side` and `part` filters like `rounds_played`.
   `abilities` is ordered by team, player, agent, then ability. Uses follow the requested game order, then round and time.
 - `counted_over.games` lists each game and the round numbers that were read. `excluded_rounds` names rounds that are
-  missing from a count: `no_timeline` (the round has no event stream, so it was not read), `times_missing` (some event times weren't recorded,
-  so the whole round is left out), and `no_side` (the round
-  was read, but a team that played in it has no recorded side, so that team's players have no `rounds_played` row for
+  missing from a count: `no_timeline` (the round has no event stream), `times_unusable` (some event times were
+  missing or out of order, so the whole round is left out), and `no_side` (the round was read, but a team that
+  played in it has no recorded side, so that team's players have no `rounds_played` row for
   it and their casts there have `side: null`; the entry has that `team_id`). `excluded_uses` lists casts whose team
   could not be verified, with the reason `ambiguous_team` (the player was seen on both teams anywhere in the game,
   including one observation that lists them on both, the same rule as Duels, so every one of their casts in that
@@ -370,7 +378,7 @@ An unreadable feed returns 503.
   positions, so when it is the only round, `positions` is null while `kills` and `deaths` have numbers. A layer with
   counted rounds and nothing recorded has `total: 0` and `unplaced: 0`, which are real zeros.
 - `excluded_rounds` lists rounds left out and why, with `team_id` when only one team was left out:
-  `times_missing` (some event times weren't recorded, so all layers leave out the round),
+  `times_unusable` (some event times were missing or out of order, so all layers leave out the round),
   `no_timeline` (no player or event records), `no_player_records` (the round has events, such as a kill, but no player
   of the game's teams was recorded in it, so nothing can be placed on a team or the map. Its kills and deaths are
   counted in `unassigned`), `no_barrier_time_positions_only` (the barrier drop was not recorded, so

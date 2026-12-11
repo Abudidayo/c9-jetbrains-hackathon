@@ -1,3 +1,4 @@
+from collections import deque
 from collections.abc import Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
@@ -60,6 +61,14 @@ def parse_event_time(at):
         return None
     # The feed's times are UTC. One without an offset is read as UTC too, so every time in a replay lines up.
     return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+
+
+def placed_time(recorded: datetime | None, floor: datetime | None, ceiling: datetime | None = None) -> datetime | None:
+    if recorded is None:
+        return floor
+    if ceiling is not None and recorded > ceiling:
+        recorded = ceiling
+    return floor if floor is not None and recorded < floor else recorded
 
 
 def reported_event(event, at, supplement, time_recorded):
@@ -287,15 +296,14 @@ class ReplayFrame:
 
 @dataclass
 class RoundEnd:
-    clock_before: tuple[str | None, datetime | None]
-    at: str | None
-    time_recorded: bool
+    clock_before: datetime | None
+    recorded_at: datetime | None
     event: dict
     teams: list
     delta_teams: list
 
     def observe(self, record, at, supplement):
-        record.observe_event(self.event, at, self.teams, self.delta_teams, supplement, time_recorded=self.time_recorded)
+        record.observe_event(self.event, at, self.teams, self.delta_teams, supplement, recorded_at=self.recorded_at)
 
 
 @dataclass
@@ -308,7 +316,7 @@ class RoundData:
     sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
     barriers_dropped_at: datetime | None = None
-    times_missing: bool = False
+    times_unusable: bool = False
     pending_end: RoundEnd | None = None
     roster: list[ReplayPlayer] = field(default_factory=list)
     states: dict = field(default_factory=dict)
@@ -355,23 +363,23 @@ class RoundData:
                 for recorded, update in self.history[player.player_id]:
                     update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
 
-    def observe_event(self, event, at, teams, delta_teams, supplement, *, time_recorded=True):
+    def observe_event(
+        self, event, moment: datetime | None, teams, delta_teams, supplement, *, recorded_at: datetime | None
+    ):
         kind = event["type"]
         actor = event.get("actor") or {}
         target = event.get("target") or {}
         key = (kind.replace("-!", "-"), actor.get("id"), target.get("id"))
         reverse = "-!" in kind
-        moment = parse_event_time(at)
+        if recorded_at is None or moment != recorded_at:
+            self.times_unusable = True
         if moment is None:
             # Before the feed clock starts, there is nowhere to put this event. Reserve its place in the
             # pairing stack so a later undo cannot remove a different action. The round is then missing an event,
             # so Stats leave it out.
-            self.times_missing = True
             if not reverse:
                 self.reversals.setdefault(key, []).append("untimed")
             return
-        if not time_recorded:
-            self.times_missing = True
         if moment != self.event_at:
             # Events reported together share the same previous event time.
             self.previous_event_at, self.event_at = self.event_at, moment
@@ -393,7 +401,7 @@ class RoundData:
         if not full:
             for player_id, (team_id, _) in team_players(delta_teams):
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
-        action = None if reverse else reported_event(event, moment, supplement, time_recorded)
+        action = None if reverse else reported_event(event, moment, supplement, recorded_at is not None)
         cast = action if isinstance(action, Cast) else None
         caster_team, cost, measured = None, None, False
         if cast:
@@ -533,6 +541,30 @@ def game_events(envelopes: Iterable, entry: Entry):
                 yield envelope.get("occurredAt"), event, state, delta
 
 
+class GameEventStream:
+    """Read in feed order. An end undo may look ahead through the next readable time."""
+
+    def __init__(self, events):
+        self.events = iter(events)
+        self.buffer = deque()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return self.buffer.popleft() if self.buffer else next(self.events)
+
+    def next_readable_time(self) -> datetime | None:
+        if self.buffer:
+            # A previous peek stopped at the first readable time or the end of the feed.
+            return self.buffer[-1][0]
+        for item in self.events:
+            self.buffer.append(item)
+            if item[0] is not None:
+                return item[0]
+        return None
+
+
 def round_number(target: dict) -> int | None:
     number = (target.get("state") or {}).get("sequenceNumber")
     if number is not None:
@@ -576,18 +608,16 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     current = None
     final_segments = []
     ended = set()
-    latest_at, latest_time = None, None
+    latest_time = None
     clock_before_round = {}
     roster = {}
-    for at, event, game, delta in game_events(records(entry.feed), entry):
-        before_event = latest_at, latest_time
-        # Preserve feed order when a timestamp goes backwards.
-        event_time = parse_event_time(at)
-        if event_time is not None:
-            if latest_time is not None and event_time < latest_time:
-                at = latest_at
-            else:
-                latest_at, latest_time = at, event_time
+    events = GameEventStream(
+        (parse_event_time(at), event, game, delta) for at, event, game, delta in game_events(records(entry.feed), entry)
+    )
+    for recorded_at, event, game, delta in events:
+        before_event = latest_time
+        latest_time = placed_time(recorded_at, before_event)
+        boundary_time = latest_time if recorded_at is not None else None
         kind = event["type"]
         full = event.get("includesFullState", False)
         teams = game.get("teams") or []
@@ -603,7 +633,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
             rounds.pop(number, None)
             # A replacement attempt follows the last event before the cancelled start.
             if number in clock_before_round:
-                latest_at, latest_time = clock_before_round.pop(number)
+                latest_time = clock_before_round.pop(number)
             if current and current.number == number:
                 current = None
             continue
@@ -613,12 +643,17 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 current.ended_at = None
                 if current.pending_end:
                     end = current.pending_end
-                    latest_at, latest_time = end.clock_before
-                    end.observe(current, latest_at, supplement)
+                    next_time = events.next_readable_time() if recorded_at is not None else None
+                    latest_time = placed_time(recorded_at, end.clock_before, next_time)
+                    # The end must precede its undo. With no time for the undo there is no clock for either record.
+                    end_time = (
+                        placed_time(end.recorded_at, end.clock_before, latest_time) if latest_time is not None else None
+                    )
+                    end.observe(current, end_time, supplement)
                     current.pending_end = None
         if kind == "game-started-round":
             number = round_number(target)
-            current = RoundData(number, started_at=parse_event_time(at)) if number is not None else None
+            current = RoundData(number, started_at=boundary_time) if number is not None else None
             if current:
                 rounds[number] = current
                 clock_before_round[number] = before_event
@@ -628,7 +663,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
             current.economy.clear()
             current.barriers_dropped_at = None
         elif kind == "round-ended-freezetime":
-            current.barriers_dropped_at = parse_event_time(at)
+            current.barriers_dropped_at = boundary_time
             if full:
                 current.economy = {
                     t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
@@ -637,15 +672,12 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
             if team.get("side"):
                 current.sides[team["id"]] = team["side"]
         if kind == "game-ended-round":
-            # Hold the end's player updates until its clock is settled. If the end is undone,
-            # its independent changes and the undo then share the last surviving feed time.
-            current.pending_end = RoundEnd(before_event, latest_at, event_time is not None, event, teams, delta_teams)
-            current.ended_at = parse_event_time(at)
+            # A later undo may move this end earlier. Keep its original time until its placement is settled.
+            current.pending_end = RoundEnd(before_event, recorded_at, event, teams, delta_teams)
+            current.ended_at = boundary_time
             current = None
         else:
-            current.observe_event(
-                event, latest_at, teams, delta_teams, supplement, time_recorded=event_time is not None
-            )
+            current.observe_event(event, latest_time, teams, delta_teams, supplement, recorded_at=recorded_at)
 
     result_numbers = set()
     team_ids = {team.id for team in entry.game.teams}
@@ -676,7 +708,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     for record in rounds.values():
         record.roster = players
         if record.pending_end:
-            record.pending_end.observe(record, record.pending_end.at, supplement)
+            end = record.pending_end
+            end.observe(record, placed_time(end.recorded_at, end.clock_before), supplement)
             record.pending_end = None
     scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
     summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
