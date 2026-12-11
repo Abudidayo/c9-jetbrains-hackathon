@@ -515,6 +515,19 @@ it("browses another team and makes it the saved team from the screen", async () 
   expect(within(games).getByText(red.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
 });
 
+it("says how many games had players when none of the team's games had readable players", async () => {
+  // Invented team with one game whose players could not be read.
+  respondWithTeams([blue, red]);
+  respondWithTeam({ ...teamOverview(blue, [blueGame]), players: null, games_with_players: 0,
+    missing: { players: "No players could be read from this team's games." } });
+  respond("/work/my-team", { team_id: blue.id });
+
+  await openApp("/", true);
+  expect(await screen.findByText(
+    "No players could be read from this team's games. Players recorded in 0 of 1 game.",
+  )).toBeVisible();
+});
+
 it("treats a name made only of spaces as no name in the picker and heading", async () => {
   // Invented team with a whitespace-only name.
   const unnamed = { ...blue, name: "   " };

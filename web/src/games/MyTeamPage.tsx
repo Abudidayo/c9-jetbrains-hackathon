@@ -214,7 +214,13 @@ function TeamView({ current, label, source, coachTeamId, hosted, controls }: {
                   {data.players.map((player) => <PlayerCard key={player.id} player={player} />)}
                 </ul>
               </>
-            ) : <p className="text-muted">{data.missing.players}</p>}
+            ) : (
+              <p className="text-muted">
+                {data.missing.players}
+                {data.game_list.total_games > 0
+                  && ` Players recorded in ${data.games_with_players} of ${gameCount(data.game_list.total_games)}.`}
+              </p>
+            )}
           </section>
         </>
       )}

@@ -115,6 +115,8 @@ def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerG
     players: dict[str, PlayerGame] = {}
     for round_data in rounds:
         for sample in round_data.timeline(game_id).players or ():
+            if not sample.player_id.strip():
+                continue  # A blank ID can't be matched to a player.
             player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))
             player.name = sample.name or player.name
             if sample.agent and (agent := agent_name(sample.agent)):

@@ -470,6 +470,9 @@ def total_after(previous: int | None, post: dict, delta: dict, key: str) -> int 
         # A reversed kill reports a negative change. A total that would go below zero is no longer known.
         total = charge_after(previous, increment)
         return total if total is None or total >= 0 else None
+    # A reported total or change that can't be read, with no readable change beside it, leaves the total unknown.
+    if key in post or key in delta:
+        return None
     return previous
 
 

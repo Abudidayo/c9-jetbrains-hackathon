@@ -282,14 +282,17 @@ def test_kd_uses_absolute_game_player_totals_even_without_a_kill_event(tmp_path)
     assert blue_player(tmp_path, records)["kd"] == expected
 
 
-def test_kd_adds_deltas_to_known_totals_and_ignores_invalid_values(tmp_path):
+def test_kd_adds_a_readable_change_when_the_reported_total_cannot_be_read(tmp_path):
     records = [
         *practice_records(),
         game_update(post={"kills": 4, "deaths": 2}, delta={"kills": 8}),
         game_update(post={"kills": True, "deaths": -1}, delta={"kills": 5, "deaths": 1}),
-        game_update(delta={"kills": 1.5, "deaths": "2"}),
     ]
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 9, "deaths": 3, "games": 1, "missing": {}}
+
+    # A change that can't be read, with nothing readable beside it, leaves the totals unknown.
+    records.append(game_update(delta={"kills": 1.5, "deaths": "2"}))
+    assert blue_player(tmp_path / "unreadable-change", records)["kd"] is None
 
 
 def test_kd_needs_an_absolute_baseline_for_each_total(tmp_path):
@@ -464,6 +467,37 @@ def test_a_blank_player_id_after_the_last_round_makes_kd_unknown(tmp_path):
     player = blue_player(tmp_path, [*practice_records(), game_update(post={"kills": 0, "deaths": 1}), end])
     assert player["kd"] is None
     assert player["missing"]["kd"]
+
+
+def test_a_kill_count_that_cannot_be_read_after_the_last_round_makes_kd_unknown(tmp_path):
+    # Invented practice feeds whose game-end report gives Kite's kills as text, once as a total and once as a change.
+    for key, fields in (("seriesState", {"kills": "5", "deaths": 1}), ("seriesStateDelta", {"kills": "1"})):
+        end = game_end()
+        end["events"][0].update({"includesFullState": key == "seriesState", key: player_report(fields)})
+        records = [*practice_records(), game_update(post={"kills": 0, "deaths": 1}), end]
+        player = blue_player(tmp_path / key, records)
+        assert player["kd"] is None, key
+        assert player["missing"]["kd"], key
+
+
+def test_a_blank_player_id_in_an_open_last_round_adds_no_player(tmp_path):
+    # Invented practice feed with no end for its last round, so the game-end snapshot is read inside that round,
+    # and the snapshot reports Kite under a blank ID.
+    records = [
+        record
+        for record in practice_records()
+        if not any(
+            event["type"] == "game-ended-round" and (event.get("target") or {}).get("id") == "drill-2"
+            for event in record["events"]
+        )
+    ]
+    end = game_end()
+    snapshot = player_report({"name": "Kite", "kills": 3, "deaths": 1})
+    snapshot["games"][0]["teams"][0]["players"][0]["id"] = ""
+    end["events"][0].update(includesFullState=True, seriesState=snapshot)
+    player = blue_player(tmp_path, [*records, end])
+    assert player["id"] == "kite"
+    assert player["kd"] is None
 
 
 def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
