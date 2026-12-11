@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
 import type { components } from "../api/schema";
@@ -11,6 +11,9 @@ import { useDrawingEditor } from "./draw/useDrawingEditor";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
+import { roundDuration } from "./roundClock";
+import { StatsPanel } from "./stats/StatsPanel";
+import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
 import "./review.css";
@@ -63,6 +66,34 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   const drawingSurface = useRef<SVGRectElement>(null);
   const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
   const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
+  const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
+  const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
+  // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
+  const stats = useStatsState(detail.game.id, tab === "Stats");
+  const focusReplayTab = useRef(false);
+  // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
+  const showWinner = !(tab === "Stats" && stats.view === "Economy");
+
+  // Open the Replay at a moment in a round, never past the recorded end of that round.
+  function watch(roundNumber: number, seconds: number) {
+    const target = detail.rounds?.find((item) => item.number === roundNumber);
+    const duration = roundDuration(target?.started_at, target?.ended_at);
+    setPosition({ roundNumber, seconds: duration === null ? seconds : Math.min(seconds, duration) });
+    focusReplayTab.current = true;
+    setTab("Replay");
+  }
+
+  // The one way to choose a round: the round bar and the Economy chart both use it.
+  function selectRound(roundNumber: number) {
+    setPosition({ roundNumber, seconds: 0 });
+  }
+
+  // The button that was pressed is gone. Land on the Replay tab, so the next Tab key reaches the map.
+  useEffect(() => {
+    if (tab !== "Replay" || !focusReplayTab.current) return;
+    focusReplayTab.current = false;
+    document.getElementById("tab-Replay")?.focus();
+  }, [tab]);
 
   return (
     <div className="game-review">
@@ -75,7 +106,11 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
             ? <DrawingTools editor={editor} returnToMap={() => drawingSurface.current?.focus()} />
             : <h2>Tools</h2>}
         </aside>
-        {tab === "Replay" ? (
+        {tab === "Stats" ? (
+          <StatsPanel gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
+            opponentTeam={opponentTeam} selectedRound={position.roundNumber} selectRound={selectRound}
+            watch={watch} state={stats} />
+        ) : tab === "Replay" ? (
           <section className="review-map" aria-label="Replay map">
             <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId}>
               {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
@@ -84,12 +119,12 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         <aside className="review-side" aria-label="Round details">
           <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-          {round && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
+          {round && showWinner && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
         </aside>
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds}
-        selectRound={(roundNumber) => setPosition({ roundNumber, seconds: 0 })}
+        selectRound={selectRound}
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
     </div>
   );
