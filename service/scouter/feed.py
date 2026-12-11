@@ -748,7 +748,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if check_rounds:
             teams = replay_teams(game, check_rounds=True)
             delta_teams = replay_teams(delta, check_rounds=True)
-        outside_round = current is None
         if kind in ROUND_BOUNDARIES:
             number = round_number(event.get("target"))
             if check_rounds:
@@ -767,12 +766,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 if current:
                     current.ended_at = None
             elif kind == "game-started-round":
+                ended.discard(number)
                 current = rounds[number] = RoundData(number, started_at=at)
             else:
                 ended.add(number)
         if current is None:
             continue
-        if outside_round:
+        if kind in {"game-started-round", "game-!ended-round"}:
             # Replay can recover when an event opens a round with an unreadable actor or target; adding a game can't.
             for role in ("actor", "target"):
                 entity = event.get(role)

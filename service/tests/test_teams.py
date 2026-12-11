@@ -1076,6 +1076,31 @@ def test_import_rejects_an_unreadable_actor_when_an_event_opens_a_round(tmp_path
         read_game(entry, check_rounds=True)
 
 
+def test_import_rejects_an_unreadable_actor_on_a_start_while_the_previous_round_is_open(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    first_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
+    records.pop(first_end)
+    second_start = records[first_end]["events"][0]
+    assert second_start["type"] == "game-started-round"
+    second_start["actor"]["id"] = 42
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    first, second = review.json()["rounds"]
+    assert first["ended_at"] is None and first["winner_team_id"]
+    assert second["number"] == 2 and second["ended_at"]
+    assert api.get(f"/games/{PRACTICE_ID}/rounds/2").status_code == 200
+
+    check = api.post("/library/check", json={"path": str(games)})
+    assert check.status_code == 200
+    assert check.json()["readable"] is False
+    assert check.json()["message"] == "A round event has an unreadable actor or target."
+
+
 @pytest.mark.parametrize(
     "damage", ["null-segment", "null-number", "null-team", "non-text-team-id", "missing-team-id", "blank-team-id"]
 )
@@ -1245,6 +1270,40 @@ def test_kd_requires_the_final_round_to_remain_ended(tmp_path):
         }
     )
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+
+def test_kd_requires_a_restarted_round_to_end_again(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    previous_end = records[-1]["events"][0]
+    target, actor = previous_end["target"], previous_end["actor"]
+    restart = {
+        "occurredAt": "2026-01-01T12:01:47Z",
+        "events": [{"type": "game-started-round", "actor": actor, "target": target}],
+    }
+    totals = {"kills": 4, "deaths": 2}
+    report = game_update(post=totals)
+    report["occurredAt"] = "2026-01-01T12:01:48Z"
+    records.extend([restart, report])
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    assert review.json()["rounds"][1]["ended_at"] is None
+    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    (kite,) = overview["players"]
+    assert kite["kd"] is None
+    assert kite["missing"]["kd"] == "No game has complete kill and death totals for this player."
+
+    records.append({"occurredAt": "2026-01-01T12:01:49Z", "events": [previous_end]})
+    assert blue_player(tmp_path / "ended-again", records)["kd"] == {
+        "ratio": 2.0,
+        **totals,
+        "games": 1,
+        "missing": {},
+    }
 
 
 def test_kd_requires_earlier_rounds_to_remain_ended_without_a_game_end(tmp_path):

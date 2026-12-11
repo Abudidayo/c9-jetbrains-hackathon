@@ -67,7 +67,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   missing round ID is allowed when the sequence number is given. A round ID that is given must be text, even when
   there is a sequence number. A round start, end or reversal without a readable round number leaves the current
   round alone. A round start without a readable number also leaves the map in progress alone. A game start can
-  switch maps when it names its own map.
+  switch maps when it names its own map. A round start or end reversal reopens that round and clears any earlier
+  end for it. When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable
+  ID, as missing even if another round was open.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
   with no ID, including a blank or whitespace-only ID. A non-text team or player ID in an observation makes
   Replay unreadable.
@@ -140,10 +142,11 @@ browser's hosted team choice lives in tab memory.
   changes alongside a complete full report do not change its totals. A game is left out rather than counted as
   zero when the last report does not give both totals or the game has no confirmed finish. A game end must name
   this map in its own target record. A game-end reversal routed to the map clears that end. Without a confirmed
-  end, the final score must be known and above 0-0, and every round up to that score's last round must have ended.
-  `kills` and `deaths` are the summed totals and `games` counts the games used. A player with no such game has a
-  null K/D object. If the counted games have zero deaths, the ratio is null and the kills still count. A game
-  whose feed or rounds can't be read still supplies its index result and card, without its players.
+  end, the final score must be known and above 0-0, and every round up to that score's last round must be
+  closed. A round that starts again or has its end reversed needs another end. `kills` and `deaths` are the
+  summed totals and `games` counts the games used. A player with no such game has a null K/D object. If the
+  counted games have zero deaths, the ratio is null and the kills still count. A game whose feed or rounds
+  can't be read still supplies its index result and card, without its players.
 - A final score counts when the other team's ID is missing or blank. That opponent is grouped by its recorded
   name in recent form and the opponent counts, with an empty `id`. An opponent with neither an ID nor a name has
   no opponent entry. A name alone cannot link those games to an opponent with a recorded ID.
@@ -584,8 +587,9 @@ with no gaps or repeats. A rolled-back attempt may reuse its round number. Each 
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
 checks apply even when both scores are blank. Adding a game requires readable final round results. A null result,
 a null team entry, or a team entry without a nonblank text ID fails the check. On an event that opens or reopens
-a round, an actor or target that is given must be an object, with a text ID if it has one. The check also rejects
-null team or player observations and team observations with missing, null or blank IDs in reports and changes.
+a round, an actor or target that is given must be an object with a text ID if it has one, even if another round
+is still open. The check also rejects null team or player observations and team observations with missing, null
+or blank IDs in reports and changes.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
