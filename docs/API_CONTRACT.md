@@ -624,9 +624,9 @@ team's `missing` map. The round checks apply even when both scores are blank. Ad
 round results. A null result, a null team entry, or a team entry without a nonblank text ID fails the check. On an
 event that opens or reopens a round, an actor or target that is given must be an object with a text ID if it has
 one, even if another round is still open. Every report and change sent with the game's events must be an object,
-with its list of maps a list of objects; Replay skips one that isn't. The check also rejects null team or player
-observations and team observations with missing, null or blank IDs in reports and changes, including outside a
-round.
+with its list of maps a list of objects that each have a nonblank text map ID; Replay skips one that isn't. The
+check also rejects null team or player observations and team observations with missing, null or blank IDs in
+reports and changes, including outside a round.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the

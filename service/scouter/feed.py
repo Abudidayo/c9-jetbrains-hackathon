@@ -727,8 +727,9 @@ def check_reports(event):
         if report is None:
             continue
         games = report.get("games") if isinstance(report, dict) else None
+        # Each map in it is an object with its map ID, so its report can't go missing.
         if not isinstance(report, dict) or not (
-            games is None or (isinstance(games, list) and all(isinstance(game, dict) for game in games))
+            games is None or (isinstance(games, list) and all(map_id(game) is not None for game in games))
         ):
             raise InvalidRounds("The file contains a report that can't be read.")
 

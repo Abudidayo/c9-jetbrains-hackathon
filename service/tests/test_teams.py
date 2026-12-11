@@ -1146,7 +1146,9 @@ def test_a_round_id_keeps_naming_its_round_after_the_start_is_undone(tmp_path, r
             validate_replay(entry)
 
 
-@pytest.mark.parametrize("damage", ["maps-as-an-object", "null-map", "report-as-a-list"])
+@pytest.mark.parametrize(
+    "damage", ["maps-as-an-object", "null-map", "report-as-a-list", "map-without-id", "blank-map-id", "number-map-id"]
+)
 def test_import_rejects_a_report_that_cannot_be_read(tmp_path, damage):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
@@ -1159,8 +1161,14 @@ def test_import_rejects_a_report_that_cannot_be_read(tmp_path, damage):
         event["seriesStateDelta"]["games"] = {"ascent": event["seriesStateDelta"]["games"][0]}
     elif damage == "null-map":
         event["seriesStateDelta"]["games"].append(None)
-    else:
+    elif damage == "report-as-a-list":
         event["seriesState"] = ["ascent"]
+    else:
+        (changed,) = event["seriesStateDelta"]["games"]
+        if damage == "map-without-id":
+            del changed["id"]
+        else:
+            changed["id"] = " " if damage == "blank-map-id" else 7
     records.insert(records.index(round_end(records, 2)), update)
     (games / "val/practice.json").write_text(json.dumps(records))
     entry = catalog(games).entries[PRACTICE_ID]
