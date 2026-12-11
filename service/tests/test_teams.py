@@ -3509,6 +3509,70 @@ def test_an_event_that_names_only_another_round_leaves_the_round_being_played_al
     assert late_timeline[2].economy == timeline[2].economy
 
 
+def test_a_round_started_without_an_id_takes_the_one_its_buy_phase_end_gives(tmp_path):
+    # Invented practice feed: round 1 starts and ends with its number but no ID, and the end of its buy phase gives
+    # both. After round 2 ends and a full report gives Kite's totals, a delayed report from round 1's buy phase names
+    # round 1 only by that ID, with older totals.
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    for record in records:
+        event = record["events"][0]
+        if event["type"] in {"game-started-round", "game-ended-round"} and event["target"]["id"] == "drill-1":
+            del event["target"]["id"]
+        elif event["type"] == "round-ended-freezetime" and event["actor"]["id"] == "drill-1":
+            event["actor"]["id"] = "round-alpha"
+    delayed = buy_phase_end("round-alpha", 1)
+    del delayed["events"][0]["actor"]["state"]
+    assert round_number(delayed["events"][0]["actor"]) is None
+    delayed["occurredAt"] = "2026-01-01T12:01:50Z"
+    late_report(delayed["events"][0], "full-report")
+
+    (detail, _), overview = ascent_and_blue_overview(tmp_path, records, "before")
+    late, late_overview = ascent_and_blue_overview(tmp_path, [*records, delayed], "after")
+    # The ID names round 1, so the report is a late one from round 1, and its older totals don't count.
+    assert late[0].rounds == detail.rounds
+    assert (late.player_totals["kite"].kills, late.player_totals["kite"].deaths) == (3, 1)
+    assert late_overview == overview
+
+
+@pytest.mark.parametrize("then", ["nothing-more", "a-full-report"])
+def test_totals_after_an_event_that_names_only_rounds_replay_cannot_place_wait_for_a_full_report(tmp_path, then):
+    # Invented practice feed: after the last report of Kite's totals, the end of a buy phase names a round only by an
+    # ID no other event gives, with a full report. A full report of Kite's totals may follow it.
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    unplaced = buy_phase_end("round-unknown", 1)
+    del unplaced["events"][0]["actor"]["state"]
+    unplaced["occurredAt"] = "2026-01-01T12:01:50Z"
+    late_report(unplaced["events"][0], "full-report")
+    records.append(unplaced)
+    if then == "a-full-report":
+        restored = game_update(post={"kills": 3, "deaths": 1})
+        restored["occurredAt"] = "2026-01-01T12:01:55Z"
+        records.append(restored)
+
+    (detail, _), _ = ascent_and_blue_overview(tmp_path, records, "after")
+    replay = read_game(catalog(tmp_path / "after").entries[PRACTICE_ID])
+    # Replay can't place it, as with a round end that matches no round: its totals may be newer than those already
+    # read, so Kite's totals are unknown until the next full report.
+    kite = replay.player_totals["kite"]
+    assert (kite.kills, kite.deaths) == ((3, 1) if then == "a-full-report" else (None, None))
+    assert [round_.winner_team_id for round_ in detail.rounds] == ["blue", "red"]
+
+
+def test_an_event_that_names_a_round_before_any_round_has_started_gives_no_totals(tmp_path):
+    # Invented practice feed: before any round starts, the end of a buy phase names a round only by an ID no other
+    # event gives, with a full report, and then the map ends.
+    unplaced = buy_phase_end("round-unknown", 1)
+    del unplaced["events"][0]["actor"]["state"]
+    unplaced["occurredAt"] = "2026-01-01T12:00:03Z"
+    late_report(unplaced["events"][0], "full-report")
+    games = tmp_path / "games"
+    local_copy(games)
+    (games / "val/practice.json").write_text(json.dumps([*practice_records()[:2], unplaced, game_end()]))
+
+    # Replay can't place it, so its totals don't count, and no other report gives Kite any.
+    assert "kite" not in read_game(catalog(games).entries[PRACTICE_ID]).player_totals
+
+
 @pytest.mark.parametrize(
     ("field", "extra_game", "expected_kills"),
     [

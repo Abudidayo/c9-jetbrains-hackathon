@@ -752,11 +752,15 @@ def round_boundary_id(target, number):
     return nonblank_text(target.get("id"))
 
 
-def matching_round(rounds, number, round_id, abandoned_ids):
+def matching_round(rounds, number, round_id, abandoned_ids, other_ids=None):
     if round_id is not None:
         for round_ in reversed(rounds.values()):
             if round_.round_id == round_id:
                 return round_
+        # Another event may have given this ID, along with its number, to a round started without one.
+        round_ = (other_ids or {}).get(round_id)
+        if round_ is not None and rounds.get(round_.number) is round_:
+            return round_
     round_ = rounds.get(number)
     # A round started without an ID matches by number, but not an ID that named a round of an abandoned attempt.
     if round_ is not None and (round_id is None or (round_.round_id is None and round_id not in abandoned_ids)):
@@ -927,6 +931,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     end_results: set[int] = set()
     unmatched_ends = set()
     round_ids: dict[str, int] = {}
+    # The IDs that events other than a round's start and end give, along with its number, to a round started without
+    # one, so a later report that names the round only by such an ID still finds it.
+    other_round_ids: dict[str, RoundData] = {}
     attempt_ids: set[str] = set()
     abandoned_ids: set[str] = set()
     restarted = False
@@ -968,6 +975,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             end_results.clear()
             unmatched_ends.clear()
             round_ids.clear()
+            other_round_ids.clear()
             reported_teams.clear()
             player_totals.clear()
             start_totals.clear()
@@ -979,7 +987,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             target = event.get("target")
             number = round_number(target)
             round_id = round_boundary_id(target, number)
-            matched = matching_round(rounds, number, round_id, abandoned_ids) if kind != "game-started-round" else None
+            matched = (
+                matching_round(rounds, number, round_id, abandoned_ids, other_round_ids)
+                if kind != "game-started-round"
+                else None
+            )
             reported_play = True
             if round_id is not None:
                 attempt_ids.add(round_id)
@@ -1049,16 +1061,20 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         for player_id, team_id in event_team_memberships(event):
             reported_teams[player_id].add(team_id)
         # The rounds of this attempt that another event names by a readable number or ID, matched as an end is.
-        named_matches = [
-            matching_round(rounds, round_number(entity), nonblank_text(entity.get("id")), abandoned_ids)
-            for entity in (named_rounds if not boundary else ())
-            if round_number(entity) is not None or nonblank_text(entity.get("id")) is not None
-        ]
+        named_matches = []
+        for entity in named_rounds if not boundary else ():
+            named_number, named_id = round_number(entity), nonblank_text(entity.get("id"))
+            if named_number is None and named_id is None:
+                continue
+            match = matching_round(rounds, named_number, named_id, abandoned_ids, other_round_ids)
+            if match is not None and match.round_id is None and named_id is not None:
+                other_round_ids.setdefault(named_id, match)
+            named_matches.append(match)
         latest = next(reversed(rounds.values()), None)
-        names_earlier = bool(named_matches) and all(
-            match is not None and match is not latest for match in named_matches
-        )
-        names_other = bool(named_matches) and all(match is not current for match in named_matches)
+        # An event that names rounds but not the latest one the attempt has started either names only earlier ones,
+        # or names one Replay can't place.
+        names_other = bool(named_matches) and not any(match is not None and match is latest for match in named_matches)
+        names_earlier = names_other and None not in named_matches
         if (
             (names_start and moved_on)
             or (kind == "game-started-round" and (moved_on or after_game_end))
@@ -1112,6 +1128,17 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 if observed != {}:
                     doubt_totals(player_totals)
                 continue
+        if names_other:
+            # Replay can't place an event that names a round it doesn't know and not the latest one, such as the end
+            # of a later round's buy phase, so it is skipped as an end that matches no round is. Its teams still count,
+            # as above, and adding a game still checks them. Totals it reports, or can't give, may be newer than those
+            # already read.
+            if check_rounds:
+                replay_teams(game, check_rounds=True)
+                replay_teams(delta, check_rounds=True)
+            if observed != {}:
+                doubt_totals(player_totals)
+            continue
         full = event.get("includesFullState", False)
         # A game end that a later reversal undoes counts as never having happened, so it ends nothing, and the round it
         # left open goes on, with its own report and the events after it counting as part of that round.
@@ -1178,10 +1205,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             # A start makes its round the latest one, even when it reuses a round number.
             rounds.pop(number, None)
             current = rounds[number] = RoundData(number, round_id=round_id, started_at=at)
-        if current is None or (not boundary and (after_game_end or names_other)):
+        if current is None or (after_game_end and not boundary):
             # Replay skips player observations while no round is being played. The game end's own report still
-            # counts for a round left open, as a round end's does, and a round event still counts. An event that names
-            # only other rounds, such as the end of a later round's buy phase, isn't part of the round being played.
+            # counts for a round left open, as a round end's does, and a round event still counts.
             continue
         if kind in {"game-started-round", "game-!ended-round"}:
             # Replay can recover when an event opens a round with an unreadable actor or target; adding a game can't.

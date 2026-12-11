@@ -70,7 +70,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   reason in `missing.rounds`, including when the list still has rounds. A round
   start needs a readable round number. One without it is ignored along with its results and team and player
   reports, and the round in progress stays open. A round keeps the ID from its start, or the first ID an end gives
-  it when its start gave none. An end or reversal matches by ID when both give one, or by number when either ID is
+  it when its start gave none. An ID that another event gives along with the number of a round started without one
+  also names that round. An end or reversal matches by ID when both give one, or by number when either ID is
   missing, unless its own ID named a round before a map restart. An ID that more than one round has names the
   latest of them. A round ID that is given must be text. An end or reversal whose sequence number is given but
   can't be read matches no round. An end or reversal with no matching round is ignored along with its results and
@@ -104,16 +105,17 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   with its results and team and player reports, and its round stays as it was. So is a start for an earlier round than
   the latest one the attempt has started. An event that names only earlier rounds than the latest one the attempt has
   started, such as a delayed end of an earlier round's buy phase, is a late report from those rounds: it changes no
-  round, and its results and totals don't count, even when they can't be read, though its teams do. Replay doesn't add
-  an event that names only other rounds, such as the end of a later round's buy phase, to the round being played. A
-  start, an undone start and a reopened round also lose the round's result, including one reported with them, and a
-  later report can give it again. A round being played has no result yet, so a report made during it gives it none,
-  such as a result left over from an abandoned attempt; only the report with its end, or the game end's own report,
-  can give it one. Once the game has ended, no round is being played. A game end that a later reversal undoes counts
-  as never having happened: the round it left open was still being played, so the game end's own report and later ones
-  made during that round can't give it a result, and the events after it count as part of that round. A round still
-  open at the end of the feed never ended, so it has no result unless the game end stands. Adding a game still checks
-  that such a result can be read, but doesn't use it.
+  round, and its results and totals don't count, even when they can't be read, though its teams do. An event that
+  names a round Replay can't match and not the latest one the attempt has started, such as the end of a later round's
+  buy phase, is ignored as an unmatched round end is, along with its results and team and player reports. A start, an
+  undone start and a reopened round also lose the round's result, including one reported with them, and a later report
+  can give it again. A round being played has no result yet, so a report made during it gives it none, such as a
+  result left over from an abandoned attempt; only the report with its end, or the game end's own report, can give it
+  one. Once the game has ended, no round is being played. A game end that a later reversal undoes counts as never
+  having happened: the round it left open was still being played, so the game end's own report and later ones made
+  during that round can't give it a result, and the events after it count as part of that round. A round still open at
+  the end of the feed never ended, so it has no result unless the game end stands. Adding a game still checks that
+  such a result can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
@@ -198,8 +200,9 @@ team choice lives in tab memory.
   nonblank text ID, and a game that reports any player needs a nonblank text map ID. Game IDs must be text when
   present. K/D does not use team IDs. Kill and death counts must be whole numbers when present, including in
   changes. An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
-  in that game unknown. A round start without a readable round number, an unmatched round end or reversal, an
-  end for a round that is not open, or a start or undo that comes after a later round has started, gives no
+  in that game unknown. A round start without a readable round number, an unmatched round end or reversal, another
+  event that names a round Replay can't match and not the latest one, an end for a round that is not open, or a
+  start or undo that comes after a later round has started, gives no
   totals, but if it reports any, or they can't be read, every player's totals in that game are unknown until the
   next full report. A later full report restores
   totals only for the players it gives both counts for. Valid changes alongside a complete full report do not
