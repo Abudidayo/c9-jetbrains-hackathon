@@ -1048,11 +1048,27 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 reported_teams[player_id].add(team_id)
         for player_id, team_id in event_team_memberships(event):
             reported_teams[player_id].add(team_id)
-        if (names_start and moved_on) or (kind == "game-started-round" and (moved_on or after_game_end)):
+        # The rounds of this attempt that another event names by a readable number or ID, matched as an end is.
+        named_matches = [
+            matching_round(rounds, round_number(entity), nonblank_text(entity.get("id")), abandoned_ids)
+            for entity in (named_rounds if not boundary else ())
+            if round_number(entity) is not None or nonblank_text(entity.get("id")) is not None
+        ]
+        latest = next(reversed(rounds.values()), None)
+        names_earlier = bool(named_matches) and all(
+            match is not None and match is not latest for match in named_matches
+        )
+        names_other = bool(named_matches) and all(match is not current for match in named_matches)
+        if (
+            (names_start and moved_on)
+            or (kind == "game-started-round" and (moved_on or after_game_end))
+            or names_earlier
+        ):
             # A start for a map that is over can only be a late report, since maps are played one after another and no
-            # round starts once the game has ended. So it starts nothing, and the results and totals it reports are
-            # older than any reported since, so they don't count, even when they can't be read. Its teams do, as
-            # above, and adding a game still checks them.
+            # round starts once the game has ended. So can an event that names only earlier rounds than the latest one
+            # the attempt has started, such as a delayed end of an earlier round's buy phase. It changes nothing, and
+            # the results and totals it reports are older than any reported since, so they don't count, even when they
+            # can't be read. Its teams do, as above, and adding a game still checks them.
             if check_rounds:
                 replay_teams(game, check_rounds=True)
                 replay_teams(delta, check_rounds=True)
@@ -1162,9 +1178,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             # A start makes its round the latest one, even when it reuses a round number.
             rounds.pop(number, None)
             current = rounds[number] = RoundData(number, round_id=round_id, started_at=at)
-        if current is None or (after_game_end and not boundary):
+        if current is None or (not boundary and (after_game_end or names_other)):
             # Replay skips player observations while no round is being played. The game end's own report still
-            # counts for a round left open, as a round end's does, and a round event still counts.
+            # counts for a round left open, as a round end's does, and a round event still counts. An event that names
+            # only other rounds, such as the end of a later round's buy phase, isn't part of the round being played.
             continue
         if kind in {"game-started-round", "game-!ended-round"}:
             # Replay can recover when an event opens a round with an unreadable actor or target; adding a game can't.

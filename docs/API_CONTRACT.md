@@ -102,14 +102,18 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   start opens the round and clears its earlier end. Undoing a start removes the round from Replay, and undoing an end
   reopens it, unless a later round has started since. Rounds are played in order, so such a late undo is ignored along
   with its results and team and player reports, and its round stays as it was. So is a start for an earlier round than
-  the latest one the attempt has started. A start, an undone start and a reopened round also lose the round's result,
-  including one reported with them, and a later report can give it again. A round being played has no result yet, so a
-  report made during it gives it none, such as a result left over from an abandoned attempt; only the report with its
-  end, or the game end's own report, can give it one. Once the game has ended, no round is being played. A game end
-  that a later reversal undoes counts as never having happened: the round it left open was still being played, so the
-  game end's own report and later ones made during that round can't give it a result, and the events after it count as
-  part of that round. A round still open at the end of the feed never ended, so it has no result unless the game end
-  stands. Adding a game still checks that such a result can be read, but doesn't use it.
+  the latest one the attempt has started. An event that names only earlier rounds than the latest one the attempt has
+  started, such as a delayed end of an earlier round's buy phase, is a late report from those rounds: it changes no
+  round, and its results and totals don't count, even when they can't be read, though its teams do. Replay doesn't add
+  an event that names only other rounds, such as the end of a later round's buy phase, to the round being played. A
+  start, an undone start and a reopened round also lose the round's result, including one reported with them, and a
+  later report can give it again. A round being played has no result yet, so a report made during it gives it none,
+  such as a result left over from an abandoned attempt; only the report with its end, or the game end's own report,
+  can give it one. Once the game has ended, no round is being played. A game end that a later reversal undoes counts
+  as never having happened: the round it left open was still being played, so the game end's own report and later ones
+  made during that round can't give it a result, and the events after it count as part of that round. A round still
+  open at the end of the feed never ended, so it has no result unless the game end stands. Adding a game still checks
+  that such a result can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
@@ -204,8 +208,9 @@ team choice lives in tab memory.
   reversal routed to the map clears that end. A start that names this map in its own target record begins a new
   attempt and clears the earlier game end, round ends and player totals, unless the feed has already moved on from
   this map to another. Such a late start gives no totals and leaves them as they were, even when its report can't be
-  read, and so does a round start for this map once the feed has moved on from it or after a game end that stands.
-  A full report on the start or later can
+  read. So does a round start for this map once the feed has moved on from it or after a game end that stands, and
+  an event that names only earlier rounds than the latest one the attempt has started. A full report on the start or
+  later can
   establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
   0-0, every round up to that score's last round must be closed, and the feed must show no round after it, not even
   in an event Replay can't use, such as an end without its start, an undone start or the end of a later round's buy

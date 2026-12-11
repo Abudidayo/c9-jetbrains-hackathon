@@ -3449,6 +3449,66 @@ def test_a_late_round_start_for_a_map_that_is_over_leaves_it_as_it_was(tmp_path,
     assert late_overview == overview
 
 
+def buy_phase_end(round_id, number):
+    """The invented sample's end of round 2's buy phase, renamed to end the given round's buy phase."""
+    end = copy.deepcopy(
+        next(
+            record
+            for record in practice_records()
+            if record["events"][0]["type"] == "round-ended-freezetime"
+            and record["events"][0]["actor"]["id"] == "drill-2"
+        )
+    )
+    end["events"][0]["actor"].update(id=round_id, state={"sequenceNumber": number})
+    return end
+
+
+@pytest.mark.parametrize("report", ["no-report", "full-report", "unreadable-report"])
+@pytest.mark.parametrize("when", ["during-the-next-round", "after-the-last-totals"])
+def test_a_late_report_for_an_earlier_round_changes_nothing(tmp_path, when, report):
+    # Invented practice feed: round 1's buy phase ends again, late, while round 2 is being played or after the last
+    # report of Kite's totals, with no report, with a full report from round 1's buy phase, or with a report K/D can't
+    # read.
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    delayed = buy_phase_end("drill-1", 1)
+    late_report(delayed["events"][0], report)
+    if when == "during-the-next-round":
+        delayed["occurredAt"] = "2026-01-01T12:01:40Z"
+        position = next(index for index, record in enumerate(records) if record["occurredAt"] > delayed["occurredAt"])
+    else:
+        delayed["occurredAt"] = "2026-01-01T12:01:50Z"
+        position = len(records)
+
+    (detail, timeline), overview = ascent_and_blue_overview(tmp_path, records, "before")
+    late_records = [*records[:position], delayed, *records[position:]]
+    late, late_overview = ascent_and_blue_overview(tmp_path, late_records, "after")
+    # It can only be a late report from round 1, so round 2 keeps its buy phase, and the rounds keep their results.
+    assert late[0].rounds == detail.rounds
+    assert [round_.barriers_dropped_at for round_ in late[1].values()] == [
+        round_.barriers_dropped_at for round_ in timeline.values()
+    ]
+    # Its totals are older than the last ones reported, so they don't count, even when they can't be read.
+    assert (late.player_totals["kite"].kills, late.player_totals["kite"].deaths) == (3, 1)
+    assert late_overview == overview
+
+
+def test_an_event_that_names_only_another_round_leaves_the_round_being_played_alone(tmp_path):
+    # Invented practice feed: while round 2 is being played, the feed ends round 3's buy phase, though round 3 has not
+    # started.
+    records = practice_records()
+    later = buy_phase_end("drill-3", 3)
+    later["occurredAt"] = "2026-01-01T12:01:40Z"
+    position = next(index for index, record in enumerate(records) if record["occurredAt"] > later["occurredAt"])
+
+    (detail, timeline), _ = ascent_and_blue_overview(tmp_path, records, "before")
+    late_records = [*records[:position], later, *records[position:]]
+    (late, late_timeline), _ = ascent_and_blue_overview(tmp_path, late_records, "after")
+    # Replay can't use it, so round 2 keeps its own buy phase.
+    assert late.rounds == detail.rounds
+    assert late_timeline[2].barriers_dropped_at == timeline[2].barriers_dropped_at
+    assert late_timeline[2].economy == timeline[2].economy
+
+
 @pytest.mark.parametrize(
     ("field", "extra_game", "expected_kills"),
     [
