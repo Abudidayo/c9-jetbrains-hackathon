@@ -9,6 +9,7 @@ const sideWords: Record<string, string> = {
 };
 const halfNames = ["First half", "Second half", "Overtime"];
 
+// A regulation half is 12 rounds, and every round after 24 is overtime. The halves follow the round number alone.
 function halfOf(number: number) {
   return number <= 12 ? 0 : number <= 24 ? 1 : 2;
 }
@@ -35,11 +36,4 @@ export function roundHalves(rounds: Round[], coachTeam?: Team) {
     const label = key < 2 && sides.size === 1 && side && name ? `${name} on ${side}` : halfNames[key];
     return { key, label, rounds };
   });
-}
-
-/** Rounds won by each team up to and including the chosen round, or null when a winner on the way is unknown. */
-export function scoreAfter(rounds: Round[], number: number, teams: Team[]) {
-  const counted = rounds.slice(0, rounds.findIndex((round) => round.number === number) + 1);
-  if (!counted.length || counted.some((round) => !teams.some((team) => team.id === round.winner_team_id))) return null;
-  return teams.map((team) => counted.filter((round) => round.winner_team_id === team.id).length);
 }

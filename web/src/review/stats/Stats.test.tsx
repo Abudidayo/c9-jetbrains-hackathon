@@ -22,6 +22,8 @@ const detail: components["schemas"]["GameDetail"] = {
     ended_at: `2030-01-01T${number}:01:30Z`,
     winner_team_id: "a",
     end_reason: null,
+    // The service counts the score. These invented rounds pick up a game North leads.
+    score_after: [{ team_id: "a", rounds_won: number - 4 }, { team_id: "b", rounds_won: 4 }],
     teams: [],
     missing: {},
   })),
@@ -411,6 +413,24 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
   await user.keyboard("{End}");
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toHaveFocus();
   expect(screen.queryByRole("heading", { name: /^(Duels|Economy)$/ })).not.toBeInTheDocument();
+});
+
+it("leaves keys pressed in the Stats panel to the panel, and keeps the drawing shortcuts on the map", async () => {
+  const { user } = await openStatsTab();
+  const tools = within(screen.getByRole("complementary", { name: "Tools" }));
+  const move = tools.getByRole("button", { name: "Move" });
+  expect(move).toHaveAttribute("aria-pressed", "true");
+
+  within(await screen.findByRole("table")).getAllByRole("button")[0].focus();
+  await user.keyboard("p");
+  expect(move).toHaveAttribute("aria-pressed", "true");
+  const undo = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+  screen.getByRole("tab", { name: "Duels" }).dispatchEvent(undo);
+  expect(undo.defaultPrevented).toBe(false);
+
+  move.focus();
+  await user.keyboard("p");
+  expect(tools.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("explains a failed request", async () => {

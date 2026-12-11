@@ -17,6 +17,7 @@ from .models import (
     Timeline,
 )
 from .replay import Edit, PlayerUpdate, edits_for_player, position
+from .score import running_score
 
 
 def records(path: Path):
@@ -341,7 +342,7 @@ class RoundData:
         if not reverse:
             self.reversals.setdefault(key, []).append(frame)
 
-    def summary(self, game):
+    def summary(self, game, score_after):
         teams = []
         for team in game.teams:
             economy = self.economy.get(team.id, {})
@@ -360,6 +361,7 @@ class RoundData:
             winner_team_id=self.winner,
             end_reason=self.reason,
             teams=teams,
+            score_after=score_after,
         )
 
     def timeline(self, game_id):
@@ -518,5 +520,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
-    summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
+    scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
+    summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
     return GameDetail(game=entry.game, rounds=summaries or None), rounds

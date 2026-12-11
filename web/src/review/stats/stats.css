@@ -37,7 +37,7 @@
 .duels-grid th[data-team] { color: var(--color-ink); }
 
 /* The grid scrolls sideways in this box when the pane is too narrow. The fight list sits outside it. */
-.duels-scroll { max-width: 1100px; overflow-x: auto; }
+.duels-scroll { max-width: 1100px; overflow-x: auto; container-type: inline-size; }
 .duels-grid {
   /* The row-name column, one column of at least 58px per opponent ("No fights" fits), and the 4px gaps. */
   --duels-name-width: 124px;
@@ -69,6 +69,7 @@
 .duels-player { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .duels-player > span { min-width: 0; }
 thead .duels-player { flex-direction: column; gap: 2px; }
+thead .duels-player > span { max-width: 100%; }
 .duels-portrait { flex: none; width: 30px; height: 30px; background: var(--color-selected); object-fit: cover; }
 .duels-grid td { padding: 0; }
 
@@ -96,6 +97,17 @@ thead .duels-player { flex-direction: column; gap: 2px; }
 /* What this pair was counted over, only when it is not the whole game's scope. */
 .duels-of { color: var(--color-muted); font: 400 12px/1 var(--font-sans); }
 .duels-cell[aria-expanded="true"] { border-color: var(--color-ink); background: var(--color-selected); }
+
+/* In the side panel of a 1280 to 1530 pixel window, a narrower name column and cells fit five opponents without
+   scrolling, as on the prototype. "No fights" and a pair's own round count wrap onto a second line. */
+@container (max-width: 28rem) {
+  .duels-grid { --duels-name-width: 100px; --duels-col-min: 44px; }
+  .duels-player { gap: 6px; }
+  .duels-portrait { width: 26px; height: 26px; }
+  .duels-cell { height: auto; min-height: 36px; padding: 3px 2px; }
+  .duels-cell > * { line-height: 1.1; text-align: center; }
+  .duels-cell[data-lead="missing"], .duels-of { font-size: 11px; }
+}
 
 .duels-open { max-width: 1100px; margin-top: 20px; container-type: inline-size; }
 .duels-open h3 { margin: 0; font: 600 18px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }

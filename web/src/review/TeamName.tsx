@@ -7,7 +7,8 @@ export function TeamName({ team, colours }: { team?: Team; colours: TeamColours 
   const name = team?.name?.trim();
   const initials = name?.split(/\s+/).slice(0, 2).map((word) => word[0]).join("");
   return (
-    <span className="review-team" data-team={team && colours.get(team.id)} title={name ? undefined : team?.missing.name}>
+    // A long name is cut short to fit the bar, so the full name is always one hover away.
+    <span className="review-team" data-team={team && colours.get(team.id)} title={name || team?.missing.name}>
       <span className="review-monogram" aria-hidden="true">{initials || "?"}</span>
       {name || "Team unknown"}
     </span>

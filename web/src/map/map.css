@@ -30,8 +30,8 @@
   paint-order: stroke;
   text-anchor: middle;
   dominant-baseline: central;
-  font: 600 15px var(--font-display);
-  letter-spacing: 2px;
+  font: 600 var(--map-label-size, 15px) var(--font-display);
+  letter-spacing: .13em;
   text-transform: uppercase;
 }
 

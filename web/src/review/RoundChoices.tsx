@@ -1,9 +1,11 @@
 import { useId, type CSSProperties } from "react";
 import type { components } from "../api/schema";
-import { roundHalves, scoreAfter } from "./roundHalves";
+import { roundHalves } from "./roundHalves";
 import type { TeamColours } from "./useCoachTeam";
 
 type GameDetail = components["schemas"]["GameDetail"];
+type Round = components["schemas"]["Round"];
+type Team = components["schemas"]["Team"];
 
 interface RoundChoicesProps {
   detail: GameDetail;
@@ -18,8 +20,7 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
   const { game, rounds } = detail;
   const id = useId();
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
-  const [first, second] = game.teams;
-  const score = selected !== undefined && rounds && first && second ? scoreAfter(rounds, selected, [first, second]) : null;
+  const round = rounds?.find((item) => item.number === selected);
 
   return (
     <>
@@ -48,19 +49,27 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
           ))}
         </fieldset>
       ) : <p className="review-rounds-missing">{detail.missing.rounds ?? "No rounds recorded."}</p>}
-      {selected !== undefined && showScore ? (
-        <p className="review-round-score">
-          {score ? (
-            <>
-              <b aria-hidden="true">{score[0]} - {score[1]}</b>
-              <span className="sr-only">
-                {`${first?.name?.trim() || "Team unknown"} ${score[0]}, ${second?.name?.trim() || "Team unknown"} ${score[1]}`}
-              </span>
-            </>
-          ) : <b title="The winner of an earlier round is unknown">? - ?</b>}{" "}
-          <span>after round {selected}</span>
-        </p>
-      ) : <span aria-hidden="true" />}
+      {round && showScore && <RoundScore round={round} teams={game.teams} />}
     </>
+  );
+}
+
+/** The score after a round, as the service counted it. */
+function RoundScore({ round, teams }: { round: Round; teams: Team[] }) {
+  const score = teams.map((team) => ({
+    name: team.name?.trim() || "Team unknown",
+    won: round.score_after?.find((item) => item.team_id === team.id)?.rounds_won,
+  }));
+  const known = score.length === 2 && score.every((team) => team.won !== undefined);
+  return (
+    <p className="review-round-score">
+      {known ? (
+        <>
+          <b aria-hidden="true">{score[0].won} - {score[1].won}</b>
+          <span className="sr-only">{score.map((team) => `${team.name} ${team.won}`).join(", ")}</span>
+        </>
+      ) : <span title={round.missing.score_after}>Score unknown</span>}{" "}
+      <span>after round {round.number}</span>
+    </p>
   );
 }

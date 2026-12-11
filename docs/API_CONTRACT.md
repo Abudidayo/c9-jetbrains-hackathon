@@ -52,9 +52,13 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
   this game. An unfinished game has an unknown final score.
-- A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason` and `teams`. The winner
-  and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to this
-  round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
+- A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason`, `teams` and `score_after`. The
+  winner and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to
+  this round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
+- `score_after` lists each team's `team_id` and the `rounds_won` from round 1 up to and including this round, in the
+  order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
+  this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
+  `null`, every later round's score is `null` too.
 - A missing round list is null. A known round with no recoverable timeline still has a round summary.
 
 ## Economy
