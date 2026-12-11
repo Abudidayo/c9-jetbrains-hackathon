@@ -532,6 +532,13 @@ export interface components {
              * @enum {string}
              */
             part: "before_plant" | "after_plant";
+            /**
+             * Place
+             * @description No named place is within reach of where the player stood (`place_status` is `elsewhere`), no position was recorded (`no_position`), or the map has no named places (`no_named_places`).
+             */
+            place: string | null;
+            /** @description `named`: `place` is the nearest named place on the map to where the player stood, within the radius in `place_rule`. `elsewhere`: no named place is that close. `no_position`: no position was recorded. `no_named_places`: the map has no named places. */
+            place_status: components["schemas"]["PlaceStatus"];
             /** Player Id */
             player_id: string;
             /**
@@ -1051,6 +1058,8 @@ export interface components {
             teams: components["schemas"]["HeatTeam"][];
             /** Unassigned */
             unassigned: number;
+            /** Unassigned By Kind */
+            unassigned_by_kind: components["schemas"]["HeatUnassigned"][];
         };
         /** HeatTeam */
         HeatTeam: {
@@ -1069,6 +1078,20 @@ export interface components {
             positions: components["schemas"]["HeatLayer"] | null;
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * HeatUnassigned
+         * @description Kills or deaths of players with no recorded team in their round, so on neither team's map.
+         */
+        HeatUnassigned: {
+            /** Count */
+            count: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "kills" | "deaths";
+            rounds: components["schemas"]["HeatScope"];
         };
         /** ImportJob */
         ImportJob: {
@@ -1170,6 +1193,37 @@ export interface components {
             rounds_played: components["schemas"]["RoundRef"][];
             /** Rounds Used */
             rounds_used: components["schemas"]["RoundRef"][];
+            /** Use Count */
+            use_count: number;
+        };
+        /**
+         * PlaceRule
+         * @description How a use is given a place (`AbilityUse.place`).
+         */
+        PlaceRule: {
+            /**
+             * Radius
+             * @description Game units (centimetres) from where the player stood to the named place.
+             */
+            radius: number;
+            /** Summary */
+            summary: string;
+        };
+        /** @enum {string} */
+        PlaceStatus: "named" | "elsewhere" | "no_position" | "no_named_places";
+        /**
+         * PlaceUsage
+         * @description Uses at one place: the nearest named place within reach, or elsewhere, or no place and why (`place_status`).
+         */
+        PlaceUsage: {
+            /** Place */
+            place: string | null;
+            /**
+             * Rounds Used
+             * @description The rounds with at least one use here. A round with uses at two places is in both.
+             */
+            rounds_used: components["schemas"]["RoundRef"][];
+            status: components["schemas"]["PlaceStatus"];
             /** Use Count */
             use_count: number;
         };
@@ -1561,6 +1615,35 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * UsualTime
+         * @description When an ability is usually used, as time after the barriers dropped (the in-game timer).
+         *
+         *     With fewer than four timed uses the range covers all of them. With four or more it covers the middle half (the
+         *     25th to the 75th percentile, nearest rank). The bounds are widened to whole five-second steps, so the range always
+         *     holds the uses it says it covers. A negative bound is before the barriers dropped.
+         */
+        UsualTime: {
+            /**
+             * Covers
+             * @enum {string}
+             */
+            covers: "all" | "middle_half";
+            /** From Seconds */
+            from_seconds: number;
+            /** To Seconds */
+            to_seconds: number;
+            /**
+             * Uses In Range
+             * @description The timed uses between `from_seconds` and `to_seconds`.
+             */
+            uses_in_range: number;
+            /**
+             * Uses Timed
+             * @description The uses with a recorded time after the buy phase.
+             */
+            uses_timed: number;
+        };
         /** UtilityAbility */
         UtilityAbility: {
             /** Ability Id */
@@ -1570,6 +1653,7 @@ export interface components {
              * @description The agent the player had. Counts are over the rounds on this agent.
              */
             agent: string | null;
+            overall: components["schemas"]["UtilityCount"];
             /** Player Id */
             player_id: string;
             /** Sides */
@@ -1578,6 +1662,43 @@ export interface components {
             team_id: string;
             /** Uses */
             uses: components["schemas"]["AbilityUse"][];
+        };
+        /**
+         * UtilityCount
+         * @description The count a screen shows for one ability: over the rounds the filters select.
+         *
+         *     Without a side filter it is over every round the player played on this agent, also rounds with no recorded side.
+         *     With `part` set to `after_plant` it is over the rounds with a plant (D-033).
+         */
+        UtilityCount: {
+            /** Parts */
+            parts: components["schemas"]["PartUsage"][];
+            /**
+             * Places
+             * @description Uses by place, most rounds first, then elsewhere, then no position, then no named places. Empty when there is no use.
+             */
+            places: components["schemas"]["PlaceUsage"][];
+            /**
+             * Rounds Played
+             * @description The rounds every count here is over.
+             */
+            rounds_played: components["schemas"]["RoundRef"][];
+            /**
+             * Rounds Unknown
+             * @description The rounds in `rounds_played` with no use here whose inventory was not recorded, so whether the ability was used there is not known. Only the other rounds with no use are rounds it was not used in.
+             */
+            rounds_unknown: components["schemas"]["RoundRef"][];
+            /** Rounds Used */
+            rounds_used: components["schemas"]["RoundRef"][];
+            /** Use Count */
+            use_count: number;
+            /**
+             * Uses Untimed
+             * @description The uses whose round did not record when the buy phase ended, also when `usual_time` is null.
+             */
+            uses_untimed: number;
+            /** @description No use with a recorded time after the buy phase. */
+            usual_time: components["schemas"]["UsualTime"] | null;
         };
         /** UtilityExcludedRound */
         UtilityExcludedRound: {
@@ -1671,9 +1792,15 @@ export interface components {
             counted_over: components["schemas"]["UtilityScope"];
             /** Excluded Rounds */
             excluded_rounds: components["schemas"]["UtilityExcludedRound"][];
+            /**
+             * Excluded Use Rounds
+             * @description The rounds with at least one use in `excluded_uses`, each once, in the order of `excluded_uses`.
+             */
+            excluded_use_rounds: components["schemas"]["RoundRef"][];
             /** Excluded Uses */
             excluded_uses: components["schemas"]["UtilityExcludedUse"][];
             filters: components["schemas"]["UtilityFilters"];
+            place_rule: components["schemas"]["PlaceRule"];
             /** Players */
             players: components["schemas"]["UtilityPlayer"][];
             rule: components["schemas"]["PartRule"];

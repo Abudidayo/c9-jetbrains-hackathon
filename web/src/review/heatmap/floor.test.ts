@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { MAP_SIZE } from "../../map/projection";
+import { onFloor, type Floor } from "./floor";
+
+// An invented 4 by 4 picture whose floor is only its top-left square, before the map is turned.
+const size = 4;
+const alpha = new Uint8ClampedArray(size * size);
+alpha[0] = 255;
+const floor: Floor = { size, alpha };
+const quarter = MAP_SIZE / 4;
+const topLeft = { x: quarter / 2, y: quarter / 2 };
+const topRight = { x: MAP_SIZE - quarter / 2, y: quarter / 2 };
+
+describe("onFloor", () => {
+  it("is true only where the picture has floor", () => {
+    expect(onFloor(topLeft, floor, 0)).toBe(true);
+    expect(onFloor(topRight, floor, 0)).toBe(false);
+  });
+
+  it("turns with the map, as the picture is turned", () => {
+    // Turned a quarter clockwise, the picture's top-left corner is drawn at the top right.
+    expect(onFloor(topRight, floor, 90)).toBe(true);
+    expect(onFloor(topLeft, floor, 90)).toBe(false);
+  });
+
+  it("does not count a faint edge of the picture as floor", () => {
+    const faint = new Uint8ClampedArray(size * size);
+    faint[0] = 40;
+    expect(onFloor(topLeft, { size, alpha: faint }, 0)).toBe(false);
+  });
+
+  it("keeps to the map's square when there is no picture to tell the floor", () => {
+    expect(onFloor(topRight, null, 0)).toBe(true);
+    expect(onFloor({ x: -1, y: 10 }, null, 0)).toBe(false);
+    expect(onFloor({ x: 10, y: MAP_SIZE + 1 }, null, 0)).toBe(false);
+  });
+});

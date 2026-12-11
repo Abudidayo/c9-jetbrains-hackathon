@@ -143,6 +143,24 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
 });
 
+it("names an agent the feed gives only by its ID, and never shows the ID", async () => {
+  const omenId = "8e253930-4c05-31dd-1b6c-968525494517";
+  const unknownId = "00000000-1111-2222-3333-444444444444";
+  await openStatsTab({ stats: { ...duels, rosters: [duels.rosters[0], {
+    game_id: gameId, team_id: "b", players: [player("cy", "b", "Cy", omenId), player("dee", "b", null, unknownId)],
+  }] } });
+  const grid = await screen.findByRole("table", { name: /North down the side, South across the top/ });
+  const [header] = within(grid).getAllByRole("row");
+  expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(
+    ["CyOmen", "Unknown playerAgent unknown"],
+  );
+  // Not in any text, label or tooltip. A portrait's file is named by the ID, which no one reads.
+  const shown = [document.body.textContent, ...[...document.querySelectorAll("[title], [aria-label]")]
+    .flatMap((element) => [element.getAttribute("title"), element.getAttribute("aria-label")])].join(" ");
+  expect(shown).not.toContain(omenId);
+  expect(shown).not.toContain(unknownId);
+});
+
 it("names each cell starting with the text shown on it", async () => {
   await openStatsTab();
   await screen.findByRole("table");
