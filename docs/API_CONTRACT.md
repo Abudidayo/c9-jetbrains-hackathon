@@ -197,6 +197,7 @@ timeline, with the same round clock and the same positions.
       "overall": {
         "rounds_played": [{"game_id": "practice.1.ascent", "round_number": 1}, {"game_id": "practice.1.ascent", "round_number": 2}],
         "rounds_used": [{"game_id": "practice.1.ascent", "round_number": 1}],
+        "rounds_unknown": [],
         "use_count": 1,
         "parts": ["... as in a side row ..."],
         "usual_time": {
@@ -281,7 +282,10 @@ timeline, with the same round clock and the same positions.
 - **`overall` is the count a screen shows** for one ability: over the rounds the filters select. Without `side` it
   is over every round the player played on this agent, also a round with no recorded side; with `side` it is that
   side's rounds; with `part: "after_plant"` it is only the rounds with a plant (D-033). It has `rounds_played`,
-  `rounds_used`, `use_count` and `parts` as a side row does, and two summaries:
+  `rounds_used`, `use_count` and `parts` as a side row does, and these:
+  - `rounds_unknown`: the rounds in `rounds_played` with no use whose inventory was not recorded (the player's
+    `rounds_without_inventory`), so whether the ability was used there is not known. A screen says "not used" only
+    for the other rounds with no use: "Not used in round 1; round 2 not known".
   - `usual_time`: when the ability is usually used, as seconds after the barriers dropped (the in-game timer). With
     fewer than four timed uses the range covers all of them (`covers: "all"`); with four or more it covers the
     middle half, the 25th to the 75th percentile by nearest rank (`covers: "middle_half"`). The bounds are widened

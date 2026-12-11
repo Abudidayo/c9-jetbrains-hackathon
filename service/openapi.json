@@ -2708,6 +2708,14 @@
             "title": "Rounds Played",
             "type": "array"
           },
+          "rounds_unknown": {
+            "description": "The rounds in `rounds_played` with no use here whose inventory was not recorded, so whether the ability was used there is not known. Only the other rounds with no use are rounds it was not used in.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Rounds Unknown",
+            "type": "array"
+          },
           "rounds_used": {
             "items": {
               "$ref": "#/components/schemas/RoundRef"
@@ -2739,6 +2747,7 @@
         "required": [
           "rounds_played",
           "rounds_used",
+          "rounds_unknown",
           "use_count",
           "parts",
           "usual_time",

@@ -12,7 +12,9 @@ from test_service import starter as starter
 
 from scouter import app as scouter_app
 from scouter.catalog import SAMPLE
+from scouter.models import UsualTime
 from scouter.round_parts import round_part
+from scouter.utility import usual_time
 
 GAME = "practice.1.ascent"
 SECOND_GAME = "practice.2.ascent"
@@ -887,3 +889,39 @@ def test_a_player_on_both_teams_in_one_snapshot_is_ambiguous(starter):
     assert [(u["player_id"], u["round_number"], u["reason"]) for u in stats["excluded_uses"]] == [
         ("fern", 2, "ambiguous_team")
     ]
+
+
+# --- Junie round 1 fixes (C9-49) ---
+
+
+def test_a_round_with_no_inventory_and_no_use_is_not_known_not_unused(starter):
+    root, envelopes = starter
+    # Fern held the slow orb in round 1 and did not use it. Her inventory is not recorded in round 2, where she casts
+    # only her barrier, so whether she used the orb in round 2 is not known.
+    barrier = cast("2026-01-01T12:01:41Z", "barrier", player="fern", ability="barrier", at_point={"x": 81, "y": 36})
+    insert_before(envelopes, "player-killed-player", [barrier])
+    strip_players(envelopes, "fern", 2, drop="abilities")
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    stats = get_stats(client)
+
+    orb = ability_of(stats, "fern", "slow-orb")["overall"]
+    assert (orb["rounds_played"], orb["rounds_used"], orb["rounds_unknown"]) == ([ref(1), ref(2)], [], [ref(2)])
+    # A round with a use is known even without an inventory.
+    used = ability_of(stats, "fern", "barrier")["overall"]
+    assert (used["rounds_used"], used["rounds_unknown"]) == ([ref(2)], [])
+    # Kite's inventory is recorded in every round.
+    assert ability_of(stats, "kite", "cloudburst")["overall"]["rounds_unknown"] == []
+    # The rounds not known follow the side filter, as the rounds played do.
+    defence = ability_of(get_stats(client, params={"side": "defender"}), "fern", "slow-orb")["overall"]
+    assert (defence["rounds_played"], defence["rounds_unknown"]) == ([ref(1)], [])
+
+
+def test_the_usual_time_of_uses_before_the_barriers_drop_keeps_its_bounds():
+    # Four casts in the buy phase: the middle half is the 1st to the 3rd, widened to whole five-second steps.
+    assert usual_time([-20.0, -15.0, -10.0, -5.0]) == UsualTime(
+        from_seconds=-20, to_seconds=-10, covers="middle_half", uses_timed=4, uses_in_range=3
+    )
+    assert usual_time([-12.0, 3.0, None]) == UsualTime(
+        from_seconds=-15, to_seconds=5, covers="all", uses_timed=2, uses_in_range=2
+    )

@@ -382,9 +382,14 @@ def count_utility(
             )
         # The count the screen shows: every side unless one is asked for, and only rounds with a plant after it.
         every_round = on_side(played[key[:3]], side)
+        rounds_played = rounds_for_part(part, every_round, planted) if part else every_round
+        rounds_used = rounds_of(found)
+        # A round with no use and no recorded inventory says nothing about whether it was used.
+        no_inventory = set(on_side(without_inventory[key[:3]], side))
         overall = UtilityCount(
-            rounds_played=rounds_for_part(part, every_round, planted) if part else every_round,
-            rounds_used=rounds_of(found),
+            rounds_played=rounds_played,
+            rounds_used=rounds_used,
+            rounds_unknown=[r for r in rounds_played if r in no_inventory and r not in rounds_used],
             use_count=len(found),
             parts=[
                 PartUsage(

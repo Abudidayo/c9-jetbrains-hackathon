@@ -60,7 +60,7 @@ const part = (name: "before_plant" | "after_plant", played: number[], used: numb
 // Cy smoked A Site in both rounds and once from somewhere not recorded. Their Paranoia was held and never used.
 const smokes = [
   castAt(12, 20, 5, { x: 6000, y: -6500 }, "A Site"),
-  castAt(13, 40, 25, { x: 6100, y: -6400 }, "A Site"),
+  castAt(13, 40, 25, { x: 6600, y: -6000 }, "A Site"),
   castAt(13, 55, 40, null, null),
 ];
 
@@ -80,7 +80,7 @@ function stats(overrides: Partial<UtilityStats> = {}): UtilityStats {
         team_id: "a", player_id: "ana", agent: "Jett", ability_id: "cloudburst",
         uses: [castAt(12, 9, 4, { x: 2000, y: 1000 }, "B Main", "ana", "cloudburst", "a")], sides: [],
         overall: {
-          rounds_played: [ref(12), ref(13)], rounds_used: [ref(12)], use_count: 1,
+          rounds_played: [ref(12), ref(13)], rounds_used: [ref(12)], rounds_unknown: [], use_count: 1,
           parts: [part("before_plant", [12, 13], [12], 1), part("after_plant", [12], [], 0)],
           usual_time: { from_seconds: 0, to_seconds: 5, covers: "all", uses_timed: 1, uses_in_range: 1 }, uses_untimed: 0,
           places: [{ place: "B Main", status: "named", use_count: 1, rounds_used: [ref(12)] }],
@@ -89,7 +89,7 @@ function stats(overrides: Partial<UtilityStats> = {}): UtilityStats {
       {
         team_id: "b", player_id: "cy", agent: "Omen", ability_id: "paranoia", uses: [], sides: [],
         overall: {
-          rounds_played: [ref(12), ref(13)], rounds_used: [], use_count: 0,
+          rounds_played: [ref(12), ref(13)], rounds_used: [], rounds_unknown: [ref(13)], use_count: 0,
           parts: [part("before_plant", [12, 13], [], 0), part("after_plant", [12], [], 0)], usual_time: null, uses_untimed: 0,
           places: [],
         },
@@ -97,7 +97,7 @@ function stats(overrides: Partial<UtilityStats> = {}): UtilityStats {
       {
         team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", uses: smokes, sides: [],
         overall: {
-          rounds_played: [ref(12), ref(13)], rounds_used: [ref(12), ref(13)], use_count: 3,
+          rounds_played: [ref(12), ref(13)], rounds_used: [ref(12), ref(13)], rounds_unknown: [], use_count: 3,
           parts: [part("before_plant", [12, 13], [12, 13], 3), part("after_plant", [12], [], 0)],
           usual_time: { from_seconds: 5, to_seconds: 40, covers: "all", uses_timed: 3, uses_in_range: 3 }, uses_untimed: 0,
           places: [
@@ -132,7 +132,7 @@ const onAttack = stats({
 const onDefense = stats({
   filters: { side: "defender", part: null, team_id: null, player_id: null, ability: null },
   abilities: stats().abilities.map((row) => row.player_id !== "cy" ? row : row.ability_id === "paranoia" ? {
-    ...row, overall: { ...row.overall, rounds_played: [ref(12)], parts: [] },
+    ...row, overall: { ...row.overall, rounds_played: [ref(12)], rounds_unknown: [], parts: [] },
   } : {
     ...row,
     uses: smokes.slice(0, 1),
@@ -233,17 +233,18 @@ it("shows what every count is over and what is missing from it", async () => {
 it("shows only one place's uses while pointing at it, and keeps it on a click with its rounds", async () => {
   const { user } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
-  // At rest every mark is at full strength; only pointing at or keeping a place dims the others.
-  expect(marks().map((mark) => mark.dataset.state)).toEqual(["rest", "rest"]);
+  expect(marks()).toHaveLength(2);
   const [aSite, unknown] = within(screen.getByRole("list", { name: "Where" })).getAllByRole("button");
 
+  // The uses with no position have no mark, so pointing at them leaves the map empty.
   fireEvent.pointerEnter(unknown);
-  expect(marks().map((mark) => mark.dataset.state)).toEqual(["off", "off"]);
+  expect(marks()).toHaveLength(0);
   fireEvent.pointerLeave(unknown);
+  expect(marks()).toHaveLength(2);
 
   await user.click(aSite);
   expect(aSite).toHaveAttribute("aria-pressed", "true");
-  expect(marks().map((mark) => mark.dataset.state)).toEqual(["on", "on"]);
+  expect(marks()).toHaveLength(2);
   expect(screen.getByRole("heading", { name: "A Site - 2 rounds" })).toBeVisible();
   expect(screen.queryByText(/Point at a place/)).toBeNull();
 
@@ -289,7 +290,9 @@ it("picks the coach's team, a player and an ability", async () => {
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
   await user.click(within(panel()).getByRole("button", { name: "Paranoia, used in 0 of 2 rounds" }));
   expect(screen.getByRole("heading", { name: "Omen Paranoia" })).toBeVisible();
-  expect(screen.getByText("Not used in these 2 rounds.")).toBeVisible();
+  // Cy's inventory was not recorded in round 13, so only round 12 is a round the Paranoia was not used in.
+  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(/^Cy used it in 0 of 2 rounds \(round 13 not known\)\.$/);
+  expect(screen.getByText("Not used in round 12; round 13 not known.")).toBeVisible();
   expect(marks()).toHaveLength(0);
   expect(screen.queryByText(/Each mark is where/)).toBeNull();
 
@@ -337,13 +340,13 @@ it("lets go of a kept place that the next filter has no use at", async () => {
   const { user } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
   await user.click(screen.getByRole("button", { name: /^Place unknown \(no position\): used here/ }));
-  expect(marks().map((mark) => mark.dataset.state)).toEqual(["off", "off"]);
+  expect(marks()).toHaveLength(0);
 
   // On attack Cy's smoke has a position every time, so there is no "Place unknown" row to keep.
   await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Attack" }));
   await screen.findByText(/Cy used it in 1 of 1 attack round,/);
   expect(screen.queryByRole("button", { name: /^Place unknown/ })).toBeNull();
-  expect(marks().map((mark) => mark.dataset.state)).toEqual(["rest"]);
+  expect(marks()).toHaveLength(1);
   expect(screen.getByText(/Point at a place/)).toBeVisible();
 });
 
@@ -391,6 +394,82 @@ it("draws two uses at the same moment as two marks", async () => {
   expect(marks()).toHaveLength(3);
   expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
   error.mockRestore();
+});
+
+it("hides the marks of other places, so they cannot be clicked or reached by keyboard", async () => {
+  const bMain = castAt(12, 30, 15, { x: 2000, y: 1000 }, "B Main");
+  const { user } = await openUtilityTab(() => Response.json(withSmoke((row) => ({
+    ...row,
+    uses: [...row.uses, bMain],
+    overall: {
+      ...row.overall,
+      places: [...row.overall.places, { place: "B Main", status: "named", use_count: 1, rounds_used: [ref(12)] }],
+    },
+  }))));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  const label = (mark: HTMLElement) => mark.getAttribute("aria-label")!.split(", ").at(-1);
+  expect(marks().map(label)).toEqual(["A Site. Watch in the Replay", "A Site. Watch in the Replay", "B Main. Watch in the Replay"]);
+
+  await user.click(screen.getByRole("button", { name: /^A Site: used here/ }));
+  expect(marks().map(label)).toEqual(["A Site. Watch in the Replay", "A Site. Watch in the Replay"]);
+  expect(document.querySelectorAll(".utility-mark")).toHaveLength(2);
+
+  // Pointing at another place while one is kept shows only the place pointed at.
+  const b = screen.getByRole("button", { name: /^B Main: used here/ });
+  fireEvent.pointerEnter(b);
+  expect(marks().map(label)).toEqual(["B Main. Watch in the Replay"]);
+  fireEvent.pointerLeave(b);
+  expect(marks().map(label)).toEqual(["A Site. Watch in the Replay", "A Site. Watch in the Replay"]);
+});
+
+it("gathers uses at the same spot into one mark that lists each of them, by mouse and by keyboard", async () => {
+  // Round 13's smoke from exactly where round 12's was, and another a hair away.
+  const same = { ...smokes[1], cast_position: { ...smokes[0].cast_position! } };
+  const near = { ...castAt(13, 50, 35, { x: 6030, y: -6470 }, "A Site") };
+  const { user } = await openUtilityTab(() => Response.json(withSmoke((row) => ({ ...row, uses: [smokes[0], same, near] }))));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  expect(marks()).toHaveLength(0);
+  const stack = within(screen.getByRole("region", { name: "Utility map" }))
+    .getByRole("button", { name: "Dark Cover, 3 uses here. Show them" });
+  expect(stack).toHaveTextContent("3");
+  expect(stack).toHaveAttribute("aria-expanded", "false");
+
+  await user.click(stack);
+  expect(stack).toHaveAttribute("aria-expanded", "true");
+  const list = screen.getByRole("group", { name: "Dark Cover, 3 uses here" });
+  const uses = within(list).getAllByRole("button");
+  expect(uses.map((use) => use.getAttribute("aria-label"))).toEqual([
+    "Dark Cover, round 12, 0:05 after the barriers dropped, A Site. Watch in the Replay",
+    "Dark Cover, round 13, 0:25 after the barriers dropped, A Site. Watch in the Replay",
+    "Dark Cover, round 13, 0:35 after the barriers dropped, A Site. Watch in the Replay",
+  ]);
+  expect(uses[0]).toHaveFocus();
+
+  // Escape closes the list and gives the focus back to the mark; Enter opens it again.
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("group", { name: "Dark Cover, 3 uses here" })).toBeNull();
+  expect(stack).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await user.tab();
+  expect(within(screen.getByRole("group", { name: "Dark Cover, 3 uses here" })).getAllByRole("button")[1]).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("37");
+});
+
+it("shows what was left out even when no player of the team is left to pick", async () => {
+  // Zed was South's only player, but was also seen on North, so the service leaves their use out.
+  await openUtilityTab(() => Response.json(stats({
+    players: stats().players.filter((player) => player.team_id === "a"),
+    abilities: stats().abilities.filter((row) => row.team_id === "a"),
+    excluded_uses: [{ game_id: gameId, round_number: 12, at: "2030-01-01T12:00:30Z", player_id: "zed", ability_id: "dark-cover", reason: "ambiguous_team" }],
+    excluded_use_rounds: [ref(12)],
+  })));
+  expect(await screen.findByText("No player of this team was recorded in this game.")).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: "South" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("1 use left out because the player's team could not be confirmed (round 12).")).toBeVisible();
+  expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
 });
 
 it("says so when the uses cannot be loaded", async () => {

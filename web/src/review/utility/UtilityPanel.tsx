@@ -194,9 +194,17 @@ function UtilityBody({ stats, view, state, watch }: {
   stats: UtilityStats; view: UtilityView; state: UtilityState; watch: UtilityPanelProps["watch"];
 }) {
   const { players, player, abilities, ability } = view;
-  if (!players.length) return <p className="utility-muted">No player of this team was recorded in this game.</p>;
   const notes = notesFor(stats, view);
   const notesList = notes.length > 0 && <ul className="utility-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>;
+  // A team can have no player left to pick because their uses were left out, so the notes say what and why.
+  if (!players.length) {
+    return (
+      <>
+        <p className="utility-muted">No player of this team was recorded in this game.</p>
+        {notesList}
+      </>
+    );
+  }
   // Every word next to a number is for the filters the answer was counted for.
   const { side, part } = stats.filters;
   const overall = ability?.row.overall;

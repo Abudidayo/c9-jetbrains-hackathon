@@ -515,6 +515,12 @@ class UtilityCount(BaseModel):
 
     rounds_played: list[RoundRef] = Field(description="The rounds every count here is over.")
     rounds_used: list[RoundRef]
+    rounds_unknown: list[RoundRef] = Field(
+        description=(
+            "The rounds in `rounds_played` with no use here whose inventory was not recorded, so whether the ability "
+            "was used there is not known. Only the other rounds with no use are rounds it was not used in."
+        )
+    )
     use_count: int
     parts: list[PartUsage]
     usual_time: UsualTime | None = Field(description="No use with a recorded time after the buy phase.")

@@ -176,6 +176,7 @@
 
 /* A mark on the map: the ability's icon where the player stood. Sizes are in map units (44 is the prototype's 30px). */
 .utility-mark {
+  position: relative;
   display: grid;
   place-items: center;
   width: 100%;
@@ -192,9 +193,44 @@
 }
 .utility-mark[data-team="coach"] { border-color: var(--color-team-coach); }
 .utility-mark .utility-icon { width: 64%; height: 64%; }
-/* Full strength at rest; only pointing at or keeping a place fades the marks elsewhere. */
-.utility-mark[data-state="off"] { opacity: .16; }
-.utility-mark:hover, .utility-mark:focus-visible { opacity: 1; }
+/* Uses so close their marks would cover one another are one mark with their number. */
+.utility-mark-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  background: var(--color-ink);
+  color: var(--color-canvas);
+  font: 600 14px/22px var(--font-display);
+  text-align: center;
+}
+
+/* The uses of one mark, each a way into the Replay. Sized in screen pixels beside the mark. */
+.utility-uses {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-canvas);
+  box-shadow: 0 4px 16px rgb(0 0 0 / .35);
+}
+.utility-uses button {
+  height: 30px;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 12.5px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.utility-uses button + button { border-top: 1px solid var(--color-border); }
+.utility-uses button:hover { background: var(--color-raised); }
+.utility-uses button:focus-visible { outline-offset: -2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .utility-teams button, .utility-seg button, .utility-face, .utility-ability, .utility-mark, .utility-shown,

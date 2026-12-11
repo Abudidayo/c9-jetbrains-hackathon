@@ -9,9 +9,9 @@ const time = (from_seconds: number, to_seconds: number, covers: UsualTime["cover
   { from_seconds, to_seconds, covers, uses_timed: 4, uses_in_range: 2 }
 );
 const rounds = (count: number) => Array.from({ length: count }, (_, i) => ({ game_id: "invented", round_number: i + 1 }));
-const count = (used: number, played: number): Count => ({
+const count = (used: number, played: number, unknown: number[] = []): Count => ({
   rounds_played: rounds(played), rounds_used: rounds(used), use_count: used, parts: [], usual_time: null, uses_untimed: 0,
-  places: [],
+  places: [], rounds_unknown: unknown.map((round_number) => ({ game_id: "invented", round_number })),
 });
 
 describe("timeText", () => {
@@ -22,15 +22,17 @@ describe("timeText", () => {
     expect(timeText(time(5, 5, "all"))).toBe("at 0:05");
   });
 
-  it("says before the barriers drop for uses in the buy phase", () => {
-    expect(timeText(time(-10, -5))).toBe("usually before the barriers drop");
-    expect(timeText(time(-5, 15))).toBe("usually from before the barriers drop to 0:15");
-    expect(timeText(time(-5, -5, "all"))).toBe("before the barriers drop");
+  it("says how long before the barriers drop for uses in the buy phase", () => {
+    // Casts at -20, -15, -10 and -5 seconds: the service's middle half is -20 to -10.
+    expect(timeText(time(-20, -10))).toBe("usually between 20 and 10 seconds before the barriers drop");
+    expect(timeText(time(-5, 15))).toBe("usually from 5 seconds before the barriers drop to 0:15");
+    expect(timeText(time(-5, -5, "all"))).toBe("5 seconds before the barriers drop");
+    expect(timeText(time(-75, -60, "all"))).toBe("between 75 and 60 seconds before the barriers drop");
   });
 
   it("counts 0:00 as the moment the barriers drop, not before it", () => {
     expect(timeText(time(0, 0, "all"))).toBe("at 0:00");
-    expect(timeText(time(-10, 0))).toBe("usually from before the barriers drop to 0:00");
+    expect(timeText(time(-10, 0))).toBe("usually from 10 seconds before the barriers drop to 0:00");
   });
 
   it("says how many timed uses the range holds", () => {
@@ -51,6 +53,13 @@ describe("usedText", () => {
     );
   });
 
+  it("names the rounds with no use whose inventory was not recorded", () => {
+    expect(usedText("Kite", count(1, 3, [3]), null, null)).toBe("Kite used it in 1 of 3 rounds (round 3 not known)");
+    expect(usedText("Kite", count(0, 3, [2, 3]), "attacker", null)).toBe(
+      "Kite used it in 0 of 3 attack rounds (rounds 2, 3 not known)",
+    );
+  });
+
   it("says when there is no round to count over, never zero", () => {
     expect(usedText("Kite", count(0, 0), "defender", "after_plant")).toBe(
       "Kite played no defense rounds with a plant on this agent, so there is nothing to count",
@@ -66,6 +75,19 @@ describe("notUsedText", () => {
       "Not used after the plant in these 3 attack rounds with a plant.",
     );
     expect(notUsedText(count(0, 0), null, null)).toBe("No rounds to count over.");
+  });
+
+  it("claims no use only over the rounds whose inventory was recorded", () => {
+    expect(notUsedText(count(0, 2, [2]), null, null)).toBe("Not used in round 1; round 2 not known.");
+    expect(notUsedText(count(0, 4, [2, 4]), "attacker", "after_plant")).toBe(
+      "Not used after the plant in attack rounds 1, 3; rounds 2, 4 not known.",
+    );
+    expect(notUsedText(count(0, 1, [1]), "defender", null)).toBe(
+      "Not known whether it was used in this defense round: the inventory was not recorded.",
+    );
+    expect(notUsedText(count(0, 2, [1, 2]), null, "before_plant")).toBe(
+      "Not known whether it was used before the plant in these 2 rounds: the inventory was not recorded.",
+    );
   });
 });
 

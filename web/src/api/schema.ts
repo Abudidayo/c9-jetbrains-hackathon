@@ -1430,6 +1430,11 @@ export interface components {
              * @description The rounds every count here is over.
              */
             rounds_played: components["schemas"]["RoundRef"][];
+            /**
+             * Rounds Unknown
+             * @description The rounds in `rounds_played` with no use here whose inventory was not recorded, so whether the ability was used there is not known. Only the other rounds with no use are rounds it was not used in.
+             */
+            rounds_unknown: components["schemas"]["RoundRef"][];
             /** Rounds Used */
             rounds_used: components["schemas"]["RoundRef"][];
             /** Use Count */
