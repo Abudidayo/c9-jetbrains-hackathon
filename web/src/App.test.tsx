@@ -515,7 +515,7 @@ it("browses another team and makes it the saved team from the screen", async () 
   expect(within(games).getByText(red.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
 });
 
-it("uses Unknown team for a name made only of spaces in the picker and heading", async () => {
+it("treats a name made only of spaces as no name in the picker and heading", async () => {
   // Invented team with a whitespace-only name.
   const unnamed = { ...blue, name: "   " };
   respondWithTeams([unnamed, red]);
@@ -532,7 +532,7 @@ it("uses Unknown team for a name made only of spaces in the picker and heading",
   const user = await openApp("/", true);
   expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Unknown team" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Unknown team" })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 1, name: "My team" })).toBeVisible();
 });
 
 it("numbers teams that would otherwise read the same in the team picker and Other teams", async () => {

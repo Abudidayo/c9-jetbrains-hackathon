@@ -502,10 +502,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if player_totals is not None:
             try:
                 for _, player_id, post, patch in player_patches(teams, delta_teams):
+                    if not player_id.strip():
+                        raise ValueError("A player observation has a blank player ID.")
                     if {"kills", "deaths"} & (post.keys() | patch.keys()):
                         player_totals.setdefault(player_id, PlayerTotals()).observe(post, patch)
             except KeyError, TypeError, ValueError:
-                # Outside a round, an unreadable player report only invalidates the game totals.
+                # A player report that can't be read, or has a blank ID, leaves the game's totals unknown. Inside a
+                # round the replay below still fails on it, as before.
                 player_totals = None
         if kind in {"series-ended-game", "series-!ended-game"}:
             game_ended = kind == "series-ended-game"

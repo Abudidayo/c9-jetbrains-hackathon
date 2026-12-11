@@ -455,6 +455,17 @@ def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_p
     assert player["missing"]["kd"]
 
 
+def test_a_blank_player_id_after_the_last_round_makes_kd_unknown(tmp_path):
+    # Invented practice feed whose game-end snapshot reports Kite's totals under a blank ID.
+    end = game_end()
+    snapshot = player_report({"kills": 3, "deaths": 1})
+    snapshot["games"][0]["teams"][0]["players"][0]["id"] = ""
+    end["events"][0].update(includesFullState=True, seriesState=snapshot)
+    player = blue_player(tmp_path, [*practice_records(), game_update(post={"kills": 0, "deaths": 1}), end])
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+
 def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
     records = practice_records()
     first_round_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")

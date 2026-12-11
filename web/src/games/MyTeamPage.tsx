@@ -56,7 +56,7 @@ function TeamHeader({ team, label, coach, overview, children }: {
       <div className="my-team-identity" data-side={coach ? "coach" : "opponent"}>
         <TeamInitials team={team} />
         <div>
-          <h1 className="page-title">{coach && !team.name ? "My team" : labelText(label)}</h1>
+          <h1 className="page-title">{coach && !team.name?.trim() ? "My team" : labelText(label)}</h1>
           <p className="text-muted">
             {overview ? `${gameCount(overview.game_list.total_games)} in your Library` : "Games in your Library"}
           </p>
