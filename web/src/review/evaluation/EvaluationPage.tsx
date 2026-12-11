@@ -5,7 +5,7 @@ import {
 import { keepsWorkInTab } from "../../api/client";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
-  blockLimit, characters, evaluationStatuses, textLimit,
+  blockLimit, characters, evaluationStatuses, textLimit, tooManyBlocks,
   type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock,
 } from "./useEvaluation";
 import "./evaluation.css";
@@ -45,6 +45,21 @@ function GrowingText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { valu
     // The display font may still be loading on the first open, and it changes the height of the text.
     void document.fonts?.ready.then(fit);
   }, [props.value]);
+  // A narrower or wider page wraps the text onto more or fewer lines. Only a change of width refits it, so the
+  // height set here doesn't set it off again.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver !== "function") return;
+    let width = element.clientWidth;
+    const watcher = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      element.style.height = "auto";
+      element.style.height = `${element.scrollHeight + 2}px`;
+    });
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, []);
   return <textarea ref={ref} rows={1} {...props} />;
 }
 
@@ -243,8 +258,11 @@ export function EvaluationPage({ editor, matchTitle, closing, close }: Evaluatio
   const before = useRef<Map<string, number> | null>(null);
   // What gets the focus once the change is on screen: a block's text box, or the button that moved it.
   const focusAfter = useRef<{ id: string; tool?: string } | (() => void) | null>(null);
+  const full = blocks.length >= blockLimit;
   const [removed, setRemoved] = useState<RemovedBlock | null>(null);
   const [undoHeld, setUndoHeld] = useState(false);
+  // Puts a block being dragged back where it was, without changing the order.
+  const cancelDrag = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     page.current?.focus({ preventScroll: true });
@@ -258,11 +276,19 @@ export function EvaluationPage({ editor, matchTitle, closing, close }: Evaluatio
     const keys = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       event.preventDefault();
-      closeLatest.current();
+      // During a drag, Esc cancels the drag and the page stays.
+      if (cancelDrag.current) cancelDrag.current();
+      else closeLatest.current();
     };
     document.addEventListener("keydown", keys);
     return () => document.removeEventListener("keydown", keys);
   }, []);
+
+  // Closing the page cancels a drag, so letting go after it has closed changes nothing.
+  useEffect(() => {
+    if (closing) cancelDrag.current?.();
+  }, [closing]);
+  useEffect(() => () => cancelDrag.current?.(), []);
 
   // Undo stays offered for a while, and for as long as the pointer or the keyboard is on it.
   useEffect(() => {
@@ -344,7 +370,7 @@ export function EvaluationPage({ editor, matchTitle, closing, close }: Evaluatio
   }
 
   function undo() {
-    if (!removed) return;
+    if (!removed || full) return;
     rememberPositions();
     editor.restore(removed);
     focusAfter.current = { id: removed.block.id };
@@ -394,29 +420,33 @@ export function EvaluationPage({ editor, matchTitle, closing, close }: Evaluatio
       line.classList.add("is-shown");
     };
 
-    const drop = () => {
+    const end = (keep: boolean) => {
+      cancelDrag.current = null;
       document.removeEventListener("pointermove", follow);
       document.removeEventListener("pointerup", drop);
-      document.removeEventListener("pointercancel", drop);
+      document.removeEventListener("pointercancel", cancel);
       document.body.style.cursor = "";
       dropLine.current?.classList.remove("is-shown");
       // Measured before the transforms go, so each block slides from where it was shown to its new place.
-      rememberPositions();
+      if (keep) rememberPositions();
       for (const element of items) {
         element.style.transition = "none";
         element.style.transform = "";
       }
       dragged.classList.remove("is-dragging");
-      editor.moveTo(from, to);
+      if (keep) editor.moveTo(from, to);
     };
+    const drop = () => end(true);
+    const cancel = () => end(false);
 
+    cancelDrag.current?.();
+    cancelDrag.current = cancel;
     document.addEventListener("pointermove", follow);
     document.addEventListener("pointerup", drop);
-    document.addEventListener("pointercancel", drop);
+    document.addEventListener("pointercancel", cancel);
   }
 
   const blockCount = `${blocks.length} ${blocks.length === 1 ? "block" : "blocks"}`;
-  const full = blocks.length >= blockLimit;
 
   return (
     <>
@@ -465,7 +495,8 @@ export function EvaluationPage({ editor, matchTitle, closing, close }: Evaluatio
                   <AddButtons add={kind => addAt(kind, blocks.length)} full={full} />
                   {full && (
                     <p className="evaluation-full">
-                      An evaluation holds up to {number.format(blockLimit)} blocks. Remove one to add another.
+                      {blocks.length > blockLimit ? tooManyBlocks(blocks.length - blockLimit)
+                        : `An evaluation holds up to ${number.format(blockLimit)} blocks. Remove one to add another.`}
                     </p>
                   )}
                 </div>
@@ -477,8 +508,9 @@ export function EvaluationPage({ editor, matchTitle, closing, close }: Evaluatio
           <div className="evaluation-undo" role="status" onPointerEnter={() => setUndoHeld(true)}
             onPointerLeave={() => setUndoHeld(false)} onFocus={() => setUndoHeld(true)}
             onBlur={() => setUndoHeld(false)}>
-            <span>Block removed</span>
-            <button ref={undoButton} type="button" onClick={undo}>Undo</button>
+            {/* Putting the block back would go over the limit, so Undo waits until there is room. */}
+            <span>{full ? "Block removed. Remove another block to put it back." : "Block removed"}</span>
+            <button ref={undoButton} type="button" aria-disabled={full || undefined} onClick={undo}>Undo</button>
           </div>
         )}
       </section>

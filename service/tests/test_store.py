@@ -325,3 +325,64 @@ def test_one_unreadable_evaluation_leaves_the_other_statuses(tmp_path):
     assert api.get(STATUS).json() == {"invented-a": "Done", "invented-b": None, "invented-c": "Not started"}
     assert api.get("/work/games/invented-b/evaluation").status_code == 503
     assert api.get("/work/games/invented-a/evaluation").status_code == 200
+
+
+def test_an_earlier_evaluation_over_todays_limits_still_opens(tmp_path):
+    """Saves from before the limits open as they are, so the coach can shorten them. A save still has to fit."""
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    long_note = "x" * 20_001
+    on_disk.write_text(json.dumps(document([long_note] + ["Invented line"] * 500, status="Done")))
+
+    assert api.get(STATUS).json() == {GAME_ID: "Done"}
+    read = api.get(path)
+    assert read.status_code == 200
+    blocks = read.json()["content"]["blocks"]
+    assert len(blocks) == 501
+    assert blocks[0]["text"] == long_note
+    assert api.put(path, json=read.json()).status_code == 422
+
+    shortened = read.json()
+    shortened["content"]["blocks"] = [{"id": "earlier-1", "kind": "text", "text": "Shorter invented note."}]
+    assert api.put(path, json=shortened).status_code == 204
+    assert api.get(path).json() == shortened
+
+
+def test_an_evaluation_saved_over_todays_limits_still_opens(tmp_path):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    content = {"title": "t" * 20_001, "blocks": [{"id": "b1", "kind": "text", "text": "x" * 20_001}]}
+    on_disk.write_text(json.dumps(document(content, status="In progress")))
+
+    read = api.get(path)
+    assert read.status_code == 200
+    assert read.json()["content"] == content
+
+
+def test_an_evaluation_save_only_replaces_the_version_it_was_made_from(tmp_path):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    first = document(EDITS["evaluation"], status="In progress")
+
+    created = api.put(path, json=first, headers={"If-None-Match": "*"})
+    assert created.status_code == 204
+    tag = created.headers["ETag"]
+    assert api.put(path, json=first, headers={"If-None-Match": "*"}).status_code == 412
+
+    read = api.get(path)
+    assert read.headers["ETag"] == tag
+    done = first | {"status": "Done"}
+    saved = api.put(path, json=done, headers={"If-Match": tag})
+    assert saved.status_code == 204
+    assert saved.headers["ETag"] != tag
+
+    # A second tab still holding the first version can't overwrite the status chosen in the first.
+    stale = api.put(path, json=first | {"content": EMPTY}, headers={"If-Match": tag})
+    assert stale.status_code == 412
+    assert stale.json() == {"detail": "The saved evaluation changed before this save."}
+    assert api.get(path).json() == done
+    assert api.get(path).headers["ETag"] == saved.headers["ETag"]
