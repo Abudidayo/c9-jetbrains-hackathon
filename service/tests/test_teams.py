@@ -289,6 +289,28 @@ def test_kd_does_not_use_team_ids_in_reports(tmp_path, team_id):
     assert player["kd"] == {"ratio": 4.0, **totals, "games": 1, "missing": {}}
 
 
+@pytest.mark.parametrize("field", ["seriesState", "seriesStateDelta"])
+@pytest.mark.parametrize("game_id", ["missing", None, " "], ids=["missing-id", "null-id", "blank-id"])
+def test_kd_cannot_use_earlier_totals_after_players_are_reported_without_a_map(tmp_path, field, game_id):
+    report = game_update(post={"kills": 1, "deaths": 1}) if field == "seriesState" else game_update(delta={"kills": 1})
+    game = report["events"][0][field]["games"][0]
+    if game_id == "missing":
+        del game["id"]
+    else:
+        game["id"] = game_id
+    totals = {"kills": 0, "deaths": 1}
+    records = [*practice_records(), game_update(post=totals), report]
+
+    assert blue_player(tmp_path / "with-players", records)["kd"] is None
+    game["teams"][0]["players"] = [None]
+    assert blue_player(tmp_path / "without-players", records)["kd"] == {
+        "ratio": 0.0,
+        **totals,
+        "games": 1,
+        "missing": {},
+    }
+
+
 def test_kd_uses_absolute_game_player_totals_even_without_a_kill_event(tmp_path):
     records = practice_records()
     snapshot = records[2]["events"][0]["seriesState"]["games"][0]
@@ -712,8 +734,55 @@ def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, tar
         read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
 
 
+@pytest.mark.parametrize("kind", ["game-ended-round", "game-!ended-round", "game-started-round"])
+def test_an_unnumbered_round_event_does_not_interrupt_the_round_in_progress(tmp_path, kind):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    kill = next(i for i, record in enumerate(records) if record["occurredAt"] == "2026-01-01T12:01:45Z")
+    boundary = game_update(kind=kind)
+    boundary["occurredAt"] = "2026-01-01T12:01:44Z"
+    boundary["events"][0].update(actor={"id": "ascent"}, target={"id": None})
+    records.insert(kill, boundary)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    assert review.json()["rounds"][1]["ended_at"] == records[-1]["occurredAt"]
+    timeline = api.get(f"/games/{PRACTICE_ID}/rounds/2")
+    assert timeline.status_code == 200
+    assert any(event.get("victim_id") == "kite" for event in timeline.json()["events"])
+
+    with pytest.raises(InvalidRounds, match="A round is missing a valid round number"):
+        read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
+
+
+@pytest.mark.parametrize("damage", ["non-text-id", "non-object"])
+@pytest.mark.parametrize("kind", ["game-started-round", "game-!ended-round"])
+def test_import_rejects_an_unreadable_actor_when_an_event_opens_a_round(tmp_path, kind, damage):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    actor = {"id": []} if damage == "non-text-id" else ["ascent"]
+    if kind == "game-started-round":
+        start = next(record["events"][0] for record in records if record["events"][0]["type"] == kind)
+        start["actor"] = {**start["actor"], **actor} if isinstance(actor, dict) else actor
+    else:
+        end = records[-1]
+        undo = game_update(kind=kind)
+        undo["events"][0].update(actor=actor, target=end["events"][0]["target"])
+        records.extend([undo, {**end, "occurredAt": "2026-01-01T12:01:48Z"}])
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    entry = catalog(games).entries[PRACTICE_ID]
+    assert sorted(read_game(entry)[1]) == [1, 2]
+    with pytest.raises(InvalidRounds, match="round event"):
+        read_game(entry, check_rounds=True)
+
+
 @pytest.mark.parametrize("damage", ["null-segment", "null-number", "null-team", "non-text-team-id", "missing-team-id"])
-def test_unreadable_round_summary_entries_keep_the_review(tmp_path, damage):
+def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_path, damage):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
     records = practice_records()
@@ -742,6 +811,9 @@ def test_unreadable_round_summary_entries_keep_the_review(tmp_path, damage):
     assert response.status_code == 200
     (player,) = response.json()["players"]
     assert player["kd"]["kills"] == 3
+
+    with pytest.raises(InvalidRounds, match="round"):
+        read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
 
 
 @pytest.mark.parametrize(

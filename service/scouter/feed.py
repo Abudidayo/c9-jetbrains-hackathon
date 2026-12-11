@@ -151,6 +151,8 @@ def total_reports(report, selected_game) -> dict:
         if game_id is not None and not isinstance(game_id, str):
             raise ValueError("A game report's ID is not text.")
         for player_id, (_, player) in team_players(list_field(game, "teams"), for_totals=True):
+            if not game_id or not game_id.strip():
+                raise ValueError("A player report has no map ID.")
             if not player_id.strip():
                 raise ValueError("A player observation has a blank player ID.")
             if game is selected_game:
@@ -564,24 +566,21 @@ def require_round_number(number):
         raise InvalidRounds("A round is missing a valid round number.")
 
 
-def check_round_boundary(kind, target, rounds, current, ended):
-    if kind not in {"game-started-round", "game-ended-round", "game-!started-round", "game-!ended-round"}:
-        return
-    number = round_number(target)
+ROUND_BOUNDARIES = {"game-started-round", "game-ended-round", "game-!started-round", "game-!ended-round"}
+
+
+def check_round_boundary(kind, number, rounds, current, ended):
     require_round_number(number)
-    if kind in {"game-!started-round", "game-!ended-round"}:
-        ended.discard(number)
-    elif kind == "game-started-round":
+    if kind == "game-started-round":
         if number in rounds or number in ended:
             raise InvalidRounds("The file starts the same round more than once.")
         if rounds and number < next(reversed(rounds)):
             raise InvalidRounds("The file starts the rounds out of order.")
-    else:
+    elif kind == "game-ended-round":
         if number in ended:
             raise InvalidRounds("The file ends the same round more than once.")
         if current is not None and current.number != number:
             raise InvalidRounds("A round ends with a different number from the one that started.")
-        ended.add(number)
 
 
 @dataclass
@@ -638,43 +637,46 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 player_totals = None
         if kind in {"series-ended-game", "series-!ended-game"}:
             game_ended = kind == "series-ended-game"
+        outside_round = current is None
+        if kind in ROUND_BOUNDARIES:
+            number = round_number(event.get("target"))
+            if check_rounds:
+                check_round_boundary(kind, number, rounds, current, ended)
+            if number is None:
+                continue
+            if kind == "game-!started-round":
+                ended.discard(number)
+                rounds.pop(number, None)
+                if current and current.number == number:
+                    current = None
+                continue
+            if kind == "game-!ended-round":
+                ended.discard(number)
+                current = rounds.get(number)
+                if current:
+                    current.ended_at = None
+            elif kind == "game-started-round":
+                current = rounds[number] = RoundData(number, started_at=at)
+            else:
+                ended.add(number)
         if current is None:
-            # Treat unreadable entities as absent even if this event reopens a round.
+            continue
+        if outside_round:
+            # Replay can recover when an event opens a round with an unreadable actor or target; adding a game can't.
             for role in ("actor", "target"):
                 entity = event.get(role)
+                if entity is None:
+                    continue
                 if isinstance(entity, dict):
                     entity_id = entity.get("id")
-                    if entity_id is not None and not isinstance(entity_id, str):
-                        event = {**event, role: {**entity, "id": None}}
-                elif entity is not None:
-                    event = {**event, role: None}
-        target = event.get("target") or {}
-        if check_rounds:
-            check_round_boundary(kind, target, rounds, current, ended)
-        elif kind in {"game-ended-round", "game-!ended-round", "game-!started-round"}:
-            number = round_number(target)
-            if number is not None:
-                if kind == "game-ended-round":
-                    ended.add(number)
+                    if entity_id is None or isinstance(entity_id, str):
+                        continue
+                    replacement = {**entity, "id": None}
                 else:
-                    ended.discard(number)
-        if kind == "game-!started-round":
-            number = round_number(target)
-            rounds.pop(number, None)
-            if current and current.number == number:
-                current = None
-            continue
-        if kind == "game-!ended-round":
-            current = rounds.get(round_number(target))
-            if current:
-                current.ended_at = None
-        if kind == "game-started-round":
-            number = round_number(target)
-            current = RoundData(number, started_at=at) if number is not None else None
-            if current:
-                rounds[number] = current
-        if current is None:
-            continue
+                    replacement = None
+                if check_rounds:
+                    raise InvalidRounds("A round event has an unreadable actor or target.")
+                event = {**event, role: replacement}
         teams = game.get("teams") or []
         delta_teams = delta.get("teams") or []
         if kind == "round-!ended-freezetime":
@@ -697,7 +699,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     result_numbers = set()
     team_ids = {team.id for team in entry.game.teams}
     for segment in final_segments:
-        if segment is None or segment.get("type") != "round":
+        if segment is None:
+            if check_rounds:
+                raise InvalidRounds("The file contains an unreadable round result.")
+            continue
+        if segment.get("type") != "round":
             continue
         number = segment.get("sequenceNumber")
         if type(number) is not int or number < 1:
@@ -712,12 +718,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             rounds[number] = RoundData(number)
         result = rounds[number]
         for team in segment.get("teams") or []:
-            if team is None:
-                continue
-            team_id = team.get("id")
+            team_id = team.get("id") if team is not None else None
             if not isinstance(team_id, str):
-                if check_rounds and team.get("won"):
-                    raise InvalidRounds("A round result must name a single winning team from this game.")
+                if check_rounds:
+                    raise InvalidRounds("A round result has an unreadable team ID.")
                 continue
             if team.get("side"):
                 result.sides[team_id] = team["side"]

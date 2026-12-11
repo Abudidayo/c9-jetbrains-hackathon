@@ -63,7 +63,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
   `null`, every later round's score is `null` too.
-- A missing round list is null. A known round with no recoverable timeline still has a round summary.
+- A missing round list is null. A known round with no recoverable timeline still has a round summary. A round
+  start, end or reversal without a readable round number is skipped in Replay: it doesn't start, end or reopen a
+  round, or interrupt the one in progress.
 
 ## Economy
 
@@ -111,14 +113,14 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   records that actor or target as something other than a player. Null and missing values count as absent. A kill or
   kill reversal with an absent actor or target leaves the game's totals unknown. Actors, targets, series reports and
   changes, and their game, team and player entries must be objects when present. The game, team and player lists
-  must be lists when present. Each player entry needs a nonblank text ID. Game IDs must be text when present, and
-  K/D does not use team IDs. A wrong type in a field K/D uses leaves the game's totals unknown. Changes sent
-  alongside full totals are ignored. A game is left out rather than counted as zero when the last report does not
-  give both totals this way, or when the feed shows no game end and either the final score is unknown or 0-0, or
-  not every round up to the score's last round has ended. `kills` and `deaths` are the summed totals and `games`
-  counts the games used. A player with no such game has a null K/D object. If the counted games have zero deaths,
-  the ratio is null and the kills still count. A game whose feed or rounds can't be read still supplies its index
-  result and card, without its players.
+  must be lists when present. Each player entry needs a nonblank text ID. A game that reports any player needs a
+  nonblank text map ID. Game IDs must be text when present. K/D does not use team IDs. A wrong type in a field K/D
+  uses leaves the game's totals unknown. Changes sent alongside full totals are ignored. A game is left out rather
+  than counted as zero when the last report does not give both totals this way, or when the feed shows no game end
+  and either the final score is unknown or 0-0, or not every round up to the score's last round has ended. `kills`
+  and `deaths` are the summed totals and `games` counts the games used. A player with no such game has a null K/D
+  object. If the counted games have zero deaths, the ratio is null and the kills still count. A game whose feed or
+  rounds can't be read still supplies its index result and card, without its players.
 - A final score counts even when the other team's ID was not recorded. That opponent keeps its recorded name in
   recent form and the opponent counts, with an empty `id` like the game card's team. Its games stay a separate
   opponent from any team with an ID, even one with the same name, because a name alone doesn't prove it is that team.
@@ -507,7 +509,9 @@ a game card and its `already_in_library` flag. Repeat the check with the chosen 
 has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
 with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
-checks apply even when both scores are blank.
+checks apply even when both scores are blank. Adding a game requires readable final round results. A null result,
+a null team entry, or a team entry without a text ID fails the check. On an event that opens or reopens a round, an
+actor or target that is given must be an object, with a text ID if it has one.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
