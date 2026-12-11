@@ -802,6 +802,40 @@ def test_stats_read_a_changed_saved_feed_without_reloading_library(client, pick,
     assert changed.json()["counted_over"]["games"] == [{"game_id": ADDED, "round_numbers": [1]}]
 
 
+@pytest.mark.parametrize("endpoint", ["stats/heatmap", "stats/duels", "stats/utility", "rounds/1", "stats/economy"])
+def test_game_endpoints_read_changed_saved_details_without_reloading_library(
+    client, pick, tmp_path, monkeypatch, endpoint
+):
+    assert start(client, pick)["status"] == "done"
+    saved = tmp_path / "added-games" / folder_name(ADDED)
+    read_game = library.read_game
+    maps_read = []
+
+    def track_read(entry, **options):
+        if entry.feed == saved / "val/feed.json":
+            maps_read.append(entry.game.map)
+        return read_game(entry, **options)
+
+    monkeypatch.setattr(library, "read_game", track_read)
+    url = f"/games/{ADDED}/{endpoint}"
+    initial = client.get(url)
+    assert initial.status_code == 200
+    assert client.get(url).json() == initial.json()
+    assert maps_read == ["Ascent"]
+
+    index = saved / "meta/games.csv"
+    index.write_text(index.read_text().replace("Ascent,", "Lotus,"))
+
+    changed = client.get(url)
+    assert changed.status_code == 200
+    if endpoint == "stats/heatmap":
+        assert initial.json()["map"] == "Ascent"
+        assert changed.json()["map"] == "Lotus"
+    assert maps_read == ["Ascent", "Lotus"]
+    assert client.get(url).json() == changed.json()
+    assert maps_read == ["Ascent", "Lotus"]
+
+
 def test_find_games_reuses_readability_results_for_more_than_256_original_games(pick, monkeypatch, tmp_path):
     size = 257
     source_feed = (pick / "val/practice.json").read_bytes()

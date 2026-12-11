@@ -164,9 +164,9 @@ def create_app(
     heat_evidence = cache_evidence(collect_heat_evidence)
     utility_evidence = cache_evidence(collect_utility_evidence)
 
-    def load(game_id: str, *, refresh: bool = False):
+    def load(game_id: str):
         with read_lock:
-            entry = get_catalog(refresh=refresh).entries.get(game_id)
+            entry = get_catalog(refresh=True).entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
             return read_entry(entry)
@@ -178,7 +178,7 @@ def create_app(
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
-        return load(game_id, refresh=True)[0]
+        return load(game_id)[0]
 
     @app.get(
         "/games/{game_id}/rounds/{round_number}",
@@ -194,7 +194,7 @@ def create_app(
 
     def duels_for_games(game_ids: list[str], player_ids: list[str] | None = None) -> DuelStats:
         with read_lock:
-            entries = get_catalog().entries
+            entries = get_catalog(refresh=True).entries
             requested = []
             for game_id in dict.fromkeys(game_ids):
                 entry = entries.get(game_id)
@@ -223,7 +223,7 @@ def create_app(
 
     def heat_for_games(game_ids: list[str], query: HeatQuery) -> HeatStats:
         with read_lock:
-            entries = get_catalog().entries
+            entries = get_catalog(refresh=True).entries
             requested = []
             for game_id in dict.fromkeys(game_ids):
                 entry = entries.get(game_id)
@@ -256,7 +256,7 @@ def create_app(
 
     def utility_for_games(game_ids: list[str], **filters) -> UtilityStats:
         with read_lock:
-            entries = get_catalog().entries
+            entries = get_catalog(refresh=True).entries
             requested = []
             for game_id in dict.fromkeys(game_ids):
                 entry = entries.get(game_id)
