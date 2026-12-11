@@ -87,6 +87,29 @@ it("shows a kill victim until their first sample takes over, including at its ex
   expect(frame(recorded).players).toEqual([sample]);
 });
 
+it("shows a spike carrier and a caster from their event until their first sample", () => {
+  const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
+  const frame = indexRound({
+    game_id: "invented-test", round_number: 1, missing: {},
+    players: [{ ...first, at: at(3) }],
+    roster: [
+      { player_id: "wren", name: "Wren", team_id: "north", missing: {} },
+      { player_id: "kite", name: "Kite", team_id: "north", missing: {} },
+    ],
+    events: [
+      { kind: "spike", at: at(1), time_recorded: true, action: "player-completed-pickupBomb", player_id: "kite",
+        missing: {} },
+      { kind: "cast", at: at(2), time_recorded: true, player_id: "wren", ability_id: "barrier_orb", charges_left: 1,
+        cast_position: null, position_source: null, missing: {} },
+    ],
+  });
+  expect(frame(at(1)).spike).toEqual({ kind: "carried", playerId: "kite" });
+  expect(frame(at(1)).players).toMatchObject([{ player_id: "kite", name: "Kite", team_id: "north", alive: null, position: null }]);
+  const status = (s: number) => frame(at(s)).players.map(p => [p.player_id, p.alive, p.position]).sort();
+  expect(status(2)).toEqual([["kite", null, null], ["wren", null, null]]);
+  expect(status(3)).toEqual([["kite", null, null], ["wren", true, first.position]]);
+});
+
 it("interpolates toward the last player sample at a shared time", () => {
   // Invented round with an unchanged event at 0:10 and two player changes at 0:20.
   const start = { ...first, at: "2030-01-01T11:00:00Z" };

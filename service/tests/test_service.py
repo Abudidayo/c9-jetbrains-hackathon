@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
 from scouter.feed import RoundData, read_game, supplement_casts
-from scouter.library import validate_replay
+from scouter.library import PickError, validate_replay
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -479,7 +479,7 @@ def test_undone_end_restores_the_preceding_clock(starter, corrected, expected):
 
 
 @pytest.mark.parametrize("kind", ["game-!ended-round", "game-!started-round"])
-@pytest.mark.parametrize("undone", ["round-1", "no-round"])
+@pytest.mark.parametrize("undone", ["round-1", "no-round", "unreadable-id"])
 def test_an_undo_for_a_round_before_the_latest_changes_nothing(starter, kind, undone):
     root, envelopes = starter
 
@@ -492,11 +492,14 @@ def test_an_undo_for_a_round_before_the_latest_changes_nothing(starter, kind, un
 
     _, *without_undo = readings()
     end = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-ended-round")
-    # Round 1's start or end, or that of a round that never started, is undone after round 2 has started. The undo
-    # is stamped after round 2's next event, so moving the clock would move that event too.
-    target = (
-        end["target"] if undone == "round-1" else {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}}
-    )
+    # Round 1's start or end, that of a round that never started, or that of a round whose number can't be read, is
+    # undone after round 2 has started. The undo is stamped after round 2's next event, so moving the clock would
+    # move that event too.
+    target = {
+        "round-1": end["target"],
+        "no-round": {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}},
+        "unreadable-id": {"type": "round", "id": 7},
+    }[undone]
     undo = {
         "occurredAt": "2026-01-01T12:01:40Z",
         "events": [{"type": kind, "actor": end["actor"], "target": target}],
@@ -511,7 +514,33 @@ def test_an_undo_for_a_round_before_the_latest_changes_nothing(starter, kind, un
 
     # Both rounds keep their events, times, starts and ends, and round 2 still counts.
     assert with_undo == without_undo
-    validate_replay(entry)
+    if undone == "unreadable-id":
+        # Adding the game still needs a readable number on every round boundary.
+        with pytest.raises(PickError, match="valid round number"):
+            validate_replay(entry)
+    else:
+        validate_replay(entry)
+
+
+def test_an_undo_naming_another_map_changes_nothing_here(starter):
+    root, envelopes = starter
+
+    def readings(records):
+        write_feed(root, records)
+        entry = catalog(root).entries["practice.1.ascent"]
+        detail, rounds = read_game(entry)
+        timelines = {number: round_.timeline(entry.game.id) for number, round_ in rounds.items()}
+        return detail, timelines, {number: round_.times_unusable for number, round_ in rounds.items()}
+
+    first_end = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-ended-round")
+    end = envelopes[first_end]["events"][0]
+    # Right after round 1 ends here, the feed undoes the end of round 1 on another map, with no report of either map.
+    undo = {
+        "occurredAt": "2026-01-01T12:01:02Z",
+        "events": [{"type": "game-!ended-round", "actor": {"type": "game", "id": "bind"}, "target": end["target"]}],
+    }
+    with_undo = readings([*envelopes[: first_end + 1], undo, *envelopes[first_end + 1 :]])
+    assert with_undo == readings(envelopes)
 
 
 @pytest.mark.parametrize("kind", ["game-!ended-round", "game-!started-round"])

@@ -87,9 +87,10 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 
 - `roster` lists every player identified in the game, including players without a sample in this round. Each entry
   has `player_id`, the last known `name` and `team_id`, with a missing value reported as null. Replay uses this list
-  to fill gaps in kill labels and team colours. When a kill names a player with a known team before their first
-  sample, the roster lists them from the kill onward. The victim is dead and the killer's status is unknown
-  unless already recorded dead. Their position and equipment are unavailable until their own samples begin.
+  to fill gaps in kill labels and team colours. When an event names a player with a known team before their first
+  sample, Replay shows them from that event onward: the killer and victim of a kill, the player in a spike action,
+  or the caster of an ability. A kill's victim is dead, and anyone else's status is unknown unless already recorded
+  dead. Their position and equipment are unavailable until their own samples begin.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
@@ -125,10 +126,16 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   the whole round with `times_unusable`. This includes player updates, round boundaries, the barrier drop and
   their undos. Two timestamps for the same instant count as equal. Replay and Economy keep the round.
   Round start, round end and barrier-drop times stay null when their own timestamp is missing or unreadable.
+  Each event belongs to the map its own record names (a map or round start or end, or an undo of one), else to
+  the last map in its changes, else to the only map in its report, else to the map in progress. The first named
+  map sets the map in progress. After that, only a game start that names its own map or a round start with a
+  readable number switches it. A round number is a whole number above 0, from the round's sequence number or else
+  the digits at the end of its text ID. A round whose ID isn't text has no readable number.
   Rounds are played in order, so an undo can only touch the latest round. Undoing its start cancels it and restores
-  the last feed time before that start, and undoing its end reopens it. An undo for an earlier round, or for a round
-  that never started, changes nothing, not even the clock, and Replay places every other event as if it weren't
-  there: the round in progress keeps its events, their times and its own end.
+  the last feed time before that start, and undoing its end reopens it. An undo for an earlier round, for a round
+  that never started or for a round whose number can't be read changes nothing, not even the clock, and Replay
+  places every other event as if it weren't there: the round in progress keeps its events, their times and its own
+  end.
   When a round end is undone, its changes apply first, then the undo's changes. Each keeps its own time when it
   fits. Neither can precede the last time before the end, and the undo cannot pass the next readable event after
   it. The end cannot pass its undo. An unreadable time uses the last time before the end. If there is no earlier

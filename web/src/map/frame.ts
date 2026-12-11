@@ -71,10 +71,11 @@ export function indexRound(timeline: Timeline) {
     if (track.at(-1)?.time === entry.time) track[track.length - 1] = entry;
     else track.push(entry);
   }
-  // A kill identifies a participant from that instant until the player's own observations begin.
+  // An event identifies its players from that instant until each player's own observations begin: the killer and
+  // victim of a kill, the player in a spike action and the caster of an ability.
   const roster = new Map(timeline.roster?.map(player => [player.player_id, player]));
   const beforeSamples = new Map<string, PlayerEntry[]>();
-  function addKillParticipant(id: string, at: string, alive: false | null) {
+  function addParticipant(id: string, at: string, alive: false | null) {
     const time = timestampMicros(at);
     const firstSample = tracks.get(id)?.[0];
     if (firstSample && time >= firstSample.time) return;
@@ -98,8 +99,10 @@ export function indexRound(timeline: Timeline) {
   let spike: SpikeState = { kind: "unknown" };
   for (const event of timeline.events ?? []) {
     if (event.kind === "kill") {
-      addKillParticipant(event.killer_id, event.at, null);
-      addKillParticipant(event.victim_id, event.at, false);
+      addParticipant(event.killer_id, event.at, null);
+      addParticipant(event.victim_id, event.at, false);
+    } else if (event.player_id) {
+      addParticipant(event.player_id, event.at, null);
     }
     const change = event.kind === "spike" ? spikeChange(event) : undefined;
     if (change) spike = change;

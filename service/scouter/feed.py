@@ -666,6 +666,28 @@ class RoundData:
         )
 
 
+MAP_EVENT_ROLES = {
+    "series-started-game": "target",
+    "series-ended-game": "target",
+    "game-started-round": "actor",
+    "game-ended-round": "actor",
+    "series-!started-game": "target",
+    "series-!ended-game": "target",
+    "game-!started-round": "actor",
+    "game-!ended-round": "actor",
+}
+
+
+def map_id(entity) -> str | None:
+    game_id = entity.get("id") if isinstance(entity, dict) else None
+    return game_id if isinstance(game_id, str) and game_id.strip() else None
+
+
+def routing_games(report) -> list:
+    games = report.get("games") if isinstance(report, dict) else None
+    return [game for game in games if map_id(game) is not None] if isinstance(games, list) else []
+
+
 def game_events(envelopes: Iterable, entry: Entry):
     """Select the requested feed session and map, even when full snapshots include earlier maps."""
     session = 0
@@ -681,19 +703,25 @@ def game_events(envelopes: Iterable, entry: Entry):
             continue
         for event in events:
             kind = event["type"]
-            games = (event.get("seriesState") or {}).get("games") or []
-            changed = (event.get("seriesStateDelta") or {}).get("games") or []
-            if kind in {"series-started-game", "series-!started-game", "series-ended-game"}:
-                current_game = event["target"]["id"]
-            elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
-                current_game = event["actor"]["id"]
-            elif changed:
-                current_game = changed[-1]["id"]
-            elif len(games) == 1:
-                current_game = games[0]["id"]
-            if current_game == entry.grid_id:
-                state = next((g for g in games if g["id"] == entry.grid_id), {})
-                delta = next((g for g in changed if g["id"] == entry.grid_id), {})
+            # An event goes to the map named by its own record (for map and round starts, ends and their
+            # reversals), else the last map in its changes, else the only map in its report, in that order.
+            # If it names none, it goes to the map in progress. The first named map sets the map in progress.
+            # After that, only a game start naming its own map or a round start with a readable number can switch
+            # maps. Only entries with map IDs count here.
+            games = routing_games(event.get("seriesState"))
+            changed = routing_games(event.get("seriesStateDelta"))
+            role = MAP_EVENT_ROLES.get(kind)
+            own_map = map_id(event.get(role)) if role else None
+            named_game = (
+                own_map or (map_id(changed[-1]) if changed else None) or (map_id(games[0]) if len(games) == 1 else None)
+            )
+            starts_map = kind == "series-started-game" and own_map is not None
+            starts_round = kind == "game-started-round" and round_number(event.get("target")) is not None
+            if named_game and (current_game is None or starts_map or starts_round):
+                current_game = named_game
+            if (named_game or current_game) == entry.grid_id:
+                state = next((g for g in games if map_id(g) == entry.grid_id), {})
+                delta = next((g for g in changed if map_id(g) == entry.grid_id), {})
                 yield envelope.get("occurredAt"), event, state, delta
 
 
@@ -756,12 +784,28 @@ class GameEventStream:
             follow_round_order(round_order, event)
 
 
-def round_number(target: dict) -> int | None:
-    number = (target.get("state") or {}).get("sequenceNumber")
+def round_number(target: object) -> int | None:
+    if not isinstance(target, dict):
+        return None
+    round_id = target.get("id")
+    if round_id is not None and not isinstance(round_id, str):
+        return None
+    state = target.get("state")
+    if state is not None and not isinstance(state, dict):
+        return None
+    number = state.get("sequenceNumber") if state is not None else None
     if number is not None:
-        return number
-    suffix = target.get("id", "").rsplit("-", 1)[-1]
-    return int(suffix) if suffix.isdigit() else None
+        return number if type(number) is int and number > 0 else None
+    if round_id is None:
+        return None
+    suffix = round_id.rsplit("-", 1)[-1]
+    if not suffix.isdecimal():
+        return None
+    try:
+        number = int(suffix)
+    except ValueError:
+        return None
+    return number if number > 0 else None
 
 
 class InvalidRounds(ValueError):
