@@ -650,6 +650,7 @@ it("pauses on leaving Replay and when the browser tab is hidden, keeping the rou
 });
 
 it("updates the map and roster together while scrubbing and labels the events in team colours", async () => {
+  // Invented round with a defuse event and a recorded explosion result.
   const [base] = detail.rounds;
   const round = { ...base, started_at: "2030-01-01T12:00:00.123456+02:00", ended_at: "2030-01-01T10:00:10.123456Z",
     end_reason: "explosion" };
@@ -728,6 +729,12 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(screen.getByTitle("0:05 Spike planted")).toHaveAttribute("data-kind", "planted");
   expect(screen.getByTitle("0:08 Spike defused")).toHaveAttribute("data-kind", "defused");
   expect(screen.getByTitle("0:10 Round over, spike exploded")).toHaveAttribute("data-kind", "end");
+
+  fireEvent.change(slider, { target: { value: 9 } });
+  expect(map.getByText("Spike defused")).toBeVisible();
+  fireEvent.change(slider, { target: { value: 10 } });
+  expect(map.queryByText("Spike defused")).not.toBeInTheDocument();
+  expect(map.getByText("Spike exploded")).toBeVisible();
   expect(load.mock.calls).toEqual([[round.number]]);
 });
 
@@ -809,15 +816,20 @@ it("names each side in the roster in a coach's words, and a side code it doesn't
   expect(screen.queryByText(/SIDE_/)).not.toBeInTheDocument();
 });
 
-it("uses the defuse icon for a recorded defuse without a defuse event", async () => {
+it("shows a recorded defuse on the end mark in Replay and hides it in Economy", async () => {
   // Invented round with a recorded defuse and an empty event list.
   const round = { ...detail.rounds[0], end_reason: "defuse" };
-  openReview(Response.json({ ...detail, rounds: [round] }));
+  const user = openReview(Response.json({ ...detail, rounds: [round] }));
   await waitForTimeline();
 
   const mark = screen.getByTitle("1:30 Round over, spike defused");
   expect(mark).toHaveAttribute("data-kind", "defused");
   expect(mark.querySelector("svg")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(screen.queryByTitle("1:30 Round over, spike defused")).not.toBeInTheDocument();
+  expect(screen.getByTitle("1:30 Round over")).toHaveAttribute("data-kind", "end");
 });
 
 it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {

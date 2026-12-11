@@ -72,9 +72,7 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
   const active = tab === "Replay";
   const playback = useRoundPlayback(detail.game.id, detail.rounds);
   const { round, index, seconds, duration, request, start, pause } = playback;
-  const spikeKind = playback.frame.spike.kind;
   const spikeEnding = round && duration !== null && seconds >= duration
-    && spikeKind !== "defused" && spikeKind !== "exploded"
     ? roundResult(round, detail.game.teams).spikeEnding
     : undefined;
   const frame = spikeEnding ? { ...playback.frame, spike: { kind: spikeEnding } } : playback.frame;

@@ -47,7 +47,7 @@ const RoundChoices = memo(function RoundChoices({ detail, colours, selected, sel
 });
 
 function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number, duration: number | null,
-  result: ReturnType<typeof roundResult> | undefined, colours: TeamColours) {
+  result: ReturnType<typeof roundResult> | undefined, colours: TeamColours, showResult: boolean) {
   if (duration === null || !Number.isFinite(start) || !result) return [];
   const players = new Map<string, { name: string | null; team: string }>();
   for (const sample of timeline?.players ?? []) {
@@ -72,8 +72,9 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
       marks.push({ kind: spikeKind, percent, label: `${time} Spike ${spikeKind}` });
     }
   }
-  const endKind = result.spikeEnding === "defused" && !hasDefuse ? "defused" : "end";
-  marks.push({ kind: endKind, percent: 100, label: `${timeLabel(duration)} Round over, ${result.how}` });
+  const endKind = showResult && result.spikeEnding === "defused" && !hasDefuse ? "defused" : "end";
+  const endLabel = showResult ? `Round over, ${result.how}` : "Round over";
+  marks.push({ kind: endKind, percent: 100, label: `${timeLabel(duration)} ${endLabel}` });
   return marks;
 }
 
@@ -184,8 +185,8 @@ export function RoundBar({ detail, colours, playback, active, showResult = true 
   const { index, round, start, duration, seconds, playing, speed, selectRound, request } = playback;
   const timeline = request.data;
   const result = useMemo(() => round && roundResult(round, game.teams), [round, game.teams]);
-  const marks = useMemo(() => playbackMarks(timeline, start, duration, result, colours),
-    [timeline, start, duration, result, colours]);
+  const marks = useMemo(() => playbackMarks(timeline, start, duration, result, colours, showResult),
+    [timeline, start, duration, result, colours, showResult]);
   const playLabel = playing ? "Pause" : "Play";
   const eventsUnavailable = timeline?.events === null;
   const strip = useRef<HTMLElement>(null);

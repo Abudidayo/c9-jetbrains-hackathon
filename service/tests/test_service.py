@@ -285,6 +285,76 @@ def test_replay_ignores_unreadable_previous_event_time(starter):
     assert sample["previous_event_at"] == readable
 
 
+def test_replay_applies_player_updates_without_a_readable_time(starter):
+    # Invented round where an untimed move is followed by a timed health update.
+    later = "2026-01-01T12:00:17Z"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation("", "player-updated-player", state={"position": {"x": 30, "y": 40}}),
+            observation(later, "player-updated-player", state={"alive": False}),
+        ],
+    )
+    kite = [sample for sample in replay["players"] if sample["player_id"] == "kite"]
+    assert all(sample["at"] for sample in kite)
+    (sample,) = [sample for sample in kite if sample["position"] == {"x": 30, "y": 40}]
+    assert sample["at"] == later
+    assert sample["alive"] is False
+
+
+@pytest.mark.parametrize("kind", ["player-killed-player", "player-completed-defuseBomb"])
+def test_replay_omits_events_without_a_readable_time(starter, kind):
+    # Invented round with a kill or spike event whose time is missing.
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [observation("", kind, actor={"type": "player", "id": "fern"}, target={"type": "player", "id": "kite"})],
+    )
+    assert [event["kind"] for event in replay["events"]] == ["cast", "spike", "spike"]
+    assert [event["action"] for event in replay["events"] if event["kind"] == "spike"] == [
+        "player-completed-plantBomb",
+        "player-completed-explodeBomb",
+    ]
+
+
+def test_replay_uses_readable_iso_week_dates(starter):
+    # Invented kill with an ISO week date and no offset, mixed with UTC observations.
+    kill_at = "2026-01-01T12:00:16Z"
+    later = "2026-01-01T12:00:17Z"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "2026-W01-4T12:00:16",
+                "player-killed-player",
+                actor={"type": "player", "id": "fern"},
+                target={"type": "player", "id": "kite"},
+            ),
+            observation(later, "player-updated-player", state={"position": {"x": 30, "y": 40}}),
+        ],
+    )
+    (kill,) = [event for event in replay["events"] if event["kind"] == "kill"]
+    assert kill["at"] == kill_at
+    sample = next(sample for sample in replay["players"] if sample["at"] == later)
+    assert sample["previous_event_at"] == kill_at
+
+
+def test_replay_reads_times_without_an_offset_the_same_way_for_rounds_and_players(starter):
+    # Invented feed with the offset taken off every time, so round times and player samples must still line up.
+    root, envelopes = starter
+    for envelope in envelopes:
+        envelope["occurredAt"] = envelope["occurredAt"].removesuffix("Z")
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    first = client.get(GAME).json()["rounds"][0]
+    replay = client.get(ROUND + "1").json()
+    assert (first["started_at"], first["ended_at"]) == ("2026-01-01T12:00:05Z", "2026-01-01T12:01:01Z")
+    assert replay["players"]
+    assert all(sample["at"].endswith("Z") for sample in replay["players"])
+
+
 def test_delta_only_and_partial_post_state_share_one_player_sample(starter):
     first = "2026-01-01T12:00:16Z"
     second = "2026-01-01T12:00:17Z"

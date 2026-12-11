@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from compression import zstd
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import orjson
@@ -47,6 +47,15 @@ KILL_EVENTS = {
     "player-teamkilled-player": "teamkill",
     "player-selfkilled-player": "selfkill",
 }
+
+
+def parse_event_time(at):
+    try:
+        moment = datetime.fromisoformat(at)
+    except ValueError, TypeError:
+        return None
+    # The feed's times are UTC. One without an offset is read as UTC too, so every time in a replay lines up.
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
 
 
 def reported_event(event, at, supplement):
@@ -225,8 +234,8 @@ def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None,
 
 @dataclass
 class ReplayFrame:
-    at: str
-    previous_event_at: str | None
+    at: datetime | None
+    previous_event_at: datetime | None
     players: list[PlayerUpdate]
     action: RoundEvent | None
     cast_increment: int | None
@@ -237,8 +246,8 @@ class ReplayFrame:
 @dataclass
 class RoundData:
     number: int
-    started_at: str | None = None
-    ended_at: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
     winner: str | None = None
     reason: str | None = None
     sides: dict = field(default_factory=dict)
@@ -247,8 +256,8 @@ class RoundData:
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
     history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
-    event_at: str | None = None
-    previous_event_at: str | None = None
+    event_at: datetime | None = None
+    previous_event_at: datetime | None = None
 
     def resolve_cast_refund(self, frame, event, teams, delta_teams):
         """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
@@ -282,17 +291,13 @@ class RoundData:
                     update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
 
     def observe_event(self, event, at, teams, delta_teams, supplement):
-        if isinstance(at, str) and at != self.event_at:
-            try:
-                moment = datetime.fromisoformat(at)
-            except ValueError:
-                pass  # Unreadable times do not affect the previous event time.
-            else:
-                if self.event_at is None or moment != datetime.fromisoformat(self.event_at):
-                    # Events reported together share the same previous event time.
-                    self.previous_event_at, self.event_at = self.event_at, at
+        moment = parse_event_time(at)
+        if moment is not None and moment != self.event_at:
+            # Events reported together share the same previous event time.
+            self.previous_event_at, self.event_at = self.event_at, moment
         kind = event["type"]
-        key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
+        target_id = (event.get("target") or {}).get("id")
+        key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), target_id)
         reverse = "-!" in kind
         feed_states = self.states
         if reverse and self.reversals.get(key):
@@ -302,7 +307,7 @@ class RoundData:
                 self.reverse_frame(matched)
 
         full = event.get("includesFullState", False)
-        action = None if reverse else reported_event(event, at, supplement)
+        action = None if reverse or moment is None else reported_event(event, moment, supplement)
         cast = action if isinstance(action, Cast) else None
         caster_team, cost, measured = None, None, False
         if cast:
@@ -311,7 +316,7 @@ class RoundData:
             previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
         edits_by_player = {}
-        victim = action.victim_id if isinstance(action, Kill) else None
+        victim = target_id if not reverse and kind in KILL_EVENTS else None
         if victim is not None:
             # Every kill owns a death, including a second kill of an already reported dead player.
             edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
@@ -347,7 +352,7 @@ class RoundData:
             update.apply(self.states)
         frame = None
         if players or action:
-            frame = ReplayFrame(at, self.previous_event_at, players, action, cost, measured)
+            frame = ReplayFrame(moment, self.previous_event_at, players, action, cost, measured)
             self.frames.append(frame)
             for update in players:
                 self.history.setdefault(update.player_id, []).append((frame, update))
@@ -384,7 +389,7 @@ class RoundData:
                 actions.append(frame.action)
             for change in frame.players:
                 state = change.apply(states, frame.reversed_action, frame.cast_increment)
-                if state is not None and "team_id" in state:
+                if frame.at is not None and state is not None and "team_id" in state:
                     samples.append(change.sample(frame.at, frame.previous_event_at, state))
         return Timeline(
             game_id=game_id,
@@ -471,14 +476,12 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     latest_at, latest_time = None, None
     for at, event, game, delta in game_events(records(entry.feed), entry):
         # Preserve feed order when a timestamp goes backwards.
-        try:
-            event_time = datetime.fromisoformat(at)
+        event_time = parse_event_time(at)
+        if event_time is not None:
             if latest_time is not None and event_time < latest_time:
                 at = latest_at
             else:
                 latest_at, latest_time = at, event_time
-        except ValueError, TypeError:
-            pass  # Keep unparseable or incomparable timestamps as reported.
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:
@@ -498,7 +501,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 current.ended_at = None
         if kind == "game-started-round":
             number = round_number(target)
-            current = RoundData(number, started_at=at) if number is not None else None
+            current = RoundData(number, started_at=parse_event_time(at)) if number is not None else None
             if current:
                 rounds[number] = current
         if current is None:
@@ -513,7 +516,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 current.sides[team["id"]] = team["side"]
         current.observe_event(event, at, teams, delta.get("teams") or [], supplement)
         if kind == "game-ended-round":
-            current.ended_at = at
+            current.ended_at = parse_event_time(at)
             current = None
 
     result_numbers = set()
