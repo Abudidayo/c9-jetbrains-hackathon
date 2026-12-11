@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from "react";
 import type { components } from "../api/schema";
-import { agentDisplayName, getAgentByName } from "../map/catalog";
+import { agentAbilities } from "../map/abilities";
+import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
 import { playerName, weaponUnavailable } from "../map/playerDisplay";
@@ -21,9 +22,11 @@ function sideName(side?: string | null) {
   return word === "attack" ? "Attack" : word === "defense" ? "Defense" : "Side unknown";
 }
 
-function abilityName(id: string, agent: ReturnType<typeof getAgentByName>) {
+// Replay names an ability from the same place as Utility: the agent's abilities in the installed game data, else in
+// the bundled catalog.
+function abilityName(id: string, abilities: ReturnType<typeof agentAbilities>) {
   const key = id.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-  const known = agent?.abilities?.find(ability => ability.slot.toLowerCase() === key
+  const known = abilities.find(ability => ability.slot.toLowerCase() === key
     || ability.name.toLowerCase().replace(/[^a-z0-9]/g, "") === key);
   if (known) return known.name;
   switch (key) {
@@ -42,7 +45,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
   const displayAgent = agentDisplayName(agent);
   const portrait = agentPortraitUrl(agent);
   const [failedPortrait, setFailedPortrait] = useState<string>();
-  const catalogAgent = getAgentByName(agent);
+  const catalogAbilities = agentAbilities(agent);
   return (
     <li className="review-roster-player" data-dead={alive === false}>
       <span className="review-roster-portrait" aria-hidden="true">
@@ -62,7 +65,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
       {abilities?.length ? (
         <ul className="review-abilities" aria-label={`Ability charges for ${playerName(name)}`}>
           {abilities.map(({ id, charges }) => {
-            const label = abilityName(id, catalogAgent);
+            const label = abilityName(id, catalogAbilities);
             const remaining = `${charges ?? "unknown"} ${charges === 1 ? "charge" : "charges"} left`;
             return <li key={id} data-spent={charges === 0 || undefined} title={`${label}, ${remaining}`}>
               {label} <b>{charges ?? "unknown"}</b>
