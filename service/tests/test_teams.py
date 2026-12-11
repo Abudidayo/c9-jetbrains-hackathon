@@ -916,6 +916,68 @@ def test_an_abandoned_round_id_cannot_end_a_new_round_started_without_one(tmp_pa
         assert (round_.ended_at, round_.winner_team_id, round_.score_after) == (None, None, None)
 
 
+def test_a_late_report_from_an_abandoned_attempt_reports_no_teams(tmp_path, restarted_one_round_map):
+    games, records, start, end = restarted_one_round_map
+    # After the new attempt's round 1, a delayed end names the abandoned round 1 and reports Kite on Red.
+    delayed = copy.deepcopy(round_end(practice_records(), 1))
+    delayed["occurredAt"] = "2026-01-01T12:03:12Z"
+    event = delayed["events"][0]
+    assert event["target"]["id"] == "drill-1"
+    event["seriesStateDelta"] = {"games": [{"id": "ascent", "teams": [{"id": "red", "players": [{"id": "kite"}]}]}]}
+    totals = game_update(post={"kills": 4, "deaths": 2})
+    totals["occurredAt"] = "2026-01-01T12:03:13Z"
+    (games / "val/practice.json").write_text(json.dumps([*records, start, end, delayed, totals]))
+    api = signed_in_client(games, tmp_path / "work")
+
+    blue = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    assert blue["games_with_players"] == 1
+    (kite,) = blue["players"]
+    assert kite["id"] == "kite"
+    assert kite["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+
+
+def test_import_takes_a_result_for_an_end_without_a_start_only_from_the_game_end(restarted_one_round_map):
+    games, records, _, end = restarted_one_round_map
+    segments = end["events"][0]["seriesState"]["games"][0]["segments"]
+    result = game_end()
+    result["occurredAt"] = "2026-01-01T12:03:11Z"
+    result["events"][0].update(includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": []}]})
+    # The game end gives no results. A later update repeats round 1's result, which may be the abandoned attempt's.
+    later = game_update(post={"kills": 1, "deaths": 0})
+    later["occurredAt"] = "2026-01-01T12:03:12Z"
+    later["events"][0]["seriesState"]["games"][0]["segments"] = segments
+    (games / "val/practice.json").write_text(json.dumps([*records, end, result, later]))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    with pytest.raises(PickError, match="matching start or result"):
+        validate_replay(entry)
+    detail, rounds = read_game(entry)
+    assert rounds == {}
+    assert detail.rounds is None
+
+
+def test_a_restart_after_an_undone_round_start_still_keeps_old_results_out(tmp_path):
+    records = practice_records()
+    records = records[: records.index(round_end(records, 1)) + 1]
+    undo = game_update(kind="game-!started-round")
+    undo["occurredAt"] = "2026-01-01T12:01:10Z"
+    undo["events"][0]["target"] = {"type": "round", "id": "drill-1", "state": {"sequenceNumber": 1}}
+    # After the restart, a full report repeats the result of the round whose start was undone.
+    snapshot = game_update(post={"kills": 1, "deaths": 0})
+    snapshot["occurredAt"] = "2026-01-01T12:02:05Z"
+    snapshot["events"][0]["seriesState"]["games"][0]["segments"] = round_end(records, 1)["events"][0]["seriesState"][
+        "games"
+    ][0]["segments"]
+    records += [undo, game_end("series-started-game"), snapshot]
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert rounds == {}
+    assert detail.rounds is None
+
+
 @pytest.mark.parametrize("report", ["round-start", "mid-round"])
 def test_a_restarted_map_takes_results_only_for_rounds_it_has_ended(tmp_path, report):
     games = tmp_path / "games"

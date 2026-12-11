@@ -74,10 +74,12 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   round counts as ended.
   A game start that names its own map begins a new attempt and switches to that map. Before reading the start's
   report, the service discards all earlier rounds, results and events for that map. The new attempt has no results
-  yet, even ones reported with its start, as a round start has none. If rounds or results were reported before
-  the start, later reports can still list the abandoned attempt's results, so until the game ends, the new attempt
-  takes a result only for a round it has ended. A full report from the game's end gives every result it lists. The
-  start itself is outside a round. Replay skips player observations while no round
+  yet, even ones reported with its start, as a round start has none. If round events or results were reported
+  before the start, even ones undone since, later reports can still list the abandoned attempt's results, so the
+  new attempt takes a result only for a round it has ended, unless the game end's own full report gives it. An end
+  or reversal that names a round of the abandoned attempt and none of the new one is a late report from the
+  abandoned attempt, so nothing it reports counts, not even its teams. The start itself is outside a round. Replay
+  skips player observations while no round
   is open. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay,
   and undoing an end reopens it, unless a later round has started since. Rounds are played in order, so such a late
   undo is ignored along with its results and team and player reports, and its round stays as it was. A start, an
@@ -143,7 +145,8 @@ team choice lives in tab memory.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. If the feed reports a player on more than one team anywhere in that attempt,
   including reports outside rounds and reports Replay ignores, such as a late round end, no team counts that
-  player's agents, K/D or appearances for that game. A team ID in a player's own event state or change counts at
+  player's agents, K/D or appearances for that game. A late report from an abandoned map attempt isn't part of the
+  new attempt (see below), so its teams don't count. A team ID in a player's own event state or change counts at
   the top level and in its series, game and round parts. Blank or whitespace-only team IDs count as absent.
   The game counts towards a team's player coverage only if it has another player recorded for that team alone.
   Player data coverage can be lower than the team's Library game count. The service caches the outcome of reading
