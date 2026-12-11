@@ -42,7 +42,9 @@ class Edit:
             target.pop(key, None)
         elif self.operation == "add":
             before = target.get(key)
-            target[key] = None if before is None or value is None else before + value
+            total = None if before is None or value is None else before + value
+            # A balance worked out below 0 can't be right, so it is unknown.
+            target[key] = total if total is None or total >= 0 else None
         else:
             target[key] = value
 

@@ -889,9 +889,13 @@ UNREADABLE_COUNTS = ["unknown", -1, True, 1.5]
 UNREADABLE_CHANGES = ["unknown", True, 1.5]
 
 
+ABSENT = object()
+
+
 def with_reading(data, value):
+    """Copy invented feed data with value in place of READING. ABSENT leaves that field out."""
     if isinstance(data, dict):
-        return {key: with_reading(item, value) for key, item in data.items()}
+        return {key: with_reading(item, value) for key, item in data.items() if value is not ABSENT or item != READING}
     if isinstance(data, list | tuple):
         return type(data)(with_reading(item, value) for item in data)
     return value if data == READING else data
@@ -917,6 +921,112 @@ def replay_charge_steps(steps):
 def test_a_charge_reading_that_cannot_be_read_is_unknown(source, value):
     steps = CHARGE_READINGS[source]
     assert replay_charge_steps(with_reading(steps, value)) == replay_charge_steps(with_reading(steps, None))
+
+
+SPIKE_PLANT = {"type": "player-completed-plantBomb", "actor": {"type": "player", "id": READING}}
+# Invented: READING as an actor or target, its state or change, or its ID.
+EVENT_READINGS = {
+    "cast-caster-state": [
+        (UPDATE, True, kite_charges(2), []),
+        ({**CAST, "actor": {**KITE, "state": READING}}, True, [], []),
+    ],
+    "undo-caster": [
+        (UPDATE, True, kite_charges(2), []),
+        (CAST, True, [], []),
+        ({**UNDO, "actor": READING}, True, [], []),
+    ],
+    "undo-ability": [
+        (UPDATE, True, kite_charges(2), []),
+        (CAST, True, [], []),
+        ({**UNDO, "target": READING}, True, [], []),
+    ],
+    "update-player-change": [
+        (UPDATE, True, kite_charges(2), []),
+        ({**UPDATE, "actor": {**KITE, "stateDelta": READING}}, True, [], kite_charges(-1)),
+    ],
+    "left-out-update-player-change": [
+        ({**UPDATE, "actor": {**KITE, "stateDelta": READING}}, False, [], []),
+        (UPDATE, True, kite_charges(1), []),
+    ],
+}
+ID_READINGS = {
+    "undo-caster-id": [
+        (UPDATE, True, kite_charges(2), []),
+        (CAST, True, [], []),
+        ({**UNDO, "actor": {**KITE, "id": READING}}, True, [], []),
+    ],
+    "undo-ability-id": [
+        (UPDATE, True, kite_charges(2), []),
+        (CAST, True, [], []),
+        ({**UNDO, "target": {"type": "ability", "id": READING}}, True, [], []),
+    ],
+    "left-out-cast-and-undo-caster-id": [
+        ({**MEASURED_CAST, "actor": {**KITE, "id": READING}}, False, [], []),
+        (UPDATE, True, kite_charges(1), []),
+        ({**UNDO, "actor": {**KITE, "id": READING}}, True, [], []),
+    ],
+    "left-out-cast-and-undo-ability-id": [
+        ({**MEASURED_CAST, "target": {"type": "ability", "id": READING}}, False, [], []),
+        (UPDATE, True, kite_charges(1), []),
+        ({**UNDO, "target": {"type": "ability", "id": READING}}, True, [], []),
+    ],
+    "spike-player-id": [(SPIKE_PLANT, True, [], [])],
+}
+
+
+@pytest.mark.parametrize(
+    "source,value",
+    [
+        pytest.param(source, value, id=f"{source}-{name}")
+        for readings, values in (
+            (EVENT_READINGS, {"text": "text", "number": 7, "list": ["kite"]}),
+            (ID_READINGS, {"list": ["C"], "object": {"id": "C"}, "number": 7}),
+        )
+        for source in readings
+        for name, value in values.items()
+    ],
+)
+def test_an_actor_or_target_that_cannot_be_read_counts_as_missing(source, value):
+    # An actor, target, state or change that isn't an object, or an ID that isn't text, is the same as none.
+    steps = EVENT_READINGS.get(source) or ID_READINGS[source]
+    assert replay_charge_steps(with_reading(steps, value)) == replay_charge_steps(with_reading(steps, ABSENT))
+
+
+@pytest.mark.parametrize(
+    "steps,expected",
+    [
+        (
+            # A later gain leaves it unknown until a new count.
+            [
+                (UPDATE, True, kite_charges(0), []),
+                (UPDATE, True, [], kite_charges(-1)),
+                (UPDATE, True, [], kite_charges(1)),
+            ],
+            [0, None],
+        ),
+        # The cast's own count, with the rest of the player's change in the same report.
+        ([(ability_event("player-used-ability", state=0, stateDelta=-1), True, [], kite_charges(-2))], [None]),
+        # Undoing a gain the action owns replays a later spend from the balance before the gain.
+        (
+            [
+                (UPDATE, True, kite_charges(0), []),
+                (
+                    {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}},
+                    True,
+                    [],
+                    kite_charges(1),
+                ),
+                (UPDATE, True, [], kite_charges(-1)),
+                ({"type": "player-!gained-charge", "actor": KITE}, True, [], []),
+            ],
+            # Replay shows the corrected history, without the undone gain.
+            [0, None],
+        ),
+    ],
+    ids=["player-change", "cast-and-player-change", "replayed-after-an-undo"],
+)
+def test_a_balance_worked_out_below_zero_is_unknown(steps, expected):
+    assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == expected
 
 
 @pytest.mark.parametrize("consumed", UNREADABLE_COUNTS)

@@ -104,6 +104,7 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   takes precedence. A charge increment without a known starting count leaves the count unknown.
   A charge count that isn't a whole number of 0 or more, or a charge change that isn't a whole number, can't be
   read. That count is unknown, wherever it arrives: a player report, a cast or undo target, or the cast supplement.
+  A count worked out from changes that would fall below 0 is unknown too, until a new count is reported.
 - `events` contains recorded casts, kills and spike actions, ordered by `at`. A `cast` has `player_id`, `ability_id`,
   `charges_left`, `cast_position` and `position_source`. The point is where the caster stood. A matching ability
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position
@@ -142,6 +143,9 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   The player inventory takes precedence, as it does for a cast. A charge change on the target describes the
   refund and is accounted for once. An undo whose caster, ability or ability readings can't be read supplies no
   balance, and Replay goes on.
+  An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
+  actor and target, and their states and changes, only as objects, and their IDs only as text. Anything else can't
+  be read and counts as missing.
   The undo's reported state and independent changes to any player are kept.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
   When only balances are available, two known readings establish the net change. The reader pairs the observed

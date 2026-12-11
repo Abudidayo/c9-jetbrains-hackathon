@@ -43,11 +43,21 @@ def charge_change(value):
     return value if type(value) is int else None
 
 
-def target_part(event, part):
-    """The target's state or change. One that isn't an object can't be read and is empty."""
-    target = event.get("target")
-    reading = target.get(part) if isinstance(target, dict) else None
-    return reading if isinstance(reading, dict) else {}
+def as_object(value):
+    """A record that should be an object. Anything else can't be read and is empty."""
+    return value if isinstance(value, dict) else {}
+
+
+def event_object(event, role, part=None):
+    """The event's actor or target, or a part of it such as its state or change, read as an object."""
+    entity = as_object(event.get(role))
+    return entity if part is None else as_object(entity.get(part))
+
+
+def text_id(entity):
+    """An actor's or target's ID when it is text. Any other ID can't be read and counts as missing."""
+    entity_id = entity.get("id")
+    return entity_id if isinstance(entity_id, str) else None
 
 
 def supplement_casts(entry: Entry) -> dict:
@@ -89,18 +99,17 @@ def placed_time(recorded: datetime | None, floor: datetime | None, ceiling: date
 
 def reported_event(event, at, supplement, time_recorded):
     kind = event["type"]
-    actor = event.get("actor") or {}
-    target = event.get("target") or {}
+    actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind == "player-used-ability":
-        state = actor.get("state") or {}
+        state = event_object(event, "actor", "state")
         precise, _ = supplement.get(event["id"], (None, None))
-        point = precise or position(state.get("position") or (state.get("game") or {}).get("position"))
+        point = precise or position(state.get("position") or as_object(state.get("game")).get("position"))
         return Cast(
             at=at,
             time_recorded=time_recorded,
             player_id=actor["id"],
             ability_id=target["id"],
-            charges_left=charge_count(target_part(event, "state").get("charges")),
+            charges_left=charge_count(event_object(event, "target", "state").get("charges")),
             cast_position=point,
             position_source="supplement" if precise else "feed" if point else None,
         )
@@ -113,7 +122,7 @@ def reported_event(event, at, supplement, time_recorded):
             at=at,
             time_recorded=time_recorded,
             action=kind,
-            player_id=actor.get("id") if actor.get("type") == "player" else None,
+            player_id=text_id(actor) if actor.get("type") == "player" else None,
         )
     return None
 
@@ -220,14 +229,15 @@ def ability_changes(previous, feed_charges, post, delta, full, *, cast=None, mea
             charges[key] = None
         else:
             increments[key] = charge_after(increments.get(key, 0), change)
-            charges[key] = charge_after(feed_charges.get(key), increments[key])
+            # A balance worked out below 0 can't be right, so it is unknown.
+            charges[key] = charge_count(charge_after(feed_charges.get(key), increments[key]))
 
     if cast is not None and cast.charges_left is not None and measured_cast_increment is not None:
         key = cast.ability_id
         inventory_increment = increments.get(key)
         if feed_charges.get(key) is None and inventory_increment is not None:
             # The target reports the count after the cast. Apply the rest of the frame's change.
-            charges[key] = cast.charges_left + (inventory_increment - measured_cast_increment)
+            charges[key] = charge_count(cast.charges_left + (inventory_increment - measured_cast_increment))
             del increments[key]
 
     for ability in post.get("abilities") or []:
@@ -277,8 +287,7 @@ def player_state(old, post, delta, full, feed_state, *, cast=None, measured_cast
 def event_effects(event, player_id, delta):
     """Identify which replay fields this action owns inside a broader player observation."""
     kind = event["type"]
-    actor = event.get("actor") or {}
-    target = event.get("target") or {}
+    actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind in KILL_EVENTS or kind in {"game-respawned-player", "player-respawned-player"}:
         return ({"alive"} if player_id == target.get("id") else set()), set()
     if kind == "player-used-ability":
@@ -289,7 +298,7 @@ def event_effects(event, player_id, delta):
     # For other actions, only explicitly changed fields of a player involved in the action are attributable.
     for entity in (actor, target):
         if entity.get("type") == "player" and entity.get("id") == player_id:
-            changed = ((entity.get("stateDelta") or {}).get("game") or {}) | delta
+            changed = as_object(as_object(entity.get("stateDelta")).get("game")) | delta
             fields = {"name", "position", "alive"} & changed.keys()
             if "character" in changed:
                 fields.add("agent")
@@ -303,7 +312,7 @@ def measured_cast_change(event, supplement) -> int | None:
     _, consumed = supplement.get(event.get("id"), (None, None))
     if consumed is not None:
         return -consumed
-    return charge_change(target_part(event, "stateDelta").get("charges"))
+    return charge_change(event_object(event, "target", "stateDelta").get("charges"))
 
 
 def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None, bool]:
@@ -326,21 +335,20 @@ class SkippedAction:
 
     @classmethod
     def from_event(cls, event, delta_teams, supplement):
-        actor = event.get("actor") or {}
-        target = event.get("target") or {}
+        actor, target = event_object(event, "actor"), event_object(event, "target")
         kind = event["type"]
         if kind == "player-used-ability":
-            return cls({actor.get("id"): (set(), set())}, target.get("id"), measured_cast_change(event, supplement))
+            return cls({text_id(actor): (set(), set())}, text_id(target), measured_cast_change(event, supplement))
 
         effects = {}
         deltas = {player["id"]: player for _, player in readable_player_reports(delta_teams)}
         for entity in (actor, target):
-            player_id = entity.get("id")
+            player_id = text_id(entity)
             if not player_id or entity.get("type") != "player":
                 continue
             fields, charges = effects.setdefault(player_id, (set(), set()))
-            entity_delta = entity.get("stateDelta") or {}
-            for changed in (deltas.get(player_id, {}), entity_delta, entity_delta.get("game") or {}):
+            entity_delta = as_object(entity.get("stateDelta"))
+            for changed in (deltas.get(player_id, {}), entity_delta, as_object(entity_delta.get("game"))):
                 fields.update(changed.keys() & {"name", "alive", "position", "character"})
                 if "abilities" in changed and not changed["abilities"]:
                     fields.add("abilities")
@@ -350,7 +358,7 @@ class SkippedAction:
                     if isinstance(a, dict) and isinstance(a.get("id"), str) and "charges" in a and a["charges"] != 0
                 )
         if kind in KILL_EVENTS or kind in {"game-respawned-player", "player-respawned-player"}:
-            fields, _ = effects.setdefault(target.get("id"), (set(), set()))
+            fields, _ = effects.setdefault(text_id(target), (set(), set()))
             fields.add("alive")
         return cls(effects)
 
@@ -445,7 +453,7 @@ class RoundData:
         cast = frame.action
         if frame.measured_cost or not isinstance(cast, Cast):
             return
-        inverse = charge_change(target_part(event, "stateDelta").get("charges"))
+        inverse = charge_change(event_object(event, "target", "stateDelta").get("charges"))
         if inverse is not None:
             frame.cast_increment = -inverse
             return
@@ -488,9 +496,9 @@ class RoundData:
         for team in teams:
             if team.get("side"):
                 self.sides[team["id"]] = team["side"]
-        actor = event.get("actor") or {}
-        target = event.get("target") or {}
-        key = (kind.replace("-!", "-"), actor.get("id"), target.get("id"))
+        actor, target = event_object(event, "actor"), event_object(event, "target")
+        # An undo pairs with the latest action of its kind by the same actor on the same target.
+        key = (kind.replace("-!", "-"), text_id(actor), text_id(target))
         reverse = "-!" in kind
         if moment is None:
             self.times_unusable = True
@@ -526,23 +534,21 @@ class RoundData:
         cost, measured = None, False
         if cast:
             previous = self.states.get(cast.player_id, {})
-            caster_team = (event["actor"].get("state") or {}).get("teamId") or previous.get("team_id")
+            caster_team = event_object(event, "actor", "state").get("teamId") or previous.get("team_id")
             previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
             target_reading = (cast.player_id, cast.ability_id, cast.charges_left)
             target_change = cost
         elif kind == "player-!used-ability":
             # An undo whose caster, ability or readings can't be read gives no reading, and Replay goes on.
-            reading, change, actor_state = (
-                value if isinstance(value, dict) else {}
-                for value in (target.get("state"), target.get("stateDelta"), actor.get("state"))
-            )
-            caster, ability_id = actor.get("id"), target.get("id")
+            reading, change = event_object(event, "target", "state"), event_object(event, "target", "stateDelta")
+            actor_state = event_object(event, "actor", "state")
+            caster, ability_id = text_id(actor), text_id(target)
             count = charge_count(reading.get("charges"))
             # A matched timed undo already uses the target's change in resolve_cast_refund.
             if (
-                isinstance(caster, str)
-                and isinstance(ability_id, str)
+                caster is not None
+                and ability_id is not None
                 and (count is not None or (skipped and ("charges" in reading or "charges" in change)))
             ):
                 caster_team = actor_state.get("teamId") or self.states.get(caster, {}).get("team_id")
