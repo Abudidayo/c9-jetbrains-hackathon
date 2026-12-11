@@ -7,12 +7,17 @@
   --color-muted: #8d989f;
   --color-border: #1f2c39;
   --color-border-strong: #2e3d4c;
+  --color-border-hover: #586a79;
+  --color-faint: #7a8791;
+  --color-raised: #111b25;
+  --color-selected: #16222e;
   --color-accent: #00aeef;
-  --color-team-coach: var(--color-accent);
+  /* D-027: the coach's team is teal and the opponent red, for the whole game. */
+  --color-team-coach: #2fd9b6;
   --color-team-opponent: #ff4655;
   --color-accent-hover: #0095cc;
   --color-sample: #e9c46a;
-  --color-sample-text: #7a8791;
+  --color-sample-text: var(--color-faint);
   --font-sans: Barlow, system-ui, sans-serif;
   --font-display: "Barlow Condensed", system-ui, sans-serif;
   --spacing-section: 30px;

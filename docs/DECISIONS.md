@@ -54,8 +54,11 @@ sit on the big issue they affect and are recorded here once settled.
 
 ## D-027 Team colours - Accepted
 
-Decided by Abudi on 2026-12-08 (C9-60). The coach's team is always Cloud9 blue and the opponent is always one other
-colour, fixed for the whole game. Colours do not swap by side at half-time.
+Decided by Abudi on 2026-12-08 (C9-60). The coach's team is always teal (`#2fd9b6`) and the opponent is always red
+(`#ff4655`), fixed for the whole game. Colours do not swap by side at half-time. The app's own accent (links, the
+chosen tab) stays Cloud9 blue.
+
+Changed by Abudi on 2026-12-11: the coach's team was Cloud9 blue and is now the prototype's teal.
 
 ## D-028 The Library includes original and added games - Accepted
 

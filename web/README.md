@@ -45,7 +45,9 @@ The demo displays only invented games from the service and labels them in the he
 | Add a game | `/library/add` |
 | Game review | `/library/games/:gameId` |
 
-The shared Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`.
+The shared Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`, and
+the prototype's surfaces and text tones: `--color-raised` and `--color-selected` for panels and chosen items,
+`--color-faint` for quieter secondary text, and `--color-border-hover`.
 
 Library and My team share the card in `src/games/GameCard.tsx`. They read the coach's team and saved
 evaluation statuses from the local work API. The match API has no team or tournament logo fields, so
