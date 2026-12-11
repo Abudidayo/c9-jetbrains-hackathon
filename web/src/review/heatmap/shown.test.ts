@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "../../api/schema";
-import { miniPictures } from "./shown";
+import { miniPictures, shownOf } from "./shown";
 
 type HeatPlayer = components["schemas"]["HeatPlayer"];
 
@@ -47,4 +47,15 @@ it("judges a thin player by the rounds the layer shown was counted over, not the
   const few = player("few", 8, [[0, 0, 20], [1, 1, 20]], 3);
   expect(miniPictures([few], "positions", 400, project, 40)[0].thin).toBe(true);
   expect(miniPictures([player("full", 8, [[0, 0, 20], [1, 1, 20]])], "positions", 400, project, 40)[0].thin).toBe(false);
+});
+
+it("never shows the team's numbers in place of a picked player who is not in the answer", () => {
+  const data = {
+    teams: [{ team_id: "a", players: [player("busy", 8, [[0, 0, 40]])], positions: moments([[0, 0, 40]], 8) }],
+  } as unknown as Parameters<typeof shownOf>[0];
+  const teams = [{ id: "a", name: "North", rounds_won: null, missing: {} }];
+  expect(shownOf(data, { teamId: "a", playerId: null, kind: "positions" }, teams).layer?.total).toBe(40);
+  const gone = shownOf(data, { teamId: "a", playerId: "dee", kind: "positions" }, teams);
+  expect(gone.player).toBeUndefined();
+  expect(gone.layer).toBeNull();
 });

@@ -6,7 +6,8 @@ import { useApi } from "../../api/useApi";
 type Game = components["schemas"]["Game"];
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const sameMap = (a: string | null, b: string | null) => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+// The service combines games only when their map names are exactly the same, so the picker compares them the same way.
+const sameMap = (a: string | null, b: string | null) => a !== null && a === b;
 
 interface GamesPickerProps {
   game: Game;

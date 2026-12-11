@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getGameHeatmap, getHeatmap, type HeatFilters } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { HeatKind } from "./heatDrawing";
+import { playerName } from "./shown";
 
 type HeatStats = components["schemas"]["HeatStats"];
 type Round = components["schemas"]["Round"];
@@ -34,6 +35,11 @@ export interface HeatmapState {
   setTeamId: (teamId: string) => void;
   /** One player, or null for the whole team. */
   playerId: string | null;
+  /**
+   * The player who was picked but is not in the games now shown, so the whole team is shown instead. Cleared when the
+   * coach picks a team or player.
+   */
+  droppedPlayer: string | null;
   setPlayerId: (playerId: string | null) => void;
   side: HeatSide;
   setSide: (side: HeatSide) => void;
@@ -76,7 +82,8 @@ const sideOf = (round: Round, teamId: string | undefined): HeatSide | null => {
 export function useHeatmapState(gameId: string, rounds: Round[] | null | undefined, coachTeamId: string | undefined,
   active: boolean): HeatmapState {
   const [teamId, setTeam] = useState(coachTeamId);
-  const [playerId, setPlayerId] = useState<string | null>(null);
+  const [playerId, setPlayer] = useState<string | null>(null);
+  const [droppedPlayer, setDroppedPlayer] = useState<string | null>(null);
   const [side, setSide] = useState<HeatSide>("attacker");
   const [part, setPart] = useState<HeatPart>("whole");
   const [kind, setKind] = useState<HeatKind>("positions");
@@ -131,6 +138,17 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     return () => controller.abort();
   }, [wanted, settled, key]);
 
+  // A player picked who is not in the answer for these filters (a substitute in a game no longer added) is let go,
+  // so the screen shows the whole team as the whole team, and says why.
+  const counted = settled && "data" in settled.result ? settled.result.data : null;
+  const team = counted?.teams.find((item) => item.team_id === shownTeam);
+  if (playerId !== null && team && !team.players.some((player) => player.player_id === playerId)) {
+    const known = answers.flatMap((answer) => "data" in answer.result ? answer.result.data.teams : [])
+      .flatMap((item) => item.players).find((player) => player.player_id === playerId);
+    setPlayer(null);
+    setDroppedPlayer(known ? playerName(known) : "The player picked");
+  }
+
   const latest = [...answers].reverse().find((answer) => "data" in answer.result);
   const roster = latest && "data" in latest.result ? latest.result.data : null;
   const answer: HeatAnswer = waitingForPicks
@@ -148,11 +166,17 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     setPicksByTeam({ ...picks, [team]: [...otherSide, ...roundNumbers] });
   }
 
+  function setPlayerId(id: string | null) {
+    setPlayer(id);
+    setDroppedPlayer(null);
+  }
+
   return {
     teamId: shownTeam,
     setTeamId: (id) => { setTeam(id); setPlayerId(null); },
     playerId,
     setPlayerId,
+    droppedPlayer,
     side, setSide,
     part, setPart,
     kind, setKind,

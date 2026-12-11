@@ -116,6 +116,10 @@ const singular: Record<HeatUnit, string> = { moments: "moment", kills: "kill", d
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export const unitWord = (count: number, unit: HeatUnit) => plural(count, singular[unit], unit);
 
+/** "but its place was not recorded", for a count of which none could be placed on the map. */
+export const placeNotRecorded = (count: number) =>
+  count === 1 ? "but its place was not recorded" : "but their places were not recorded";
+
 /** A plain sentence when the picture is built from too little, or null. Missing and empty layers say so elsewhere. */
 export function thinPicture(roundCount: number, total: number | null, unit: HeatUnit): string | null {
   if (total === null || total === 0) return null;

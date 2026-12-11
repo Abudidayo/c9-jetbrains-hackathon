@@ -38,7 +38,8 @@ export function shownOf(data: HeatStats | null, state: Pick<HeatmapState, "teamI
   const team = data?.teams.find((item) => item.team_id === teamId);
   const player = team?.players.find((item) => item.player_id === playerId);
   const teamName = teams.find((item) => item.id === teamId)?.name?.trim() || "This team";
-  const subject = player ?? team;
+  // A player picked but not in the answer has nothing to show: the team's numbers are never shown in their place.
+  const subject = playerId === null ? team : player;
   return {
     team,
     player,

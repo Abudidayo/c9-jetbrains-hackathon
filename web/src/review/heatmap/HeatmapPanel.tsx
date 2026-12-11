@@ -5,7 +5,7 @@ import { MAP_SIZE, mapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import type { TeamColours } from "../useCoachTeam";
 import { GamesPicker } from "./GamesPicker";
-import { unitWord, plural, type HeatKind } from "./heatDrawing";
+import { placeNotRecorded, unitWord, plural, type HeatKind } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
 import { kindNames, miniPictures, pictureKey, playerName, shownOf } from "./shown";
 import type { HeatmapState, HeatPart, HeatSide } from "./useHeatmapState";
@@ -168,11 +168,14 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
         const layer = player[state.kind];
         const total = layer?.total;
         const missing = total === null || total === undefined;
+        // Counted, but none of it could be placed on the map: said so, never drawn as an empty map with a 0.
+        const placeless = total === 0 && (layer?.unplaced ?? 0) > 0;
         const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
         // While a new answer is counted the numbers drawn are for other filters, so they are not named.
         const label = `${playerName(player)}, ${stale ? "updating"
           : missing ? "not recorded"
-            : `${unitWord(total, layer!.unit)} over ${rounds}${thin ? ", too few to read much into" : ""}`}`;
+            : placeless ? `${unitWord(layer!.unplaced!, layer!.unit)} over ${rounds}, ${placeNotRecorded(layer!.unplaced!)}`
+              : `${unitWord(total, layer!.unit)} over ${rounds}${thin ? ", too few to read much into" : ""}`}`;
         return (
           <button key={player.player_id} type="button" className="heat-mini" aria-pressed={state.playerId === player.player_id}
             aria-label={label} title={missing ? layer?.missing.total : stale ? undefined : `Over ${rounds}`}
@@ -185,12 +188,13 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
                   mask={art.image ? { href: art.image.src, rotation: view.rotation } : undefined} />}
               </svg>
               {missing && <span className="heat-mini-missing">Not recorded</span>}
+              {placeless && !stale && <span className="heat-mini-missing">Place not recorded</span>}
               {thin && !missing && !stale && <span className="heat-mini-thin">Too few</span>}
             </span>
             <span className="heat-mini-name">
               <Portrait agent={player.agent} size="small" />
               <span>{playerName(player)}</span>
-              {!missing && !stale && <i>{total}</i>}
+              {!missing && !placeless && !stale && <i>{total}</i>}
             </span>
           </button>
         );

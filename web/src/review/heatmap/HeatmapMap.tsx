@@ -4,7 +4,8 @@ import type { components } from "../../api/schema";
 import { getMapByName, mapImageUrl, MapView, type MapLayer } from "../../map";
 import { mapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
-import { busiestPlaces, heatAt, heatStyle, leftOutNote, plural, thinPicture, unitWord } from "./heatDrawing";
+import { onFloor, readFloor } from "./floor";
+import { busiestPlaces, heatAt, heatStyle, leftOutNote, placeNotRecorded, plural, thinPicture, unitWord } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
 import { drawnSpots, partWords, pictureKey, shownOf, sideWords } from "./shown";
 import type { HeatmapState } from "./useHeatmapState";
@@ -38,6 +39,8 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const map = getMapByName(game.map);
   const view = useMemo(() => map && mapProjection(map, "attacker"), [map]);
   const art = useMapImage(mapImageUrl(game.map));
+  // Where the floor is, from the same picture that keeps the heat to the floor.
+  const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
   const board = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number } | null>(null);
   const several = (data?.game_ids.length ?? 1) > 1;
@@ -72,12 +75,14 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     : null;
 
   // Point at the heat: the counted square whose drawn glow is under the pointer, the nearest one where glows overlap.
-  // Its tip sits over the square, so moving within one glow changes nothing on screen.
+  // Off the floor no heat is drawn, so nothing is answered there. Its tip sits over the square, so moving within one
+  // glow changes nothing on screen.
   function point(event: PointerEvent<HTMLDivElement>) {
     const svg = board.current?.querySelector<SVGSVGElement>(".map-board");
     const screen = svg?.getScreenCTM?.();
     if (!svg || !screen || !view || !layer?.cells.length) return setHover(null);
     const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
+    if (!onFloor(local, floor, view.rotation)) return setHover(null);
     const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
     if (!cell) return setHover(null);
     setHover((previous) => {
@@ -101,17 +106,23 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     ? plural(roundCount, "picked round")
     : `${plural(roundCount, "round")} of ${several ? "these games" : "this game"}`;
   const total = layer?.total;
+  const unplaced = layer?.unplaced ?? 0;
+  // What the count shown was counted for, from the answer's own filters: the side, the part and the rounds.
+  const counted = (count: number, unit: NonNullable<typeof layer>["unit"]) => `${unitWord(count, unit)} on ${side}${part}`;
   let message: string | null = null;
   if (error) message = null;
   else if (state.answer.waitingForPicks) message = "Pick rounds in the round bar below.";
   else if (!data) message = loading ? "Counting where players were..." : null;
   else if (!layer) message = "Not recorded.";
   else if (total === null) message = `Not recorded: ${who} played no counted rounds on ${side} in ${scope}.`;
-  else if (total === 0) message = `${who} ${shown.player ? "has" : "have"} no ${layer.unit}${part} on ${side} in ${scope}.`;
+  else if (total === 0 && unplaced > 0) {
+    message = `${who} ${shown.player ? "has" : "have"} ${counted(unplaced, layer.unit)} in ${scope}, ${placeNotRecorded(unplaced)}.`;
+  } else if (total === 0) message = `${who} ${shown.player ? "has" : "have"} no ${layer.unit}${part} on ${side} in ${scope}.`;
 
   const notes = [
     data && leftOutNote(data.excluded_rounds, state.teamId ?? "", state.kind, several),
-    layer?.unplaced ? `${unitWord(layer.unplaced, layer.unit)} had no recorded position, so ${layer.unplaced === 1 ? "it is" : "they are"} not drawn.` : null,
+    layer?.unplaced && total ? `${unitWord(layer.unplaced, layer.unit)} had no recorded position, so ${layer.unplaced === 1 ? "it is" : "they are"} not drawn.` : null,
+    state.droppedPlayer && `${state.droppedPlayer} is not in ${several ? "these games" : "this game"}, so the whole team is shown.`,
     data?.unassigned && state.kind !== "positions"
       ? `${plural(data.unassigned, "kill or death", "kills or deaths")} are on neither team's map, as the player's team was not recorded in that round.`
       : null,
@@ -129,7 +140,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     <div className="heat-map" aria-busy={loading}>
       <p className="heat-key" role="status">
         {showHeat && layer && total
-          ? <>{unitWord(total, layer.unit)}{part} over {builtFrom}. Point at a bright area to see how many there.</>
+          ? <>{counted(total, layer.unit)} over {builtFrom}. Point at a bright area to see how many there.</>
           : <span aria-hidden="true">&nbsp;</span>}
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>
@@ -174,7 +185,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       </div>
       {showHeat && layer && total ? (
         <p className="sr-only">
-          {`Heat map of ${who} on ${side}: ${unitWord(total, layer.unit)}${part} over ${builtFrom}. `}
+          {`Heat map of ${who}: ${counted(total, layer.unit)} over ${builtFrom}. `}
           {`Busiest places: ${places.map((place) => `${place.name ? `near ${place.name}` : "a square"}, ${unitWord(place.count, layer.unit)}`).join("; ")}.`}
         </p>
       ) : null}

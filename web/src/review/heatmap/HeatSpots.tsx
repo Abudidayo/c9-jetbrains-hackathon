@@ -13,7 +13,10 @@ interface HeatSpotsProps {
   /** Names what is drawn. A new name cross-fades from the old picture to the new one. */
   layerKey: string;
   spots: DrawnSpot[];
-  /** The map picture, turned as the map is. The heat is kept to the map's floor, as the picture shows it. */
+  /**
+   * The map picture, turned as the map is. The heat is kept to the map's floor, as the picture shows it. Without a
+   * picture nothing in the app says where the floor is, so the heat is kept to the map's square.
+   */
   mask?: { href: string; rotation: number };
 }
 
@@ -61,14 +64,16 @@ export function HeatSpots({ layerKey, spots, mask }: HeatSpotsProps) {
             <feFuncA type="table" tableValues="0 0.46 0.66 0.8 0.89 0.95" />
           </feComponentTransfer>
         </filter>
-        {mask && (
+        {mask ? (
           <mask id={`${id}-floor`} maskUnits="userSpaceOnUse" {...box} style={{ maskType: "alpha" }}>
             <image href={mask.href} width={MAP_SIZE} height={MAP_SIZE}
               transform={`rotate(${mask.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />
           </mask>
+        ) : (
+          <clipPath id={`${id}-square`}><rect {...box} /></clipPath>
         )}
       </defs>
-      <g mask={mask ? `url(#${id}-floor)` : undefined}>
+      <g mask={mask ? `url(#${id}-floor)` : undefined} clipPath={mask ? undefined : `url(#${id}-square)`}>
         {slots.map((slot, index) => (
           <g key={index} className="heat-slot" data-on={index === active} filter={`url(#${id}-ramp)`}>
             {slot?.spots.map((spot) => (
