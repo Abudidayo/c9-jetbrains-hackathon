@@ -148,9 +148,17 @@ async function findSavedGame(gameId: string, signal: AbortSignal): Promise<AddSt
     const listing = await listGames(signal);
     const unreadable = listing.unreadable.find(({ id }) => id === gameId);
     if (unreadable) return { phase: "existing", copyProblem: unreadable.reason };
-    if (!listing.games.some(({ id }) => id === gameId)) return null;
+    const game = listing.games.find(({ id }) => id === gameId);
+    if (!game) return null;
     // The Library may have recovered since the first detail request.
-    return savedGameDetail(gameId, signal);
+    try {
+      return await savedGameDetail(gameId, signal);
+    } catch (retryError) {
+      if (!(retryError instanceof ApiError) || (retryError.status !== 404 && retryError.status !== 503)) {
+        throw retryError;
+      }
+      return { phase: "existing", copyProblem: retryError.message, game };
+    }
   }
 }
 
@@ -360,14 +368,16 @@ export function AddGamePage() {
               const state: AddState | undefined = existing
                 ? existingCopy(choice)
                 : adds.get(game.id);
-              const canOpen = state?.phase === "added" || (state?.phase === "existing" && !state.copyProblem);
+              const copyProblem = state?.phase === "existing" && state.copyProblem;
+              const canOpen = state?.phase === "added" || (state?.phase === "existing" && !copyProblem);
+              const defaultStatus = copyProblem ? null : "Not started";
               return (
                 <li key={game.id}>
                   <GameCard
                     game={state?.phase === "added" || state?.phase === "existing" ? state.game ?? game : game}
                     linked={canOpen}
                     coachTeamId={team.data?.team_id ?? null}
-                    status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
+                    status={evaluations.error ? null : (evaluations.data?.[game.id] ?? defaultStatus)}
                   />
                   <GameActions
                     state={state}

@@ -259,7 +259,7 @@ it("shows what to do when Find games receives a plain-text error", async () => {
   expect(screen.queryByText(/HTTP/)).toBeNull();
 });
 
-it.each([false, true])("shows an unreadable Library copy without a review link (multiple: %s)", async (multiple) => {
+it.each([false, true])("shows unavailable review status and no review link for an unreadable Library copy (multiple: %s)", async (multiple) => {
   const problem = "The stored game details could not be read.";
   const existing = { game, already_in_library: true, library_copy_problem: problem };
   checked(multiple
@@ -275,6 +275,8 @@ it.each([false, true])("shows an unreadable Library copy without a review link (
   expect(within(card).getByText(`In your Library, but its copy can't be opened. ${problem}`)).toBeVisible();
   expect(within(card).getByRole("button", { name: "Added" })).toBeDisabled();
   expect(within(card).queryByRole("link")).toBeNull();
+  expect(within(card).getByText("Status unavailable")).toBeVisible();
+  expect(within(card).queryByText("Not started")).toBeNull();
 });
 
 it.each(["Open game", "Go to Library"])("shows checking, copying and success, then follows %s", async (action) => {
@@ -520,7 +522,7 @@ it("shows the unreadable saved copy after a restart when the Library lists its p
   expect(requestsFor("/library/check")).toHaveLength(1);
 });
 
-it("offers to check progress again when the saved copy is listed but still can't be opened", async () => {
+it("shows a copy problem when the saved game is listed but still can't be opened after retrying", async () => {
   const problem = "The game's round records could not be read.";
   respond(jobPath, { detail: "This add request could not be found." }, 404);
   respond(reviewPath, { detail: problem }, 503);
@@ -528,8 +530,8 @@ it("offers to check progress again when the saved copy is listed but still can't
   const user = await findGames();
   await user.click(await screen.findByRole("button", { name: "Add to Library" }));
 
-  expect(await screen.findByRole("button", { name: "Check progress again" })).toBeVisible();
-  expect(screen.getByText(`Could not check progress. ${problem}`)).toBeVisible();
+  expect(await screen.findByText(`In your Library, but its copy can't be opened. ${problem}`)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Check progress again" })).toBeNull();
   expect(requestsFor(reviewPath)).toHaveLength(2);
   expect(requestsFor("/library/check")).toHaveLength(1);
 });

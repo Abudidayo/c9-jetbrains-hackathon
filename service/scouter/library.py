@@ -558,7 +558,7 @@ def library_router(library: Library) -> APIRouter:
                 existing = listing.entries.get(pick.game_id)
                 if existing is not None and existing.game.source == "invented":
                     raise PickError(INVENTED_SAMPLE)
-                if listing.contains(pick.game_id):
+                if listing.contains(pick.game_id) or folder_name(pick.game_id) in listing.unreadable_folders:
                     update("done", ALREADY_IN_LIBRARY, pick.game_id)
                     return
             check, candidate = library.check(pick, read_replay=False)

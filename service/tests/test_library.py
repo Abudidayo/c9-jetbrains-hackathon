@@ -671,6 +671,22 @@ def test_check_recognises_an_empty_saved_game_folder(client, pick, tmp_path):
     assert result["library_copy_problem"] == "The stored game details could not be read."
 
 
+def test_add_by_id_recognises_an_empty_saved_game_folder(client, pick, tmp_path):
+    # Add the invented practice game, then empty its saved folder and move the original.
+    assert start(client, pick)["status"] == "done"
+    folder = tmp_path / "added-games" / folder_name(ADDED)
+    shutil.rmtree(folder)
+    folder.mkdir()
+    pick.rename(tmp_path / "moved")
+
+    duplicate = start(client, pick, game_id=ADDED)
+    assert (duplicate["status"], duplicate["message"], duplicate["game_id"]) == (
+        "done",
+        "This game is already in the Library.",
+        ADDED,
+    )
+
+
 def test_check_reports_corrupt_library_round_records(client, pick, tmp_path):
     assert start(client, pick)["status"] == "done"
     saved_feed = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
