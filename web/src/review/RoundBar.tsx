@@ -14,8 +14,9 @@ type GameDetail = components["schemas"]["GameDetail"];
 type RoundPlayback = ReturnType<typeof useRoundPlayback>;
 type Mark = { kind: "kill" | "planted" | "defused" | "end"; percent: number; label: string; team?: string };
 
-const RoundChoices = memo(function RoundChoices({ detail, colours, selected, selectRound }: {
+const RoundChoices = memo(function RoundChoices({ detail, colours, selected, selectRound, showResult }: {
   detail: GameDetail; colours: TeamColours; selected: number; selectRound: RoundPlayback["selectRound"];
+  showResult: boolean;
 }) {
   const { game, rounds } = detail;
   return (
@@ -28,11 +29,12 @@ const RoundChoices = memo(function RoundChoices({ detail, colours, selected, sel
           <legend className="sr-only">Choose a round</legend>
           {rounds.map((round, index) => {
             const { winner, label } = roundResult(round, game.teams);
+            const choiceLabel = `Round ${round.number}, ${winner?.name?.trim() || "winner unknown"}`;
             const afterHalf = index > 0 && round.number > 12 && rounds[index - 1].number <= 12;
             return (
-              <label key={round.number} className="review-round" title={`Round ${round.number}, ${label}`}
+              <label key={round.number} className="review-round" title={showResult ? `Round ${round.number}, ${label}` : choiceLabel}
                 data-after-half={afterHalf || undefined} data-team={winner && colours.get(winner.id)}>
-                <input type="radio" name="review-round" aria-label={`Round ${round.number}, ${winner?.name?.trim() || "winner unknown"}`}
+                <input type="radio" name="review-round" aria-label={choiceLabel}
                   checked={selected === index} onChange={() => selectRound(index)} />
                 <span>{round.number}</span>
               </label>
@@ -177,7 +179,7 @@ export function RoundBar({ detail, colours, playback, active, showResult = true 
 
   return (
     <section className="review-round-bar" aria-label="Round selection">
-      <RoundChoices detail={detail} colours={colours} selected={index} selectRound={selectRound} />
+      <RoundChoices detail={detail} colours={colours} selected={index} selectRound={selectRound} showResult={showResult} />
       {round && <div className="review-clock">
         <div className="review-playback-lead">
           <div className="review-playback-buttons">

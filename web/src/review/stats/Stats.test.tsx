@@ -471,6 +471,20 @@ it("keeps the round's winner out of the Economy view, and shows it on the other 
   expect(screen.getByText("North won, how it ended unavailable")).toBeVisible();
 });
 
+it("omits the round result from the Economy tooltip and restores it on Replay", async () => {
+  // Give the invented rounds a known ending so the Replay tooltip can show it.
+  const { user } = await openStatsTab({
+    detail: { ...detail, rounds: detail.rounds?.map(round => ({ ...round, end_reason: "explosion" })) ?? null },
+  });
+
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const roundChoice = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement;
+  expect(roundChoice()).toHaveAttribute("title", "Round 12, North");
+
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(roundChoice()).toHaveAttribute("title", "Round 12, North won, spike exploded");
+});
+
 it("explains a failed Economy request", async () => {
   const { user } = await openStatsTab();
   await screen.findByRole("table");

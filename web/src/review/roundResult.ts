@@ -16,7 +16,7 @@ export function roundResult(round: Round, teams: Team[]) {
   else if (cause.includes("explo") || cause.includes("detonat")) how = "spike exploded";
   else if (cause.includes("surrender") || cause.includes("forfeit")) {
     how = other && winner ? `${other} surrendered` : "opponents surrendered";
-  } else if (cause.includes("time")) how = "time ran out";
+  } else if (/timeexpired|timerexpired|timeelapsed|timeranout|timerunout|timeup|outoftime/.test(cause)) how = "time ran out";
   const winnerNote = name ? undefined : round.missing.winner_team_id;
   const reasonNote = reason === null ? round.missing.end_reason
     : how === undefined ? "The record's wording for how the round ended wasn't recognised." : undefined;

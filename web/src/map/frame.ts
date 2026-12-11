@@ -62,11 +62,14 @@ export function indexRound(timeline: Timeline) {
   for (const sample of timeline.players ?? []) {
     const track = tracks.get(sample.player_id) ?? [];
     if (!track.length) tracks.set(sample.player_id, track);
-    track.push({
+    const entry = {
       time: timestampMicros(sample.at),
       previousEventTime: sample.previous_event_at === null ? null : timestampMicros(sample.previous_event_at),
       value: sample,
-    });
+    };
+    // The last sample holds the player's state after all changes at this time.
+    if (track.at(-1)?.time === entry.time) track[track.length - 1] = entry;
+    else track.push(entry);
   }
   const spikes: Entry<SpikeState>[] = [];
   let spike: SpikeState = { kind: "unknown" };

@@ -41,6 +41,21 @@ it("holds the player until the unchanged feed event before moving", () => {
   }
 });
 
+it("interpolates toward the last player sample at a shared time", () => {
+  // Invented round with an unchanged event at 0:10 and two player changes at 0:20.
+  const start = { ...first, at: "2030-01-01T11:00:00Z" };
+  const abilityChange = {
+    ...start, at: "2030-01-01T11:00:20Z", previous_event_at: "2030-01-01T11:00:10Z",
+    abilities: [{ id: "barrier_orb", charges: 1, missing: {} }],
+  };
+  const moved = { ...abilityChange, position: next.position };
+  const frame = fromSamples(start, abilityChange, moved);
+
+  expect(frame("2030-01-01T11:00:15Z").players[0]?.position).toEqual({ x: 20, y: 15 });
+  expect(frame(moved.at).players[0]?.position).toEqual(moved.position);
+  expect(frame(moved.at).players[0]?.abilities).toEqual(moved.abilities);
+});
+
 it.each([
   { description: "into a death", from: first, to: { ...next, alive: false } },
   { description: "from a death", from: { ...first, alive: false }, to: next },
