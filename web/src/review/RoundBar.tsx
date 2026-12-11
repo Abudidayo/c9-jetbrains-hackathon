@@ -6,6 +6,7 @@ import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { clockLabel, secondsFrom } from "./roundClock";
 import { roundResult } from "./roundResult";
+import type { ReviewTab } from "./ReviewTabs";
 import { RoundChoices } from "./RoundChoices";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
@@ -66,13 +67,15 @@ const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) 
   ));
 });
 
-function RoundScrubber({ playback, duration, marks, disabled, describedBy }: {
-  playback: RoundPlayback; duration: number; marks: Mark[]; disabled: boolean; describedBy?: string;
+function RoundScrubber({ playback, duration, marks, tab, describedBy }: {
+  playback: RoundPlayback; duration: number; marks: Mark[]; tab: ReviewTab; describedBy?: string;
 }) {
   const { seconds, seek, setScrubbing, scrubbing } = playback;
   const slider = useRef<HTMLInputElement>(null);
   const [hovered, setHovered] = useState<[Mark, ...Mark[]]>();
-  if (disabled && hovered) setHovered(undefined);
+  const replay = tab === "Replay" && duration > 0;
+  const stats = tab === "Stats";
+  if (!replay && hovered) setHovered(undefined);
 
   useLayoutEffect(() => {
     const input = slider.current;
@@ -84,7 +87,7 @@ function RoundScrubber({ playback, duration, marks, disabled, describedBy }: {
   const progress = duration > 0 ? seconds / duration * 100 : 0;
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (disabled || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     const step = event.shiftKey ? 5 : 1;
     let next: number;
     switch (event.key) {
@@ -110,7 +113,7 @@ function RoundScrubber({ playback, duration, marks, disabled, describedBy }: {
 
   // The marks are pointer-transparent so a drag can start or continue through any of them.
   function showMark(event: PointerEvent<HTMLDivElement>) {
-    if (disabled || event.pointerType === "touch" || event.buttons) return;
+    if (!replay || event.pointerType === "touch" || event.buttons) return;
     const track = event.currentTarget.firstElementChild;
     const box = track?.getBoundingClientRect();
     if (!box?.width) return;
@@ -136,11 +139,13 @@ function RoundScrubber({ playback, duration, marks, disabled, describedBy }: {
         <div className="review-scrubber-fill" style={{ transform: `scaleX(${progress / 100})` }} />
         <ScrubberMarks marks={marks} />
       </div>
+      {/* Stats uses the native one-second steps. The last tick seeks to the exact recorded end. */}
       <input ref={slider} id="review-time" type="range" aria-label="Time in round" aria-valuetext={label} aria-describedby={describedBy}
-        min={0} max={duration} step="any" value={seconds} disabled={disabled}
-        onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={onKeyDown}
-        onPointerDown={event => { if (event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
-      {!disabled && !scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
+        min={0} max={stats ? Math.ceil(duration) : duration} step={stats ? 1 : "any"}
+        value={stats ? Math.ceil(seconds) : seconds} disabled={!replay && !stats}
+        onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={replay ? onKeyDown : undefined}
+        onPointerDown={event => { if (replay && event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
+      {replay && !scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
         style={{ "--mark-position": `${hovered[0].percent}%` } as CSSProperties}>
         {[...hovered].sort((a, b) => a.percent - b.percent).map((mark, index) =>
           <span className="block" key={index}>{mark.label}</span>)}
@@ -155,10 +160,11 @@ function PlaybackGlyph({ kind }: { kind: "play" | "pause" | "previous" | "next" 
   return <svg viewBox="0 0 18 18" aria-hidden="true" fill="currentColor"><path d={paths[kind]} /></svg>;
 }
 
-export function RoundBar({ detail, colours, playback, selectRoundNumber, active, showResult = true }: {
+export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, showResult = true }: {
   detail: GameDetail; colours: TeamColours; playback: RoundPlayback; selectRoundNumber: (number: number) => void;
-  active: boolean; showResult?: boolean;
+  tab: ReviewTab; showResult?: boolean;
 }) {
+  const active = tab === "Replay";
   const { game, rounds } = detail;
   const { index, round, start, duration, seconds, playing, speed, selectRound, request } = playback;
   const timeline = request.data;
@@ -201,7 +207,7 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, active,
         </div>
         <div className="review-clock">
           {duration !== null
-            ? <RoundScrubber playback={playback} duration={duration} marks={marks} disabled={!active || duration === 0}
+            ? <RoundScrubber playback={playback} duration={duration} marks={marks} tab={tab}
                 describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
             : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
           {eventsUnavailable && <p id="review-events-unavailable" className="review-events-unavailable" title={timeline.missing.events}>

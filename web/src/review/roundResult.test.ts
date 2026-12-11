@@ -53,6 +53,11 @@ it.each([
   expect(roundResult({ ...round, end_reason }, []).label).toBe(`Winner unknown, ${how}`);
 });
 
+it("says Team unknown won when the recorded winner has a blank name", () => {
+  const unnamed = [{ ...teams[0], name: "   " }, teams[1]];
+  expect(roundResult({ ...round, end_reason: "explosion" }, unnamed).label).toBe("Team unknown won, spike exploded");
+});
+
 it("explains why a missing round reason is unavailable", () => {
   expect(roundResult(round, teams)).toMatchObject({
     how: "how it ended unavailable", label: "North won, how it ended unavailable", title: unavailable,

@@ -203,7 +203,7 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
         )}
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-      <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} active={active} showResult={showWinner} />
+      <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab} showResult={showWinner} />
     </div>
   );
 }

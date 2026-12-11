@@ -660,6 +660,46 @@ it("leaves keyboard input, review tabs and round radios in control of their own 
   expect(playbackButton("Play")).toBeDisabled();
 });
 
+it("seeks the Stats map without enabling Replay controls or shortcuts", async () => {
+  const round = { ...detail.rounds[1], ended_at: "2030-01-01T13:00:05.500Z" };
+  const rounds = [detail.rounds[0], round, { ...round, number: 14 }];
+  const player = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
+    at: round.started_at, previous_event_at: null, alive: true, abilities: [], missing: {},
+  };
+  const user = openReview(Response.json({ ...detail, rounds }), undefined, number => number === 13
+    ? Response.json({
+        game_id: inventedGame.id, round_number: number, events: [], missing: {},
+        players: [player, { ...player, at: round.ended_at, alive: false }],
+      } satisfies components["schemas"]["Timeline"])
+    : emptyTimeline(number));
+  const chosen = await screen.findByRole("radio", { name: "Round 13, North" });
+  await user.click(chosen);
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  const marker = await map.findByRole("button", { name: /Lark/ });
+  expect(marker).toHaveAttribute("data-dead", "false");
+  const slider = scrubber();
+  expect(slider).toBeEnabled();
+  expect(slider.step).toBe("1");
+  expect(slider.max).toBe("6");
+  fireEvent.change(slider, { target: { value: slider.max } });
+  expect(marker).toHaveAttribute("data-dead", "true");
+
+  for (const name of ["Play", "Previous round", "Next round", "Playback speed, 4x"]) {
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+  }
+  slider.focus();
+  for (const key of [" ", "[", "]"]) {
+    fireEvent.keyDown(slider, { key });
+    expect(playbackButton("Play")).toBeDisabled();
+    expect(chosen).toBeChecked();
+    expect(slider).toHaveValue("6");
+  }
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(scrubber()).toHaveValue("5.5");
+});
+
 it("pauses on leaving Replay and when the browser tab is hidden, keeping the round, timeline and time", async () => {
   const load = vi.fn(emptyTimeline);
   openReview(Response.json(detail), undefined, load, undefined, true);
