@@ -21,3 +21,16 @@ export function getAgentByName(name: string | null) {
   const key = name?.trim() ?? "";
   return agentsById.get(key.toLowerCase()) ?? agentsByName.get(agentKey(key));
 }
+
+const agentId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+/**
+ * The agent's name for the screen. The feed can give an agent by its ID instead of its name, so a known ID is named
+ * from the installed game data. An unknown ID is never shown: undefined means the agent is unknown.
+ */
+export function agentDisplayName(agent: string | null): string | undefined {
+  const known = getAgentByName(agent);
+  if (known) return known.name;
+  const raw = agent?.trim();
+  return raw && !agentId.test(raw) ? raw : undefined;
+}

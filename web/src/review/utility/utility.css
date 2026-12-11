@@ -213,11 +213,14 @@
 .utility-uses {
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--color-border-strong);
   background: var(--color-canvas);
   box-shadow: 0 4px 16px rgb(0 0 0 / .35);
 }
 .utility-uses button {
+  flex: none;
   height: 30px;
   padding: 0 10px;
   overflow: hidden;

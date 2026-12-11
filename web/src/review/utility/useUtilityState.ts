@@ -37,6 +37,11 @@ export interface UtilityState {
   setPlayer: (player: PlayerChoice) => void;
   abilityId: string | undefined;
   setAbilityId: (abilityId: string) => void;
+  /**
+   * Makes the team, player and ability on screen the coach's choice where none was made, before a filter changes, so
+   * the next answer is for the same ones and a first choice is not made again over different numbers.
+   */
+  keepChoices: (shown: { teamId: string | undefined; player: PlayerChoice | undefined; abilityId: string | undefined }) => void;
   /** The place clicked in the WHERE list, kept until it is clicked again. */
   keptPlace: string | undefined;
   setKeptPlace: (place: string | undefined) => void;
@@ -117,9 +122,14 @@ export function useUtilityState(gameId: string, active: boolean): UtilityState {
     setAbility(next);
     setKeptPlace(undefined);
   }
+  function keepChoices(shown: { teamId: string | undefined; player: PlayerChoice | undefined; abilityId: string | undefined }) {
+    setTeam((chosen) => chosen ?? shown.teamId);
+    setChosenPlayer((chosen) => chosen ?? shown.player);
+    setAbility((chosen) => chosen ?? shown.abilityId);
+  }
 
   return {
-    side, setSide, part, setPart, teamId, setTeamId, player, setPlayer, abilityId, setAbilityId,
+    side, setSide, part, setPart, teamId, setTeamId, player, setPlayer, abilityId, setAbilityId, keepChoices,
     keptPlace, setKeptPlace, pointedPlace, setPointedPlace, stats, shown, stale,
   };
 }

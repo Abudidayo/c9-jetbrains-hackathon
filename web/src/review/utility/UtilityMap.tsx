@@ -16,10 +16,12 @@ type Team = components["schemas"]["Team"];
 export const MARK_SIZE = 44;
 // Marks closer than this cover most of one another, so they are drawn as one mark that lists its uses.
 const STACK_DISTANCE = MARK_SIZE / 3;
-// The list of a stack's uses, in screen pixels.
+// The list of a stack's uses, in screen pixels. Longer than its most rows, it scrolls inside its box.
 const LIST_WIDTH = 250;
 const LIST_ROW = 30;
 const LIST_GAP = 6;
+const LIST_MOST_ROWS = 6;
+const LIST_BORDER = 2;
 
 const emptyTimeline: components["schemas"]["Timeline"] = {
   game_id: "", round_number: 0, players: [], events: [], missing: {},
@@ -60,6 +62,39 @@ function stacksOf(placed: { use: AbilityUse; index: number }[], projection: MapP
   return stacks;
 }
 
+/**
+ * Where a stack's list sits, in screen pixels from the stack's centre, so that all of it is on the map and the mark
+ * that closes it stays in sight: beside the mark, towards the middle of the map, else on the other side, else above
+ * or below it, wherever there is more room. A list taller than its most rows or than the room it has scrolls inside
+ * its box, so every use stays reachable.
+ */
+function stackListBox(stack: { x: number; y: number }, count: number, unit: number) {
+  const side = MAP_SIZE / unit;
+  const centre = { x: stack.x / unit, y: stack.y / unit };
+  const radius = MARK_SIZE / 2 / unit;
+  const width = Math.min(LIST_WIDTH, side - 2 * LIST_GAP);
+  const rows = Math.min(count * LIST_ROW, LIST_MOST_ROWS * LIST_ROW) + LIST_BORDER;
+  const within = (start: number, size: number) => Math.max(LIST_GAP, Math.min(start, side - LIST_GAP - size));
+  // The room between the mark and each edge of the map, less a gap at each end.
+  const room = {
+    left: centre.x - radius - 2 * LIST_GAP,
+    right: side - centre.x - radius - 2 * LIST_GAP,
+    above: centre.y - radius - 2 * LIST_GAP,
+    below: side - centre.y - radius - 2 * LIST_GAP,
+  };
+  const ways = stack.x > MAP_SIZE / 2 ? (["left", "right"] as const) : (["right", "left"] as const);
+  const beside = ways.find((way) => room[way] >= width);
+  if (beside) {
+    const height = Math.min(rows, side - 2 * LIST_GAP);
+    const x = beside === "left" ? centre.x - radius - LIST_GAP - width : centre.x + radius + LIST_GAP;
+    return { x: x - centre.x, y: within(centre.y - radius, height) - centre.y, width, height };
+  }
+  const below = room.below >= room.above;
+  const height = Math.min(rows, Math.max(below ? room.below : room.above, LIST_ROW + LIST_BORDER));
+  const y = below ? centre.y + radius + LIST_GAP : centre.y - radius - LIST_GAP - height;
+  return { x: within(centre.x - width / 2, width) - centre.x, y: within(y, height) - centre.y, width, height };
+}
+
 const stackId = (key: number) => `utility-stack-${key}`;
 const stackLabel = (ability: AbilityChoice, stack: Stack) => `${ability.info.name}, ${stack.uses.length} uses here`;
 
@@ -73,13 +108,12 @@ function StackList({ stack, ability, watch, close }: {
   useEffect(() => {
     first.current?.focus();
   }, []);
-  const radius = MARK_SIZE / 2 / unit;
-  // On the right half of the map the list opens to the left, so it stays on the map.
-  const x = stack.x > MAP_SIZE / 2 ? -(radius + LIST_GAP + LIST_WIDTH) : radius + LIST_GAP;
+  const box = stackListBox(stack, stack.uses.length, unit);
   return (
     <g ref={anchor} transform={`translate(${stack.x} ${stack.y}) scale(${unit})`}>
-      <foreignObject x={x} y={-radius} width={LIST_WIDTH} height={stack.uses.length * LIST_ROW + 2} overflow="visible">
+      <foreignObject x={box.x} y={box.y} width={box.width} height={box.height} overflow="visible">
         <div id={`${stackId(stack.key)}-list`} className="utility-uses" role="group" aria-label={stackLabel(ability, stack)}
+          style={{ maxHeight: `${box.height}px` }}
           onKeyDown={(event) => event.key === "Escape" && close()}>
           {stack.uses.map(({ use, index }, order) => (
             <button key={index} ref={order === 0 ? first : undefined} type="button" aria-label={markLabel(ability, use)}

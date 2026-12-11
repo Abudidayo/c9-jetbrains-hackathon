@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { getMapByName } from "../../map";
-import { mapProjection } from "../../map/projection";
+import { MAP_SIZE, mapProjection } from "../../map/projection";
 import { GameReview } from "../GameReview";
 import { MARK_SIZE } from "./UtilityMap";
 
@@ -187,7 +187,8 @@ it("opens on the opponent's player who used something, and their most used abili
   expect(within(panel()).getByRole("button", { name: "Cy, Omen" })).toHaveAttribute("aria-pressed", "true");
   // Tiles in the order of the keys a player presses (Dark Cover is E, Paranoia is Q), each with its count.
   const tiles = within(screen.getByRole("group", { name: "Abilities" })).getAllByRole("button");
-  expect(tiles.map((tile) => tile.textContent)).toEqual(["Paranoia0 of 2", "Dark Cover2 of 2"]);
+  // Cy's inventory was not recorded in round 13, so the Paranoia is counted over round 12 only.
+  expect(tiles.map((tile) => tile.textContent)).toEqual(["Paranoia0 of 1 known", "Dark Cover2 of 2"]);
   expect(screen.getByText(/Cy used it in 2 of 2 rounds/)).toHaveTextContent(
     "Cy used it in 2 of 2 rounds, between 0:05 and 0:40 (3 of 3 timed uses).",
   );
@@ -288,10 +289,10 @@ it("asks the service again for a side or a part, and keeps each answer", async (
 it("picks the coach's team, a player and an ability", async () => {
   const { user } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
-  await user.click(within(panel()).getByRole("button", { name: "Paranoia, used in 0 of 2 rounds" }));
+  await user.click(within(panel()).getByRole("button", { name: "Paranoia, used in 0 of 1 known round, 1 round not known" }));
   expect(screen.getByRole("heading", { name: "Omen Paranoia" })).toBeVisible();
   // Cy's inventory was not recorded in round 13, so only round 12 is a round the Paranoia was not used in.
-  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(/^Cy used it in 0 of 2 rounds \(round 13 not known\)\.$/);
+  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(/^Cy used it in 0 of 1 known round \(round 13 not known\)\.$/);
   expect(screen.getByText("Not used in round 12; round 13 not known.")).toBeVisible();
   expect(marks()).toHaveLength(0);
   expect(screen.queryByText(/Each mark is where/)).toBeNull();
@@ -475,6 +476,155 @@ it("shows what was left out even when no player of the team is left to pick", as
 it("says so when the uses cannot be loaded", async () => {
   await openUtilityTab(() => Response.json({ detail: "Invented failure." }, { status: 503 }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Invented failure.");
+});
+
+it("counts every number of uses only over the rounds where it is known", async () => {
+  // Cy smoked A Site in round 12. In round 13 there is no cast and no inventory, so round 13 is not known.
+  const { user } = await openUtilityTab((query) => Response.json(query.get("side") === "defender" ? stats({
+    filters: { side: "defender", part: null, team_id: null, player_id: null, ability: null },
+    players: stats().players.map((player) => player.player_id === "cy" ? { ...player, rounds_without_inventory: [ref(12)] } : player),
+    abilities: stats().abilities.map((row) => row.player_id !== "cy" ? row : {
+      ...row, uses: [],
+      overall: {
+        ...row.overall, rounds_played: [ref(12)], rounds_used: [], rounds_unknown: [ref(12)], use_count: 0, parts: [],
+        usual_time: null, uses_untimed: 0, places: [],
+      },
+    }),
+  }) : withSmoke((row) => ({
+    ...row,
+    uses: smokes.slice(0, 1),
+    overall: {
+      ...row.overall, rounds_used: [ref(12)], rounds_unknown: [ref(13)], use_count: 1,
+      usual_time: { from_seconds: 5, to_seconds: 5, covers: "all", uses_timed: 1, uses_in_range: 1 },
+      places: [{ place: "A Site", status: "named", use_count: 1, rounds_used: [ref(12)] }],
+    },
+  }))));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  expect(within(panel()).getByRole("button", { name: "Dark Cover, used in 1 of 1 known round, 1 round not known" }))
+    .toHaveTextContent("1 of 1 known");
+  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(
+    "Cy used it in 1 of 1 known round (round 13 not known), at 0:05 (1 of 1 timed use).",
+  );
+  const [aSite] = within(screen.getByRole("list", { name: "Where" })).getAllByRole("button");
+  expect(aSite).toHaveTextContent("A Site1 of 1 known");
+  expect(aSite).toHaveAccessibleName("A Site: used here in 1 of 1 known round, 1 use");
+
+  // The only defense round has neither an inventory nor a cast: not known, never "0 of 1".
+  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
+  const tile = await within(panel()).findByRole("button", { name: "Dark Cover, not known in 1 round: the inventory was not recorded" });
+  expect(tile).toHaveTextContent(/^Dark CoverNot known$/);
+  expect(screen.getByText(/^Not known whether Cy used it/)).toHaveTextContent(/^Not known whether Cy used it in this defense round\.$/);
+  expect(panel()).not.toHaveTextContent(/0 of 1/);
+});
+
+it("keeps the player and the ability on screen when a filter changes, and answers for them", async () => {
+  // On defense Cy never smoked, but used the Paranoia; Dee, listed first, used a Boom Bot. Before any click the
+  // panel shows Cy's Dark Cover, and a new filter must not swap either of them.
+  const boomBot = { ...stats().abilities[0], team_id: "b", player_id: "dee", agent: "Raze", ability_id: "boom-bot",
+    uses: [castAt(12, 30, 15, { x: 2000, y: 1000 }, "B Main", "dee", "boom-bot")] };
+  const defense = stats({
+    filters: { side: "defender", part: null, team_id: null, player_id: null, ability: null },
+    abilities: [boomBot, ...stats().abilities.map((row) => row.player_id !== "cy" ? row : row.ability_id === "paranoia" ? {
+      ...row, uses: [castAt(12, 30, 15, { x: 2000, y: 1000 }, "B Main", "cy", "paranoia")],
+      overall: { ...row.overall, rounds_played: [ref(12)], rounds_used: [ref(12)], rounds_unknown: [], use_count: 1,
+        places: [{ place: "B Main", status: "named" as const, use_count: 1, rounds_used: [ref(12)] }] },
+    } : {
+      ...row, uses: [],
+      overall: { ...row.overall, rounds_played: [ref(12)], rounds_used: [], rounds_unknown: [], use_count: 0, parts: [],
+        usual_time: null, uses_untimed: 0, places: [] },
+    })],
+  });
+  const { user } = await openUtilityTab((query) => Response.json(query.get("side") === "defender" ? defense : stats()));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
+  expect(await screen.findByText(/^Cy used it in 0 of 1 defense round/)).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Omen Dark Cover" })).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: "Cy, Omen" })).toHaveAttribute("aria-pressed", "true");
+  expect(within(panel()).getByRole("button", { name: /^Dark Cover, / })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("Not used in this defense round.")).toBeVisible();
+  expect(marks()).toHaveLength(0);
+});
+
+it("says so when the ability picked has no record for the player in the next answer", async () => {
+  const { user } = await openUtilityTab((query) => Response.json(query.get("side") === "defender"
+    ? { ...onDefense, abilities: onDefense.abilities.filter((row) => row.ability_id !== "dark-cover") }
+    : stats()));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
+  expect(await screen.findByRole("heading", { name: "Omen Paranoia" })).toBeVisible();
+  expect(screen.getByText("Dark Cover has no record for Cy here, so Paranoia is shown.")).toBeVisible();
+});
+
+it("names an agent the feed gives only by its ID, and never shows the ID", async () => {
+  const omenId = "8e253930-4c05-31dd-1b6c-968525494517";
+  const unknownId = "00000000-1111-2222-3333-444444444444";
+  await openUtilityTab(() => Response.json(stats({
+    players: [
+      ...stats().players.map((player) => player.player_id === "cy" ? { ...player, agent: omenId } : player),
+      { team_id: "b", player_id: "ed", name: "Ed", agent: unknownId, rounds_without_inventory: [], missing: {} },
+    ],
+    abilities: stats().abilities.map((row) => row.player_id === "cy"
+      ? { ...row, agent: omenId, uses: row.uses.map((use) => ({ ...use, agent: omenId })) } : row),
+  })));
+  expect(await screen.findByRole("heading", { name: "Omen Dark Cover" })).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: "Cy, Omen" })).toHaveAttribute("aria-pressed", "true");
+  expect(within(panel()).getByRole("button", { name: "Ed, Agent unknown" })).toHaveTextContent(/^\?$/);
+  // Not in any text, label or tooltip. A portrait's file is named by the ID, which no one reads.
+  const shown = [document.body.textContent, ...[...document.querySelectorAll("[title], [aria-label]")]
+    .flatMap((element) => [element.getAttribute("title"), element.getAttribute("aria-label")])].join(" ");
+  expect(shown).not.toContain(omenId);
+  expect(shown).not.toContain(unknownId);
+});
+
+/** A board of `side` pixels: the map measures itself with a ResizeObserver, which jsdom does not have. */
+function boardOfSize(side: number) {
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe() {
+      this.callback([{ contentRect: { width: side, height: side } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    }
+    disconnect() {}
+  });
+}
+
+/** Where the list of a stack sits on the map, in map units. */
+function listBounds(list: HTMLElement) {
+  const object = list.closest("foreignObject")!;
+  const [, x, y, unit] = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(object.parentElement!.getAttribute("transform")!)!.map(Number);
+  const left = x + Number(object.getAttribute("x")) * unit;
+  const top = y + Number(object.getAttribute("y")) * unit;
+  return { left, top, right: left + Number(object.getAttribute("width")) * unit, bottom: top + Number(object.getAttribute("height")) * unit };
+}
+
+it.each([
+  ["six uses 80% down", 6, 0.6, 0.8],
+  ["twenty uses near the bottom right", 20, 0.95, 0.97],
+  ["six uses near the top left", 6, 0.03, 0.03],
+])("keeps the whole list of a stack on a 400px map: %s", async (_name, count, across, down) => {
+  boardOfSize(400);
+  const projection = mapProjection(getMapByName("Ascent")!, "attacker");
+  const spot = projection.unproject({ x: across * MAP_SIZE, y: down * MAP_SIZE });
+  const uses = Array.from({ length: count }, (_, i) => castAt(12, i + 10, i, spot, "A Site"));
+  const { user } = await openUtilityTab(() => Response.json(withSmoke((row) => ({ ...row, uses }))));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  await user.click(within(screen.getByRole("region", { name: "Utility map" }))
+    .getByRole("button", { name: `Dark Cover, ${count} uses here. Show them` }));
+  const list = screen.getByRole("group", { name: `Dark Cover, ${count} uses here` });
+  const bounds = listBounds(list);
+  expect(bounds.left).toBeGreaterThanOrEqual(0);
+  expect(bounds.top).toBeGreaterThanOrEqual(0);
+  expect(bounds.right).toBeLessThanOrEqual(MAP_SIZE);
+  expect(bounds.bottom).toBeLessThanOrEqual(MAP_SIZE);
+  // The mark that closes the list stays in sight.
+  const mark = screen.getByRole("button", { name: `Dark Cover, ${count} uses here. Show them` }).closest("foreignObject")!;
+  const [markLeft, markTop] = [Number(mark.getAttribute("x")), Number(mark.getAttribute("y"))];
+  const apart = bounds.right <= markLeft || bounds.left >= markLeft + MARK_SIZE
+    || bounds.bottom <= markTop || bounds.top >= markTop + MARK_SIZE;
+  expect(apart).toBe(true);
+  // A long list scrolls inside its box, so every use stays reachable.
+  expect(within(list).getAllByRole("button")).toHaveLength(count);
+  expect(list.style.maxHeight).toMatch(/px$/);
+  expect(parseFloat(list.style.maxHeight)).toBeLessThanOrEqual(400);
 });
 
 it("has no view of combinations or set throws anywhere in the review", async () => {

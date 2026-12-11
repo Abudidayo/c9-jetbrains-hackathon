@@ -13,6 +13,10 @@ export interface UtilityView {
   player: UtilityPlayer | undefined;
   abilities: AbilityChoice[];
   ability: AbilityChoice | undefined;
+  /** The player picked has no row in this answer, so another is shown. */
+  playerNotFound: boolean;
+  /** The name of the ability picked when the player has no row for it in this answer, so another is shown. */
+  abilityNotFound: string | undefined;
   /** The agent's abilities with no recorded inventory or use, by name. */
   withoutRecord: string[];
   /** The kept place, while the chosen ability has uses there in the answer shown. A filter can empty it. */
@@ -33,21 +37,30 @@ export function utilityView(stats: UtilityStats,
   const teamId = state.teamId ?? firstTeamId;
   const players = stats.players.filter((player) => player.team_id === teamId);
   const rowsOf = (player: UtilityPlayer) => stats.abilities.filter((row) => rowOf(row, player));
-  // First choice: the first player who used anything, so the map opens on something to see.
-  const player = (state.player && players.find((item) => samePlayer(item, state.player!)))
+  // First choice: the first player who used anything, so the map opens on something to see. A choice is kept across
+  // filters (`keepChoices`), so a first choice is made again only for a player with no row in this answer, and said.
+  const chosenPlayer = state.player && players.find((item) => samePlayer(item, state.player!));
+  const player = chosenPlayer
     ?? players.find((item) => rowsOf(item).some((row) => roundsUsed(row) > 0))
     ?? players[0];
   const abilities = (player ? rowsOf(player) : [])
     .map((row) => ({ row, info: abilityInfo(row.agent, row.ability_id) }))
     .sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
-  // First choice: the ability used in the most rounds, and in key order on a tie.
-  const ability = abilities.find((item) => item.row.ability_id === state.abilityId)
+  // First choice: the ability used in the most rounds, and in key order on a tie. A chosen ability with no row for
+  // this player in this answer is named, so it is never swapped silently.
+  const chosenAbility = abilities.find((item) => item.row.ability_id === state.abilityId);
+  const ability = chosenAbility
     ?? abilities.reduce<AbilityChoice | undefined>(
       (best, item) => (!best || roundsUsed(item.row) > roundsUsed(best.row) ? item : best), undefined);
+  const playerNotFound = Boolean(state.player && !chosenPlayer && player);
+  const abilityNotFound = state.abilityId && !chosenAbility && chosenPlayer
+    ? abilityInfo(chosenPlayer.agent, state.abilityId).name : undefined;
   const withoutRecord = player ? abilitiesWithoutRecord(player.agent, abilities.map((item) => item.row.ability_id)) : [];
   const places = new Set(ability?.row.overall.places.map(placeKey));
   const present = (place: string | undefined) => (place !== undefined && places.has(place) ? place : undefined);
   const keptPlace = present(state.keptPlace);
   const activePlace = present(state.pointedPlace) ?? keptPlace;
-  return { teamId, players, player, abilities, ability, withoutRecord, keptPlace, activePlace };
+  return {
+    teamId, players, player, playerNotFound, abilityNotFound, abilities, ability, withoutRecord, keptPlace, activePlace,
+  };
 }

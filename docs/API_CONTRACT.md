@@ -285,17 +285,19 @@ timeline, with the same round clock and the same positions.
   `rounds_used`, `use_count` and `parts` as a side row does, and these:
   - `rounds_unknown`: the rounds in `rounds_played` with no use whose inventory was not recorded (the player's
     `rounds_without_inventory`), so whether the ability was used there is not known. A screen says "not used" only
-    for the other rounds with no use: "Not used in round 1; round 2 not known".
-  - `usual_time`: when the ability is usually used, as seconds after the barriers dropped (the in-game timer). With
-    fewer than four timed uses the range covers all of them (`covers: "all"`); with four or more it covers the
-    middle half, the 25th to the 75th percentile by nearest rank (`covers: "middle_half"`). The bounds are widened
+    for the other rounds with no use: "Not used in round 1; round 2 not known". Every count of use a screen shows
+    (a tile, a sentence, a place) is over the known rounds, `rounds_played` less `rounds_unknown`, and says so:
+    "1 of 2 known rounds (round 3 not known)". When no round is known it says "not known", never "0 of 1".
+  - `usual_time` (DECISIONS D-034): when the ability is usually used, as seconds after the barriers dropped (the
+    in-game timer). With fewer than four timed uses the range covers all of them (`covers: "all"`); with four or
+    more it covers the middle half, the 25th to the 75th percentile by nearest rank (`covers: "middle_half"`). The bounds are widened
     to whole five-second steps, so the range always holds the uses it says. A negative bound is before the barriers
     dropped. It is `null` when no use has a time. It is computed from the unrounded times.
   - `uses_untimed`: the uses whose round did not record when the barriers dropped, so they have no time. It is sent
     also when `usual_time` is `null`, so a screen can say why there is no usual time.
   - `places`: the uses by place, with `use_count` and the `rounds_used` there (a round with uses at two places is in
     both), most rounds first, then elsewhere, then no position, then no named places. "Used here in 5 of 12 rounds" is
-    `len(rounds_used)` of `len(overall.rounds_played)`.
+    `len(rounds_used)` of `len(overall.rounds_played)`, less `overall.rounds_unknown` when there are any.
 
 Optional filters: `side` (`attacker` or `defender`), `part` (`before_plant` or `after_plant`), `team_id`,
 `player_id` and `ability`. `filters` repeats what was asked. A filter narrows the uses. `side` also narrows

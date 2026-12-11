@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "../../api/schema";
-import { countedOverText, placeDetail, placeLabel, notUsedText, timeText, timeCountText, usedText } from "./utilityText";
+import {
+  countedOverLabel, countedOverText, notUsedText, placeCountLabel, placeCountText, placeDetail, placeLabel, timeCountText, timeText,
+  usedText,
+} from "./utilityText";
 
 type UsualTime = components["schemas"]["UsualTime"];
 type Count = components["schemas"]["UtilityCount"];
@@ -53,10 +56,22 @@ describe("usedText", () => {
     );
   });
 
-  it("names the rounds with no use whose inventory was not recorded", () => {
-    expect(usedText("Kite", count(1, 3, [3]), null, null)).toBe("Kite used it in 1 of 3 rounds (round 3 not known)");
+  it("counts only over the rounds where it is known, and names the others", () => {
+    expect(usedText("Kite", count(1, 3, [3]), null, null)).toBe("Kite used it in 1 of 2 known rounds (round 3 not known)");
     expect(usedText("Kite", count(0, 3, [2, 3]), "attacker", null)).toBe(
-      "Kite used it in 0 of 3 attack rounds (rounds 2, 3 not known)",
+      "Kite used it in 0 of 1 known attack round (rounds 2, 3 not known)",
+    );
+    expect(usedText("Kite", count(2, 5, [5]), null, "after_plant")).toBe(
+      "Kite used it after the plant in 2 of 4 known rounds with a plant (round 5 not known)",
+    );
+  });
+
+  it("never says zero when no round is known", () => {
+    expect(usedText("Kite", count(0, 1, [1]), "defender", null)).toBe(
+      "Not known whether Kite used it in this defense round",
+    );
+    expect(usedText("Kite", count(0, 2, [1, 2]), null, "before_plant")).toBe(
+      "Not known whether Kite used it before the plant in these 2 rounds",
     );
   });
 
@@ -94,6 +109,25 @@ describe("notUsedText", () => {
 it("counts on a tile are what they were counted over", () => {
   expect(countedOverText(count(11, 12))).toBe("11 of 12");
   expect(countedOverText(count(0, 0))).toBe("No rounds");
+  expect(countedOverLabel(count(11, 12))).toBe("used in 11 of 12 rounds");
+  expect(countedOverLabel(count(1, 1))).toBe("used in 1 of 1 round");
+  expect(countedOverLabel(count(0, 0))).toBe("no rounds to count over");
+});
+
+it("counts on a tile leave out the rounds that are not known, and say so", () => {
+  // Recorded on attack; the only defense round has neither an inventory nor a cast.
+  expect(countedOverText(count(0, 1, [1]))).toBe("Not known");
+  expect(countedOverLabel(count(0, 1, [1]))).toBe("not known in 1 round: the inventory was not recorded");
+  expect(countedOverText(count(2, 5, [4, 5]))).toBe("2 of 3 known");
+  expect(countedOverLabel(count(2, 5, [4, 5]))).toBe("used in 2 of 3 known rounds, 2 rounds not known");
+});
+
+it("counts a place over the rounds where it is known", () => {
+  const place = { place: "A Site", status: "named" as const, use_count: 3, rounds_used: rounds(2) };
+  expect(placeCountText(place, count(2, 4))).toBe("2 of 4");
+  expect(placeCountLabel(place, count(2, 4))).toBe("used here in 2 of 4 rounds, 3 uses");
+  expect(placeCountText(place, count(2, 4, [4]))).toBe("2 of 3 known");
+  expect(placeCountLabel(place, count(2, 4, [4]))).toBe("used here in 2 of 3 known rounds, 3 uses");
 });
 
 it("labels a place honestly", () => {

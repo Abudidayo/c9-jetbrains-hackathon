@@ -1,17 +1,19 @@
 import type { CSSProperties } from "react";
 import type { components } from "../../api/schema";
-import { agentPortraitUrl } from "../../map";
+import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { watchLeadSeconds } from "../stats/duelsGrid";
 import { AbilityIcon } from "./AbilityIcon";
 import { placeKey, placeOfUse, type Part, type PlaceUsage, type Side, type UtilityState, type UtilityStats } from "./useUtilityState";
 import {
-  countedOverText, filtersText, notUsedText, placeDetail, placeLabel, plural, timeCountText, timeText, usedText,
+  countedOverLabel, countedOverText, filtersText, notUsedText, placeCountLabel, placeCountText, placeDetail, placeLabel, plural,
+  timeCountText, timeText, usedText,
 } from "./utilityText";
 import { utilityView, type UtilityView } from "./utilityView";
 import "./utility.css";
 
 type Team = components["schemas"]["Team"];
 type RoundRef = components["schemas"]["RoundRef"];
+type Count = components["schemas"]["UtilityCount"];
 
 export interface UtilityPanelProps {
   coachTeam: Team | undefined;
@@ -22,9 +24,10 @@ export interface UtilityPanelProps {
 
 const teamName = (team: Team) => team.name?.trim() || "Team unknown";
 const playerName = (player: { name: string | null } | undefined) => player?.name?.trim() || "Unknown player";
-const agentName = (agent: string | null) => agent?.trim() || "Agent unknown";
+// The feed can give an agent by its ID: it is named from the installed game data, and an unknown ID is never shown.
+const agentName = (agent: string | null) => agentDisplayName(agent) ?? "Agent unknown";
 // A face with no portrait shows the agent's first letters, or a question mark when the agent is unknown.
-const agentInitials = (agent: string | null) => agent?.trim().slice(0, 2) || "?";
+const agentInitials = (agent: string | null) => agentDisplayName(agent)?.slice(0, 2) ?? "?";
 const roundList = (rounds: RoundRef[]) => rounds.map((round) => round.round_number).join(", ");
 
 const sides: { value: Side | null; label: string }[] = [
@@ -93,25 +96,27 @@ function notesFor(stats: UtilityStats, view: UtilityView) {
   return notes;
 }
 
-function PlaceRow({ place, playedCount, kept, state }: {
-  place: PlaceUsage; playedCount: number; kept: boolean; state: UtilityState;
+/** A place and the rounds with a use there, over the rounds of the ability's count where it is known. */
+function PlaceRow({ place, count, kept, state }: {
+  place: PlaceUsage; count: Count; kept: boolean; state: UtilityState;
 }) {
   const key = placeKey(place);
   const used = place.rounds_used.length;
+  const known = count.rounds_played.length - count.rounds_unknown.length;
   const label = placeLabel(place);
   const detail = placeDetail(place.status);
-  const share = playedCount ? Math.min(100, (used / playedCount) * 100) : 0;
+  const share = known ? Math.min(100, (used / known) * 100) : 0;
   return (
     <li>
       <button type="button" className="utility-place" aria-pressed={kept} data-pointed={state.pointedPlace === key || undefined}
-        aria-label={`${label}${detail ? ` (${detail})` : ""}: used here in ${used} of ${plural(playedCount, "round")}, ${plural(place.use_count, "use")}`}
+        aria-label={`${label}${detail ? ` (${detail})` : ""}: ${placeCountLabel(place, count)}`}
         title={`${plural(place.use_count, "use")} in ${plural(used, "round")}`}
         onClick={() => state.setKeptPlace(kept ? undefined : key)}
         onPointerEnter={() => state.setPointedPlace(key)} onPointerLeave={() => state.setPointedPlace(undefined)}
         onFocus={() => state.setPointedPlace(key)} onBlur={() => state.setPointedPlace(undefined)}>
         <span className="utility-place-name">{label}{detail && <small>{detail}</small>}</span>
         <span className="utility-bar" aria-hidden="true"><i style={{ width: `${share}%` } as CSSProperties} /></span>
-        <em>{used} of {playedCount}</em>
+        <em>{placeCountText(place, count)}</em>
       </button>
     </li>
   );
@@ -144,15 +149,25 @@ export function UtilityPanel({ coachTeam, opponentTeam, watch, state }: UtilityP
   const teams = [coachTeam, opponentTeam].filter((team): team is Team => Boolean(team));
   const { stats: result, shown: stats, side, part } = state;
 
-  const filters = (
-    <div className="utility-filters">
-      <Choices label="Side" options={sides} value={side} choose={state.setSide} />
-      <Choices label="Part of the round" options={parts} value={part} choose={state.setPart} />
-    </div>
-  );
-
   // The opponent first: the team a coach scouts.
   const view = stats ? utilityView(stats, state, opponentTeam?.id ?? coachTeam?.id) : undefined;
+
+  // A new filter answers for the team, player and ability on screen, also when they were a first choice, not a click.
+  function keepShown() {
+    if (!view) return;
+    state.keepChoices({
+      teamId: view.teamId,
+      player: view.player && { playerId: view.player.player_id, agent: view.player.agent },
+      abilityId: view.ability?.row.ability_id,
+    });
+  }
+  const filters = (
+    <div className="utility-filters">
+      <Choices label="Side" options={sides} value={side} choose={(next) => { keepShown(); state.setSide(next); }} />
+      <Choices label="Part of the round" options={parts} value={part}
+        choose={(next) => { keepShown(); state.setPart(next); }} />
+    </div>
+  );
   let body;
   if (result.error) body = <p role="alert">{result.error.message}</p>;
   else if (!stats || !view) body = <p role="status">Loading ability uses...</p>;
@@ -231,19 +246,25 @@ function UtilityBody({ stats, view, state, watch }: {
           <div className="utility-abilities" role="group" aria-label="Abilities">
             {abilities.map((item) => {
               const on = item === ability;
-              const counted = countedOverText(item.row.overall);
-              const played = item.row.overall.rounds_played.length;
               return (
                 <button key={item.row.ability_id} type="button" className="utility-ability" aria-pressed={on}
-                  aria-label={`${item.info.name}, ${played ? `used in ${counted} ${played === 1 ? "round" : "rounds"}` : "no rounds to count over"}`}
+                  aria-label={`${item.info.name}, ${countedOverLabel(item.row.overall)}`}
                   onClick={() => state.setAbilityId(item.row.ability_id)}>
                   <AbilityIcon info={item.info} />
                   <span>{item.info.name}</span>
-                  <em>{counted}</em>
+                  <em>{countedOverText(item.row.overall)}</em>
                 </button>
               );
             })}
           </div>
+        )}
+        {view.playerNotFound && player && (
+          <p className="utility-muted">The player picked has no record here, so {playerName(player)} is shown.</p>
+        )}
+        {view.abilityNotFound && ability && (
+          <p className="utility-muted">
+            {view.abilityNotFound} has no record for {playerName(player)} here, so {ability.info.name} is shown.
+          </p>
         )}
         {view.withoutRecord.length > 0 && (
           <p className="utility-muted utility-unrecorded">
@@ -272,7 +293,7 @@ function UtilityBody({ stats, view, state, watch }: {
           {overall.places.length ? (
             <ul className="utility-places" aria-labelledby="utility-where">
               {overall.places.map((place) => (
-                <PlaceRow key={placeKey(place)} place={place} playedCount={overall.rounds_played.length}
+                <PlaceRow key={placeKey(place)} place={place} count={overall}
                   kept={view.keptPlace === placeKey(place)} state={state} />
               ))}
             </ul>
