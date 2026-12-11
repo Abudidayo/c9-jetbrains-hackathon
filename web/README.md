@@ -19,6 +19,14 @@ uv run --locked --directory service python server.py
 Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127.0.0.1:8000`. See the
 [service README](../service/README.md) for local data setup.
 
+To run a second copy beside the usual one, start the service on another port and point Vite at it with
+`SCOUTER_API_PORT`. For example, the hosted sample on ports 8010 and 5180:
+
+```sh
+SCOUTER_HOSTED=1 PORT=8010 uv run --locked --directory service python server.py
+SCOUTER_API_PORT=8010 VITE_SCOUTER_HOSTED=1 npm --prefix web run dev -- --port 5180
+```
+
 Follow [Sign in setup](../README.md#sign-in-setup) to configure Auth0 on the service. Opening any page first checks
 `GET /api/auth/session`. If the local service cannot be reached, the sign-in screen says so and checks again every
 3 seconds, so a coach with a valid session gets in once the service starts, even offline. The browser sends an HttpOnly `scouter_session` cookie to the local service, which keeps
