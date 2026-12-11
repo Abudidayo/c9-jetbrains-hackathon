@@ -234,7 +234,7 @@ def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None,
 
 @dataclass
 class ReplayFrame:
-    at: datetime | None
+    at: datetime
     previous_event_at: datetime | None
     players: list[PlayerUpdate]
     action: RoundEvent | None
@@ -292,12 +292,13 @@ class RoundData:
 
     def observe_event(self, event, at, teams, delta_teams, supplement):
         moment = parse_event_time(at)
-        if moment is not None and moment != self.event_at:
+        if moment is None:
+            return  # An event without a readable time is left out, as if the feed hadn't sent it.
+        if moment != self.event_at:
             # Events reported together share the same previous event time.
             self.previous_event_at, self.event_at = self.event_at, moment
         kind = event["type"]
-        target_id = (event.get("target") or {}).get("id")
-        key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), target_id)
+        key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
         reverse = "-!" in kind
         feed_states = self.states
         if reverse and self.reversals.get(key):
@@ -307,7 +308,7 @@ class RoundData:
                 self.reverse_frame(matched)
 
         full = event.get("includesFullState", False)
-        action = None if reverse or moment is None else reported_event(event, moment, supplement)
+        action = None if reverse else reported_event(event, moment, supplement)
         cast = action if isinstance(action, Cast) else None
         caster_team, cost, measured = None, None, False
         if cast:
@@ -316,7 +317,7 @@ class RoundData:
             previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
         edits_by_player = {}
-        victim = target_id if not reverse and kind in KILL_EVENTS else None
+        victim = action.victim_id if isinstance(action, Kill) else None
         if victim is not None:
             # Every kill owns a death, including a second kill of an already reported dead player.
             edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
@@ -389,7 +390,7 @@ class RoundData:
                 actions.append(frame.action)
             for change in frame.players:
                 state = change.apply(states, frame.reversed_action, frame.cast_increment)
-                if frame.at is not None and state is not None and "team_id" in state:
+                if state is not None and "team_id" in state:
                     samples.append(change.sample(frame.at, frame.previous_event_at, state))
         return Timeline(
             game_id=game_id,
@@ -427,7 +428,7 @@ def game_events(envelopes: Iterable, entry: Entry):
             if current_game == entry.grid_id:
                 state = next((g for g in games if g["id"] == entry.grid_id), {})
                 delta = next((g for g in changed if g["id"] == entry.grid_id), {})
-                yield envelope["occurredAt"], event, state, delta
+                yield envelope.get("occurredAt"), event, state, delta
 
 
 def round_number(target: dict) -> int | None:

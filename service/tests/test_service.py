@@ -285,7 +285,7 @@ def test_replay_ignores_unreadable_previous_event_time(starter):
     assert sample["previous_event_at"] == readable
 
 
-def test_replay_applies_player_updates_without_a_readable_time(starter):
+def test_replay_leaves_out_player_updates_without_a_readable_time(starter):
     # Invented round where an untimed move is followed by a timed health update.
     later = "2026-01-01T12:00:17Z"
     replay = insert_round_updates(
@@ -297,10 +297,42 @@ def test_replay_applies_player_updates_without_a_readable_time(starter):
         ],
     )
     kite = [sample for sample in replay["players"] if sample["player_id"] == "kite"]
-    assert all(sample["at"] for sample in kite)
-    (sample,) = [sample for sample in kite if sample["position"] == {"x": 30, "y": 40}]
-    assert sample["at"] == later
+    assert all(sample["position"] != {"x": 30, "y": 40} for sample in kite)
+    (sample,) = [sample for sample in kite if sample["at"] == later]
     assert sample["alive"] is False
+
+
+def test_replay_shows_a_timed_death_after_an_untimed_kill(starter):
+    # Invented round where a kill has no time and a later timed report says the player is dead.
+    later = "2026-01-01T12:00:17Z"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "",
+                "player-killed-player",
+                actor={"type": "player", "id": "fern"},
+                target={"type": "player", "id": "kite"},
+            ),
+            observation(later, "player-updated-player", state={"alive": False}),
+        ],
+    )
+    (sample,) = [s for s in replay["players"] if s["player_id"] == "kite" and s["at"] == later]
+    assert sample["alive"] is False
+    assert all(event["kind"] != "kill" for event in replay["events"])
+
+
+def test_replay_and_game_detail_leave_out_an_event_without_a_time(starter):
+    # Invented round with a kill whose record has no time at all.
+    kill = observation(
+        "", "player-killed-player", actor={"type": "player", "id": "fern"}, target={"type": "player", "id": "kite"}
+    )
+    del kill["occurredAt"]
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [kill])
+    assert all(event["kind"] != "kill" for event in replay["events"])
+    root, _ = starter
+    assert signed_in_client(root).get(GAME).status_code == 200
 
 
 @pytest.mark.parametrize("kind", ["player-killed-player", "player-completed-defuseBomb"])
