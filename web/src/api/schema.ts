@@ -157,6 +157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/stats/economy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Game Economy */
+        get: operations["getEconomy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/check": {
         parameters: {
             query?: never;
@@ -363,6 +380,22 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @enum {string} */
+        BuyKind: "pistol" | "full buy" | "half buy" | "eco";
+        /**
+         * BuyRule
+         * @description The one rule that names the kind of round (DECISIONS D-032).
+         */
+        BuyRule: {
+            /** Full Buy From */
+            full_buy_from: number;
+            /** Half Buy From */
+            half_buy_from: number;
+            /** Pistol Rounds */
+            pistol_rounds: number[];
+            /** Summary */
+            summary: string;
+        };
         /** Cast */
         Cast: {
             /** Ability Id */
@@ -528,6 +561,37 @@ export interface components {
             pairs: components["schemas"]["DuelPair"][];
             /** Rosters */
             rosters: components["schemas"]["DuelRoster"][];
+        };
+        /** Economy */
+        Economy: {
+            /**
+             * Buys
+             * @description No round records were available for this game.
+             */
+            buys: components["schemas"]["TeamBuy"][] | null;
+            /**
+             * Counted Over
+             * @default each team's total at the end of the buy phase, one entry per team per round
+             * @constant
+             */
+            counted_over: "each team's total at the end of the buy phase, one entry per team per round";
+            /** Game Id */
+            game_id: string;
+            /**
+             * Kinds
+             * @description The kinds of round this list was limited to; all four when not filtered.
+             */
+            kinds: components["schemas"]["BuyKind"][];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            rule: components["schemas"]["BuyRule"];
+            /**
+             * Team Ids
+             * @description The teams this list was limited to; both teams when not filtered.
+             */
+            team_ids: string[];
         };
         /** EmailInput */
         EmailInput: {
@@ -806,6 +870,31 @@ export interface components {
              * @description A completed game score was not recorded.
              */
             rounds_won: number | null;
+        };
+        /** TeamBuy */
+        TeamBuy: {
+            /**
+             * Credits
+             * @description Team credits at the end of the buy phase were not recorded.
+             */
+            credits: number | null;
+            /** @description The kind of round cannot be named without the team's loadout value. */
+            kind: components["schemas"]["BuyKind"] | null;
+            /**
+             * Loadout Value
+             * @description Team loadout value at the end of the buy phase was not recorded.
+             */
+            loadout_value: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Round Number */
+            round_number: number;
+            /** Side */
+            side: string | null;
+            /** Team Id */
+            team_id: string;
         };
         /** Timeline */
         Timeline: {
@@ -1316,6 +1405,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DuelStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEconomy: {
+        parameters: {
+            query?: {
+                /** @description Only these kinds of round. */
+                kind?: components["schemas"]["BuyKind"][] | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+            };
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Economy"];
                 };
             };
             /** @description Sign in to use Team Scouter. */
