@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { useEffect, useId, useRef, type CSSProperties } from "react";
 import type { components } from "../api/schema";
 import { roundHalves } from "./roundHalves";
 import type { TeamColours } from "./useCoachTeam";
@@ -19,13 +19,20 @@ interface RoundChoicesProps {
 export function RoundChoices({ detail, colours, selected, showScore, selectRound }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
+  const list = useRef<HTMLFieldSetElement>(null);
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
   const round = rounds?.find((item) => item.number === selected);
+
+  // A narrow bar scrolls its rounds. A round chosen elsewhere (the Economy chart) is brought into view.
+  useEffect(() => {
+    const chosen = list.current?.querySelector("input:checked")?.parentElement;
+    chosen?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [selected]);
 
   return (
     <>
       {rounds?.length ? (
-        <fieldset className="review-rounds">
+        <fieldset ref={list} className="review-rounds">
           <legend className="sr-only">Choose a round</legend>
           {roundHalves(rounds, coachTeam).map((half, index) => (
             <div key={half.key} role="group" aria-labelledby={`${id}-${index}`} className="review-half"

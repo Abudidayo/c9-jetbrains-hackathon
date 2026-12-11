@@ -80,6 +80,26 @@ it("shows the teams in game order around their labelled score, with the map and 
   expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
 });
 
+it("says the round count is what was recorded, not the length of the match", async () => {
+  // A game that ended 13 - 11 has 24 rounds. One round summary is missing, so 23 are recorded.
+  const rounds = Array.from({ length: 23 }, (_, index) => ({ ...detail.rounds[0], number: index + 1 }));
+  openReview(Response.json({
+    ...detail,
+    game: { ...detail.game, teams: [{ ...detail.game.teams[0], rounds_won: 13 }, { ...detail.game.teams[1], rounds_won: 11 }] },
+    rounds,
+  }));
+
+  const header = within(await screen.findByRole("banner"));
+  expect(header.getByText("23 rounds recorded")).toBeVisible();
+  expect(header.queryByText("23 rounds")).not.toBeInTheDocument();
+});
+
+it("says one round was recorded in the singular", async () => {
+  openReview(Response.json({ ...detail, rounds: [detail.rounds[0]] }));
+
+  expect(within(await screen.findByRole("banner")).getByText("1 round recorded")).toBeVisible();
+});
+
 it("shows the full recorded stage, tournament and team names in the review header", async () => {
   const event = "Invented Winter Invitational";
   const stage = "Upper Bracket Quarter-finals";

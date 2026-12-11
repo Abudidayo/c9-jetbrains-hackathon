@@ -25,7 +25,7 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+const recorded = (count: number) => `${count} round${count === 1 ? "" : "s"} recorded`;
 
 // The match sits in the app's top bar, after the logo. Without the app shell (in a test) it heads the review instead.
 function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamColours }) {
@@ -55,7 +55,8 @@ function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamCol
             ? <time dateTime={game.started_at}>{matchDate.format(new Date(game.started_at))}</time>
             : <span title={game.missing.started_at}>Date unknown</span>}
         </span>
-        {rounds ? <span>{plural(rounds.length, "round")}</span> : <span title={detail.missing.rounds}>Rounds unknown</span>}
+        {/* The service gives no match total. Saying "recorded" keeps a missing round summary from passing as a shorter game. */}
+        {rounds ? <span title={recorded(rounds.length)}>{recorded(rounds.length)}</span> : <span title={detail.missing.rounds}>Rounds unknown</span>}
         {/* The tournament and stage shorten to fit. Hovering shows them in full. */}
         <span className="review-event" title={eventTitle}>
           <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{", "}

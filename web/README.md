@@ -25,7 +25,7 @@ To run a second copy beside the usual one, start the service on another port and
 
 ```sh
 SCOUTER_HOSTED=1 PORT=8010 uv run --locked --directory service python server.py
-SCOUTER_API_PORT=8010 VITE_SCOUTER_HOSTED=1 npm --prefix web run dev -- --port 5180 --strictPort --bypass-lock
+SCOUTER_API_PORT=8010 VITE_SCOUTER_HOSTED=1 VITE_SCOUTER_DEMO=1 npm --prefix web run dev -- --port 5180 --strictPort --bypass-lock
 ```
 
 Follow [Sign in setup](../README.md#sign-in-setup) to configure Auth0 on the service. Opening any page first checks

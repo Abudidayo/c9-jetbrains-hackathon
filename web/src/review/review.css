@@ -200,9 +200,28 @@
 .review-legend { align-self: end; flex-wrap: wrap; gap: 4px 16px; min-height: 26px; font-size: 13px; font-weight: 600; }
 .review-legend .review-team { color: var(--team-colour); }
 
-.review-rounds { display: flex; gap: 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+/*
+ * The chips never overlap. A half is never narrower than its chips at their smallest, so when the bar is too narrow the
+ * rounds scroll sideways inside it. The padding keeps the chosen round's pointer and the focus ring from being clipped.
+ */
+.review-rounds {
+  --chip-min: 20px;
+  --chip-gap: 3px;
+  display: flex;
+  gap: 18px;
+  min-width: 0;
+  margin: 0 -4px -8px;
+  padding: 0 4px 8px;
+  border: 0;
+  overflow-x: auto;
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
+}
 .review-rounds-missing { align-self: end; font-size: 13px; }
-.review-half { flex: var(--rounds) 1 0; min-width: 0; }
+.review-half {
+  flex: var(--rounds) 1 0;
+  min-width: calc(var(--rounds) * var(--chip-min) + (var(--rounds) - 1) * var(--chip-gap));
+}
 .review-half-label {
   display: block;
   margin-bottom: 5px;
@@ -214,11 +233,11 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-.review-half-rounds { display: flex; gap: 3px; }
+.review-half-rounds { display: flex; gap: var(--chip-gap); }
 .review-round {
   position: relative;
   flex: 1 1 0;
-  min-width: 20px;
+  min-width: var(--chip-min);
   max-width: 56px;
   color: var(--team-colour, var(--color-muted));
   cursor: pointer;
@@ -338,5 +357,4 @@
     grid-template-areas: "legend score" "rounds rounds" "lead result" "clock clock";
     padding-block: 12px;
   }
-  .review-rounds { overflow-x: auto; }
 }
