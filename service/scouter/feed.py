@@ -541,9 +541,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         raise InvalidRounds("A round ends without a matching start or result.")
     summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
     scores = [team.rounds_won for team in entry.game.teams]
-    if not game_ended and None not in scores:
-        # A known final score beyond the last observed round leaves the totals unverified.
-        last_completed_round = max((r.number for r in rounds.values() if r.ended_at or r.winner), default=0)
-        if last_completed_round < sum(scores):
-            player_totals.clear()
+    last_completed_round = max((r.number for r in rounds.values() if r.ended_at or r.winner), default=0)
+    # The totals are final only when the feed shows the game ended or reaches the last round of the known final score.
+    if not game_ended and (not scores or None in scores or last_completed_round < sum(scores)):
+        player_totals.clear()
     return GameReplay(GameDetail(game=entry.game, rounds=summaries or None), rounds, player_totals)

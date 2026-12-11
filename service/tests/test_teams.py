@@ -198,10 +198,21 @@ def game_update(*, post=None, delta=None, kind="player-updated-player"):
     return {"occurredAt": "2026-01-01T12:01:47Z", "events": [event]}
 
 
-def blue_player(tmp_path, records):
+def game_end(kind="series-ended-game"):
+    event = {"id": "invented-game-end", "type": kind, "target": {"id": "ascent"}}
+    return {"occurredAt": "2026-01-01T12:02:00Z", "events": [event]}
+
+
+def blue_player(tmp_path, records, *, unfinished=False):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games, dirs_exist_ok=True)
     (games / "val/practice.json").write_text(json.dumps(records))
+    if unfinished:
+        # An unfinished game has no final score in the index.
+        index = games / "meta/games.csv"
+        text = index.read_text()
+        assert text.count(",ascent,1,true,true,") == 1
+        index.write_text(text.replace(",ascent,1,true,true,", ",ascent,1,true,false,"))
     api = signed_in_client(games, tmp_path / "work")
     response = api.get("/teams/blue", params={"source": "local"})
     assert response.status_code == 200
@@ -277,6 +288,20 @@ def test_kd_takes_a_reversed_kill_off_the_total_when_only_the_change_is_reported
     player = blue_player(tmp_path, records)
     assert player["kd"] is None
     assert player["missing"]["kd"]
+
+
+def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    player = blue_player(tmp_path, records, unfinished=True)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(game_end())
+    assert blue_player(tmp_path, records, unfinished=True)["kd"] == {"ratio": 3.0, "games": 1, "missing": {}}
+
+    # A reversed game end means the feed no longer shows the game ended.
+    records.append(game_end("series-!ended-game"))
+    assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
 
 
 def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
