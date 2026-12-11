@@ -890,6 +890,55 @@ def test_delayed_round_end_cannot_supply_evidence_for_a_new_attempt(
             assert detail.rounds is None
 
 
+@pytest.mark.parametrize("view", ["replay", "kd", "import"])
+def test_an_abandoned_round_id_cannot_end_a_new_round_started_without_one(tmp_path, restarted_one_round_map, view):
+    games, records, start, _ = restarted_one_round_map
+    del start["events"][0]["target"]["id"]
+    # The delayed end names the abandoned attempt's round 1 by its own ID, with the same sequence number.
+    delayed = next(record for record in practice_records() if record["events"][0]["type"] == "game-ended-round")
+    delayed["occurredAt"] = "2026-01-01T12:03:03Z"
+    event = delayed["events"][0]
+    assert event["target"]["id"] == "drill-1"
+    event["seriesState"]["games"][0]["teams"] = player_report({"kills": 9, "deaths": 1})["games"][0]["teams"]
+    (games / "val/practice.json").write_text(json.dumps([*records, start, delayed]))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    if view == "import":
+        with pytest.raises(PickError, match="without a matching round"):
+            validate_replay(entry)
+    elif view == "kd":
+        api = signed_in_client(games, tmp_path / "work")
+        (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
+        assert kite["kd"] is None
+    else:
+        detail, _ = read_game(entry)
+        (round_,) = detail.rounds
+        assert (round_.ended_at, round_.winner_team_id, round_.score_after) == (None, None, None)
+
+
+@pytest.mark.parametrize("report", ["round-start", "mid-round"])
+def test_a_restarted_map_takes_results_only_for_rounds_it_has_ended(tmp_path, report):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    old_results = round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"]
+    later = [first_round_of_restarted_map()]
+    if report == "mid-round":
+        freezetime = next(
+            record for record in practice_records() if record["events"][0]["type"] == "round-ended-freezetime"
+        )
+        freezetime["occurredAt"] = "2026-01-01T12:03:10Z"
+        later.append(freezetime)
+    # A full report in the new attempt still lists the abandoned attempt's results for rounds 1 and 2.
+    later[-1]["events"][0]["seriesState"]["games"][0]["segments"] = old_results
+    (games / "val/practice.json").write_text(json.dumps([*records, game_end("series-started-game"), *later]))
+
+    detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert list(rounds) == [1]
+    (round_,) = detail.rounds
+    assert (round_.ended_at, round_.winner_team_id, round_.score_after) == (None, None, None)
+
+
 @pytest.mark.parametrize("number", [2, None], ids=["different-number", "no-number"])
 def test_matching_round_id_ends_its_round(restarted_one_round_map, number):
     games, records, start, end = restarted_one_round_map

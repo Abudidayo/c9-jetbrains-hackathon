@@ -701,13 +701,14 @@ def round_boundary_id(target, number):
     return nonblank_text(target.get("id"))
 
 
-def matching_round(rounds, number, round_id):
+def matching_round(rounds, number, round_id, abandoned_ids):
     if round_id is not None:
         for round_ in reversed(rounds.values()):
             if round_.round_id == round_id:
                 return round_
     round_ = rounds.get(number)
-    if round_ is not None and (round_id is None or round_.round_id is None):
+    # A round started without an ID matches by number, but not an ID that named a round of an abandoned attempt.
+    if round_ is not None and (round_id is None or (round_.round_id is None and round_id not in abandoned_ids)):
         return round_
     return None
 
@@ -734,7 +735,7 @@ def check_reports(event):
             raise InvalidRounds("The file contains a report that can't be read.")
 
 
-def check_round_boundary(kind, number, round_id, matched, rounds, current, ended, round_ids):
+def check_round_boundary(kind, number, round_id, matched, rounds, current, ended, round_ids, abandoned_ids):
     require_round_number(number)
     if kind == "game-started-round":
         if (
@@ -753,6 +754,8 @@ def check_round_boundary(kind, number, round_id, matched, rounds, current, ended
                 raise InvalidRounds("A round ends with a different number from the one that started.")
             if round_id is not None and current.round_id is not None and round_id != current.round_id:
                 raise InvalidRounds("A round ends with a different ID from the one that started.")
+        if matched is None and round_id in abandoned_ids:
+            raise InvalidRounds("A round ends without a matching round in this map attempt.")
     elif matched is None:
         raise InvalidRounds("A round reversal appears without a matching round in this map attempt.")
     # In an attempt a round ID names one round, even after that round's start is undone.
@@ -823,6 +826,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     ended = set()
     unmatched_ends = set()
     round_ids: dict[str, int] = {}
+    attempt_ids: set[str] = set()
+    abandoned_ids: set[str] = set()
+    restarted = False
+    results_from_game_end = False
     game_ended = False
     player_totals: dict[str, PlayerTotals] | None = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
@@ -832,6 +839,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             check_reports(event)
         starts_attempt = kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id
         if starts_attempt:
+            # A start after rounds or results were reported restarts the map. The round IDs reported before it name
+            # the abandoned attempt's rounds.
+            restarted = restarted or bool(rounds or final_segments)
+            abandoned_ids |= attempt_ids
+            attempt_ids.clear()
             rounds.clear()
             current = None
             final_segments = []
@@ -856,10 +868,12 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             target = event.get("target")
             number = round_number(target)
             round_id = round_boundary_id(target, number)
-            matched = matching_round(rounds, number, round_id) if kind != "game-started-round" else None
+            matched = matching_round(rounds, number, round_id, abandoned_ids) if kind != "game-started-round" else None
+            if round_id is not None:
+                attempt_ids.add(round_id)
             if check_rounds:
                 check_round_boundary(
-                    kind, number, round_id, matched, rounds, current, ended | unmatched_ends, round_ids
+                    kind, number, round_id, matched, rounds, current, ended | unmatched_ends, round_ids, abandoned_ids
                 )
             late_end = kind == "game-ended-round" and matched is not None and matched is not current
             # Rounds are played in order, so an undo can't touch a round once a later round has started.
@@ -892,6 +906,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         # report can give them.
         if full and "segments" in game and not starts_attempt:
             final_segments = game["segments"] or []
+            results_from_game_end = game_ended or (
+                kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id
+            )
         if observed is None:
             doubt_totals(player_totals)
         else:
@@ -985,6 +1002,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if number in result_numbers:
                 raise InvalidRounds("The file contains two results for the same round.")
             result_numbers.add(number)
+        if restarted and not results_from_game_end and number not in ended:
+            # After a restart, a report can still list the abandoned attempt's results. Until the game ends, the new
+            # attempt takes a result only for a round it has ended.
+            continue
         if number not in rounds:
             rounds[number] = RoundData(number)
         result = rounds[number]

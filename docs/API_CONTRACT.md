@@ -67,14 +67,17 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   start needs a readable round number. One without it is ignored along with its results and team and player
   reports, and the round in progress stays open. A round keeps the ID from its start, or the first ID an end gives
   it when its start gave none. An end or reversal matches by ID when both give one, or by number when either ID is
-  missing. An ID that more than one round has names the latest of them. A round ID that is given must be text. An
-  end or reversal whose sequence number is given but can't be read matches no round. An end or reversal with no
-  matching round is ignored along with its results and team and player reports. So is an end for a round that is
-  not open, which may repeat an earlier report, but that round counts as ended.
+  missing, unless its own ID named a round before a map restart. An ID that more than one round has names the
+  latest of them. A round ID that is given must be text. An end or reversal whose sequence number is given but
+  can't be read matches no round. An end or reversal with no matching round is ignored along with its results and
+  team and player reports. So is an end for a round that is not open, which may repeat an earlier report, but that
+  round counts as ended.
   A game start that names its own map begins a new attempt and switches to that map. Before reading the start's
   report, the service discards all earlier rounds, results and events for that map. The new attempt has no results
-  yet, even ones reported with its start, as a round start has none. Later reports give them. The start itself is
-  outside a round. Replay skips player observations while no round
+  yet, even ones reported with its start, as a round start has none. If rounds or results were reported before
+  the start, later reports can still list the abandoned attempt's results, so until the game ends, the new attempt
+  takes a result only for a round it has ended. A full report from the game's end gives every result it lists. The
+  start itself is outside a round. Replay skips player observations while no round
   is open. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay,
   and undoing an end reopens it, unless a later round has started since. Rounds are played in order, so such a late
   undo is ignored along with its results and team and player reports, and its round stays as it was. A start, an
@@ -618,10 +621,11 @@ with no gaps or repeats. A rolled-back round may reuse its round number. A map r
 attempt's rounds and results, so the new attempt can reuse its round numbers. Round boundaries need a readable
 number, and a reversal needs a matching round from that attempt. Each round ID names one round in an attempt,
 even after that round's start is undone.
-An end must agree with the open round's number and its ID when both give one. An end with no start is accepted if
-a separate result records that round in the latest attempt. The service ignores the unmatched end and its report,
-but the report must still pass the checks below. It ignores an undo of a round's start or end after a later round
-has started in the same way, as Replay does.
+An end must agree with the open round's number and its ID when both give one, and can't name a round of an
+abandoned attempt without matching one in the latest attempt. An end with no start is accepted if a separate result
+records that round in the latest attempt; after a restart, that result must come from the game end's full report.
+The service ignores the unmatched end and its report, but the report must still pass the checks below. It ignores
+an undo of a round's start or end after a later round has started in the same way, as Replay does.
 Each available team score must match that team's round wins. Blank scores remain `null` with an explanation in the
 team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable final
 round results. A null result, a null team entry, or a team entry without a nonblank text ID fails the check. On an
