@@ -982,7 +982,8 @@ def end_reversal(records, number):
     }
 
 
-def test_a_late_undo_of_a_round_end_changes_nothing(tmp_path):
+@pytest.mark.parametrize("kind", ["game-!ended-round", "game-!started-round"])
+def test_a_late_undo_of_a_round_boundary_changes_nothing(tmp_path, kind):
     def replay(records, name):
         games = tmp_path / name
         shutil.copytree(SAMPLE, games)
@@ -992,9 +993,10 @@ def test_a_late_undo_of_a_round_end_changes_nothing(tmp_path):
         return entry, detail, {number: round_.timeline(PRACTICE_ID) for number, round_ in rounds.items()}
 
     records = practice_records()
-    # Round 1's end is undone after round 2 has started, before round 2's buy phase, kill and end.
+    # Round 1's end or start is undone after round 2 has started, before round 2's buy phase, kill and end.
     reversal = end_reversal(records, 1)
     reversal["occurredAt"] = "2026-01-01T12:01:31Z"
+    reversal["events"][0]["type"] = kind
     second_start = next(
         index
         for index, record in enumerate(records)
@@ -1003,7 +1005,7 @@ def test_a_late_undo_of_a_round_end_changes_nothing(tmp_path):
     entry, *late = replay([*records[: second_start + 1], reversal, *records[second_start + 1 :]], "late-undo")
     _, *without_undo = replay(records, "no-undo")
 
-    # Round 2 keeps its events and its own end, and round 1 keeps its end and result.
+    # Round 2 keeps its events and its own end, and round 1 keeps its start, end and result.
     assert late == without_undo
     # Import reads the undo the same way.
     validate_replay(entry)
@@ -1051,6 +1053,50 @@ def test_a_late_end_of_an_unended_round_counts_for_kd_but_changes_nothing_in_rep
 
     _, rounds = read_game(catalog(tmp_path / "games").entries[PRACTICE_ID])
     assert (rounds[1].ended_at, rounds[2].ended_at) == (None, "2026-01-01T12:01:46Z")
+
+
+@pytest.mark.parametrize("skipped", ["first-end-late", "repeated-end", "late-undo", "unmatched-end", "unplaced-start"])
+def test_a_skipped_round_boundary_still_reports_teams(tmp_path, skipped):
+    records = practice_records()
+    second_start = next(
+        index
+        for index, record in enumerate(records)
+        if record["events"][0]["type"] == "game-started-round" and record["events"][0]["target"]["id"] == "drill-2"
+    )
+    if skipped == "first-end-late":
+        boundary = round_end(records, 1)
+        records.remove(boundary)
+        second_start -= 1
+    elif skipped == "repeated-end":
+        boundary = copy.deepcopy(round_end(records, 1))
+    elif skipped == "late-undo":
+        boundary = end_reversal(records, 1)
+    else:
+        boundary = copy.deepcopy(round_end(records, 1))
+        event = boundary["events"][0]
+        if skipped == "unmatched-end":
+            event["target"] = {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}}
+        else:
+            event.update(type="game-started-round", target={"type": "round", "id": "drill", "state": {}})
+    # After round 2 has started, a boundary whose totals and results are left out reports Kite on Red.
+    boundary["occurredAt"] = "2026-01-01T12:01:31Z"
+    boundary["events"][0]["seriesStateDelta"] = {
+        "games": [{"id": "ascent", "teams": [{"id": "red", "players": [{"id": "kite"}]}]}]
+    }
+    records.insert(second_start + 1, boundary)
+    records.append(game_update(post={"kills": 4, "deaths": 2}))
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+    local = {"source": "local"}
+
+    # Kite was reported on two teams in the attempt, so neither counts Kite's appearance, agent or K/D.
+    blue = api.get("/teams/overview", params={"team_id": "blue"} | local).json()
+    assert blue["games_with_players"] == 0
+    assert blue["players"] is None
+    red = api.get("/teams/overview", params={"team_id": "red"} | local).json()
+    assert [player["id"] for player in red["players"]] == ["fern"]
 
 
 def test_a_repeated_round_end_keeps_newer_results(tmp_path):

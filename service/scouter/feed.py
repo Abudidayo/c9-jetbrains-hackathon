@@ -840,6 +840,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             round_ids.clear()
             reported_teams.clear()
             player_totals.clear()
+        # A player reported on more than one team anywhere in the attempt counts for neither, so the teams in every
+        # report count, even in one whose totals and results are left out below.
+        for report in (game, delta):
+            for player_id, team_id in team_memberships(report):
+                reported_teams[player_id].add(team_id)
+        for player_id, team_id in event_team_memberships(event):
+            reported_teams[player_id].add(team_id)
         try:
             observed = total_observations(event, game, delta)
         except KeyError, TypeError, ValueError:
@@ -854,17 +861,20 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     kind, number, round_id, matched, rounds, current, ended | unmatched_ends, round_ids
                 )
             late_end = kind == "game-ended-round" and matched is not None and matched is not current
-            # Rounds are played in order, so undoing an end can't reopen a round once a later round has started.
+            # Rounds are played in order, so an undo can't touch a round once a later round has started.
             late_reversal = (
-                kind == "game-!ended-round" and matched is not None and matched is not next(reversed(rounds.values()))
+                kind in {"game-!started-round", "game-!ended-round"}
+                and matched is not None
+                and matched is not next(reversed(rounds.values()))
             )
             unplaced_start = kind == "game-started-round" and number is None
             if (kind != "game-started-round" and matched is None) or late_end or late_reversal or unplaced_start:
                 # Replay can't place a start without a readable round number or an end or reversal that matches no
-                # round, and an end for a round that isn't open may repeat an earlier report, so nothing it reports
-                # is used. Nor is anything reported with an undo that comes too late to reopen its round. Import
-                # still checks its reports, and an unmatched end needs an independently reported result. Totals it
-                # reports, or can't give, may be newer than those already read.
+                # round, and an end for a round that isn't open may repeat an earlier report, so no total or result
+                # it reports is used. Nor is one reported with an undo that comes after a later round has started. Its
+                # teams still count, as above. Import still checks its reports, and an unmatched end needs an
+                # independently reported result. Totals it reports, or can't give, may be newer than those already
+                # read.
                 if check_rounds:
                     replay_teams(game, check_rounds=True)
                     replay_teams(delta, check_rounds=True)
@@ -876,11 +886,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 if observed != {}:
                     doubt_totals(player_totals)
                 continue
-        for report in (game, delta):
-            for player_id, team_id in team_memberships(report):
-                reported_teams[player_id].add(team_id)
-        for player_id, team_id in event_team_memberships(event):
-            reported_teams[player_id].add(team_id)
         full = event.get("includesFullState", False)
         if full and "segments" in game:
             final_segments = game["segments"] or []
