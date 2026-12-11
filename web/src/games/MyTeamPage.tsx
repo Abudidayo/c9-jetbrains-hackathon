@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, getMyTeam, getTeamOverview, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
+import { getMyTeam, getTeamOverview, isNothingSaved, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
@@ -36,7 +36,7 @@ async function readTeamChoice(signal: AbortSignal) {
   try {
     return await getMyTeam(signal);
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null;
+    if (isNothingSaved(error)) return null;
     throw error;
   }
 }

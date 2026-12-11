@@ -210,6 +210,22 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   await screen.findByText("No teams in your Library yet.");
 });
 
+it("reports a plain saved-team 404 on My team without asking the coach to choose again", async () => {
+  respondWithTeams([blue, red], "local");
+  replies.set("/api/work/my-team", () => new Response("Not found", { status: 404 }));
+
+  await openApp("/");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service request failed (HTTP 404).");
+  expect(screen.queryByRole("heading", { name: "Choose your team" })).not.toBeInTheDocument();
+});
+
+it("reports a plain saved-team 404 in the Library", async () => {
+  replies.set("/api/work/my-team", () => new Response("Not found", { status: 404 }));
+
+  await openApp("/library");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your team choice.");
+});
+
 it("tabs to both navigation links and opens them with Enter", async () => {
   const user = await openApp("/my-team");
   const team = screen.getByRole("link", { name: "My team" });

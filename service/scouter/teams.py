@@ -112,15 +112,19 @@ class PlayerGame:
 
 def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerGame]:
     players: dict[str, PlayerGame] = {}
+    teams_by_player: dict[str, set[str]] = defaultdict(set)
     for round_data in rounds:
+        for player_id, team_ids in round_data.reported_teams.items():
+            teams_by_player[player_id].update(team_ids)
         for sample in round_data.timeline(game_id).players or ():
             if not sample.player_id.strip():
                 continue  # A blank ID can't be matched to a player.
+            teams_by_player[sample.player_id].add(sample.team_id)
             player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))
             player.name = sample.name or player.name
             if sample.agent and (agent := agent_name(sample.agent)):
                 player.agents.add(agent)
-    return players
+    return {player_id: player for player_id, player in players.items() if len(teams_by_player[player_id]) == 1}
 
 
 def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:

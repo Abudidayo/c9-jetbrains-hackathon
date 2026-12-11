@@ -1568,10 +1568,57 @@ def test_kd_needs_a_game_end_when_the_final_score_is_zero_zero(tmp_path):
     assert player["missing"]["kd"]
 
 
+@pytest.mark.parametrize("red_sample", [True, False], ids=["seen-in-replay", "report-only"])
+def test_player_reported_on_two_teams_does_not_count_for_either_team(tmp_path, red_sample):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    start = next(
+        record["events"][0] for record in reversed(records) if record["events"][0]["type"] == "game-started-round"
+    )
+    teams = start["seriesState"]["games"][0]["teams"]
+    red = next(team for team in teams if team["id"] == "red")
+    red["players"].append({"id": "kite", "name": "Kite", "character": {"name": "Omen"}})
+    if not red_sample:
+        # Blue is read last, so this report gives Kite only a Blue sample in Replay.
+        teams.reverse()
+
+    totals = game_update(post={"kills": 2, "deaths": 1})
+    totals["events"][0]["seriesState"]["games"][0]["teams"].append(
+        {"id": "red", "players": [{"id": "fern", "kills": 4, "deaths": 2}]}
+    )
+    (games / "val/practice.json").write_text(json.dumps([*records, totals]))
+    api = signed_in_client(games, tmp_path / "work")
+
+    entry = catalog(games).entries[PRACTICE_ID]
+    _, rounds = read_game(entry)
+    assert rounds[2].reported_teams["kite"] == {"blue", "red"}
+    samples = rounds[2].timeline(PRACTICE_ID).players
+    assert any(sample.player_id == "kite" and sample.team_id == "red" for sample in samples) == red_sample
+
+    local = {"source": "local"}
+    blue_overview = api.get("/teams/blue", params=local).json()
+    assert blue_overview["game_list"]["total_games"] == 1
+    assert blue_overview["games_with_players"] == 0
+    assert blue_overview["players"] is None
+
+    red_overview = api.get("/teams/red", params=local).json()
+    assert red_overview["games_with_players"] == 1
+    (player,) = red_overview["players"]
+    assert (player["id"], player["main_agent"], player["observed_games"], player["games_with_agent"]) == (
+        "fern",
+        "Sage",
+        1,
+        1,
+    )
+    assert player["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+
+
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
     @dataclass
     class InventedRound:
         agent: str
+        reported_teams: dict[str, set[str]]
 
         def timeline(self, game_id):
             player = PlayerSample(
@@ -1587,7 +1634,7 @@ def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
             return Timeline(game_id=game_id, round_number=1, players=[player], events=None)
 
     def game(agent):
-        return game_players("example-agents", [InventedRound(agent)])["kite"]
+        return game_players("example-agents", [InventedRound(agent, {})])["kite"]
 
     recorded = ["Omen", "8E253930-4C05-31DD-1B6C-968525494517", " kay/o ", "KAYO", "Invented agent"]
     summary = player_summary("kite", [game(agent) for agent in recorded])

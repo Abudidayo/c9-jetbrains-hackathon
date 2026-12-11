@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ApiError, getMyTeam, listEvaluationStatuses, listGames } from "../api/client";
+import { getMyTeam, isNothingSaved, listEvaluationStatuses, listGames } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 
@@ -75,7 +75,7 @@ function GameList({ coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
 
 export function LibraryPage({ sampleDataLoaded, hosted }: GamePageProps) {
   const team = useApi(getMyTeam);
-  const noSavedTeam = team.error instanceof ApiError && team.error.status === 404;
+  const noSavedTeam = isNothingSaved(team.error);
 
   return (
     <>
