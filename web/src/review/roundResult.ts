@@ -23,11 +23,13 @@ export function roundResult(round: Round, teams: Team[]) {
   const reasonNote = reason === null ? round.missing.end_reason
     : how === undefined ? "The record's wording for how the round ended wasn't recognised." : undefined;
   const ending = how ?? "how it ended unavailable";
+  const winnerLabel = name ? `${name} won` : "Winner unknown";
   return {
     winner,
+    winnerLabel,
     spikeEnding,
     how: ending,
-    label: `${name ? `${name} won` : "Winner unknown"}, ${ending}`,
+    label: `${winnerLabel}, ${ending}`,
     title: [winnerNote, reasonNote].filter(Boolean).join(" ") || undefined,
   };
 }

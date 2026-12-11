@@ -10,6 +10,7 @@ const teams = [
 const unavailable = "No round-end reason was recorded.";
 const round = {
   number: 1, started_at: null, ended_at: null, winner_team_id: "north", end_reason: null, teams: [],
+  score_after: [{ team_id: "north", rounds_won: 1 }, { team_id: "south", rounds_won: 0 }],
   missing: { end_reason: unavailable },
 } satisfies components["schemas"]["Round"];
 

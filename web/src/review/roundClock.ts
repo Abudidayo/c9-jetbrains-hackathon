@@ -10,7 +10,8 @@ export function secondsFrom(startMicros: number, at: string) {
   return (timestampMicros(at) - startMicros) / 1_000_000;
 }
 
-export function timeLabel(seconds: number) {
+/** Time in the round to the whole second, as the clock shows it ("1:05"). */
+export function clockLabel(seconds: number) {
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }

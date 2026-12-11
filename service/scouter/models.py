@@ -55,6 +55,11 @@ class RoundTeam(Observation):
     loadout_value: int | None = Field(description="Team loadout value at the end of the buy phase was not recorded.")
 
 
+class TeamScore(BaseModel):
+    team_id: str
+    rounds_won: int
+
+
 class Round(Observation):
     number: int
     started_at: datetime | None
@@ -62,6 +67,10 @@ class Round(Observation):
     winner_team_id: str | None
     end_reason: str | None
     teams: list[RoundTeam]
+    score_after: list[TeamScore] | None = Field(
+        description="The score after this round cannot be counted: an earlier round, or the winner of this round or "
+        "an earlier one, was not recorded."
+    )
 
 
 type BuyKind = Literal["pistol", "full buy", "half buy", "eco"]

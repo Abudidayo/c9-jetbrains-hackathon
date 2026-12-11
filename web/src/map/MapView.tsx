@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { areaLabels, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { glideMarkers } from "./glide";
 import type { GlideState } from "./glide";
@@ -13,9 +13,14 @@ import { MAP_SIZE, mapProjection } from "./projection";
 import type { MapProjection } from "./projection";
 import { SpikeIcon } from "./SpikeIcon";
 import { useMapImage } from "./useMapImage";
+import { useScreenUnit } from "./useScreenUnit";
 import "./map.css";
 
 type Player = NonNullable<Timeline["players"]>[number];
+
+// The area names are 15 map units tall, as on the prototype's board. A smaller board keeps them 11 pixels on screen.
+const LABEL_SIZE = 15;
+const LABEL_MIN_PIXELS = 11;
 export type MapLayer = (view: MapProjection) => ReactNode;
 
 export type MapViewProps = {
@@ -67,10 +72,13 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
   const art = useMapImage(mapImageUrl(mapName));
-  const labels = useMemo(() => map && view && <g className="map-areas">
-    {areaLabels(map.callouts, view.project).map(({ name, site, x, y }) =>
-      <text key={`${name}-${x}-${y}`} x={x} y={y} className={site ? "map-site" : undefined}>{name}</text>)}
-  </g>, [map, view]);
+  const board = useRef<SVGSVGElement>(null);
+  const unit = useScreenUnit(board);
+  const labels = useMemo(() => map && view && <g className="map-areas"
+    style={{ "--map-label-size": `${Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit)}px` } as CSSProperties}>
+    {areaLabels(map.callouts, view.project).map(({ name, x, y }) =>
+      <text key={`${name}-${x}-${y}`} x={x} y={y}>{name}</text>)}
+  </g>, [map, view, unit]);
   const frameAt = useMemo(() => timeline && indexRound(timeline), [timeline]);
   const { players, spike } = frame ?? (at && frameAt ? frameAt(at) : emptyFrame);
   const [interaction, setInteraction] = useState<{ hover: string | null; focus: string | null; last: "hover" | "focus" }>(
@@ -128,7 +136,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
 
   return (
     <figure className="map-view" aria-label={`${map.name} round map`}>
-      <svg className="map-board" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} preserveAspectRatio="xMidYMid meet"
+      <svg ref={board} className="map-board" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} preserveAspectRatio="xMidYMid meet"
         role="group" aria-label={`${map.name} map`}>
         {art.image && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}

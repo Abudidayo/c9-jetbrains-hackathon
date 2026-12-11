@@ -22,6 +22,8 @@ const detail: components["schemas"]["GameDetail"] = {
     ended_at: `2030-01-01T${number}:01:30Z`,
     winner_team_id: "a",
     end_reason: null,
+    // The service counts the score. These invented rounds pick up a game North leads.
+    score_after: [{ team_id: "a", rounds_won: number - 4 }, { team_id: "b", rounds_won: 4 }],
     teams: [],
     missing: {},
   })),
@@ -105,6 +107,8 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
     }
     if (url === `/api${path}/stats/duels`) return (statsResponse ?? (() => Response.json(stats)))();
     if (url === `/api${path}/stats/economy`) return Response.json(economy);
+    // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
+    if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
       return Response.json({ game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
     }
@@ -411,6 +415,24 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
   expect(screen.queryByRole("heading", { name: /^(Duels|Economy)$/ })).not.toBeInTheDocument();
 });
 
+it("leaves keys pressed in the Stats panel to the panel, and keeps the drawing shortcuts on the map", async () => {
+  const { user } = await openStatsTab();
+  const tools = within(screen.getByRole("complementary", { name: "Tools" }));
+  const move = tools.getByRole("button", { name: "Move" });
+  expect(move).toHaveAttribute("aria-pressed", "true");
+
+  within(await screen.findByRole("table")).getAllByRole("button")[0].focus();
+  await user.keyboard("p");
+  expect(move).toHaveAttribute("aria-pressed", "true");
+  const undo = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+  screen.getByRole("tab", { name: "Duels" }).dispatchEvent(undo);
+  expect(undo.defaultPrevented).toBe(false);
+
+  move.focus();
+  await user.keyboard("p");
+  expect(tools.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
+});
+
 it("explains a failed request", async () => {
   await openStatsTab({ statsResponse: () => Response.json({ detail: "The match feed could not be read." }, { status: 503 }) });
   expect(await screen.findByRole("alert")).toHaveTextContent("The match feed could not be read.");
@@ -444,31 +466,34 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   expect(economyRequests()).toBe(1);
 });
 
-it("keeps the round's winner out of the Economy view, and shows it on the other views", async () => {
+it("keeps the round's winner and the score out of the Economy view, and shows them on the other views", async () => {
   const { user } = await openStatsTab();
-  const details = screen.getByRole("complementary", { name: "Round details" });
-  expect(within(details).getByText("Winner")).toBeVisible();
-  expect(within(details).getByText("North")).toBeVisible();
+  const roundBar = within(screen.getByRole("region", { name: "Round selection" }));
+  expect(roundBar.getByText("North won")).toBeVisible();
+  expect(roundBar.getByText("after round 12")).toBeVisible();
 
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   await screen.findByRole("group", { name: "Choose a round on the chart" });
-  expect(within(details).getByRole("heading", { name: "Round 12" })).toBeVisible();
-  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
-  expect(within(details).queryByText("North")).not.toBeInTheDocument();
-  expect(screen.queryByText("North won, how it ended unavailable")).not.toBeInTheDocument();
+  expect(roundBar.getByText("Round 12")).toBeVisible();
+  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
+  expect(roundBar.queryByText(/^after round/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Winner")).not.toBeInTheDocument();
+  expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
-  expect(within(details).getByRole("heading", { name: "Round 13" })).toBeVisible();
-  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+  expect(roundBar.getByText("Round 13")).toBeVisible();
+  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("tab", { name: "Duels" }));
-  expect(within(details).getByText("Winner")).toBeVisible();
-  expect(screen.getByText("North won, how it ended unavailable")).toBeVisible();
+  expect(roundBar.getByText("North won")).toBeVisible();
+  expect(roundBar.getByText("North won")).toHaveTextContent(/^North won, how it ended unavailable$/);
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
-  expect(screen.queryByText("North won, how it ended unavailable")).not.toBeInTheDocument();
-  // On the Replay the side lists the players, and the playback strip names the round's winner.
+  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
+  expect(screen.queryByText("Winner")).not.toBeInTheDocument();
+  expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
-  expect(screen.getByText("North won, how it ended unavailable")).toBeVisible();
+  expect(roundBar.getByText("North won")).toBeVisible();
+  expect(roundBar.getByText("after round 13")).toBeVisible();
+  expect(roundBar.getByText("North won")).toHaveTextContent(/^North won, how it ended unavailable$/);
 });
 
 it("omits the round result from the Economy tooltip and restores it on Replay", async () => {

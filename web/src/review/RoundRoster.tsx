@@ -5,7 +5,7 @@ import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
 import { agentName, playerName, weaponUnavailable } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
-import { timeLabel } from "./roundClock";
+import { clockLabel } from "./roundClock";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 
@@ -94,9 +94,9 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
 
   return (
     <>
-      <div className="review-roster-heading">
+      <div className="review-side-head review-roster-heading">
         <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-        {duration !== null && <span>{timeLabel(seconds)} of {timeLabel(duration)}</span>}
+        {duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
         {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon />Spike planted</span>}
       </div>
       {round && orderedTeams.map(team => {

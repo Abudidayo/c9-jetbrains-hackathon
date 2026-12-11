@@ -4,8 +4,9 @@ import type { components } from "../api/schema";
 import { spikeChange } from "../map/frame";
 import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
-import { secondsFrom, timeLabel } from "./roundClock";
+import { clockLabel, secondsFrom } from "./roundClock";
 import { roundResult } from "./roundResult";
+import { RoundChoices } from "./RoundChoices";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 import type { useRoundPlayback } from "./useRoundPlayback";
@@ -14,35 +15,11 @@ type GameDetail = components["schemas"]["GameDetail"];
 type RoundPlayback = ReturnType<typeof useRoundPlayback>;
 type Mark = { kind: "kill" | "planted" | "defused" | "end"; percent: number; label: string; team?: string };
 
-const RoundChoices = memo(function RoundChoices({ detail, colours, selected, selectRound, showResult }: {
-  detail: GameDetail; colours: TeamColours; selected: number; selectRound: RoundPlayback["selectRound"];
-  showResult: boolean;
-}) {
-  const { game, rounds } = detail;
+const TeamLegend = memo(function TeamLegend({ teams, colours }: { teams: GameDetail["game"]["teams"]; colours: TeamColours }) {
   return (
-    <div className="review-round-row">
-      <ul className="review-legend" aria-label="Team colours">
-        {game.teams.map(team => <li key={team.id}><TeamName team={team} colours={colours} /></li>)}
-      </ul>
-      {rounds?.length ? (
-        <fieldset className="review-rounds">
-          <legend className="sr-only">Choose a round</legend>
-          {rounds.map((round, index) => {
-            const { winner, label } = roundResult(round, game.teams);
-            const choiceLabel = `Round ${round.number}, ${winner?.name?.trim() || "winner unknown"}`;
-            const afterHalf = index > 0 && round.number > 12 && rounds[index - 1].number <= 12;
-            return (
-              <label key={round.number} className="review-round" title={showResult ? `Round ${round.number}, ${label}` : choiceLabel}
-                data-after-half={afterHalf || undefined} data-team={winner && colours.get(winner.id)}>
-                <input type="radio" name="review-round" aria-label={choiceLabel}
-                  checked={selected === index} onChange={() => selectRound(index)} />
-                <span>{round.number}</span>
-              </label>
-            );
-          })}
-        </fieldset>
-      ) : <p>{detail.missing.rounds ?? "No rounds recorded."}</p>}
-    </div>
+    <ul className="review-legend" aria-label="Team colours">
+      {teams.map(team => <li key={team.id}><TeamName team={team} colours={colours} /></li>)}
+    </ul>
   );
 });
 
@@ -61,7 +38,7 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
     if (spikeKind === "defused") hasDefuse = true;
     const seconds = secondsFrom(start, event.at);
     if (!Number.isFinite(seconds) || seconds < 0 || seconds > duration) continue;
-    const time = timeLabel(seconds);
+    const time = clockLabel(seconds);
     const percent = duration > 0 ? seconds / duration * 100 : 0;
     if (event.kind === "kill") {
       const killer = players.get(event.killer_id);
@@ -74,7 +51,7 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
   }
   const endKind = showResult && result.spikeEnding === "defused" && !hasDefuse ? "defused" : "end";
   const endLabel = showResult ? `Round over, ${result.how}` : "Round over";
-  marks.push({ kind: endKind, percent: 100, label: `${timeLabel(duration)} ${endLabel}` });
+  marks.push({ kind: endKind, percent: 100, label: `${clockLabel(duration)} ${endLabel}` });
   return marks;
 }
 
@@ -103,7 +80,7 @@ function RoundScrubber({ playback, duration, marks, disabled, describedBy }: {
       if (input && document.activeElement === input) document.getElementById("review-panel")?.focus();
     };
   }, []);
-  const label = `${timeLabel(seconds)} of ${timeLabel(duration)}`;
+  const label = `${clockLabel(seconds)} of ${clockLabel(duration)}`;
   const progress = duration > 0 ? seconds / duration * 100 : 0;
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -178,8 +155,9 @@ function PlaybackGlyph({ kind }: { kind: "play" | "pause" | "previous" | "next" 
   return <svg viewBox="0 0 18 18" aria-hidden="true" fill="currentColor"><path d={paths[kind]} /></svg>;
 }
 
-export function RoundBar({ detail, colours, playback, active, showResult = true }: {
-  detail: GameDetail; colours: TeamColours; playback: RoundPlayback; active: boolean; showResult?: boolean;
+export function RoundBar({ detail, colours, playback, selectRoundNumber, active, showResult = true }: {
+  detail: GameDetail; colours: TeamColours; playback: RoundPlayback; selectRoundNumber: (number: number) => void;
+  active: boolean; showResult?: boolean;
 }) {
   const { game, rounds } = detail;
   const { index, round, start, duration, seconds, playing, speed, selectRound, request } = playback;
@@ -200,9 +178,10 @@ export function RoundBar({ detail, colours, playback, active, showResult = true 
 
   return (
     <section ref={strip} className="review-round-bar" aria-label="Round selection">
-      <RoundChoices detail={detail} colours={colours} selected={index} selectRound={selectRound} showResult={showResult} />
-      {round && <div className="review-clock">
-        <div className="review-playback-lead">
+      <TeamLegend teams={game.teams} colours={colours} />
+      <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber} showScore={showResult} />
+      {round && <>
+        <div className="review-clock-lead">
           <div className="review-playback-buttons">
             <button type="button" aria-label="Previous round" title="Previous round" disabled={!active || index === 0}
               onClick={() => selectRound(index - 1)}><PlaybackGlyph kind="previous" /></button>
@@ -217,10 +196,10 @@ export function RoundBar({ detail, colours, playback, active, showResult = true 
             disabled={!active} onClick={playback.cycleSpeed}>{speed}x</button>
           <span className="review-playback-time">
             <b>Round {round.number}</b>
-            {duration !== null && <span>{timeLabel(seconds)} / {timeLabel(duration)}</span>}
+            {duration !== null && <span><output htmlFor="review-time">{clockLabel(seconds)}</output> / {clockLabel(duration)}</span>}
           </span>
         </div>
-        <div className="review-clock-scrubber">
+        <div className="review-clock">
           {duration !== null
             ? <RoundScrubber playback={playback} duration={duration} marks={marks} disabled={!active || duration === 0}
                 describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
@@ -230,9 +209,9 @@ export function RoundBar({ detail, colours, playback, active, showResult = true 
           </p>}
         </div>
         {result && showResult && <p className="review-round-result" title={result.title} data-team={result.winner && colours.get(result.winner.id)}>
-          {result.label}
+          {result.winnerLabel}<span>, {result.how}</span>
         </p>}
-      </div>}
+      </>}
     </section>
   );
 }
