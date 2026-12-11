@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, computed_field
 
+from .round_parts import RoundPart
+
 
 class Observation(BaseModel):
     """Every null on this object has an explanation keyed by its field name."""
@@ -218,3 +220,104 @@ class DuelStats(BaseModel):
     counted_over: DuelScope
     excluded_rounds: list[DuelExcludedRound]
     excluded_kills: list[DuelExcludedKill]
+
+
+type Side = Literal["attacker", "defender"]
+type HeatLayerKind = Literal["positions", "kills", "deaths"]
+
+
+class HeatRule(BaseModel):
+    """What a heat count is, and how the map is cut into cells."""
+
+    unit: Literal["moments"]
+    cell_size: int
+    lead_seconds: int
+    summary: str
+
+
+class HeatFilters(BaseModel):
+    """What the counts were limited to. A null filter means no limit."""
+
+    side: Side | None
+    part: RoundPart | None
+    rounds: list[int] | None
+    team_id: str | None
+    player_ids: list[str] | None
+    show: list[HeatLayerKind]
+
+
+class HeatBounds(BaseModel):
+    """Edges of the cells that hold a count, in game coordinates (x runs down the map image, y across it)."""
+
+    min_x: int
+    max_x: int
+    min_y: int
+    max_y: int
+
+
+class HeatGrid(Observation):
+    """Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size."""
+
+    cell_size: int
+    bounds: HeatBounds | None = Field(description="No position could be placed on the map.")
+
+
+class HeatGameScope(BaseModel):
+    game_id: str
+    round_numbers: list[int]
+
+
+class HeatScope(BaseModel):
+    games: list[HeatGameScope]
+    round_count: int
+
+
+class HeatCell(BaseModel):
+    cell_x: int
+    cell_y: int
+    count: int
+
+
+class HeatLayer(Observation):
+    unit: Literal["moments", "kills", "deaths"]
+    total: int | None = Field(description="No round matched these filters.")
+    unplaced: int
+    cells: list[HeatCell]
+
+
+class HeatPlayer(Observation):
+    player_id: str
+    team_id: str
+    name: str | None
+    agent: str | None
+    counted_over: HeatScope
+    positions: HeatLayer | None = Field(description="Positions were not asked for.")
+    kills: HeatLayer | None = Field(description="Kills were not asked for.")
+    deaths: HeatLayer | None = Field(description="Deaths were not asked for.")
+
+
+class HeatTeam(Observation):
+    team_id: str
+    counted_over: HeatScope
+    positions: HeatLayer | None = Field(description="Positions were not asked for.")
+    kills: HeatLayer | None = Field(description="Kills were not asked for.")
+    deaths: HeatLayer | None = Field(description="Deaths were not asked for.")
+    players: list[HeatPlayer]
+
+
+class HeatExcludedRound(BaseModel):
+    game_id: str
+    round_number: int
+    team_id: str | None
+    reason: Literal["no_timeline", "no_barrier_time", "no_plant", "side_not_recorded"]
+
+
+class HeatStats(BaseModel):
+    game_ids: list[str]
+    rule: HeatRule
+    filters: HeatFilters
+    grid: HeatGrid
+    counted_over: HeatScope
+    excluded_rounds: list[HeatExcludedRound]
+    unassigned: int
+    teams: list[HeatTeam]

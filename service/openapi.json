@@ -910,6 +910,567 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeatBounds": {
+        "description": "Edges of the cells that hold a count, in game coordinates (x runs down the map image, y across it).",
+        "properties": {
+          "max_x": {
+            "title": "Max X",
+            "type": "integer"
+          },
+          "max_y": {
+            "title": "Max Y",
+            "type": "integer"
+          },
+          "min_x": {
+            "title": "Min X",
+            "type": "integer"
+          },
+          "min_y": {
+            "title": "Min Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min_x",
+          "max_x",
+          "min_y",
+          "max_y"
+        ],
+        "title": "HeatBounds",
+        "type": "object"
+      },
+      "HeatCell": {
+        "properties": {
+          "cell_x": {
+            "title": "Cell X",
+            "type": "integer"
+          },
+          "cell_y": {
+            "title": "Cell Y",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cell_x",
+          "cell_y",
+          "count"
+        ],
+        "title": "HeatCell",
+        "type": "object"
+      },
+      "HeatExcludedRound": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "no_timeline",
+              "no_barrier_time",
+              "no_plant",
+              "side_not_recorded"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "team_id",
+          "reason"
+        ],
+        "title": "HeatExcludedRound",
+        "type": "object"
+      },
+      "HeatFilters": {
+        "description": "What the counts were limited to. A null filter means no limit.",
+        "properties": {
+          "part": {
+            "anyOf": [
+              {
+                "enum": [
+                  "before_plant",
+                  "after_plant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
+          "player_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Ids"
+          },
+          "rounds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounds"
+          },
+          "show": {
+            "items": {
+              "$ref": "#/components/schemas/HeatLayerKind"
+            },
+            "title": "Show",
+            "type": "array"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "side",
+          "part",
+          "rounds",
+          "team_id",
+          "player_ids",
+          "show"
+        ],
+        "title": "HeatFilters",
+        "type": "object"
+      },
+      "HeatGameScope": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "round_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Round Numbers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_numbers"
+        ],
+        "title": "HeatGameScope",
+        "type": "object"
+      },
+      "HeatGrid": {
+        "description": "Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size.",
+        "properties": {
+          "bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatBounds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No position could be placed on the map."
+          },
+          "cell_size": {
+            "title": "Cell Size",
+            "type": "integer"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          }
+        },
+        "required": [
+          "cell_size",
+          "bounds",
+          "missing"
+        ],
+        "title": "HeatGrid",
+        "type": "object"
+      },
+      "HeatLayer": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/HeatCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No round matched these filters.",
+            "title": "Total"
+          },
+          "unit": {
+            "enum": [
+              "moments",
+              "kills",
+              "deaths"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "unplaced": {
+            "title": "Unplaced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unit",
+          "total",
+          "unplaced",
+          "cells",
+          "missing"
+        ],
+        "title": "HeatLayer",
+        "type": "object"
+      },
+      "HeatLayerKind": {
+        "enum": [
+          "positions",
+          "kills",
+          "deaths"
+        ],
+        "type": "string"
+      },
+      "HeatPlayer": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "counted_over": {
+            "$ref": "#/components/schemas/HeatScope"
+          },
+          "deaths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deaths were not asked for."
+          },
+          "kills": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kills were not asked for."
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "positions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Positions were not asked for."
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player_id",
+          "team_id",
+          "name",
+          "agent",
+          "counted_over",
+          "positions",
+          "kills",
+          "deaths",
+          "missing"
+        ],
+        "title": "HeatPlayer",
+        "type": "object"
+      },
+      "HeatRule": {
+        "description": "What a heat count is, and how the map is cut into cells.",
+        "properties": {
+          "cell_size": {
+            "title": "Cell Size",
+            "type": "integer"
+          },
+          "lead_seconds": {
+            "title": "Lead Seconds",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "unit": {
+            "const": "moments",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "cell_size",
+          "lead_seconds",
+          "summary"
+        ],
+        "title": "HeatRule",
+        "type": "object"
+      },
+      "HeatScope": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/HeatGameScope"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "round_count": {
+            "title": "Round Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "games",
+          "round_count"
+        ],
+        "title": "HeatScope",
+        "type": "object"
+      },
+      "HeatStats": {
+        "properties": {
+          "counted_over": {
+            "$ref": "#/components/schemas/HeatScope"
+          },
+          "excluded_rounds": {
+            "items": {
+              "$ref": "#/components/schemas/HeatExcludedRound"
+            },
+            "title": "Excluded Rounds",
+            "type": "array"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/HeatFilters"
+          },
+          "game_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Game Ids",
+            "type": "array"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/HeatGrid"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/HeatRule"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/HeatTeam"
+            },
+            "title": "Teams",
+            "type": "array"
+          },
+          "unassigned": {
+            "title": "Unassigned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_ids",
+          "rule",
+          "filters",
+          "grid",
+          "counted_over",
+          "excluded_rounds",
+          "unassigned",
+          "teams"
+        ],
+        "title": "HeatStats",
+        "type": "object"
+      },
+      "HeatTeam": {
+        "properties": {
+          "counted_over": {
+            "$ref": "#/components/schemas/HeatScope"
+          },
+          "deaths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deaths were not asked for."
+          },
+          "kills": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kills were not asked for."
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/HeatPlayer"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "positions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatLayer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Positions were not asked for."
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "counted_over",
+          "positions",
+          "kills",
+          "deaths",
+          "players",
+          "missing"
+        ],
+        "title": "HeatTeam",
+        "type": "object"
+      },
       "ImportJob": {
         "properties": {
           "game_id": {
@@ -1299,6 +1860,13 @@
         ],
         "title": "RoundTeam",
         "type": "object"
+      },
+      "Side": {
+        "enum": [
+          "attacker",
+          "defender"
+        ],
+        "type": "string"
       },
       "SignIn": {
         "properties": {
@@ -2326,6 +2894,197 @@
         "summary": "Game Economy"
       }
     },
+    "/games/{game_id}/stats/heatmap": {
+      "get": {
+        "operationId": "getGameHeatmap",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this side. A team's side is read for each round.",
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Side"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this side. A team's side is read for each round.",
+              "title": "Side"
+            }
+          },
+          {
+            "description": "Only before or only after the spike is planted.",
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "before_plant",
+                    "after_plant"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only before or only after the spike is planted.",
+              "title": "Part"
+            }
+          },
+          {
+            "description": "Only these round numbers. They apply to every game asked for.",
+            "in": "query",
+            "name": "round",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these round numbers. They apply to every game asked for.",
+              "title": "Round"
+            }
+          },
+          {
+            "description": "Only this team.",
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this team.",
+              "title": "Team Id"
+            }
+          },
+          {
+            "description": "Only these players.",
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these players.",
+              "title": "Player Id"
+            }
+          },
+          {
+            "description": "Which layers to return. All three when empty.",
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/HeatLayerKind"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which layers to return. All three when empty.",
+              "title": "Show"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeatStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Game Heatmap"
+      }
+    },
     "/library/check": {
       "post": {
         "operationId": "checkLibraryGame",
@@ -2688,6 +3447,201 @@
           }
         },
         "summary": "Get Duels"
+      }
+    },
+    "/stats/heatmap": {
+      "get": {
+        "operationId": "getHeatmap",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Game Id",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only this side. A team's side is read for each round.",
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Side"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this side. A team's side is read for each round.",
+              "title": "Side"
+            }
+          },
+          {
+            "description": "Only before or only after the spike is planted.",
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "before_plant",
+                    "after_plant"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only before or only after the spike is planted.",
+              "title": "Part"
+            }
+          },
+          {
+            "description": "Only these round numbers. They apply to every game asked for.",
+            "in": "query",
+            "name": "round",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these round numbers. They apply to every game asked for.",
+              "title": "Round"
+            }
+          },
+          {
+            "description": "Only this team.",
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this team.",
+              "title": "Team Id"
+            }
+          },
+          {
+            "description": "Only these players.",
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these players.",
+              "title": "Player Id"
+            }
+          },
+          {
+            "description": "Which layers to return. All three when empty.",
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/HeatLayerKind"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which layers to return. All three when empty.",
+              "title": "Show"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeatStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Heatmap"
       }
     },
     "/work/evaluation-statuses": {

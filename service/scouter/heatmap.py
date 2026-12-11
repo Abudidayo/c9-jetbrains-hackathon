@@ -1,0 +1,361 @@
+"""Where players were, counted over a grid of the map: positions, kills and deaths.
+
+The feed records a player's position only when something happened (an ability, damage, a spike action), so the
+unit is a moment, never a second. Moments use the same corrected round replay and game coordinates as the Replay
+map, so the heat agrees with where Replay shows the same players.
+"""
+
+from bisect import bisect_right
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal, get_args
+
+from .feed import RoundData
+from .models import (
+    GameDetail,
+    HeatBounds,
+    HeatCell,
+    HeatExcludedRound,
+    HeatFilters,
+    HeatGameScope,
+    HeatGrid,
+    HeatLayer,
+    HeatLayerKind,
+    HeatPlayer,
+    HeatRule,
+    HeatScope,
+    HeatStats,
+    HeatTeam,
+    Kill,
+    Position,
+    Side,
+    Spike,
+)
+from .round_parts import RoundPart, round_part
+
+CELL_SIZE = 400  # Game units, about 4 metres. A map is some 12,000 to 15,000 units across.
+LEAD_SECONDS = 2  # Counting starts this long before the barriers drop, as in the prototype.
+# The spike action Replay treats as planted (web/src/map/frame.ts), compared in lower case.
+PLANT_ACTION = "player-completed-plantbomb"
+LAYERS: tuple[HeatLayerKind, ...] = get_args(HeatLayerKind.__value__)
+UNITS = {"positions": "moments", "kills": "kills", "deaths": "deaths"}
+
+RULE = HeatRule(
+    unit="moments",
+    cell_size=CELL_SIZE,
+    lead_seconds=LEAD_SECONDS,
+    summary=(
+        "A moment is one recorded position of a player. The feed records a position only when something happened, "
+        "so this counts moments, not seconds. A position that repeats the one before it is not a new moment. "
+        f"Moments count from {LEAD_SECONDS} seconds before the barriers drop. A kill or a death is drawn where "
+        "that player was last recorded."
+    ),
+)
+
+type Cell = tuple[int, int]
+type Point = tuple[float, float]
+
+
+def cell_of(position: Position | None) -> Cell | None:
+    """The grid cell holding a game position. Cells are exact floor divisions, so negative positions work."""
+    if position is None:
+        return None
+    return int(position.x // CELL_SIZE), int(position.y // CELL_SIZE)
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """One recorded position of a player. A player with no known position has `point` and `cell` of None."""
+
+    at: float
+    point: Point | None
+    cell: Cell | None
+
+
+@dataclass(frozen=True, slots=True)
+class Strike:
+    """A kill seen from one player's side: when it happened and where that player was last recorded."""
+
+    at: float
+    player_id: str
+    cell: Cell | None
+
+
+@dataclass(slots=True)
+class RoundHeat:
+    number: int
+    problem: Literal["no_timeline", "no_barrier_time"] | None = None
+    plant_at: float | None = None
+    live_from: float | None = None
+    sides: dict[str, str | None] = field(default_factory=dict)
+    teams: dict[str, str] = field(default_factory=dict)
+    readings: dict[str, list[Reading]] = field(default_factory=dict)
+    kills: list[Strike] = field(default_factory=list)
+    deaths: list[Strike] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class GameHeat:
+    game_id: str
+    team_ids: list[str]
+    rounds: dict[int, RoundHeat]
+    roster: dict[tuple[str, str], tuple[str | None, str | None]]
+
+
+def last_cell(series: list[Reading] | None, at: float) -> Cell | None:
+    """The cell of the latest reading at or before `at`, or None when the player had none yet."""
+    index = bisect_right(series or (), at, key=lambda reading: reading.at)
+    return series[index - 1].cell if series and index else None
+
+
+def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> GameHeat:
+    """Read every round once. The result does not depend on any filter, so it is kept per game."""
+    game = detail.game
+    team_ids = [team.id for team in game.teams]
+    sides = {round_.number: {team.team_id: team.side for team in round_.teams} for round_ in detail.rounds or []}
+    evidence = GameHeat(game.id, team_ids, {}, {})
+    for number in sorted(rounds):
+        data = rounds[number]
+        heat = evidence.rounds[number] = RoundHeat(number, sides=sides.get(number, {}))
+        timeline = data.timeline(game.id)
+        for sample in timeline.players or []:
+            if sample.team_id not in team_ids:
+                continue
+            heat.teams[sample.player_id] = sample.team_id
+            name, agent = evidence.roster.get((sample.team_id, sample.player_id), (None, None))
+            evidence.roster[sample.team_id, sample.player_id] = (sample.name or name, sample.agent or agent)
+        if timeline.players is None or timeline.events is None:
+            heat.problem = "no_timeline"
+            continue
+        if data.barriers_dropped_at is None:
+            heat.problem = "no_barrier_time"
+            continue
+        heat.live_from = datetime.fromisoformat(data.barriers_dropped_at).timestamp() - LEAD_SECONDS
+        heat.plant_at = next(
+            (e.at.timestamp() for e in timeline.events if isinstance(e, Spike) and e.action.lower() == PLANT_ACTION),
+            None,
+        )
+        for sample in timeline.players:
+            if sample.team_id not in team_ids:
+                continue
+            series = heat.readings.setdefault(sample.player_id, [])
+            point = (sample.position.x, sample.position.y) if sample.position else None
+            if not series or series[-1].point != point:  # Same place again: carried over, not a new reading.
+                series.append(Reading(sample.at.timestamp(), point, cell_of(sample.position)))
+        for event in timeline.events:
+            if isinstance(event, Kill):
+                at = event.at.timestamp()
+                if event.label == "kill":  # Teamkills and self-kills are deaths but not kills (D-031).
+                    heat.kills.append(Strike(at, event.killer_id, last_cell(heat.readings.get(event.killer_id), at)))
+                heat.deaths.append(Strike(at, event.victim_id, last_cell(heat.readings.get(event.victim_id), at)))
+    return evidence
+
+
+@dataclass(frozen=True, slots=True)
+class HeatQuery:
+    side: Side | None = None
+    part: RoundPart | None = None
+    rounds: tuple[int, ...] = ()
+    team_id: str | None = None
+    player_ids: tuple[str, ...] = ()
+    show: tuple[HeatLayerKind, ...] = LAYERS
+
+    def filters(self) -> HeatFilters:
+        return HeatFilters(
+            side=self.side,
+            part=self.part,
+            rounds=sorted(self.rounds) or None,
+            team_id=self.team_id,
+            player_ids=list(self.player_ids) or None,
+            show=[kind for kind in LAYERS if kind in self.show],
+        )
+
+
+def unknown_filter(games: Iterable[GameHeat], query: HeatQuery) -> str | None:
+    """Say which asked-for team, player or round is in none of the games, or None when all are known."""
+    games = list(games)
+    if query.team_id is not None and not any(query.team_id in game.team_ids for game in games):
+        return "Team not found."
+    players = {player_id for game in games for _, player_id in game.roster}
+    if not players.issuperset(query.player_ids):
+        return "Player not found."
+    if not set(query.rounds).issubset({number for game in games for number in game.rounds}):
+        return "Round not found."
+    return None
+
+
+@dataclass(slots=True)
+class Layer:
+    cells: Counter[Cell] = field(default_factory=Counter)
+    unplaced: int = 0
+
+    def add(self, cell: Cell | None) -> None:
+        if cell is None:
+            self.unplaced += 1
+        else:
+            self.cells[cell] += 1
+
+    def merge(self, other: Layer) -> None:
+        self.cells.update(other.cells)
+        self.unplaced += other.unplaced
+
+
+@dataclass(slots=True)
+class Tally:
+    layers: dict[str, Layer] = field(default_factory=lambda: {kind: Layer() for kind in LAYERS})
+    rounds: dict[str, list[int]] = field(default_factory=dict)
+
+    def scope(self) -> HeatScope:
+        games = [HeatGameScope(game_id=g, round_numbers=sorted(n)) for g, n in self.rounds.items() if n]
+        return HeatScope(games=games, round_count=sum(len(game.round_numbers) for game in games))
+
+
+def layer_result(kind: str, layer: Layer, scope: HeatScope) -> HeatLayer:
+    # A layer with no round behind it is missing. A layer with rounds behind it and nothing recorded is a real zero.
+    cells = [HeatCell(cell_x=x, cell_y=y, count=n) for (x, y), n in sorted(layer.cells.items())]
+    total = sum(layer.cells.values()) if scope.round_count else None
+    return HeatLayer(unit=UNITS[kind], total=total, unplaced=layer.unplaced, cells=cells)
+
+
+def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
+    wanted = set(query.rounds)
+    chosen = set(query.player_ids)
+    tallies: dict[tuple[str, str], Tally] = {}
+    excluded: list[HeatExcludedRound] = []
+    unassigned = 0
+
+    for game in games:
+        for number, heat in game.rounds.items():
+            if wanted and number not in wanted:
+                continue
+            reason = heat.problem or ("no_plant" if query.part == "after_plant" and heat.plant_at is None else None)
+            if reason:
+                excluded.append(
+                    HeatExcludedRound(game_id=game.game_id, round_number=number, team_id=None, reason=reason)
+                )
+                continue
+
+            admitted: dict[str, str] = {}
+            skipped_sides: set[str] = set()
+            for player_id, team_id in heat.teams.items():
+                if query.team_id not in (None, team_id) or (chosen and player_id not in chosen):
+                    continue
+                if query.side is not None:
+                    side = heat.sides.get(team_id)
+                    if side is None:
+                        if team_id not in skipped_sides:
+                            skipped_sides.add(team_id)
+                            excluded.append(
+                                HeatExcludedRound(
+                                    game_id=game.game_id,
+                                    round_number=number,
+                                    team_id=team_id,
+                                    reason="side_not_recorded",
+                                )
+                            )
+                        continue
+                    if side != query.side:
+                        continue
+                admitted[player_id] = team_id
+
+            def in_part(at: float, heat: RoundHeat = heat) -> bool:
+                return query.part in (None, round_part(at, heat.plant_at))
+
+            for player_id, team_id in admitted.items():
+                tally = tallies.setdefault((team_id, player_id), Tally())
+                tally.rounds.setdefault(game.game_id, []).append(number)
+                positions = tally.layers["positions"]
+                for reading in heat.readings.get(player_id, ()):
+                    if reading.at >= heat.live_from and in_part(reading.at):
+                        positions.add(reading.cell)
+            for kind, strikes in (("kills", heat.kills), ("deaths", heat.deaths)):
+                for strike in strikes:
+                    if not in_part(strike.at):
+                        continue
+                    if strike.player_id in admitted:
+                        tallies[admitted[strike.player_id], strike.player_id].layers[kind].add(strike.cell)
+                    elif strike.player_id not in heat.teams and (not chosen or strike.player_id in chosen):
+                        unassigned += (
+                            1  # The player has no recorded team in this round, so no side or team to place it on.
+                        )
+
+    team_order = list(dict.fromkeys(team_id for game in games for team_id in game.team_ids))
+    roster: dict[tuple[str, str], tuple[str | None, str | None]] = {}
+    for game in games:
+        for key, (name, agent) in game.roster.items():
+            old_name, old_agent = roster.get(key, (None, None))
+            roster[key] = (name or old_name, agent or old_agent)
+
+    teams, game_rounds = [], {game.game_id: set() for game in games}
+    for team_id in team_order:
+        if query.team_id not in (None, team_id):
+            continue
+        members = sorted(player_id for (t, player_id) in roster if t == team_id and (not chosen or player_id in chosen))
+        team_tally = Tally()
+        players = []
+        for player_id in members:
+            tally = tallies.get((team_id, player_id), Tally())
+            for kind in LAYERS:
+                team_tally.layers[kind].merge(tally.layers[kind])
+            for game_id, numbers in tally.rounds.items():
+                team_tally.rounds.setdefault(game_id, []).extend(numbers)
+                game_rounds[game_id].update(numbers)
+            scope = tally.scope()
+            name, agent = roster[team_id, player_id]
+            players.append(
+                HeatPlayer(
+                    player_id=player_id,
+                    team_id=team_id,
+                    name=name,
+                    agent=agent,
+                    counted_over=scope,
+                    **{
+                        kind: layer_result(kind, tally.layers[kind], scope) if kind in query.show else None
+                        for kind in LAYERS
+                    },
+                )
+            )
+        team_tally.rounds = {g: sorted(set(n)) for g, n in team_tally.rounds.items()}
+        scope = team_tally.scope()
+        teams.append(
+            HeatTeam(
+                team_id=team_id,
+                counted_over=scope,
+                players=players,
+                **{
+                    kind: layer_result(kind, team_tally.layers[kind], scope) if kind in query.show else None
+                    for kind in LAYERS
+                },
+            )
+        )
+
+    return HeatStats(
+        game_ids=[game.game_id for game in games],
+        rule=RULE,
+        filters=query.filters(),
+        grid=grid_of(teams),
+        counted_over=HeatScope(
+            games=[HeatGameScope(game_id=g, round_numbers=sorted(n)) for g, n in game_rounds.items()],
+            round_count=sum(len(n) for n in game_rounds.values()),
+        ),
+        excluded_rounds=excluded,
+        unassigned=unassigned,
+        teams=teams,
+    )
+
+
+def grid_of(teams: list[HeatTeam]) -> HeatGrid:
+    placed = [
+        cell for team in teams for layer in (team.positions, team.kills, team.deaths) if layer for cell in layer.cells
+    ]
+    bounds = None
+    if placed:
+        bounds = HeatBounds(
+            min_x=min(cell.cell_x for cell in placed) * CELL_SIZE,
+            max_x=(max(cell.cell_x for cell in placed) + 1) * CELL_SIZE,
+            min_y=min(cell.cell_y for cell in placed) * CELL_SIZE,
+            max_y=(max(cell.cell_y for cell in placed) + 1) * CELL_SIZE,
+        )
+    return HeatGrid(cell_size=CELL_SIZE, bounds=bounds)

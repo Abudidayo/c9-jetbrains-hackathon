@@ -241,6 +241,7 @@ class RoundData:
     reason: str | None = None
     sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
+    barriers_dropped_at: str | None = None
     states: dict = field(default_factory=dict)
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
@@ -483,8 +484,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         teams = game.get("teams") or []
         if kind == "round-!ended-freezetime":
             current.economy.clear()
-        elif kind == "round-ended-freezetime" and full:
-            current.economy = {t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams}
+            current.barriers_dropped_at = None
+        elif kind == "round-ended-freezetime":
+            current.barriers_dropped_at = at
+            if full:
+                current.economy = {
+                    t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
+                }
         for team in teams:
             if team.get("side"):
                 current.sides[team["id"]] = team["side"]
