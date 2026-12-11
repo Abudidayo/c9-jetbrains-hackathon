@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { DuelsView } from "./DuelsView";
 import { EconomyView } from "./EconomyView";
 import { statsViewNames, type StatsViewName, type StatsViewProps } from "./useStatsState";
@@ -10,7 +10,7 @@ const statsViews: Record<StatsViewName, (props: StatsViewProps) => ReactNode> = 
   Economy: (props) => <EconomyView {...props} />,
 };
 
-export function StatsPanel(props: StatsViewProps) {
+export function StatsPanel({ ref, ...props }: StatsViewProps & { ref?: Ref<HTMLElement> }) {
   const { view, setView } = props.state;
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -29,7 +29,7 @@ export function StatsPanel(props: StatsViewProps) {
   }
 
   return (
-    <section className="stats-panel" aria-label="Stats">
+    <section ref={ref} className="stats-panel" aria-label="Stats">
       <div className="stats-switch" role="tablist" aria-label="Stats views">
         {statsViewNames.map((name, index) => (
           <button key={name} type="button" id={`stats-tab-${name}`} role="tab" aria-selected={name === view}

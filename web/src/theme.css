@@ -7,12 +7,17 @@
   --color-muted: #8d989f;
   --color-border: #1f2c39;
   --color-border-strong: #2e3d4c;
+  --color-border-hover: #586a79;
+  --color-faint: #7a8791;
+  --color-raised: #111b25;
+  --color-selected: #16222e;
   --color-accent: #00aeef;
-  --color-team-coach: var(--color-accent);
+  /* D-027: the coach's team is teal and the opponent red, for the whole game. */
+  --color-team-coach: #2fd9b6;
   --color-team-opponent: #ff4655;
   --color-accent-hover: #0095cc;
   --color-sample: #e9c46a;
-  --color-sample-text: #7a8791;
+  --color-sample-text: var(--color-faint);
   --font-sans: Barlow, system-ui, sans-serif;
   --font-display: "Barlow Condensed", system-ui, sans-serif;
   --spacing-section: 30px;
@@ -65,6 +70,20 @@ body {
   background: var(--color-header);
 }
 
+/* On a game review the match takes the room the account side does not need, so its details stay readable. The nav
+   moves right of centre to make that room, less so on a wide window. */
+@media (width > 42rem) {
+  .app-header:has(.review-match) {
+    grid-template-columns: minmax(0, 1fr) auto max-content;
+  }
+}
+
+@media (width >= 1500px) {
+  .app-header:has(.review-match) {
+    grid-template-columns: minmax(0, 2fr) auto minmax(max-content, 1fr);
+  }
+}
+
 .app-header-start {
   display: flex;
   align-items: center;
@@ -97,13 +116,19 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
+  min-width: 0;
   font: 600 15px/1 var(--font-display);
   letter-spacing: .12em;
   text-transform: uppercase;
 }
 
+.app-header-context:empty {
+  display: none;
+}
+
 .app-header-context::before {
   content: "";
+  flex: none;
   width: 1px;
   height: 20px;
   background: var(--color-border-strong);
@@ -217,6 +242,42 @@ body {
   border-radius: 50%;
   background: var(--color-sample);
   opacity: .7;
+}
+
+/* The page fills the window and the game review fits in it, like the prototype board. */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+
+.app-main {
+  flex: 1;
+}
+
+/* The game review fits the window exactly; its panels scroll on their own. */
+.app-shell:has(.game-review) {
+  height: 100svh;
+}
+
+.app-main:has(> .game-review) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-notices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  padding: 6px var(--shell-gutter);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-faint);
+  font-size: 12px;
+}
+
+.app-notices p:first-child {
+  color: var(--color-ink);
 }
 
 .page-title {

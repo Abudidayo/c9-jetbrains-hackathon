@@ -29,7 +29,13 @@ const importedDetail = {
     winner_team_id: null,
     end_reason: null,
     teams: [],
-    missing: { winner_team_id: "The winner was not recorded.", end_reason: "The end reason was not recorded." },
+    score_after: null,
+    missing: {
+      winner_team_id: "The winner was not recorded.",
+      end_reason: "The end reason was not recorded.",
+      score_after: "The score after this round cannot be counted: an earlier round, or the winner of this round or an "
+        + "earlier one, was not recorded.",
+    },
   }],
   missing: {},
 } satisfies components["schemas"]["GameDetail"];

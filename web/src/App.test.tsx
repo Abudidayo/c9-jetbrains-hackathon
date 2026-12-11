@@ -224,7 +224,10 @@ it("opens the selected game's review frame on Replay when a Library card is clic
 
   expect(await screen.findByRole("tab", { name: "Replay", selected: true })).toBeVisible();
   expect(screen.getByRole("tabpanel", { name: "Replay" })).toBeVisible();
-  expect(screen.getByRole("heading", { name: /Long Practice Team/ })).toBeVisible();
+  // The match takes the page name's place in the app's top bar.
+  const topBar = within(screen.getByRole("banner"));
+  expect(topBar.getByRole("heading", { level: 1, name: /Long Practice Team/ })).toBeVisible();
+  expect(topBar.queryByText("Game review")).not.toBeInTheDocument();
   expect(fetchApi).toHaveBeenCalledWith(`/api${reviewPath}`, { signal: expect.any(AbortSignal) });
   expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "location");
 });
