@@ -732,10 +732,12 @@ it("updates the map and roster together while scrubbing and labels the events in
 });
 
 it.each([
-  ["defuse", "Spike defused"],
-  ["explosion", "Spike exploded"],
-])("shows the recorded %s at round end without a separate spike event", async (end_reason, label) => {
-  // Invented round with a plant but no spike event for the recorded ending.
+  ["defuse", "Spike defused", true],
+  ["explosion", "Spike exploded", true],
+  ["defuse", "Spike defused", false],
+  ["explosion", "Spike exploded", false],
+])("shows the recorded %s (%s) at round end with plant event: %s", async (end_reason, label, hasPlant) => {
+  // Invented round with no spike event for the recorded ending.
   const round = { ...detail.rounds[0], end_reason };
   openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
     game_id: inventedGame.id, round_number: number, missing: {},
@@ -743,9 +745,9 @@ it.each([
       player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
       at: round.started_at, previous_event_at: null, alive: true, abilities: [], missing: {},
     }],
-    events: [{
+    events: hasPlant ? [{
       kind: "spike", at: "2030-01-01T12:00:05Z", action: "player-completed-plantBomb", player_id: "lark", missing: {},
-    }],
+    }] : [],
   } satisfies components["schemas"]["Timeline"]));
   await screen.findByRole("button", { name: /^Lark/ });
   const roster = within(screen.getByRole("complementary", { name: "Round details" }));
@@ -753,8 +755,8 @@ it.each([
   const slider = scrubber();
 
   fireEvent.change(slider, { target: { value: 89 } });
-  expect(roster.getByText("Spike planted")).toBeVisible();
-  expect(map.getByText("Spike planted - spot unknown")).toBeVisible();
+  if (hasPlant) expect(roster.getByText("Spike planted")).toBeVisible();
+  expect(map.getByText(hasPlant ? "Spike planted - spot unknown" : "Spike carrier unknown")).toBeVisible();
   fireEvent.change(slider, { target: { value: 90 } });
   expect(roster.queryByText("Spike planted")).not.toBeInTheDocument();
   expect(map.queryByText(label)).toBeInTheDocument();
@@ -805,6 +807,17 @@ it("names each side in the roster in a coach's words, and a side code it doesn't
   expect(await roster.findByRole("heading", { name: "North Side unknown" })).toBeInTheDocument();
   expect(roster.getByRole("heading", { name: "South Defense" })).toBeInTheDocument();
   expect(screen.queryByText(/SIDE_/)).not.toBeInTheDocument();
+});
+
+it("uses the defuse icon for a recorded defuse without a defuse event", async () => {
+  // Invented round with a recorded defuse and an empty event list.
+  const round = { ...detail.rounds[0], end_reason: "defuse" };
+  openReview(Response.json({ ...detail, rounds: [round] }));
+  await waitForTimeline();
+
+  const mark = screen.getByTitle("1:30 Round over, spike defused");
+  expect(mark).toHaveAttribute("data-kind", "defused");
+  expect(mark.querySelector("svg")).toBeInTheDocument();
 });
 
 it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {

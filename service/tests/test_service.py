@@ -268,6 +268,23 @@ def test_replay_keeps_out_of_order_times_in_feed_order(starter):
     assert [sample["at"] for sample in samples[:4]] == [envelopes[start]["occurredAt"], unchanged, unchanged, moved]
 
 
+def test_replay_ignores_unreadable_previous_event_time(starter):
+    # Invented round with an unreadable timestamp on an event that changes nothing.
+    readable = "2026-01-01T12:00:15Z"
+    moved = "2026-01-01T12:00:17Z"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            observation(readable, "player-updated-player"),
+            observation("", "player-updated-player"),
+            observation(moved, "player-updated-player", state={"position": {"x": 30, "y": 40}}),
+        ],
+    )
+    sample = next(sample for sample in replay["players"] if sample["player_id"] == "kite" and sample["at"] == moved)
+    assert sample["previous_event_at"] == readable
+
+
 def test_delta_only_and_partial_post_state_share_one_player_sample(starter):
     first = "2026-01-01T12:00:16Z"
     second = "2026-01-01T12:00:17Z"

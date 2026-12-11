@@ -282,15 +282,15 @@ class RoundData:
                     update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
 
     def observe_event(self, event, at, teams, delta_teams, supplement):
-        same_time = at == self.event_at
-        if not same_time and isinstance(at, str) and isinstance(self.event_at, str):
+        if isinstance(at, str) and at != self.event_at:
             try:
-                same_time = datetime.fromisoformat(at) == datetime.fromisoformat(self.event_at)
+                moment = datetime.fromisoformat(at)
             except ValueError:
-                pass  # Keep the string comparison for an unparseable time.
-        if not same_time:
-            # Events reported together share a time, so the previous event is the latest one at an earlier time.
-            self.previous_event_at, self.event_at = self.event_at, at
+                pass  # Unreadable times do not affect the previous event time.
+            else:
+                if self.event_at is None or moment != datetime.fromisoformat(self.event_at):
+                    # Events reported together share the same previous event time.
+                    self.previous_event_at, self.event_at = self.event_at, at
         kind = event["type"]
         key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
         reverse = "-!" in kind

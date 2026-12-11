@@ -47,15 +47,18 @@ const RoundChoices = memo(function RoundChoices({ detail, colours, selected, sel
 });
 
 function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number, duration: number | null,
-  how: string | undefined, colours: TeamColours) {
-  if (duration === null || !Number.isFinite(start) || !how) return [];
+  result: ReturnType<typeof roundResult> | undefined, colours: TeamColours) {
+  if (duration === null || !Number.isFinite(start) || !result) return [];
   const players = new Map<string, { name: string | null; team: string }>();
   for (const sample of timeline?.players ?? []) {
     const known = players.get(sample.player_id);
     if (!known?.name?.trim()) players.set(sample.player_id, { name: sample.name, team: sample.team_id });
   }
   const marks: Mark[] = [];
+  let hasDefuse = false;
   for (const event of timeline?.events ?? []) {
+    const spikeKind = event.kind === "spike" ? spikeChange(event)?.kind : undefined;
+    if (spikeKind === "defused") hasDefuse = true;
     const seconds = secondsFrom(start, event.at);
     if (!Number.isFinite(seconds) || seconds < 0 || seconds > duration) continue;
     const time = timeLabel(seconds);
@@ -65,12 +68,12 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
       const victim = players.get(event.victim_id);
       marks.push({ kind: "kill", percent, team: killer && colours.get(killer.team),
         label: `${time} ${playerName(killer?.name)} killed ${playerName(victim?.name)}` });
-    } else if (event.kind === "spike") {
-      const kind = spikeChange(event)?.kind;
-      if (kind === "planted" || kind === "defused") marks.push({ kind, percent, label: `${time} Spike ${kind}` });
+    } else if (spikeKind === "planted" || spikeKind === "defused") {
+      marks.push({ kind: spikeKind, percent, label: `${time} Spike ${spikeKind}` });
     }
   }
-  marks.push({ kind: "end", percent: 100, label: `${timeLabel(duration)} Round over, ${how}` });
+  const endKind = result.spikeEnding === "defused" && !hasDefuse ? "defused" : "end";
+  marks.push({ kind: endKind, percent: 100, label: `${timeLabel(duration)} Round over, ${result.how}` });
   return marks;
 }
 
@@ -181,8 +184,8 @@ export function RoundBar({ detail, colours, playback, active, showResult = true 
   const { index, round, start, duration, seconds, playing, speed, selectRound, request } = playback;
   const timeline = request.data;
   const result = useMemo(() => round && roundResult(round, game.teams), [round, game.teams]);
-  const marks = useMemo(() => playbackMarks(timeline, start, duration, result?.how, colours),
-    [timeline, start, duration, result?.how, colours]);
+  const marks = useMemo(() => playbackMarks(timeline, start, duration, result, colours),
+    [timeline, start, duration, result, colours]);
   const playLabel = playing ? "Pause" : "Play";
   const eventsUnavailable = timeline?.events === null;
   const strip = useRef<HTMLElement>(null);
