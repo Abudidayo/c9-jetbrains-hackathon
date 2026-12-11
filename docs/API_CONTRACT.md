@@ -116,8 +116,9 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order.
-  An event with a missing or unreadable time takes the latest time already read, like an event that arrives
-  with an earlier timestamp. Its player updates, charge changes and reversals apply in feed order.
+  An event with a missing or unreadable time, including a date without a clock time, takes the latest time already
+  read, like an event that arrives with an earlier timestamp. Its player updates, charge changes and reversals
+  apply in feed order.
   On casts, kills and spike events, `at` is the replay time. `time_recorded` is false when the source time was
   missing or unreadable, so the slider places the mark at `at` and labels its time "Time not recorded".
   A readable time keeps `time_recorded: true` even when Replay moves the event to keep feed order.

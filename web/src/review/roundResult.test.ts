@@ -34,6 +34,14 @@ it.each([
   ["OVER_TIME_FORFEIT", "South surrendered"],
   ["over time", "how it ended unavailable"],
   ["roundVoided", "how it ended unavailable"],
+  ["SPIKEDEFUSED", "spike defused"],
+  ["Spikedefused", "spike defused"],
+  ["BOMBEXPLODED", "spike exploded"],
+  ["TEAMELIMINATED", "all of South killed"],
+  ["ELIMINATIONOVERTIME", "all of South killed"],
+  ["TEAMSURRENDERED", "South surrendered"],
+  ["ROUNDTIMEREXPIRED", "time ran out"],
+  ["DEFUSEFAILED", "how it ended unavailable"],
 ])("labels %s in coach's words", (end_reason, how) => {
   const result = roundResult({ ...round, end_reason }, teams);
   expect(result.how).toBe(how);

@@ -712,10 +712,11 @@ def test_replay_ignores_unreadable_previous_event_time(starter):
     assert sample["previous_event_at"] == readable
 
 
-def test_unreadable_boundaries_do_not_borrow_the_previous_time(starter):
+@pytest.mark.parametrize("at", ["unreadable", "2026-01-01"], ids=["unreadable", "date-only"])
+def test_unreadable_boundaries_do_not_borrow_the_previous_time(starter, at):
     root, envelopes = starter
     for kind in ("game-started-round", "round-ended-freezetime", "game-ended-round"):
-        next(env for env in envelopes if env["events"][0]["type"] == kind)["occurredAt"] = "unreadable"
+        next(env for env in envelopes if env["events"][0]["type"] == kind)["occurredAt"] = at
     write_feed(root, envelopes)
     _, rounds = read_game(catalog(root).entries["practice.1.ascent"])
     first = rounds[1]
@@ -1306,17 +1307,14 @@ def test_replay_and_game_detail_accept_an_event_without_a_time(starter):
     assert signed_in_client(root).get(GAME).status_code == 200
 
 
+@pytest.mark.parametrize("at", ["unreadable", "2026-01-01"], ids=["unreadable", "date-only"])
 @pytest.mark.parametrize("kind", ["player-killed-player", "player-completed-defuseBomb"])
-def test_replay_places_events_without_a_readable_time_in_feed_order(starter, kind):
-    # Invented round with a kill or spike event whose time cannot be parsed.
+def test_replay_places_events_without_a_readable_time_in_feed_order(starter, kind, at):
+    # Invented round with a kill or spike event whose time cannot be parsed or gives a date without a clock time.
     replay = insert_round_updates(
         starter,
         "player-completed-plantBomb",
-        [
-            observation(
-                "unreadable", kind, actor={"type": "player", "id": "fern"}, target={"type": "player", "id": "kite"}
-            )
-        ],
+        [observation(at, kind, actor={"type": "player", "id": "fern"}, target={"type": "player", "id": "kite"})],
     )
     cast, added, plant, explosion = replay["events"]
     assert [event["time_recorded"] for event in replay["events"]] == [True, False, True, True]

@@ -2,7 +2,7 @@ from collections import deque
 from collections.abc import Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import orjson
@@ -80,10 +80,21 @@ KILL_EVENTS = {
 }
 
 
+def is_date_only(at: str) -> bool:
+    try:
+        date.fromisoformat(at)
+    except ValueError:
+        return False
+    return True
+
+
 def parse_event_time(at):
     try:
         moment = datetime.fromisoformat(at)
     except ValueError, TypeError:
+        return None
+    # A date alone doesn't say when in the day the event happened.
+    if is_date_only(at):
         return None
     # The feed's times are UTC. One without an offset is read as UTC too, so every time in a replay lines up.
     return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment

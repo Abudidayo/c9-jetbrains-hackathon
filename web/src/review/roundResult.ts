@@ -4,6 +4,26 @@ type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 
 const neutralWords = new Set(["spike", "bomb", "round", "team", "opponent", "opponents", "all", "player", "players", "win", "won", "type"]);
+// Every word the endings below are read from. Words run together without a change of case, such as SPIKEDEFUSED,
+// are read as these words when they make it up exactly, so case and spacing don't change how a reason reads.
+const reasonWords = new Set([
+  ...neutralWords, "forfeit", "forfeited", "surrender", "surrendered", "elimination", "eliminated", "defuse", "defused",
+  "defusal", "explosion", "exploded", "detonation", "detonated", "time", "timer", "up", "over", "out", "of", "limit",
+  "expired", "elapsed", "reached", "ran", "run",
+]);
+
+function splitRunTogether(word: string): string[] {
+  if (reasonWords.has(word)) return [word];
+  const splits: (string[] | undefined)[] = [[]];
+  for (let end = 1; end <= word.length; end++) {
+    for (let start = 0; start < end && !splits[end]; start++) {
+      const head = splits[start];
+      const piece = word.slice(start, end);
+      if (head && reasonWords.has(piece)) splits[end] = [...head, piece];
+    }
+  }
+  return splits[word.length] ?? [word];
+}
 
 export function roundResult(round: Round, teams: Team[]) {
   const winner = teams.find(team => team.id === round.winner_team_id);
@@ -11,7 +31,8 @@ export function roundResult(round: Round, teams: Team[]) {
   const name = winner?.name?.trim();
   const reason = round.end_reason?.trim() || null;
   // Overtime describes when the round was played. The other neutral words name the participants or the round.
-  const words = (reason ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const words = (reason ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    .flatMap(splitRunTogether);
   const cause = words.join(" ").replace(/\bover ?time\b/g, "").split(" ").filter(word => word && !neutralWords.has(word));
   let how: string | undefined;
   let spikeEnding: "defused" | "exploded" | undefined;
