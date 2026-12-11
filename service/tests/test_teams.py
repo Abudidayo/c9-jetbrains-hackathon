@@ -1042,6 +1042,65 @@ def test_a_restarted_map_takes_results_only_for_rounds_it_has_ended(tmp_path, re
     assert (round_.ended_at, round_.winner_team_id, round_.score_after) == (None, None, None)
 
 
+@pytest.mark.parametrize("restarted", [False, True], ids=["one-attempt", "restarted-map"])
+def test_a_report_during_a_round_gives_that_round_no_result(tmp_path, restarted):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    results = copy.deepcopy(round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"])
+    if restarted:
+        # A report in the new attempt's round 1 still lists the abandoned attempt's results.
+        report = next(
+            record for record in practice_records() if record["events"][0]["type"] == "round-ended-freezetime"
+        )
+        report["occurredAt"] = "2026-01-01T12:03:10Z"
+        end = round_end(practice_records(), 1)
+        end["occurredAt"] = "2026-01-01T12:03:20Z"
+        records.extend([game_end("series-started-game"), first_round_of_restarted_map(), report, end])
+        number = 1
+    else:
+        # A report in round 2 lists a result for round 2 before the round ends.
+        report = [record for record in records if record["events"][0]["type"] == "round-ended-freezetime"][1]
+        end = round_end(records, 2)
+        number = 2
+    report["events"][0]["seriesState"]["games"][0]["segments"] = results
+    # The round's own end reports no results.
+    end["events"][0]["seriesState"]["games"][0]["segments"] = None
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert list(rounds) == list(range(1, number + 1))
+    assert rounds[number].ended_at is not None
+    assert rounds[number].winner is None
+    assert (detail.rounds[-1].winner_team_id, detail.rounds[-1].score_after) == (None, None)
+    if number == 2:
+        assert rounds[1].winner is not None
+
+
+@pytest.mark.parametrize("restarted", [False, True], ids=["one-attempt", "restarted-map"])
+def test_import_checks_the_team_entries_of_a_result_it_does_not_use(tmp_path, restarted):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    results = copy.deepcopy(round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"])
+    # Round 2's result names its winner by a number instead of a text ID.
+    results[1]["teams"][1]["id"] = 7
+    if restarted:
+        # The new attempt hasn't played round 2, so it doesn't use that result.
+        report = first_round_of_restarted_map()
+        records.extend([game_end("series-started-game"), report])
+    else:
+        # The report comes while round 2 is being played, so it gives round 2 no result.
+        report = [record for record in records if record["events"][0]["type"] == "round-ended-freezetime"][1]
+        round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"] = None
+    report["events"][0]["seriesState"]["games"][0]["segments"] = results
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    read_game(catalog(games).entries[PRACTICE_ID])
+    with pytest.raises(InvalidRounds, match="unreadable team ID"):
+        read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
+
+
 @pytest.mark.parametrize("number", [2, None], ids=["different-number", "no-number"])
 def test_matching_round_id_ends_its_round(restarted_one_round_map, number):
     games, records, start, end = restarted_one_round_map
@@ -2445,6 +2504,43 @@ def test_kd_requires_a_restarted_round_to_end_again(tmp_path):
         "games": 1,
         "missing": {},
     }
+
+
+@pytest.mark.parametrize(
+    ("in_round", "with_undo", "expected"),
+    [
+        pytest.param(
+            None, None, {"ratio": 0.0, "kills": 0, "deaths": 1, "games": 1, "missing": {}}, id="nothing-reported"
+        ),
+        pytest.param({"kills": 2, "deaths": 1}, None, None, id="totals-reported"),
+        pytest.param(
+            {"kills": 2, "deaths": 1},
+            {"kills": 0, "deaths": 1},
+            {"ratio": 0.0, "kills": 0, "deaths": 1, "games": 1, "missing": {}},
+            id="the-undo-reports-totals",
+        ),
+    ],
+)
+def test_undoing_a_round_start_takes_back_the_totals_reported_in_that_round(tmp_path, in_round, with_undo, expected):
+    records = practice_records()
+    after_second = game_update(post={"kills": 0, "deaths": 1})
+    third = copy.deepcopy(next(record for record in records if record["events"][0]["target"].get("id") == "drill-2"))
+    third["occurredAt"] = "2026-01-01T12:01:50Z"
+    third["events"][0]["target"].update(id="drill-3", state={"sequenceNumber": 3})
+    records.extend([after_second, third])
+    if in_round is not None:
+        report = game_update(post=in_round)
+        report["occurredAt"] = "2026-01-01T12:01:55Z"
+        records.append(report)
+    undo = game_update(post=with_undo, kind="game-!started-round")
+    undo["occurredAt"] = "2026-01-01T12:01:58Z"
+    undo["events"][0].update(actor=third["events"][0]["actor"], target=third["events"][0]["target"])
+    records.extend([undo, game_end()])
+
+    player = blue_player(tmp_path, records)
+    assert player["kd"] == expected
+    if expected is None:
+        assert player["missing"]["kd"] == "No game has complete kill and death totals for this player."
 
 
 def test_kd_requires_every_round_to_remain_ended_without_a_game_end(tmp_path):

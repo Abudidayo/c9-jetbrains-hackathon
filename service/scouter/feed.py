@@ -1,7 +1,7 @@
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from compression import zstd
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import orjson
@@ -827,6 +827,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     rounds = {}
     current = None
     final_segments = []
+    # The round being played when the results in use were reported. They can't give that round a result.
+    reported_during: int | None = None
     ended = set()
     unmatched_ends = set()
     round_ids: dict[str, int] = {}
@@ -838,6 +840,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     game_end_results: set[int] = set()
     game_ended = False
     player_totals: dict[str, PlayerTotals] | None = {}
+    # Each round's player totals as of its start, so undoing the start can tell which totals the round changed.
+    start_totals: dict[int, dict[str, PlayerTotals]] = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
     for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
@@ -853,12 +857,14 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             rounds.clear()
             current = None
             final_segments = []
+            reported_during = None
             game_ended = False
             ended.clear()
             unmatched_ends.clear()
             round_ids.clear()
             reported_teams.clear()
             player_totals.clear()
+            start_totals.clear()
             game_end_results.clear()
         boundary = kind in ROUND_BOUNDARIES
         if boundary:
@@ -916,6 +922,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     doubt_totals(player_totals)
                 continue
         full = event.get("includesFullState", False)
+        ends_game = kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id
         # A new attempt has no results yet, even ones reported with its start, as a round start has none. A later
         # report can give them.
         # A full report's results replace the earlier ones. Null results give none, so the earlier ones stay.
@@ -925,15 +932,29 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 raise InvalidRounds("The file contains an unreadable round result.")
             # Replay reads results that aren't a list as none.
             final_segments = segments if isinstance(segments, list) else []
-            if kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id:
+            if ends_game:
                 game_end_results = {round_result_number(segment) for segment in final_segments} - {None}
             reported_play = reported_play or bool(final_segments)
+            # The round being played has no result yet, so only the report with its end, or the game end's own
+            # report, can give it one. A report during the round that lists one, such as a result left over from an
+            # abandoned attempt, gives none.
+            at_boundary = kind in {"game-started-round", "game-ended-round"} or ends_game
+            reported_during = current.number if current is not None and not at_boundary else None
+        if kind == "game-!started-round":
+            # Undoing a round's start takes the round back. Totals that changed since it started may count play that
+            # no longer happened, so they stay unknown until a full report gives them again, which may be this one.
+            before = start_totals.pop(matched.number, {})
+            for player_id, totals in player_totals.items():
+                if before.get(player_id) != totals:
+                    totals.observe({}, False)
         if observed is None:
             doubt_totals(player_totals)
         else:
             for player_id, post in observed.items():
                 player_totals.setdefault(player_id, PlayerTotals()).observe(post, full)
-        if kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id:
+        if kind == "game-started-round":
+            start_totals[number] = {player_id: replace(totals) for player_id, totals in player_totals.items()}
+        if ends_game:
             game_ended = True
         elif kind == "series-!ended-game":
             game_ended = False
@@ -1023,6 +1044,19 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if number in result_numbers:
                 raise InvalidRounds("The file contains two results for the same round.")
             result_numbers.add(number)
+        result_teams = segment.get("teams")
+        if result_teams is not None and not isinstance(result_teams, list):
+            if check_rounds:
+                raise InvalidRounds("The file contains an unreadable round result.")
+            result_teams = None
+        # Adding a game needs every listed result readable, even one Replay doesn't use.
+        if check_rounds and not all(
+            isinstance(team, dict) and nonblank_text(team.get("id")) for team in result_teams or []
+        ):
+            raise InvalidRounds("A round result has an unreadable team ID.")
+        if number == reported_during:
+            # It was listed while that round was being played, so it isn't the round's result.
+            continue
         if restarted and number not in ended and number not in game_end_results:
             # After a restart, a report can still list the abandoned attempt's results, so the new attempt takes a
             # result only for a round it has ended or one the game end's own full report gives a result for.
@@ -1030,16 +1064,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if number not in rounds:
             rounds[number] = RoundData(number)
         result = rounds[number]
-        result_teams = segment.get("teams")
-        if result_teams is not None and not isinstance(result_teams, list):
-            if check_rounds:
-                raise InvalidRounds("The file contains an unreadable round result.")
-            result_teams = None
         for team in result_teams or []:
             team_id = nonblank_text(team.get("id")) if isinstance(team, dict) else None
             if team_id is None:
-                if check_rounds:
-                    raise InvalidRounds("A round result has an unreadable team ID.")
                 continue
             if nonblank_text(team.get("side")):
                 result.sides[team_id] = team["side"]

@@ -89,7 +89,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   and undoing an end reopens it, unless a later round has started since. Rounds are played in order, so such a late
   undo is ignored along with its results and team and player reports, and its round stays as it was. A start, an
   undone start and a reopened round also lose the round's result, including one reported with them, and a later
-  report can give it again.
+  report can give it again. A round being played has no result yet, so a report made during it gives it none,
+  such as a result left over from an abandoned attempt; only the report with its end, or the game end's own
+  report, can give it one. Adding a game still checks that such a result can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
@@ -184,7 +186,9 @@ team choice lives in tab memory.
   attempt and clears the earlier game end, round ends and player totals. A full report on the start or later can
   establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
   0-0, every round up to that score's last round must be closed, and the feed must show no round after it.
-  A round that starts again or has its end reversed needs another end. `kills` and `deaths` are the summed totals
+  A round that starts again or has its end reversed needs another end. Undoing a round's start takes back the play
+  since it started, so each player whose totals changed since then has unknown totals until a full report gives
+  both again, which may be the undo's own. `kills` and `deaths` are the summed totals
   and `games` counts the games used. A player with no such game has a null K/D object. If the counted games have
   zero deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still
   supplies its index result and card, without its players.
@@ -680,7 +684,8 @@ an undo of a round's start or end after a later round has started in the same wa
 Each available team score must match that team's round wins. Blank scores remain `null` with an explanation in the
 team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable final
 round results. Results that aren't a list, a result or team entry that isn't an object, a result's team list
-that isn't a list, or a team entry without a nonblank text ID fails the check; Replay skips them. Replay reads a
+that isn't a list, or a team entry without a nonblank text ID fails the check, even in a result Replay doesn't
+use; Replay skips them. Replay reads a
 side or win type that isn't text, and credits or a loadout value that aren't a whole number, as not recorded, and
 only a won flag of true names the winner. On an
 event that opens or reopens a round, an actor or target that is given must be an object with a text ID if it has
