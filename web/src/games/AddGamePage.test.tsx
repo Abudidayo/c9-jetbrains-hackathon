@@ -493,9 +493,12 @@ it("offers to retry the add when the job and Library copy are both missing", asy
   expect(requestsFor("/library/check")).toHaveLength(2);
 });
 
-it("checks the same add again when its progress answer is a plain 404 from something in between", async () => {
-  // Invented answer from a proxy while the add is still copying and its saved copy isn't there yet.
-  replies.set(`/api${jobPath}`, () => new Response("Not Found", { status: 404 }));
+it.each([
+  ["a plain 404 from something in between", () => new Response("Not Found", { status: 404 })],
+  ["a 404 for an unknown address", () => Response.json({ detail: "Not Found" }, { status: 404 })],
+])("checks the same add again when its progress answer is %s", async (_, reply) => {
+  // Invented answer that doesn't say the add is gone, while the add is still copying and its saved copy isn't there yet.
+  replies.set(`/api${jobPath}`, reply);
   respond(reviewPath, { detail: "Game not found." }, 404);
   const user = await findGames();
   await user.click(await screen.findByRole("button", { name: "Add to Library" }));
@@ -510,6 +513,19 @@ it("checks the same add again when its progress answer is a plain 404 from somet
   expect(await screen.findByText("Added to your Library")).toBeVisible();
   expect(requestsFor("/library/imports")).toHaveLength(1);
   expect(requestsFor(jobPath)).toHaveLength(2);
+});
+
+it("can't tell whether the add started when the start request times out at a gateway", async () => {
+  const user = await findGames();
+  // Invented gateway timeout: the service may still have started the add.
+  replies.set("/api/library/imports", () => new Response("Gateway Timeout", { status: 504 }));
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.getByText(/^Could not tell whether adding this game started\./)).toBeVisible();
+  await user.click(retry);
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
 });
 
 it("asks for a path when only spaces are entered", async () => {

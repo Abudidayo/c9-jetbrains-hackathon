@@ -85,11 +85,14 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
   );
 }
 
+// The service's answer when it no longer knows an add request.
+const lostJob = "This add request could not be found.";
+
 // The service may have acted on a request whose answer never arrived, came from a proxy that lost the
-// service, or arrived but could not be read.
+// service or timed out waiting for it, or arrived but could not be read.
 function outcomeUnknown(error: unknown) {
-  return error instanceof ApiError
-    && (error.status === null || error.status === 502 || (error.status >= 200 && error.status < 300));
+  return error instanceof ApiError && (error.status === null || error.status === 502 || error.status === 504
+    || (error.status >= 200 && error.status < 300));
 }
 
 // Whether the game was saved can't be told either while the service can't read the Library.
@@ -330,8 +333,9 @@ export function AddGamePage() {
     } catch (error) {
       if (signal.aborted) return;
       const reason = error instanceof ApiError ? error.message : "Something went wrong.";
-      // Only the service's own 404 says this add request is gone; a plain one from something in between doesn't.
-      if (job && error instanceof ApiError && error.status === 404 && error.fromService) {
+      // Only the service's own answer that it can't find this add request says it is gone. Another 404, such as the
+      // service's answer for an address it doesn't know or a plain one from something in between, doesn't.
+      if (job && error instanceof ApiError && error.status === 404 && error.fromService && error.message === lostJob) {
         update(await recoverAdd(pick, signal));
       } else if (job) {
         update({ phase: "retry-progress", job, done: job.status === "done", message: `Could not check progress. ${reason}` });
