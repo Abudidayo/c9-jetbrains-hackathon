@@ -230,6 +230,26 @@ it("opens the selected game's review frame on Replay when a Library card is clic
   expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "location");
 });
 
+it("moves the match out of the top bar on a narrow window, so it never runs into the navigation", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  respondWithGames([inventedGame]);
+  const user = await openApp("/library", true);
+
+  await user.click(await screen.findByRole("link", { name: /Long Practice Team/ }));
+
+  const match = await screen.findByRole("heading", { level: 1, name: /Long Practice Team/ });
+  const topBar = document.querySelector<HTMLElement>(".app-header");
+  expect(topBar).not.toBeNull();
+  expect(within(topBar!).queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+  expect(match.closest(".review-match-bar")).not.toBeNull();
+  expect(screen.getByText("Rounds unknown")).toBeVisible();
+});
+
 it("uses the installed card artwork and falls back when the picture fails", async () => {
   const path = "/assets/invented-ascent-card.png";
   vi.mocked(mapImageUrl).mockReturnValue(path);

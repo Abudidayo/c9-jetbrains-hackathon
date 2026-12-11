@@ -20,6 +20,7 @@ import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
+import { useRoomyHeader } from "./useRoomyHeader";
 import { UtilityMap } from "./utility/UtilityMap";
 import { UtilityPanel } from "./utility/UtilityPanel";
 import { useUtilityState } from "./utility/useUtilityState";
@@ -33,9 +34,11 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 
 const recorded = (count: number) => `${count} round${count === 1 ? "" : "s"} recorded`;
 
-// The match sits in the app's top bar, after the logo. Without the app shell (in a test) it heads the review instead.
+// The match sits in the app's top bar, after the logo. On a narrow window, or without the app shell (in a test), it
+// heads the review instead, so its details are never squeezed against the navigation.
 function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamColours }) {
-  const slot = useContext(HeaderSlot);
+  const headerSlot = useContext(HeaderSlot);
+  const slot = useRoomyHeader() ? headerSlot : null;
   const { game, rounds } = detail;
   const [first, second] = game.teams;
   const event = game.event?.trim();

@@ -26,6 +26,8 @@
   white-space: nowrap;
 }
 .review-match-bar { padding: 14px 24px; border-bottom: 1px solid var(--color-border); }
+/* In its own bar on a narrow window, the details wrap onto more lines rather than run off the edge. */
+.review-match-bar .review-metadata { flex-wrap: wrap; row-gap: 2px; }
 
 /* The scoreline and the invented-game tag never shorten. When the bar is short of room, the tournament and stage
    shorten first, with an ellipsis and the full text on hover, then the team names do. */
