@@ -514,6 +514,50 @@ def test_an_undo_for_a_round_before_the_latest_changes_nothing(starter, kind, un
     validate_replay(entry)
 
 
+@pytest.mark.parametrize("kind", ["game-!ended-round", "game-!started-round"])
+@pytest.mark.parametrize("undone", ["round-1", "no-round"])
+def test_an_ignored_undo_does_not_bound_the_undo_before_it(starter, kind, undone):
+    root, envelopes = starter
+
+    def readings(*extra):
+        write_feed(root, [*envelopes, *extra])
+        entry = catalog(root).entries["practice.1.ascent"]
+        detail, rounds = read_game(entry)
+        timelines = {number: round_.timeline(entry.game.id) for number, round_ in rounds.items()}
+        return detail, timelines, {number: round_.times_unusable for number, round_ in rounds.items()}
+
+    first, second = (env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-ended-round")
+    reopen = {
+        "occurredAt": "2026-01-01T12:01:50Z",
+        "events": [{"type": "game-!ended-round", "actor": second["actor"], "target": second["target"]}],
+    }
+    # Then an undo for round 1, or for a round that never started, stamped before round 2's undo. It changes
+    # nothing, so it can't limit where round 2's undo goes either.
+    target = (
+        first["target"] if undone == "round-1" else {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}}
+    )
+    ignored = {
+        "occurredAt": "2026-01-01T12:01:47Z",
+        "events": [{"type": kind, "actor": first["actor"], "target": target}],
+    }
+
+    assert readings(reopen, ignored) == readings(reopen)
+
+    # A start the look-ahead passes makes its round the latest, so a later undo for round 2 changes nothing too.
+    start = {
+        "occurredAt": "unreadable",
+        "events": [
+            {
+                "type": "game-started-round",
+                "actor": second["actor"],
+                "target": {"type": "round", "id": "drill-3", "state": {"sequenceNumber": 3}},
+            }
+        ],
+    }
+    late = {**reopen, "occurredAt": "2026-01-01T12:01:47Z"}
+    assert readings(reopen, start, late) == readings(reopen, start)
+
+
 @pytest.mark.parametrize("kind", ["player-killed-player", "player-updated-player"])
 def test_stats_exclude_round_with_borrowed_time_while_replay_and_economy_keep_it(starter, kind):
     root, _ = starter

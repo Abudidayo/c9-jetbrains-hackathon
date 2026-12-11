@@ -127,8 +127,8 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   Round start, round end and barrier-drop times stay null when their own timestamp is missing or unreadable.
   Rounds are played in order, so an undo can only touch the latest round. Undoing its start cancels it and restores
   the last feed time before that start, and undoing its end reopens it. An undo for an earlier round, or for a round
-  that never started, changes nothing, not even the clock: the round in progress keeps its events, their times and
-  its own end.
+  that never started, changes nothing, not even the clock, and Replay places every other event as if it weren't
+  there: the round in progress keeps its events, their times and its own end.
   When a round end is undone, its changes apply first, then the undo's changes. Each keeps its own time when it
   fits. Neither can precede the last time before the end, and the undo cannot pass the next readable event after
   it. The end cannot pass its undo. An unreadable time uses the last time before the end. If there is no earlier

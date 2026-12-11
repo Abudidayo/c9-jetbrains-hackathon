@@ -697,6 +697,33 @@ def game_events(envelopes: Iterable, entry: Entry):
                 yield envelope.get("occurredAt"), event, state, delta
 
 
+ROUND_UNDOS = {"game-!started-round", "game-!ended-round"}
+
+
+def ignored_undo(event, round_order) -> bool:
+    """Rounds are played in order, so an undo for any round but the latest, or for no round, changes nothing.
+
+    `round_order` holds the started round numbers, the latest last.
+    """
+    if event["type"] not in ROUND_UNDOS:
+        return False
+    number = round_number(event.get("target") or {})
+    return number is None or number != next(reversed(round_order), None)
+
+
+def follow_round_order(round_order: list[int], event) -> None:
+    """Change the started round numbers as the reader changes its rounds."""
+    kind = event["type"]
+    if kind == "game-started-round":
+        number = round_number(event.get("target") or {})
+        if number is not None:
+            if number in round_order:
+                round_order.remove(number)
+            round_order.append(number)
+    elif kind == "game-!started-round" and not ignored_undo(event, round_order):
+        round_order.pop()
+
+
 class GameEventStream:
     """Read in feed order. An end undo may look ahead through the next readable time."""
 
@@ -710,15 +737,23 @@ class GameEventStream:
     def __next__(self):
         return self.buffer.popleft() if self.buffer else next(self.events)
 
-    def next_readable_time(self) -> datetime | None:
-        if self.buffer:
-            # A previous peek stopped at the first readable time or the end of the feed.
-            return self.buffer[-1][0]
-        for item in self.events:
-            self.buffer.append(item)
-            if item[0] is not None:
-                return item[0]
-        return None
+    def next_readable_time(self, rounds) -> datetime | None:
+        """The time of the next event that counts. An undo the reader will ignore is passed over like no event."""
+        round_order = list(rounds)
+        index = 0
+        while True:
+            if index == len(self.buffer):
+                item = next(self.events, None)
+                if item is None:
+                    return None
+                self.buffer.append(item)
+            recorded_at, event, _, _ = self.buffer[index]
+            index += 1
+            if ignored_undo(event, round_order):
+                continue
+            if recorded_at is not None:
+                return recorded_at
+            follow_round_order(round_order, event)
 
 
 def round_number(target: dict) -> int | None:
@@ -777,13 +812,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         target = event.get("target") or {}
         if check_rounds:
             check_round_boundary(kind, target, rounds, current, ended)
-        if kind in {"game-!started-round", "game-!ended-round"}:
-            undone = rounds.get(round_number(target))
-            # Rounds are played in order, so an undo can only touch the latest round. One for an earlier round, or
-            # for a round that never started, changes nothing, not even the clock: the round in progress keeps its
-            # events, their times and its own end.
-            if undone is None or undone is not next(reversed(rounds.values())):
-                continue
+        if ignored_undo(event, rounds):
+            # It changes no round and not the clock, so the round in progress keeps its events, their times and its
+            # own end.
+            continue
         before_event = latest_time
         latest_time = placed_time(recorded_at, before_event)
         boundary_time = latest_time if recorded_at is not None else None
@@ -813,7 +845,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
             current.ended_at = None
             if current.pending_end:
                 end = current.pending_end
-                next_time = events.next_readable_time() if recorded_at is not None else None
+                next_time = events.next_readable_time(rounds) if recorded_at is not None else None
                 latest_time = end.reopen(
                     current, recorded_at, next_time, after_end if current is closed else (), supplement
                 )
