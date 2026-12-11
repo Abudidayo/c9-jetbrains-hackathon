@@ -1007,10 +1007,14 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 continue
             if number is not None:
                 shown_rounds.add(number)
+        # An event's type names its actor's and target's types, as round-ended-freezetime names a round as the actor
+        # whose buy phase ended, so an actor or target that gives no type of its own has the one its place names.
+        place_types = {"actor": kind.split("-")[0], "target": kind.split("-")[-1]}
         named_rounds = [
             entity
             for role in ("actor", "target")
-            if isinstance(entity := event.get(role), dict) and entity.get("type") == "round"
+            if isinstance(entity := event.get(role), dict)
+            and (nonblank_text(entity.get("type")) or place_types[role]) == "round"
         ]
         named_ids = {named_id for entity in named_rounds if (named_id := nonblank_text(entity.get("id"))) is not None}
         # Any event that names a round, such as the end of its buy phase, reports play, and so does the end of the
@@ -1044,9 +1048,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 reported_teams[player_id].add(team_id)
         for player_id, team_id in event_team_memberships(event):
             reported_teams[player_id].add(team_id)
-        if names_start and moved_on:
-            # The results and totals a late start reports are older than any reported since, so they don't count. Its
-            # teams do, as above, and adding a game still checks them.
+        if (names_start and moved_on) or (kind == "game-started-round" and (moved_on or after_game_end)):
+            # A start for a map that is over can only be a late report, since maps are played one after another and no
+            # round starts once the game has ended. So it starts nothing, and the results and totals it reports are
+            # older than any reported since, so they don't count, even when they can't be read. Its teams do, as
+            # above, and adding a game still checks them.
             if check_rounds:
                 replay_teams(game, check_rounds=True)
                 replay_teams(delta, check_rounds=True)
