@@ -5,6 +5,7 @@ from compression import zstd
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from auth_helpers import signed_in_client
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
-from scouter.feed import RoundData, read_game
+from scouter.feed import RoundData, read_game, supplement_casts
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -827,6 +828,103 @@ def test_a_cast_undo_whose_reading_cannot_be_read_gives_no_reading(actor_id, abi
 
     # The same undo without its reading.
     assert replay({"type": "ability", **ability}) == replay({"type": "ability", "id": ability["id"]})
+
+
+READING = "charge reading under test"
+KITE = {"type": "player", "id": "kite", "state": {"teamId": "blue"}}
+UPDATE = {"type": "player-updated-player"}
+
+
+def ability_event(kind, **readings):
+    target = {"type": "ability", "id": "C", **{part: {"charges": charges} for part, charges in readings.items()}}
+    return {"id": f"invented-{kind}", "type": kind, "actor": KITE, "target": target}
+
+
+CAST = ability_event("player-used-ability", state=1)
+MEASURED_CAST = ability_event("player-used-ability", stateDelta=-1)
+UNDO = ability_event("player-!used-ability")
+# Invented: a player's charges, a cast and its undo, with READING as one of their charge readings.
+# Each step is an event, whether its time is recorded, the post-event teams and the team changes.
+CHARGE_READINGS = {
+    "player-count": [(UPDATE, True, kite_charges(READING), [])],
+    "player-change": [(UPDATE, True, kite_charges(2), []), (UPDATE, True, [], kite_charges(READING))],
+    "cast-count": [
+        (UPDATE, True, kite_charges(2), []),
+        (ability_event("player-used-ability", state=READING), True, [], []),
+    ],
+    "cast-change": [
+        (UPDATE, True, kite_charges(2), []),
+        (ability_event("player-used-ability", state=1, stateDelta=READING), True, [], []),
+        (UNDO, True, [], []),
+    ],
+    "undo-count": [
+        (UPDATE, True, kite_charges(2), []),
+        (CAST, True, [], []),
+        (ability_event("player-!used-ability", state=READING), True, [], []),
+    ],
+    "undo-change": [
+        # A two-charge cast, so a refund read as one charge would show.
+        (UPDATE, True, kite_charges(3), []),
+        (CAST, True, [], []),
+        (ability_event("player-!used-ability", stateDelta=READING), True, [], []),
+    ],
+    "left-out-undo-count": [
+        (CAST, False, [], []),
+        (UPDATE, True, kite_charges(1), []),
+        (ability_event("player-!used-ability", state=READING), True, [], []),
+    ],
+    "left-out-undo-change": [
+        (MEASURED_CAST, False, [], []),
+        (UPDATE, True, kite_charges(1), []),
+        (ability_event("player-!used-ability", stateDelta=READING), True, [], []),
+    ],
+    "left-out-undo-player-change": [
+        (MEASURED_CAST, False, [], []),
+        (UPDATE, True, kite_charges(1), []),
+        (UNDO, True, [], kite_charges(READING)),
+    ],
+}
+# A count is a whole number of 0 or more, and a change is a whole number.
+UNREADABLE_COUNTS = ["unknown", -1, True, 1.5]
+UNREADABLE_CHANGES = ["unknown", True, 1.5]
+
+
+def with_reading(data, value):
+    if isinstance(data, dict):
+        return {key: with_reading(item, value) for key, item in data.items()}
+    if isinstance(data, list | tuple):
+        return type(data)(with_reading(item, value) for item in data)
+    return value if data == READING else data
+
+
+def replay_charge_steps(steps):
+    # A started round lists its casts, so the cast's own count is compared too.
+    record = RoundData(1, started_at=datetime.fromisoformat("2030-01-01T12:00:00Z"))
+    for second, (event, timed, teams, delta_teams) in enumerate(steps):
+        at = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z") if timed else None
+        record.observe_event(event, at, teams, delta_teams, {}, recorded_at=at)
+    return record.timeline("invented-test")
+
+
+@pytest.mark.parametrize(
+    "source,value",
+    [
+        (source, value)
+        for source in CHARGE_READINGS
+        for value in (UNREADABLE_CHANGES if source.endswith("change") else UNREADABLE_COUNTS)
+    ],
+)
+def test_a_charge_reading_that_cannot_be_read_is_unknown(source, value):
+    steps = CHARGE_READINGS[source]
+    assert replay_charge_steps(with_reading(steps, value)) == replay_charge_steps(with_reading(steps, None))
+
+
+@pytest.mark.parametrize("consumed", UNREADABLE_COUNTS)
+def test_a_supplement_spend_that_cannot_be_read_is_unknown(tmp_path, consumed):
+    casts = tmp_path / "casts.json"
+    cast = {"game_id": "invented", "grid_event_id": "invented-cast", "in_grid": True, "charges_consumed": consumed}
+    casts.write_text(json.dumps([cast]))
+    assert supplement_casts(SimpleNamespace(supplement=casts, grid_id="invented")) == {"invented-cast": (None, None)}
 
 
 def test_left_out_kill_undo_keeps_independent_changes_to_both_players():

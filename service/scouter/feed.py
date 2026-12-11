@@ -33,13 +33,30 @@ def records(path: Path):
                 yield orjson.loads(line)
 
 
+def charge_count(value):
+    """A charge count is a whole number of 0 or more. Anything else can't be read and is unknown."""
+    return value if type(value) is int and value >= 0 else None
+
+
+def charge_change(value):
+    """A change in charges is a whole number. Anything else can't be read and is unknown."""
+    return value if type(value) is int else None
+
+
+def target_part(event, part):
+    """The target's state or change. One that isn't an object can't be read and is empty."""
+    target = event.get("target")
+    reading = target.get(part) if isinstance(target, dict) else None
+    return reading if isinstance(reading, dict) else {}
+
+
 def supplement_casts(entry: Entry) -> dict:
     if not entry.supplement or not entry.supplement.is_file():
         return {}
     return {
         cast["grid_event_id"]: (
             position((cast.get("interpolated") or {}).get("position")),
-            cast.get("charges_consumed"),
+            charge_count(cast.get("charges_consumed")),
         )
         for cast in records(entry.supplement)
         if cast["game_id"] == entry.grid_id and cast.get("in_grid")
@@ -83,7 +100,7 @@ def reported_event(event, at, supplement, time_recorded):
             time_recorded=time_recorded,
             player_id=actor["id"],
             ability_id=target["id"],
-            charges_left=(target.get("state") or {}).get("charges"),
+            charges_left=charge_count(target_part(event, "state").get("charges")),
             cast_position=point,
             position_source="supplement" if precise else "feed" if point else None,
         )
@@ -196,11 +213,13 @@ def ability_changes(previous, feed_charges, post, delta, full, *, cast=None, mea
         key = ability["id"]
         if "charges" not in ability:
             charges.setdefault(key, None)
-        elif ability["charges"] is None:
+            continue
+        change = charge_change(ability["charges"])
+        if change is None:
             increments[key] = None
             charges[key] = None
         else:
-            increments[key] = charge_after(increments.get(key, 0), ability["charges"])
+            increments[key] = charge_after(increments.get(key, 0), change)
             charges[key] = charge_after(feed_charges.get(key), increments[key])
 
     if cast is not None and cast.charges_left is not None and measured_cast_increment is not None:
@@ -215,7 +234,7 @@ def ability_changes(previous, feed_charges, post, delta, full, *, cast=None, mea
         key = ability["id"]
         if "charges" in ability:
             increments.pop(key, None)
-            charges[key] = ability["charges"]
+            charges[key] = charge_count(ability["charges"])
         else:
             charges.setdefault(key, None)
 
@@ -284,7 +303,7 @@ def measured_cast_change(event, supplement) -> int | None:
     _, consumed = supplement.get(event.get("id"), (None, None))
     if consumed is not None:
         return -consumed
-    return (event["target"].get("stateDelta") or {}).get("charges")
+    return charge_change(target_part(event, "stateDelta").get("charges"))
 
 
 def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None, bool]:
@@ -346,7 +365,7 @@ class SkippedAction:
         for ability in abilities:
             key = ability["id"]
             if key == self.cast_ability and "charges" in ability:
-                cast_amounts.append(ability["charges"])
+                cast_amounts.append(charge_change(ability["charges"]))
             elif key not in charges or "charges" not in ability:
                 others.append(ability)
         if cast_amounts:
@@ -426,7 +445,7 @@ class RoundData:
         cast = frame.action
         if frame.measured_cost or not isinstance(cast, Cast):
             return
-        inverse = (event.get("target", {}).get("stateDelta") or {}).get("charges")
+        inverse = charge_change(target_part(event, "stateDelta").get("charges"))
         if inverse is not None:
             frame.cast_increment = -inverse
             return
@@ -519,15 +538,16 @@ class RoundData:
                 for value in (target.get("state"), target.get("stateDelta"), actor.get("state"))
             )
             caster, ability_id = actor.get("id"), target.get("id")
+            count = charge_count(reading.get("charges"))
             # A matched timed undo already uses the target's change in resolve_cast_refund.
             if (
                 isinstance(caster, str)
                 and isinstance(ability_id, str)
-                and (reading.get("charges") is not None or (skipped and ("charges" in reading or "charges" in change)))
+                and (count is not None or (skipped and ("charges" in reading or "charges" in change)))
             ):
                 caster_team = actor_state.get("teamId") or self.states.get(caster, {}).get("team_id")
-                target_reading = (caster, ability_id, reading.get("charges"))
-                target_change = change.get("charges") if skipped else None
+                target_reading = (caster, ability_id, count)
+                target_change = charge_change(change.get("charges")) if skipped else None
 
         patches = player_patches(
             teams,

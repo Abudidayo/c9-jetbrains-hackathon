@@ -102,6 +102,8 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   also supply the remaining count for that ability.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
+  A charge count that isn't a whole number of 0 or more, or a charge change that isn't a whole number, can't be
+  read. That count is unknown, wherever it arrives: a player report, a cast or undo target, or the cast supplement.
 - `events` contains recorded casts, kills and spike actions, ordered by `at`. A `cast` has `player_id`, `ability_id`,
   `charges_left`, `cast_position` and `position_source`. The point is where the caster stood. A matching ability
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position
