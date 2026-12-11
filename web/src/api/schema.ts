@@ -140,6 +140,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/stats/duels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Game Duels */
+        get: operations["getGameDuels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/games/{game_id}/stats/economy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Game Economy */
+        get: operations["getEconomy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/check": {
         parameters: {
             query?: never;
@@ -217,6 +251,23 @@ export interface paths {
         };
         /** Progress */
         get: operations["getLibraryImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/duels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Duels */
+        get: operations["getDuels"];
         put?: never;
         post?: never;
         delete?: never;
@@ -404,6 +455,22 @@ export interface components {
             /** Games */
             games: number;
         };
+        /** @enum {string} */
+        BuyKind: "pistol" | "full buy" | "half buy" | "eco";
+        /**
+         * BuyRule
+         * @description The one rule that names the kind of round (DECISIONS D-032).
+         */
+        BuyRule: {
+            /** Full Buy From */
+            full_buy_from: number;
+            /** Half Buy From */
+            half_buy_from: number;
+            /** Pistol Rounds */
+            pistol_rounds: number[];
+            /** Summary */
+            summary: string;
+        };
         /** Cast */
         Cast: {
             /** Ability Id */
@@ -451,6 +518,155 @@ export interface components {
             password: string;
             /** Team */
             team: string;
+        };
+        /** DuelExcludedKill */
+        DuelExcludedKill: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Game Id */
+            game_id: string;
+            /** Killer Id */
+            killer_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "ambiguous_team" | "unknown_team";
+            /** Round Number */
+            round_number: number;
+            /** Victim Id */
+            victim_id: string;
+        };
+        /** DuelExcludedRound */
+        DuelExcludedRound: {
+            /** Game Id */
+            game_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_timeline" | "no_opposing_players";
+            /** Round Number */
+            round_number: number;
+        };
+        /** DuelFight */
+        DuelFight: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Game Id */
+            game_id: string;
+            /** Killer Id */
+            killer_id: string;
+            /** Round Number */
+            round_number: number;
+            /** Victim Id */
+            victim_id: string;
+        };
+        /** DuelGameScope */
+        DuelGameScope: {
+            /** Game Id */
+            game_id: string;
+            /** Round Numbers */
+            round_numbers: number[];
+        };
+        /** DuelPair */
+        DuelPair: {
+            counted_over: components["schemas"]["DuelScope"];
+            /** Fight Count */
+            fight_count: number | null;
+            /** Fights */
+            fights: components["schemas"]["DuelFight"][];
+            /** Missing */
+            readonly missing: {
+                [key: string]: "never_met" | "no_evidence";
+            };
+            /** Player Ids */
+            player_ids: [
+                string,
+                string
+            ];
+            /** Wins By Player */
+            wins_by_player: {
+                [key: string]: number;
+            } | null;
+        };
+        /** DuelPlayer */
+        DuelPlayer: {
+            /** Agent */
+            agent: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /** Team Id */
+            team_id: string;
+        };
+        /** DuelRoster */
+        DuelRoster: {
+            /** Game Id */
+            game_id: string;
+            /** Players */
+            players: components["schemas"]["DuelPlayer"][];
+            /** Team Id */
+            team_id: string;
+        };
+        /** DuelScope */
+        DuelScope: {
+            /** Games */
+            games: components["schemas"]["DuelGameScope"][];
+        };
+        /** DuelStats */
+        DuelStats: {
+            counted_over: components["schemas"]["DuelScope"];
+            /** Excluded Kills */
+            excluded_kills: components["schemas"]["DuelExcludedKill"][];
+            /** Excluded Rounds */
+            excluded_rounds: components["schemas"]["DuelExcludedRound"][];
+            /** Pairs */
+            pairs: components["schemas"]["DuelPair"][];
+            /** Rosters */
+            rosters: components["schemas"]["DuelRoster"][];
+        };
+        /** Economy */
+        Economy: {
+            /**
+             * Buys
+             * @description No round records were available for this game.
+             */
+            buys: components["schemas"]["TeamBuy"][] | null;
+            /**
+             * Counted Over
+             * @default each team's total at the end of the buy phase, one entry per team per round
+             * @constant
+             */
+            counted_over: "each team's total at the end of the buy phase, one entry per team per round";
+            /** Game Id */
+            game_id: string;
+            /**
+             * Kinds
+             * @description The kinds of round this list was limited to; all four when not filtered.
+             */
+            kinds: components["schemas"]["BuyKind"][];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            rule: components["schemas"]["BuyRule"];
+            /**
+             * Team Ids
+             * @description The teams this list was limited to; both teams when not filtered.
+             */
+            team_ids: string[];
         };
         /** EmailInput */
         EmailInput: {
@@ -685,19 +901,21 @@ export interface components {
         Outcome: "win" | "loss" | "draw";
         /** PlayerRatio */
         PlayerRatio: {
+            /** Deaths */
+            deaths: number;
             /** Games */
             games: number;
+            /** Kills */
+            kills: number;
             /** Missing */
             readonly missing: {
                 [key: string]: string;
             };
             /**
              * Ratio
-             * @description A ratio needs at least one recorded death in the rounds counted.
+             * @description A ratio needs at least one recorded death in the games counted.
              */
             ratio: number | null;
-            /** Rounds */
-            rounds: number;
         };
         /** PlayerSample */
         PlayerSample: {
@@ -845,6 +1063,31 @@ export interface components {
              */
             rounds_won: number | null;
         };
+        /** TeamBuy */
+        TeamBuy: {
+            /**
+             * Credits
+             * @description Team credits at the end of the buy phase were not recorded.
+             */
+            credits: number | null;
+            /** @description The kind of round cannot be named without the team's loadout value. */
+            kind: components["schemas"]["BuyKind"] | null;
+            /**
+             * Loadout Value
+             * @description Team loadout value at the end of the buy phase was not recorded.
+             */
+            loadout_value: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Round Number */
+            round_number: number;
+            /** Side */
+            side: string | null;
+            /** Team Id */
+            team_id: string;
+        };
         /** TeamDirectory */
         TeamDirectory: {
             /** Teams */
@@ -922,7 +1165,7 @@ export interface components {
             games_with_agent: number;
             /** Id */
             id: string;
-            /** @description No completed rounds with usable kill events were recorded for this player. */
+            /** @description No game has complete kill and death totals for this player. */
             kd: components["schemas"]["PlayerRatio"] | null;
             /**
              * Main Agent
@@ -1453,6 +1696,127 @@ export interface operations {
             };
         };
     };
+    getGameDuels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuelStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEconomy: {
+        parameters: {
+            query?: {
+                /** @description Only these kinds of round. */
+                kind?: components["schemas"]["BuyKind"][] | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+            };
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Economy"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     checkLibraryGame: {
         parameters: {
             query?: never;
@@ -1689,6 +2053,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportJob"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDuels: {
+        parameters: {
+            query: {
+                game_id: string[];
+                /** @description Filter pairs by up to two distinct player IDs. */
+                player_id?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuelStats"];
                 };
             };
             /** @description Sign in to use Team Scouter. */
@@ -1986,6 +2410,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2033,7 +2458,10 @@ export interface operations {
     saveDrawings: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "if-match"?: string | null;
+                "if-none-match"?: string | null;
+            };
             path: {
                 game_id: string;
             };
@@ -2054,6 +2482,15 @@ export interface operations {
             };
             /** @description Sign in to use Team Scouter. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The saved drawings changed before this save */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };

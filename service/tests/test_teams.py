@@ -2,19 +2,20 @@
 
 import json
 import shutil
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
-from dataclasses import field as dataclass_field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from auth_helpers import signed_in_client
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from scouter.agents import AGENT_NAMES
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
-from scouter.models import Kill, PlayerSample, Timeline
+from scouter.feed import read_game
+from scouter.models import PlayerSample, Timeline
 from scouter.teams import (
     LibraryTeam,
     PlayerGame,
@@ -23,6 +24,7 @@ from scouter.teams import (
     player_summary,
     summarize_team,
     team_games,
+    teams_router,
 )
 
 SOURCE = {"source": "invented"}
@@ -44,11 +46,12 @@ def test_hosted_teams_only_read_the_invented_sample():
     (player,) = team["players"]
     assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
     assert player["agents"] == [{"agent": "Jett", "games": 1}]
-    assert player["kd"] == {"ratio": 0.0, "games": 1, "rounds": 2, "missing": {}}
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
 
     other = api.get("/teams/red", params=SOURCE).json()["players"][0]
-    assert other["kd"]["ratio"] is None
-    assert other["kd"]["missing"]["ratio"]
+    assert other["kd"] is None
+    assert other["missing"]["kd"]
     assert api.get("/teams/blue/games", params=SOURCE | {"result": "win"}).json() == {
         "games": [],
         "matching_games": 0,
@@ -115,9 +118,9 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
 
     def read_players(entry):
         if entry.game.id == "example-12":
-            return {"practice": PlayerGame("blue", "Practice", {"Jett", "Omen"}, 7, 2, 4)}
+            return {"practice": PlayerGame("blue", "Practice", {"Jett", "Omen"}, 7, 2)}
         if entry.game.id == "example-10":
-            return {"practice": PlayerGame("blue", "Older name", {"Omen"}, 3, 3, 6)}
+            return {"practice": PlayerGame("blue", "Older name", {"Omen"}, 3, 3)}
         if entry.game.id == "example-09":
             return {"practice": PlayerGame("blue")}
         raise HTTPException(503, "Invented missing feed")
@@ -137,7 +140,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
     assert (player.name, player.main_agent) == ("Practice", "Omen")
     assert [(agent.agent, agent.games) for agent in player.agents] == [("Omen", 2), ("Jett", 1)]
     assert (player.games_with_agent, player.observed_games) == (2, 3)
-    assert (player.kd.ratio, player.kd.games, player.kd.rounds) == (2.0, 2, 10)
+    assert (player.kd.ratio, player.kd.kills, player.kd.deaths, player.kd.games) == (2.0, 10, 5, 2)
     assert overview.opponents[0].games == 13
 
 
@@ -181,86 +184,203 @@ def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
         assert cards[-1].game.id == "example-13"
 
 
-AT = datetime(2030, 1, 1, tzinfo=UTC)
+def practice_records():
+    return json.loads((SAMPLE / "val/practice.json").read_text())
 
 
-@dataclass
-class InventedRound:
-    samples: list[PlayerSample]
-    events: list[Kill] | None = dataclass_field(default_factory=list)
-    ended_at: datetime | None = AT
-
-    def timeline(self, game_id):
-        return Timeline(game_id=game_id, round_number=1, players=self.samples, events=self.events)
+def player_report(fields):
+    return {"games": [{"id": "ascent", "teams": [{"id": "blue", "players": [{"id": "kite", **fields}]}]}]}
 
 
-def seen(player_id, team_id, second, *, alive=True, agent="Omen"):
-    return PlayerSample(
-        at=AT + timedelta(seconds=second),
-        player_id=player_id,
-        team_id=team_id,
-        name=player_id.title(),
-        agent=agent,
-        position=None,
-        alive=alive,
-        abilities=None,
-    )
+def game_update(*, post=None, delta=None, kind="player-updated-player"):
+    event = {"id": "invented-counter-update", "type": kind, "includesFullState": post is not None}
+    if post is not None:
+        event["seriesState"] = player_report(post)
+    if delta is not None:
+        event["seriesStateDelta"] = player_report(delta)
+    return {"occurredAt": "2026-01-01T12:01:47Z", "events": [event]}
 
 
-def kill(killer_id, victim_id, second):
-    return Kill(at=AT + timedelta(seconds=second), killer_id=killer_id, victim_id=victim_id)
+def game_end(kind="series-ended-game"):
+    event = {"id": "invented-game-end", "type": kind, "target": {"id": "ascent"}}
+    return {"occurredAt": "2026-01-01T12:02:00Z", "events": [event]}
 
 
-def test_a_round_with_a_death_but_no_kill_event_is_left_out_of_kd():
-    rounds = [
-        # Lark kills Kite, and the kill was recorded.
-        InventedRound(
-            [seen("kite", "blue", 0), seen("lark", "red", 0), seen("kite", "blue", 5, alive=False)],
-            [kill("lark", "kite", 5)],
-        ),
-        # Lark is seen dying, but the kill event is missing, so nobody's kills are known for this round.
-        InventedRound([seen("kite", "blue", 0), seen("lark", "red", 0), seen("lark", "red", 5, alive=False)]),
-        # Kite still shows as dead from the last round until the respawn, then kills Lark.
-        InventedRound(
-            [
-                seen("kite", "blue", 0, alive=False),
-                seen("kite", "blue", 1),
-                seen("lark", "red", 1),
-                seen("lark", "red", 5, alive=False),
-            ],
-            [kill("kite", "lark", 5)],
-        ),
+def blue_player(tmp_path, records, *, unfinished=False):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games, dirs_exist_ok=True)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    if unfinished:
+        # An unfinished game has no final score in the index.
+        index = games / "meta/games.csv"
+        text = index.read_text()
+        assert text.count(",ascent,1,true,true,") == 1
+        index.write_text(text.replace(",ascent,1,true,true,", ",ascent,1,true,false,"))
+    api = signed_in_client(games, tmp_path / "work")
+    response = api.get("/teams/blue", params={"source": "local"})
+    assert response.status_code == 200
+    (player,) = response.json()["players"]
+    return player
+
+
+def test_kd_uses_absolute_game_player_totals_even_without_a_kill_event(tmp_path):
+    records = practice_records()
+    snapshot = records[2]["events"][0]["seriesState"]["games"][0]
+    snapshot["teams"][0]["players"][0].update(kills=5, deaths=2)
+    expected = {"ratio": 2.5, "kills": 5, "deaths": 2, "games": 1, "missing": {}}
+    assert blue_player(tmp_path, records)["kd"] == expected
+
+    # Drop the whole update that announced Kite's death, including its player state.
+    records = [
+        record for record in records if not any(event["type"] == "player-killed-player" for event in record["events"])
     ]
-    players = game_players("example-kd", rounds)
-    assert [(p.kills, p.deaths, p.rounds) for p in (players["kite"], players["lark"])] == [(1, 1, 2), (1, 1, 2)]
-    kd = player_summary("kite", [players["kite"]]).kd
-    assert (kd.ratio, kd.games, kd.rounds) == (1.0, 1, 2)
+    assert blue_player(tmp_path, records)["kd"] == expected
 
 
-def test_a_round_where_someone_is_only_ever_seen_dead_needs_their_kill_event():
-    # Kite's kill of Lark is missing and Lark is never seen alive, then Wren kills Kite.
-    missing_kill = InventedRound(
-        [
-            seen("kite", "blue", 0),
-            seen("wren", "red", 0),
-            seen("lark", "red", 3, alive=False),
-            seen("kite", "blue", 6, alive=False),
-        ],
-        [kill("wren", "kite", 6)],
-    )
-    kite = game_players("example-kd", [missing_kill])["kite"]
-    assert (kite.kills, kite.deaths, kite.rounds) == (0, 0, 0)
-    assert player_summary("kite", [kite]).kd is None
+def test_kd_adds_deltas_to_known_totals_and_ignores_invalid_values(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 4, "deaths": 2}, delta={"kills": 8}),
+        game_update(post={"kills": True, "deaths": -1}, delta={"kills": 5, "deaths": 1}),
+        game_update(delta={"kills": 1.5, "deaths": "2"}),
+    ]
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 9, "deaths": 3, "games": 1, "missing": {}}
 
-    # With Lark's kill event the same round counts.
-    complete = replace(missing_kill, events=[kill("kite", "lark", 3), kill("wren", "kite", 6)])
-    kite = game_players("example-kd", [complete])["kite"]
-    assert (kite.kills, kite.deaths, kite.rounds) == (1, 1, 1)
+
+def test_kd_needs_an_absolute_baseline_for_each_total(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(delta={"kills": 7, "deaths": 3}),
+        game_update(post={"kills": 4}, delta={"deaths": 1}),
+    ]
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(game_update(post={"deaths": 2}))
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+
+
+def test_kd_with_zero_deaths_has_a_game_count_and_a_missing_ratio(tmp_path):
+    records = [*practice_records(), game_update(post={"kills": 4, "deaths": 0})]
+    kd = blue_player(tmp_path, records)["kd"]
+    assert kd["ratio"] is None
+    assert (kd["kills"], kd["deaths"], kd["games"]) == (4, 0, 1)
+    assert kd["missing"]["ratio"]
+
+
+def test_kd_uses_corrected_totals_after_the_last_round(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 5, "deaths": 2}),
+        game_update(post={"kills": 4}, delta={"kills": -1}, kind="player-!killed-player"),
+    ]
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+
+
+def test_kd_takes_a_reversed_kill_off_the_total_when_only_the_change_is_reported(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 5, "deaths": 2}),
+        game_update(delta={"kills": -1}, kind="player-!killed-player"),
+    ]
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+
+    # A change that would take a total below zero leaves it unknown, so the game is left out.
+    records.append(game_update(delta={"deaths": -3}, kind="player-!killed-player"))
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+
+def test_kd_leaves_a_total_unknown_after_an_explicit_null(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 5, "deaths": 2}),
+        game_update(post={"kills": None}),
+    ]
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(game_update(post={"kills": 6}))
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 6, "deaths": 2, "games": 1, "missing": {}}
+
+    records.append(game_update(delta={"deaths": None}))
+    assert blue_player(tmp_path, records)["kd"] is None
+
+
+def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    player = blue_player(tmp_path, records, unfinished=True)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(game_end())
+    expected = {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+    assert blue_player(tmp_path, records, unfinished=True)["kd"] == expected
+
+    # A reversed game end means the feed no longer shows the game ended.
+    records.append(game_end("series-!ended-game"))
+    assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
+
+
+def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    reads = []
+
+    def read_entry(entry):
+        reads.append(entry.game.id)
+        return read_game(entry)
+
+    # A new catalog on every call stands in for a Library that rebuilds its added games on each refresh.
+    app = FastAPI()
+    app.include_router(teams_router(lambda refresh=False: catalog(games), read_entry, nullcontext()))
+    api = TestClient(app)
+    assert api.get("/teams/blue", params={"source": "local"}).status_code == 200
+    first = list(reads)
+    assert PRACTICE_ID in first
+    assert api.get("/teams/blue", params={"source": "local"}).status_code == 200
+    assert reads == first
+
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    (player,) = api.get("/teams/blue", params={"source": "local"}).json()["players"]
+    assert reads == [*first, PRACTICE_ID]
+    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+
+
+def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
+    records = practice_records()
+    first_round_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
+    records = [*records[: first_round_end + 1], game_update(post={"kills": 1, "deaths": 1})]
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+    assert player["main_agent"] == "Jett"
 
 
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
+    @dataclass
+    class InventedRound:
+        agent: str
+
+        def timeline(self, game_id):
+            player = PlayerSample(
+                at=datetime(2030, 1, 1, tzinfo=UTC),
+                player_id="kite",
+                team_id="blue",
+                agent=self.agent,
+                name=None,
+                position=None,
+                alive=None,
+                abilities=None,
+            )
+            return Timeline(game_id=game_id, round_number=1, players=[player], events=None)
+
     def game(agent):
-        return game_players("example-agents", [InventedRound([seen("kite", "blue", 0, agent=agent)], None)])["kite"]
+        return game_players("example-agents", [InventedRound(agent)])["kite"]
 
     recorded = ["Omen", "8E253930-4C05-31DD-1B6C-968525494517", " kay/o ", "KAYO", "Invented agent"]
     summary = player_summary("kite", [game(agent) for agent in recorded])

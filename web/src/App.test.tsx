@@ -14,7 +14,7 @@ type GameList = components["schemas"]["GameList"];
 type LibraryQuery = components["schemas"]["LibraryQuery"];
 type LibraryGames = components["schemas"]["LibraryGames"];
 
-vi.mock("./map", () => ({ mapImageUrl: vi.fn(), agentPortraitUrl: vi.fn() }));
+vi.mock(import("./map"), async (importOriginal) => ({ ...await importOriginal(), mapImageUrl: vi.fn() }));
 
 // Invented game, teams and result. The map name is public.
 const inventedGame: Game = {
@@ -104,7 +104,7 @@ function teamOverview(team: LibraryTeam, games: TeamGames["games"] = []): TeamOv
     players: hasGames ? [{
       id: "invented-player", name: "Practice Player", main_agent: "Jett",
       agents: [{ agent: "Jett", games: 1 }], games_with_agent: 1, observed_games: 1,
-      kd: { ratio: 2, games: 1, rounds: 13, missing: {} }, missing: {},
+      kd: { ratio: 2, kills: 2, deaths: 1, games: 1, missing: {} }, missing: {},
     }] : null,
     games_with_players: hasGames ? 1 : 0,
     opponents: hasGames ? [{ ...red, games: 1 }, { ...green, games: 1 }] : [],
@@ -138,6 +138,7 @@ beforeEach(() => {
   } satisfies components["schemas"]["GameDetail"]);
   respond("/work/my-team", { detail: "No saved work here yet." }, 404);
   respond("/work/evaluation-statuses", {});
+  respond(`/work${reviewPath}/drawings`, { detail: "No saved work here yet." }, 404);
   vi.mocked(mapImageUrl).mockReset();
   fetchApi.mockReset().mockImplementation(async (path, options) => {
     const reply = replies.get(String(path));
@@ -582,6 +583,29 @@ it("filters the Library by a team recorded by name only", async () => {
   expect(team.getByRole("button", { name: /Practice Red/ })).toHaveAttribute("aria-pressed", "false");
 });
 
+it("numbers Library teams that would otherwise read the same", async () => {
+  const teams = [
+    { id: "invented-unnamed-a", name: null, games: 1, missing: { name: "Team name not recorded." } },
+    { id: "invented-unnamed-b", name: null, games: 1, missing: { name: "Team name not recorded." } },
+  ];
+  const games = teams.map((team) => ({
+    ...inventedGame, id: team.id, teams: [inventedGame.teams[0], { ...team, rounds_won: 5 }],
+  }));
+  let nextResult: LibraryGames = { ...libraryResult(games), teams };
+  replies.set(libraryPath, () => Response.json(nextResult));
+  const user = await openApp("/library", true);
+
+  await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
+  const choices = within(screen.getByRole("group", { name: "Team" }));
+  expect(choices.getByRole("button", { name: /^Unknown team\s*\(1\)\s*1\s*game$/ })).toBeVisible();
+  const second = choices.getByRole("button", { name: /^Unknown team\s*\(2\)\s*1\s*game$/ });
+  nextResult = { ...libraryResult([games[1]]), teams, total_games: 2, active_filters: 1 };
+  await user.click(second);
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expectLibraryQuery({ source: "invented", search: "", order: "newest", team_id: teams[1].id });
+  expect(second).toHaveAttribute("aria-pressed", "true");
+});
+
 it("searches once typing pauses and keeps the cards on screen while the next result loads", async () => {
   replies.set(libraryPath, () => Response.json(libraryResult([inventedGame])));
   const user = await openApp("/library", true);
@@ -658,7 +682,7 @@ it("lets a coach pick a Library team on first open and restores that choice on r
   await user.click(screen.getByRole("button", { name: blue.name! }));
   expect(await screen.findByRole("heading", { name: blue.name! })).toBeVisible();
   expect(await screen.findByRole("heading", { name: "Practice Player" })).toBeVisible();
-  expect(screen.getByText("K/D over 13 rounds in 1 game")).toBeVisible();
+  expect(screen.getByText("K/D over 1 game")).toHaveAttribute("title", "2 kills, 1 death");
 
   cleanup();
   await openApp("/", true);
@@ -701,6 +725,73 @@ it("browses another team and makes it the saved team from the screen", async () 
   expect(within(games).getByText(red.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
 });
 
+it("numbers teams that would otherwise read the same in the team picker and Other teams", async () => {
+  const unnamed = (id: string): LibraryTeam => ({ id, name: null, missing: { name: "Team name not recorded." } });
+  const [first, second] = [unnamed("invented-unnamed-a"), unnamed("invented-unnamed-b")];
+  respondWithTeams([first, second, red]);
+  respondWithTeam(teamOverview(first));
+  respondWithTeam(teamOverview(second, [blueGame]));
+  const fallback = fetchApi.getMockImplementation();
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path === "/api/work/my-team" && options?.method === "PUT") {
+      expect(JSON.parse(String(options.body))).toEqual({ team_id: second.id });
+      respond("/work/my-team", { team_id: second.id });
+      return new Response(null, { status: 204 });
+    }
+    return fallback!(path, options);
+  });
+
+  const user = await openApp("/", true);
+  expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Unknown team\s*\(1\)$/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(2\)$/ }));
+  expect(await screen.findByRole("button", { name: /^Unknown team\s*\(2\)$/, pressed: true })).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "My team" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Other teams" }));
+  expect(screen.getByRole("button", { name: red.name! })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(1\)$/ }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Unknown team (1)" })).toBeVisible();
+});
+
+it("shows kills with no deaths without a ratio, and says when K/D is unavailable", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  const [player] = overview.players!;
+  const noRatio = "A ratio needs at least one recorded death in the games counted.";
+  const noTotals = "No game has complete kill and death totals for this player.";
+  overview.players = [
+    { ...player, kd: { ratio: null, kills: 4, deaths: 0, games: 1, missing: { ratio: noRatio } } },
+    { ...player, id: "invented-second", name: "Practice Second", kd: null, missing: { kd: noTotals } },
+  ];
+  respondWithTeam(overview);
+
+  await openApp("/", true);
+  const noDeaths = (await screen.findByRole("heading", { name: "Practice Player" })).closest("li")!;
+  expect(within(noDeaths).getByText("4 kills, no deaths in 1 game")).toBeVisible();
+  expect(within(noDeaths).getByText("K/D")).toBeVisible();
+  expect(within(noDeaths).getByText("—")).toHaveAttribute("title", noRatio);
+  expect(within(noDeaths).queryByText(/unavailable|K\/D over/)).not.toBeInTheDocument();
+
+  const missing = screen.getByRole("heading", { name: "Practice Second" }).closest("li")!;
+  expect(within(missing).getByText("K/D unavailable")).toBeVisible();
+  expect(within(missing).getByText("—")).toHaveAttribute("title", noTotals);
+  expect(within(missing).queryByText(/K\/D over|no deaths/)).not.toBeInTheDocument();
+});
+
+it("says every game is left out of the last 10 when none has a date", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  overview.recent = {
+    games: null, shown_games: 0, dated_games: 0, undated_games: 3, total_games: 3, missing: { games: "No dates." },
+  };
+  respondWithTeam(overview);
+
+  await openApp("/", true);
+  expect(await screen.findByText("3 games, none with a date, so all 3 are left out")).toBeVisible();
+});
+
 it("points to Add a game with an empty Library, including when a saved team has no games", async () => {
   const user = await openApp("/");
   expect(await screen.findByText("No teams in your Library yet.")).toBeVisible();
@@ -734,6 +825,50 @@ it("filters by an opponent recorded by name only", async () => {
   expect(screen.getByRole("button", { name: /Invented Nameless\s*1\s*game/ })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("button", { name: /Practice Red\s*1\s*game/ })).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByRole("button", { name: "Remove Invented Nameless" })).toBeVisible();
+});
+
+it("tells apart a team recorded by name only from a team with an ID and the same name", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  overview.opponents = [{ id: "", name: red.name, games: 1, missing: {} }, { ...red, games: 1 }];
+  overview.game_list.total_games = 2;
+  respondWithTeam(overview);
+  respond("/teams/invented-blue/games?source=invented&opponent_name=Practice+Red&result=all&order=newest", {
+    games: [blueGame], matching_games: 1, total_games: 2,
+  });
+
+  const user = await openApp("/", true);
+  await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
+  const nameOnly = screen.getByRole("button", { name: /^Practice Red\s*\(name only\)\s*1\s*game$/ });
+  expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
+  await user.click(nameOnly);
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove Practice Red (name only)" })).toBeVisible();
+});
+
+it("numbers opponents that would otherwise read the same", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  overview.opponents = [
+    { id: "invented-unnamed-a", name: null, games: 1, missing: { name: "Team name not recorded." } },
+    { id: "invented-unnamed-b", name: null, games: 1, missing: { name: "Team name not recorded." } },
+    { ...red, games: 1 },
+  ];
+  overview.game_list.total_games = 3;
+  respondWithTeam(overview);
+  respond("/teams/invented-blue/games?source=invented&opponent=invented-unnamed-b&result=all&order=newest", {
+    games: [blueGame], matching_games: 1, total_games: 3,
+  });
+
+  const user = await openApp("/", true);
+  await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
+  expect(screen.getByRole("button", { name: /^Unknown team\s*\(1\)\s*1\s*game$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(2\)\s*1\s*game$/ }));
+  expect(await screen.findByText("1 of 3 games")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove Unknown team (2)" })).toBeVisible();
 });
 
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
@@ -809,10 +944,11 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
         missing: { opponent: "The opposing team was not recorded." },
       },
     ],
+    // Two of three dated games are shown, as if the strip were full; one more game has no date.
     shown_games: 2,
-    dated_games: 2,
+    dated_games: 3,
     undated_games: 1,
-    total_games: 3,
+    total_games: 4,
     missing: {},
   };
   respond("/work/my-team", { team_id: blue.id });
@@ -836,7 +972,7 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
     `/library/games/${encodeURIComponent(inventedGame.id)}`,
     `/library/games/${encodeURIComponent(lateGame.id)}`,
   ]);
-  expect(screen.getByText("2 of 3 games, 1 without a date")).toBeVisible();
+  expect(screen.getByText("2 of 4 games, the latest of the 3 with a date; 1 without a date is left out")).toBeVisible();
   const lateCard = within(screen.getByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
   expect(screen.getByLabelText("draws")).toBeInTheDocument();

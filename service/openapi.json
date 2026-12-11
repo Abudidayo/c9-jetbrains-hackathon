@@ -53,6 +53,47 @@
         "title": "AgentGames",
         "type": "object"
       },
+      "BuyKind": {
+        "enum": [
+          "pistol",
+          "full buy",
+          "half buy",
+          "eco"
+        ],
+        "type": "string"
+      },
+      "BuyRule": {
+        "description": "The one rule that names the kind of round (DECISIONS D-032).",
+        "properties": {
+          "full_buy_from": {
+            "title": "Full Buy From",
+            "type": "integer"
+          },
+          "half_buy_from": {
+            "title": "Half Buy From",
+            "type": "integer"
+          },
+          "pistol_rounds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Pistol Rounds",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pistol_rounds",
+          "full_buy_from",
+          "half_buy_from",
+          "summary"
+        ],
+        "title": "BuyRule",
+        "type": "object"
+      },
       "Cast": {
         "properties": {
           "ability_id": {
@@ -178,6 +219,409 @@
           "team"
         ],
         "title": "CreateAccount",
+        "type": "object"
+      },
+      "DuelExcludedKill": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "killer_id": {
+            "title": "Killer Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ambiguous_team",
+              "unknown_team"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "victim_id": {
+            "title": "Victim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "at",
+          "killer_id",
+          "victim_id",
+          "reason"
+        ],
+        "title": "DuelExcludedKill",
+        "type": "object"
+      },
+      "DuelExcludedRound": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "no_timeline",
+              "no_opposing_players"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "reason"
+        ],
+        "title": "DuelExcludedRound",
+        "type": "object"
+      },
+      "DuelFight": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "killer_id": {
+            "title": "Killer Id",
+            "type": "string"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "victim_id": {
+            "title": "Victim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "at",
+          "killer_id",
+          "victim_id"
+        ],
+        "title": "DuelFight",
+        "type": "object"
+      },
+      "DuelGameScope": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "round_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Round Numbers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_numbers"
+        ],
+        "title": "DuelGameScope",
+        "type": "object"
+      },
+      "DuelPair": {
+        "properties": {
+          "counted_over": {
+            "$ref": "#/components/schemas/DuelScope"
+          },
+          "fight_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fight Count"
+          },
+          "fights": {
+            "items": {
+              "$ref": "#/components/schemas/DuelFight"
+            },
+            "title": "Fights",
+            "type": "array"
+          },
+          "missing": {
+            "additionalProperties": {
+              "enum": [
+                "never_met",
+                "no_evidence"
+              ],
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "player_ids": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Player Ids",
+            "type": "array"
+          },
+          "wins_by_player": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wins By Player"
+          }
+        },
+        "required": [
+          "player_ids",
+          "fight_count",
+          "wins_by_player",
+          "fights",
+          "counted_over",
+          "missing"
+        ],
+        "title": "DuelPair",
+        "type": "object"
+      },
+      "DuelPlayer": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player_id",
+          "team_id",
+          "name",
+          "agent",
+          "missing"
+        ],
+        "title": "DuelPlayer",
+        "type": "object"
+      },
+      "DuelRoster": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/DuelPlayer"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "team_id",
+          "players"
+        ],
+        "title": "DuelRoster",
+        "type": "object"
+      },
+      "DuelScope": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/DuelGameScope"
+            },
+            "title": "Games",
+            "type": "array"
+          }
+        },
+        "required": [
+          "games"
+        ],
+        "title": "DuelScope",
+        "type": "object"
+      },
+      "DuelStats": {
+        "properties": {
+          "counted_over": {
+            "$ref": "#/components/schemas/DuelScope"
+          },
+          "excluded_kills": {
+            "items": {
+              "$ref": "#/components/schemas/DuelExcludedKill"
+            },
+            "title": "Excluded Kills",
+            "type": "array"
+          },
+          "excluded_rounds": {
+            "items": {
+              "$ref": "#/components/schemas/DuelExcludedRound"
+            },
+            "title": "Excluded Rounds",
+            "type": "array"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/DuelPair"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "rosters": {
+            "items": {
+              "$ref": "#/components/schemas/DuelRoster"
+            },
+            "title": "Rosters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rosters",
+          "pairs",
+          "counted_over",
+          "excluded_rounds",
+          "excluded_kills"
+        ],
+        "title": "DuelStats",
+        "type": "object"
+      },
+      "Economy": {
+        "properties": {
+          "buys": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeamBuy"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No round records were available for this game.",
+            "title": "Buys"
+          },
+          "counted_over": {
+            "const": "each team's total at the end of the buy phase, one entry per team per round",
+            "default": "each team's total at the end of the buy phase, one entry per team per round",
+            "title": "Counted Over",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "kinds": {
+            "description": "The kinds of round this list was limited to; all four when not filtered.",
+            "items": {
+              "$ref": "#/components/schemas/BuyKind"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/BuyRule"
+          },
+          "team_ids": {
+            "description": "The teams this list was limited to; both teams when not filtered.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Team Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "game_id",
+          "rule",
+          "kinds",
+          "team_ids",
+          "buys",
+          "missing"
+        ],
+        "title": "Economy",
         "type": "object"
       },
       "EmailInput": {
@@ -860,8 +1304,16 @@
       },
       "PlayerRatio": {
         "properties": {
+          "deaths": {
+            "title": "Deaths",
+            "type": "integer"
+          },
           "games": {
             "title": "Games",
+            "type": "integer"
+          },
+          "kills": {
+            "title": "Kills",
             "type": "integer"
           },
           "missing": {
@@ -881,18 +1333,15 @@
                 "type": "null"
               }
             ],
-            "description": "A ratio needs at least one recorded death in the rounds counted.",
+            "description": "A ratio needs at least one recorded death in the games counted.",
             "title": "Ratio"
-          },
-          "rounds": {
-            "title": "Rounds",
-            "type": "integer"
           }
         },
         "required": [
           "ratio",
+          "kills",
+          "deaths",
           "games",
-          "rounds",
           "missing"
         ],
         "title": "PlayerRatio",
@@ -1349,6 +1798,83 @@
         "title": "Team",
         "type": "object"
       },
+      "TeamBuy": {
+        "properties": {
+          "credits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Team credits at the end of the buy phase were not recorded.",
+            "title": "Credits"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuyKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind of round cannot be named without the team's loadout value."
+          },
+          "loadout_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Team loadout value at the end of the buy phase was not recorded.",
+            "title": "Loadout Value"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "side",
+          "credits",
+          "loadout_value",
+          "round_number",
+          "kind",
+          "missing"
+        ],
+        "title": "TeamBuy",
+        "type": "object"
+      },
       "TeamDirectory": {
         "properties": {
           "teams": {
@@ -1581,7 +2107,7 @@
                 "type": "null"
               }
             ],
-            "description": "No completed rounds with usable kill events were recorded for this player."
+            "description": "No game has complete kill and death totals for this player."
           },
           "main_agent": {
             "anyOf": [
@@ -2348,6 +2874,183 @@
         "summary": "Round Over Time"
       }
     },
+    "/games/{game_id}/stats/duels": {
+      "get": {
+        "operationId": "getGameDuels",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuelStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Game Duels"
+      }
+    },
+    "/games/{game_id}/stats/economy": {
+      "get": {
+        "operationId": "getEconomy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only these kinds of round.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/BuyKind"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these kinds of round.",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "Only this team.",
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this team.",
+              "title": "Team Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Economy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Game Economy"
+      }
+    },
     "/library/check": {
       "post": {
         "operationId": "checkLibraryGame",
@@ -2673,6 +3376,101 @@
         "tags": [
           "Library"
         ]
+      }
+    },
+    "/stats/duels": {
+      "get": {
+        "operationId": "getDuels",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Game Id",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Filter pairs by up to two distinct player IDs.",
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 2,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter pairs by up to two distinct player IDs.",
+              "title": "Player Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuelStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Duels"
       }
     },
     "/teams": {
@@ -3083,7 +3881,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -3142,6 +3948,38 @@
               "title": "Game Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
           }
         ],
         "requestBody": {
@@ -3167,6 +4005,16 @@
               }
             },
             "description": "Sign in to use Team Scouter."
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The saved drawings changed before this save"
           },
           "422": {
             "content": {

@@ -1,9 +1,13 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
+import { getMapByName } from "../map";
+import { CoachDrawings } from "./draw/CoachDrawings";
+import { DrawingTools } from "./draw/DrawingTools";
+import { useDrawingEditor } from "./draw/useDrawingEditor";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
@@ -56,19 +60,26 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   const [tab, setTab] = useState<ReviewTab>("Replay");
   const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
   const round = detail.rounds?.find((item) => item.number === position.roundNumber);
+  const drawingSurface = useRef<SVGRectElement>(null);
+  const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
   const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
 
   return (
     <div className="game-review">
       <MatchHeader game={detail.game} colours={colours} />
       <ReviewTabs active={tab} select={setTab} />
-      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
-        <aside className="review-tools" aria-label="Tools"><h2>Tools</h2></aside>
+      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid"
+        onKeyDown={tab === "Replay" ? editor.onKeyDown : undefined}>
+        <aside className={tab === "Replay" ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
+          {tab === "Replay"
+            ? <DrawingTools editor={editor} returnToMap={() => drawingSurface.current?.focus()} />
+            : <h2>Tools</h2>}
+        </aside>
         {tab === "Replay" ? (
           <section className="review-map" aria-label="Replay map">
-            {round
-              ? <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId} />
-              : <p>No round is available to replay.</p>}
+            <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId}>
+              {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
+            </ReplayMap>
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         <aside className="review-side" aria-label="Round details">

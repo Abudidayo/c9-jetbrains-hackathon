@@ -41,7 +41,11 @@ def supplement_casts(entry: Entry) -> dict:
     }
 
 
-KILL_EVENTS = {"player-killed-player", "player-teamkilled-player", "player-selfkilled-player"}
+KILL_EVENTS = {
+    "player-killed-player": "kill",
+    "player-teamkilled-player": "teamkill",
+    "player-selfkilled-player": "selfkill",
+}
 
 
 def reported_event(event, at, supplement):
@@ -61,16 +65,30 @@ def reported_event(event, at, supplement):
             position_source="supplement" if precise else "feed" if point else None,
         )
     if kind in KILL_EVENTS:
-        return Kill(at=at, killer_id=actor["id"], victim_id=target["id"])
+        return Kill(at=at, killer_id=actor["id"], victim_id=target["id"], label=KILL_EVENTS[kind])
     if "Bomb" in kind:
         return Spike(at=at, action=kind, player_id=actor.get("id") if actor.get("type") == "player" else None)
     return None
 
 
+def team_players(teams):
+    """Yield each reported player with its team. An observation that is not a player with an ID is unreadable."""
+    for team in teams:
+        if not isinstance(team, dict):
+            raise ValueError("A team observation is not an object.")
+        players = team.get("players") or []
+        if not isinstance(players, list):
+            raise ValueError("A team's players are not a list.")
+        for player in players:
+            if not isinstance(player, dict) or not isinstance(player.get("id"), str):
+                raise ValueError("A player observation has no player ID.")
+            yield player["id"], (team["id"], player)
+
+
 def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increment=None):
     """Pair player reports by identity. A cast target can also report the caster's remaining charges."""
-    posts = {p["id"]: (t["id"], p) for t in teams for p in t.get("players") or []}
-    deltas = {p["id"]: (t["id"], p) for t in delta_teams for p in t.get("players") or []}
+    posts = dict(team_players(teams))
+    deltas = dict(team_players(delta_teams))
     if cast:
         delta_team, delta = deltas.get(cast.player_id, (caster_team, {}))
         team, post = posts.get(cast.player_id, (delta_team, {}))
@@ -380,7 +398,7 @@ def game_events(envelopes: Iterable, entry: Entry):
             kind = event["type"]
             games = (event.get("seriesState") or {}).get("games") or []
             changed = (event.get("seriesStateDelta") or {}).get("games") or []
-            if kind in {"series-started-game", "series-!started-game", "series-ended-game"}:
+            if kind in {"series-started-game", "series-!started-game", "series-ended-game", "series-!ended-game"}:
                 current_game = event["target"]["id"]
             elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
                 current_game = event["actor"]["id"]
@@ -431,17 +449,61 @@ def check_round_boundary(kind, target, rounds, current, ended):
         ended.add(number)
 
 
-def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
+@dataclass
+class PlayerTotals:
+    kills: int | None = None
+    deaths: int | None = None
+
+    def observe(self, post, delta):
+        self.kills = total_after(self.kills, post, delta, "kills")
+        self.deaths = total_after(self.deaths, post, delta, "deaths")
+
+
+def total_after(previous: int | None, post: dict, delta: dict, key: str) -> int | None:
+    absolute, increment = post.get(key), delta.get(key)
+    if type(absolute) is int and absolute >= 0:
+        return absolute
+    # An explicit null means the feed no longer knows the total, as with ability charges.
+    if (key in post and absolute is None) or (key in delta and increment is None):
+        return None
+    if type(increment) is int:
+        # A reversed kill reports a negative change. A total that would go below zero is no longer known.
+        total = charge_after(previous, increment)
+        return total if total is None or total >= 0 else None
+    return previous
+
+
+class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
+    """A game read as the `(detail, rounds)` pair callers unpack, plus each player's last kill and death totals."""
+
+    player_totals: dict[str, PlayerTotals]
+
+    def __new__(cls, detail: GameDetail, rounds: dict[int, RoundData], player_totals: dict[str, PlayerTotals]):
+        replay = super().__new__(cls, (detail, rounds))
+        replay.player_totals = player_totals
+        return replay
+
+
+def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     supplement = supplement_casts(entry)
     rounds = {}
     current = None
     final_segments = []
     ended = set()
+    game_ended = False
+    player_totals: dict[str, PlayerTotals] = {}
     for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:
             final_segments = game["segments"] or []
+        teams = game.get("teams") or []
+        delta_teams = delta.get("teams") or []
+        for _, player_id, post, patch in player_patches(teams, delta_teams):
+            if {"kills", "deaths"} & (post.keys() | patch.keys()):
+                player_totals.setdefault(player_id, PlayerTotals()).observe(post, patch)
+        if kind in {"series-ended-game", "series-!ended-game"}:
+            game_ended = kind == "series-ended-game"
         target = event.get("target") or {}
         if check_rounds:
             check_round_boundary(kind, target, rounds, current, ended)
@@ -462,7 +524,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 rounds[number] = current
         if current is None:
             continue
-        teams = game.get("teams") or []
         if kind == "round-!ended-freezetime":
             current.economy.clear()
         elif kind == "round-ended-freezetime" and full:
@@ -470,7 +531,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         for team in teams:
             if team.get("side"):
                 current.sides[team["id"]] = team["side"]
-        current.observe_event(event, at, teams, delta.get("teams") or [], supplement)
+        current.observe_event(event, at, teams, delta_teams, supplement)
         if kind == "game-ended-round":
             current.ended_at = at
             current = None
@@ -501,4 +562,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
     summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
-    return GameDetail(game=entry.game, rounds=summaries or None), rounds
+    scores = [team.rounds_won for team in entry.game.teams]
+    last_completed_round = max((r.number for r in rounds.values() if r.ended_at or r.winner), default=0)
+    # The totals are final only when the feed shows the game ended or reaches the last round of the known final score.
+    if not game_ended and (not scores or None in scores or last_completed_round < sum(scores)):
+        player_totals.clear()
+    return GameReplay(GameDetail(game=entry.game, rounds=summaries or None), rounds, player_totals)

@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from .models import ErrorResponse
@@ -32,6 +32,26 @@ class EvaluationDocument(WorkDocument):
     status: EvaluationStatus
 
 
+def _etag(payload: bytes) -> str:
+    return f'"{sha256(payload).hexdigest()}"'
+
+
+def _read_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise HTTPException(503, "The saved work could not be read.") from None
+
+
+def _parse_document[T: BaseModel](payload: bytes, model: type[T]) -> T:
+    try:
+        return model.model_validate_json(payload)
+    except ValidationError:
+        raise HTTPException(503, "The saved work could not be read.") from None
+
+
 class CoachStore:
     def __init__(self, root: Path):
         self.root = root
@@ -42,12 +62,8 @@ class CoachStore:
         return self.root / "games" / sha256(game_id.encode()).hexdigest()
 
     def read[T: BaseModel](self, path: Path, model: type[T]) -> T | None:
-        try:
-            return model.model_validate_json(path.read_bytes())
-        except FileNotFoundError:
-            return None
-        except OSError, ValidationError:
-            raise HTTPException(503, "The saved work could not be read.") from None
+        payload = _read_bytes(path)
+        return None if payload is None else _parse_document(payload, model)
 
     def load[T: BaseModel](self, path: Path, model: type[T]) -> T:
         document = self.read(path, model)
@@ -59,9 +75,23 @@ class CoachStore:
         evaluation = self.read(self.game_dir(game_id) / "evaluation.json", EvaluationDocument)
         return evaluation.status if evaluation else "Not started"
 
-    def save(self, path: Path, document: BaseModel) -> None:
+    def load_drawings(self, game_id: str) -> tuple[WorkDocument, str]:
+        payload = _read_bytes(self.game_dir(game_id) / "drawings.json")
+        if payload is None:
+            raise HTTPException(404, "No saved work here yet.")
+        return _parse_document(payload, WorkDocument), _etag(payload)
+
+    def save(
+        self, path: Path, document: BaseModel, *, if_match: str | None = None, if_none_match: str | None = None
+    ) -> None:
         try:
             with self._write_lock:
+                if if_match is not None or if_none_match is not None:
+                    current = _read_bytes(path)
+                    if (if_match is not None and (current is None or if_match != _etag(current))) or (
+                        if_none_match is not None and (if_none_match != "*" or current is not None)
+                    ):
+                        raise HTTPException(412, "The saved drawings changed before this save.")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as staging:
                     staging.write(document.model_dump_json().encode())
@@ -110,13 +140,29 @@ def work_router(store: CoachStore, game_ids: Callable[[], Iterable[str]]) -> API
     def save_evaluation(game_id: str, document: EvaluationDocument) -> None:
         store.save(store.game_dir(game_id) / "evaluation.json", document)
 
-    @router.get("/games/{game_id}/drawings", operation_id="getDrawings", responses=missing)
-    def get_drawings(game_id: str) -> WorkDocument:
-        return store.load(store.game_dir(game_id) / "drawings.json", WorkDocument)
+    @router.get(
+        "/games/{game_id}/drawings",
+        operation_id="getDrawings",
+        responses={**missing, 200: {"headers": {"ETag": {"required": True, "schema": {"type": "string"}}}}},
+    )
+    def get_drawings(game_id: str, response: Response) -> WorkDocument:
+        document, tag = store.load_drawings(game_id)
+        response.headers["ETag"] = tag
+        return document
 
-    @router.put("/games/{game_id}/drawings", operation_id="saveDrawings", status_code=204)
-    def save_drawings(game_id: str, document: WorkDocument) -> None:
-        store.save(store.game_dir(game_id) / "drawings.json", document)
+    @router.put(
+        "/games/{game_id}/drawings",
+        operation_id="saveDrawings",
+        status_code=204,
+        responses={412: {"model": ErrorResponse, "description": "The saved drawings changed before this save"}},
+    )
+    def save_drawings(
+        game_id: str,
+        document: WorkDocument,
+        if_match: Annotated[str | None, Header()] = None,
+        if_none_match: Annotated[str | None, Header()] = None,
+    ) -> None:
+        store.save(store.game_dir(game_id) / "drawings.json", document, if_match=if_match, if_none_match=if_none_match)
 
     @router.get("/games/{game_id}/questions", operation_id="getQuestions", responses=missing)
     def get_questions(game_id: str) -> WorkDocument:

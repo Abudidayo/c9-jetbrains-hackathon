@@ -5,11 +5,18 @@ import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { teamFromKey, teamKey } from "./teamKey";
+import { labelText, numberedLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
+type Opponent = components["schemas"]["OpponentGames"];
 type Order = NonNullable<TeamGameQuery["order"]>;
 type Result = NonNullable<TeamGameQuery["result"]>;
+
+export function TeamName({ label }: { label: TeamLabel }) {
+  return <>{label.name}{label.note && <small className="text-muted"> ({label.note})</small>}</>;
+}
+
 export function TeamInitials({ team }: { team: LibraryTeam }) {
   const words = team.name?.match(/[\p{L}\p{N}]+/gu) ?? [];
   const initials = words.slice(0, 2).map((word) => Array.from(word)[0]).join("");
@@ -130,10 +137,12 @@ export function FilterChoices<Value extends string>({ label, choices, selected, 
 export function GameFilterPanel({
   teamLabel, allTeamsLabel, teams, selectedTeam, onTeam, totalGames, maps, map, onMap,
   children, reset, close, toggleSelected = false,
+  teamLabels = numberedLabels(teams, teamKey, (team) => ({ name: team.name || "Unknown team" })),
 }: {
   teamLabel: string;
   allTeamsLabel: string;
-  teams: components["schemas"]["OpponentGames"][];
+  teams: Opponent[];
+  teamLabels?: ReadonlyMap<string, TeamLabel>;
   selectedTeam?: string;
   onTeam: (team: string | undefined) => void;
   totalGames: number;
@@ -155,13 +164,14 @@ export function GameFilterPanel({
           </button>
           {teams.map((team) => {
             const key = teamKey(team);
+            const label = teamLabels.get(key) ?? { name: team.name || "Unknown team" };
             return (
               <button
                 type="button" key={key} aria-pressed={key === selectedTeam}
                 onClick={() => onTeam(toggleSelected && key === selectedTeam ? undefined : key)}
               >
                 <TeamInitials team={team} />
-                <span>{team.name || "Unknown team"}</span>
+                <span><TeamName label={label} /></span>
                 <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
               </button>
             );
@@ -189,6 +199,19 @@ export function GameFilterPanel({
   );
 }
 
+// A team with an ID and a team recorded by the same name only find different games, so the
+// name-only one says so.
+function nameOnly(team: Opponent, opponents: Opponent[]) {
+  return !team.id && opponents.some((other) => other.id && other.name === team.name);
+}
+
+function opponentLabels(opponents: Opponent[]) {
+  return numberedLabels(opponents, teamKey, (team) => ({
+    name: team.name || "Unknown team",
+    note: nameOnly(team, opponents) ? "name only" : undefined,
+  }));
+}
+
 export function TeamGames({ overview, source, coachTeamId, hosted }: {
   overview: TeamOverview;
   source: TeamGameQuery["source"];
@@ -202,7 +225,6 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
   const teamId = overview.team.id;
   const filtered = Boolean(opponent || map || result !== "all");
   const custom = filtered || order !== "newest";
-  const opponentTeam = overview.opponents.find((team) => teamKey(team) === opponent);
   const loadGames = useCallback((signal: AbortSignal) => {
     const chosen = teamFromKey(opponent);
     return custom
@@ -214,8 +236,10 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
   const matches = useApi(loadGames);
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
+  const labels = opponentLabels(overview.opponents);
+  const opponentLabel = opponent && labels.get(opponent);
   const tags = [
-    opponentTeam && { label: opponentTeam.name || "Unknown team", remove: () => setOpponent(undefined) },
+    opponentLabel && { label: labelText(opponentLabel), remove: () => setOpponent(undefined) },
     map && { label: map, remove: () => setMap(undefined) },
     result !== "all" && { label: resultTags[result], remove: () => setResult("all") },
     order !== "newest" && { label: "Oldest first", remove: () => setOrder("newest") },
@@ -254,33 +278,36 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
             ))}
           </ul>
         )}
-        <p className="my-team-game-count text-muted" role="status">
-          {games && (filtered
-            ? `${games.matching_games} of ${games.total_games} games`
-            : `${games.total_games} ${games.total_games === 1 ? "game" : "games"}`)}
-          {custom && matches.loading && "Loading games…"}
-        </p>
-        <TeamDisclosure label="Sort and filter" className="my-team-filters" active={custom}>
-          {(close) => (
-            <GameFilterPanel
-              teamLabel="Opponent"
-              allTeamsLabel="All opponents"
-              teams={overview.opponents}
-              selectedTeam={opponent}
-              onTeam={setOpponent}
-              totalGames={overview.game_list.total_games}
-              maps={overview.maps}
-              map={map}
-              onMap={setMap}
-              reset={reset}
-              close={close}
-              toggleSelected
-            >
-              <FilterChoices label="Result" choices={resultChoices} selected={result} onSelect={setResult} />
-              <GameOrderChoices selected={order} onSelect={setOrder} />
-            </GameFilterPanel>
-          )}
-        </TeamDisclosure>
+        <div className="my-team-games-actions">
+          <p className="my-team-game-count text-muted" role="status">
+            {games && (filtered
+              ? `${games.matching_games} of ${games.total_games} games`
+              : `${games.total_games} ${games.total_games === 1 ? "game" : "games"}`)}
+            {custom && matches.loading && "Loading games…"}
+          </p>
+          <TeamDisclosure label="Sort and filter" className="my-team-filters" active={custom}>
+            {(close) => (
+              <GameFilterPanel
+                teamLabel="Opponent"
+                allTeamsLabel="All opponents"
+                teams={overview.opponents}
+                teamLabels={labels}
+                selectedTeam={opponent}
+                onTeam={setOpponent}
+                totalGames={overview.game_list.total_games}
+                maps={overview.maps}
+                map={map}
+                onMap={setMap}
+                reset={reset}
+                close={close}
+                toggleSelected
+              >
+                <FilterChoices label="Result" choices={resultChoices} selected={result} onSelect={setResult} />
+                <GameOrderChoices selected={order} onSelect={setOrder} />
+              </GameFilterPanel>
+            )}
+          </TeamDisclosure>
+        </div>
       </div>
       {custom && matches.error && <p role="alert">{matches.error.message}</p>}
       {games?.matching_games === 0 && (
