@@ -18,13 +18,17 @@ export function playerName(player: Pick<HeatPlayer, "name">) {
   return player.name?.trim() || "Unknown player";
 }
 
-/** What the map shows: the team or one of its players, the layer asked for, and what it was counted over. */
+/**
+ * What the map shows: the team or one of its players, the layer asked for, and the rounds that layer was counted over.
+ * Each layer has its own rounds: a round with no barrier time counts for kills and deaths but not for positions.
+ */
 export interface Shown {
   team: HeatTeam | undefined;
   player: HeatPlayer | undefined;
   /** The team's name, or the player's. */
   who: string;
   layer: HeatLayer | null;
+  /** The rounds the layer shown was counted over. */
   roundCount: number;
 }
 
@@ -40,7 +44,7 @@ export function shownOf(data: HeatStats | null, state: Pick<HeatmapState, "teamI
     player,
     who: player ? playerName(player) : teamName,
     layer: subject?.[kind] ?? null,
-    roundCount: subject?.counted_over.round_count ?? 0,
+    roundCount: subject?.[kind]?.counted_over.round_count ?? 0,
   };
 }
 
@@ -63,8 +67,9 @@ export function drawnSpots(layer: HeatLayer | null, kind: HeatKind, cellSize: nu
   };
 }
 
-export function isThin(layer: HeatLayer | null, roundCount: number) {
-  return Boolean(layer && thinPicture(roundCount, layer.total, layer.unit));
+/** Whether a layer is too thin to read much into, judged by the rounds that layer itself was counted over. */
+export function isThin(layer: HeatLayer | null) {
+  return Boolean(layer && thinPicture(layer.counted_over.round_count, layer.total, layer.unit));
 }
 
 /**
@@ -74,7 +79,7 @@ export function isThin(layer: HeatLayer | null, roundCount: number) {
  */
 export function miniPictures(players: HeatPlayer[], kind: HeatKind, cellSize: number, project: Project, cellSide: number) {
   const own = players.map((player) => {
-    const options = { thin: isThin(player[kind], player.counted_over.round_count), radiusScale: 1.2 };
+    const options = { thin: isThin(player[kind]), radiusScale: 1.2 };
     return { player, options, k: drawnSpots(player[kind], kind, cellSize, project, cellSide, options).k };
   });
   const scales = (thin: boolean) => own.filter((item) => item.options.thin === thin && item.k > 0).map((item) => item.k);

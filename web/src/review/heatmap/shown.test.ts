@@ -6,16 +6,17 @@ type HeatPlayer = components["schemas"]["HeatPlayer"];
 
 // Invented players: a busy one over enough rounds and a thin one over two rounds.
 const scope = (count: number) => ({ games: [], round_count: count });
-const moments = (cells: [number, number, number][]) => ({
+const moments = (cells: [number, number, number][], rounds: number) => ({
   unit: "moments" as const,
   total: cells.reduce((sum, [, , count]) => sum + count, 0),
   unplaced: 0,
   cells: cells.map(([cell_x, cell_y, count]) => ({ cell_x, cell_y, count })),
+  counted_over: scope(rounds),
   missing: {},
 });
-const player = (player_id: string, rounds: number, cells: [number, number, number][]): HeatPlayer => ({
+const player = (player_id: string, rounds: number, cells: [number, number, number][], positionRounds = rounds): HeatPlayer => ({
   player_id, team_id: "a", name: player_id, agent: null, counted_over: scope(rounds), missing: {},
-  positions: moments(cells), kills: null, deaths: null,
+  positions: moments(cells, positionRounds), kills: null, deaths: null,
 });
 const project = ({ x, y }: { x: number; y: number }) => ({ x: x / 10, y: y / 10 });
 
@@ -34,9 +35,16 @@ describe("miniPictures", () => {
 
   it("draws a thin player fainter than the shared scale would", () => {
     const [, , drawn] = miniPictures([busy, steady, thin], "positions", 400, project, 40);
-    const [, , shared] = miniPictures([busy, steady, { ...thin, counted_over: scope(8), positions: moments([[3, 3, 30]]) }],
+    const [, , shared] = miniPictures([busy, steady, { ...thin, counted_over: scope(8), positions: moments([[3, 3, 30]], 8) }],
       "positions", 400, project, 40);
     expect(drawn.spots[0].o).toBeGreaterThan(0);
     expect(drawn.spots[0].o).toBeLessThan(shared.spots[0].o);
   });
+});
+
+it("judges a thin player by the rounds the layer shown was counted over, not the player's", () => {
+  // Counted over 8 rounds in all, but positions only over 3 of them: the positions are thin.
+  const few = player("few", 8, [[0, 0, 20], [1, 1, 20]], 3);
+  expect(miniPictures([few], "positions", 400, project, 40)[0].thin).toBe(true);
+  expect(miniPictures([player("full", 8, [[0, 0, 20], [1, 1, 20]])], "positions", 400, project, 40)[0].thin).toBe(false);
 });

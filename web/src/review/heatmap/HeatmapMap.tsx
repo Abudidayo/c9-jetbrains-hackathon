@@ -25,7 +25,7 @@ interface HeatmapMapProps {
 
 const footnotes = {
   positions: (lead: number) => [
-    "Positions are known only when something happened (an ability, damage, a spike plant), so this shows where players were at those moments.",
+    "Positions are known only when something happened (an ability, damage, a spike plant), so this shows where players were at those moments, and where each one stood when counting starts.",
     `Counts from ${plural(lead, "second")} before the barriers drop.`,
   ],
   kills: () => ["Each kill is drawn where the killer was last recorded, at or before the kill."],

@@ -140,6 +140,7 @@ export function busiestPlaces(cells: HeatCell[], cellSize: number, callouts: rea
 
 const reasons: Record<HeatExcludedRound["reason"], string> = {
   no_timeline: "no player records",
+  no_player_records: "no player was recorded in it",
   no_barrier_time: "the barrier drop was not recorded",
   no_barrier_time_positions_only: "the barrier drop was not recorded",
   no_plant: "no plant",

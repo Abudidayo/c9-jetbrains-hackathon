@@ -27,6 +27,7 @@ const detail: components["schemas"]["GameDetail"] = {
     ended_at: `2030-01-01T${number}:01:30Z`,
     winner_team_id: "a",
     end_reason: null,
+    score_after: null,
     teams: number === 12 ? [side("a", "attacker"), side("b", "defender")] : [side("a", "defender"), side("b", "attacker")],
     missing: {},
   })),
@@ -35,22 +36,28 @@ const detail: components["schemas"]["GameDetail"] = {
 const gameId = inventedGame.id;
 const path = `/games/${encodeURIComponent(gameId)}`;
 
-// Invented counts.
+// Invented counts. Each layer names the rounds it was counted over, rounds 12 and 13 unless a test says otherwise.
+const scope = (...round_numbers: number[]) => ({
+  games: round_numbers.length ? [{ game_id: gameId, round_numbers }] : [], round_count: round_numbers.length,
+});
 const layer = (unit: HeatLayer["unit"], cells: [number, number, number][], extra: Partial<HeatLayer> = {}): HeatLayer => ({
   unit,
   total: cells.reduce((sum, [, , count]) => sum + count, 0),
   unplaced: 0,
   cells: cells.map(([cell_x, cell_y, count]) => ({ cell_x, cell_y, count })),
+  counted_over: scope(12, 13),
   missing: {},
   ...extra,
 });
 const missingLayer = (unit: HeatLayer["unit"]): HeatLayer => ({
-  unit, total: null, unplaced: null, cells: [], missing: { total: "No round was counted.", unplaced: "No round was counted." },
+  unit, total: null, unplaced: null, cells: [], counted_over: scope(),
+  missing: { total: "No round was counted.", unplaced: "No round was counted." },
 });
-const scope = (...round_numbers: number[]) => ({
-  games: round_numbers.length ? [{ game_id: gameId, round_numbers }] : [], round_count: round_numbers.length,
-});
-const layers = (positions: HeatLayer, kills = layer("kills", [[1, 1, 2]]), deaths = layer("deaths", [])) => ({ positions, kills, deaths });
+/** The three layers of a team or player, each counted over the rounds given. */
+const layers = (rounds: number[], positions: HeatLayer, kills = layer("kills", [[1, 1, 2]]), deaths = layer("deaths", [])) => {
+  const over = (item: HeatLayer) => item.total === null ? item : { ...item, counted_over: scope(...rounds) };
+  return { positions: over(positions), kills: over(kills), deaths: over(deaths) };
+};
 
 // The filters the service echoes for a request, as it applies them.
 function echoed(url: URL): HeatStats["filters"] {
@@ -84,20 +91,20 @@ function heat(overrides: Partial<HeatStats> = {}, roundsCounted = [12, 13]): Hea
     teams: [
       {
         team_id: "a", counted_over: scope(...roundsCounted), missing: {},
-        ...layers(layer("moments", [[0, 0, 9], [1, 0, 4], [-3, 2, 1]])),
+        ...layers(roundsCounted, layer("moments", [[0, 0, 9], [1, 0, 4], [-3, 2, 1]])),
         players: [
           { player_id: "ana", team_id: "a", name: "Ana", agent: "Jett", counted_over: scope(...roundsCounted), missing: {},
-            ...layers(layer("moments", [[0, 0, 9], [1, 0, 4]])) },
+            ...layers(roundsCounted, layer("moments", [[0, 0, 9], [1, 0, 4]])) },
           { player_id: "ben", team_id: "a", name: "Ben", agent: "Sage", counted_over: scope(), missing: {},
-            ...layers(missingLayer("moments"), missingLayer("kills"), missingLayer("deaths")) },
+            ...layers([], missingLayer("moments"), missingLayer("kills"), missingLayer("deaths")) },
         ],
       },
       {
         team_id: "b", counted_over: scope(...roundsCounted), missing: {},
-        ...layers(layer("moments", [])),
+        ...layers(roundsCounted, layer("moments", [])),
         players: [
           { player_id: "cy", team_id: "b", name: "Cy", agent: "Omen", counted_over: scope(...roundsCounted), missing: {},
-            ...layers(layer("moments", [])) },
+            ...layers(roundsCounted, layer("moments", [])) },
         ],
       },
     ],
@@ -181,7 +188,7 @@ it("says plainly when the picture is built from too few rounds, and not when it 
 
   const rounds = [1, 2, 3, 4, 5, 6];
   const full = heat({}, rounds);
-  full.teams[0].positions = layer("moments", [[0, 0, 30], [1, 1, 12]]);
+  full.teams[0].positions = layer("moments", [[0, 0, 30], [1, 1, 12]], { counted_over: scope(...rounds) });
   const second = openHeatmap(() => Response.json(full));
   await heatmapTab(second.user);
   expect(await screen.findByText(/42 moments over 6 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
@@ -460,10 +467,10 @@ it("offers to go back to this game when the games cannot be combined", async () 
 
 it("marks a thin player's small map, and writes Not recorded on the map itself", async () => {
   const answer = heat({}, [1, 2, 3, 4, 5, 6]);
-  const busy = layer("moments", [[0, 0, 30], [1, 1, 12]]);
+  const busy = layer("moments", [[0, 0, 30], [1, 1, 12]], { counted_over: scope(1, 2, 3, 4, 5, 6) });
   answer.teams[0].players = [
     { ...answer.teams[0].players[0], positions: busy },
-    { ...answer.teams[0].players[0], player_id: "dee", name: "Dee", counted_over: scope(1, 2), positions: layer("moments", [[0, 0, 3]]) },
+    { ...answer.teams[0].players[0], player_id: "dee", name: "Dee", counted_over: scope(1, 2), positions: layer("moments", [[0, 0, 3]], { counted_over: scope(1, 2) }) },
     answer.teams[0].players[1],
   ];
   const { user } = openHeatmap(() => Response.json(answer));
@@ -475,4 +482,33 @@ it("marks a thin player's small map, and writes Not recorded on the map itself",
 
   const ben = panel.getByRole("button", { name: "Ben, not recorded" });
   expect(within(ben).getByText("Not recorded")).toHaveClass("heat-mini-missing");
+});
+
+it("counts each layer over its own rounds, so positions can be built from fewer rounds than kills", async () => {
+  // Round 13 has no barrier time: it counts for kills and deaths, not for positions.
+  const answer = heat({
+    excluded_rounds: [{ game_id: gameId, round_number: 13, team_id: null, reason: "no_barrier_time_positions_only" }],
+  });
+  const north = answer.teams[0];
+  north.positions = { ...north.positions!, counted_over: scope(12) };
+  north.players[0] = { ...north.players[0], positions: { ...north.players[0].positions!, counted_over: scope(12) } };
+  const { user } = openHeatmap(() => Response.json(answer));
+  const panel = await heatmapTab(user);
+  expect(await screen.findByText(/14 moments over 1 round of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText(/Built from 1 round and 14 moments/)).toBeVisible();
+  expect(panel.getByRole("button", { name: "Ana, 13 moments over 1 round, too few to read much into" })).toBeVisible();
+  expect(screen.getByText("Left out: round 13 (the barrier drop was not recorded).")).toBeVisible();
+
+  await user.click(panel.getByRole("button", { name: "Kills" }));
+  expect(screen.getByText(/2 kills over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(panel.getByRole("button", { name: "Ana, 2 kills over 2 rounds, too few to read much into" })).toBeVisible();
+  expect(screen.queryByText(/Left out/)).not.toBeInTheDocument();
+});
+
+it("names a round with events but no player records in the left-out note", async () => {
+  const { user } = openHeatmap(() => Response.json(heat({
+    excluded_rounds: [{ game_id: gameId, round_number: 14, team_id: null, reason: "no_player_records" }],
+  })));
+  await heatmapTab(user);
+  expect(await screen.findByText("Left out: round 14 (no player was recorded in it).")).toBeVisible();
 });

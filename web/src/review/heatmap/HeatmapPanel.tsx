@@ -168,7 +168,7 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
         const layer = player[state.kind];
         const total = layer?.total;
         const missing = total === null || total === undefined;
-        const rounds = plural(player.counted_over.round_count, "round");
+        const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
         // While a new answer is counted the numbers drawn are for other filters, so they are not named.
         const label = `${playerName(player)}, ${stale ? "updating"
           : missing ? "not recorded"
