@@ -1101,6 +1101,73 @@ def test_import_checks_the_team_entries_of_a_result_it_does_not_use(tmp_path, re
         read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
 
 
+@pytest.mark.parametrize("restarted", [False, True], ids=["one-attempt", "restarted-map"])
+def test_a_round_that_ends_without_a_result_takes_a_later_one_only_without_a_restart(tmp_path, restarted):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    first_end, second_start = round_end(records, 1), records[records.index(round_end(records, 1)) + 1]
+    assert second_start["events"][0]["type"] == "game-started-round"
+    winner = next(
+        team["id"] for team in first_end["events"][0]["seriesState"]["games"][0]["segments"][0]["teams"] if team["won"]
+    )
+    results = copy.deepcopy(round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"])
+    # Round 1 ends without a result, and the next round's start lists one for it.
+    first_end["events"][0]["seriesState"]["games"][0]["segments"] = None
+    second_start["events"][0]["seriesState"]["games"][0]["segments"] = results
+    later = records[: records.index(second_start) + 1]
+    if restarted:
+        # After a restart, that list may still be the abandoned attempt's.
+        for record, at in zip(
+            later[2:], ["12:03:02", "12:03:10", "12:03:14", "12:03:22", "12:03:40", "12:03:41", "12:03:50"], strict=True
+        ):
+            record["occurredAt"] = f"2026-01-01T{at}Z"
+        later = [*practice_records(), game_end("series-started-game"), *later[2:]]
+    (games / "val/practice.json").write_text(json.dumps(later))
+
+    detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert list(rounds) == [1, 2]
+    assert rounds[1].ended_at is not None
+    assert rounds[1].winner == (None if restarted else winner)
+    assert (detail.rounds[0].score_after is None) is restarted
+
+
+def malformed_results(records):
+    results = copy.deepcopy(round_end(records, 2)["events"][0]["seriesState"]["games"][0]["segments"])
+    results[1]["teams"][1]["id"] = 7
+    return results
+
+
+@pytest.mark.parametrize("where", ["replaced-mid-round", "late-round-end", "map-restart"])
+def test_import_checks_the_results_of_every_full_report(tmp_path, restarted_one_round_map, where):
+    games, records, start, end = restarted_one_round_map
+    if where == "map-restart":
+        # The restart's own report lists results, which the new attempt doesn't use.
+        records[-1]["events"][0].update(
+            includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": malformed_results(records)}]}
+        )
+        records.extend([start, end])
+    else:
+        records = practice_records()
+        if where == "replaced-mid-round":
+            # A report during round 2 lists results that the round's end then replaces with readable ones.
+            report = [record for record in records if record["events"][0]["type"] == "round-ended-freezetime"][1]
+        else:
+            # Round 1's end comes after round 2's, when round 1 is no longer open, so its report is ignored.
+            report = round_end(records, 1)
+            records.remove(report)
+            report["occurredAt"] = "2026-01-01T12:01:50Z"
+            records.append(report)
+        report["events"][0]["seriesState"]["games"][0]["segments"] = malformed_results(records)
+        index = games / "meta/games.csv"
+        index.write_text(index.read_text().replace("red,Team Liquid,0", "red,Team Liquid,1"))
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    read_game(catalog(games).entries[PRACTICE_ID])
+    with pytest.raises(InvalidRounds, match="unreadable team ID"):
+        read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
+
+
 @pytest.mark.parametrize("number", [2, None], ids=["different-number", "no-number"])
 def test_matching_round_id_ends_its_round(restarted_one_round_map, number):
     games, records, start, end = restarted_one_round_map

@@ -739,6 +739,35 @@ def check_reports(event):
             raise InvalidRounds("The file contains a report that can't be read.")
 
 
+def check_results(segments, team_ids: set[str]):
+    """Adding a game needs every results list a full report gives to be readable, even one Replay doesn't use."""
+    if not isinstance(segments, list):
+        raise InvalidRounds("The file contains an unreadable round result.")
+    numbers = set()
+    for segment in segments:
+        if not isinstance(segment, dict):
+            raise InvalidRounds("The file contains an unreadable round result.")
+        if segment.get("type") != "round":
+            continue
+        number = segment.get("sequenceNumber")
+        require_round_number(number)
+        if number in numbers:
+            raise InvalidRounds("The file contains two results for the same round.")
+        numbers.add(number)
+        teams = segment.get("teams")
+        if teams is not None and not isinstance(teams, list):
+            raise InvalidRounds("The file contains an unreadable round result.")
+        winner = None
+        for team in teams or []:
+            team_id = nonblank_text(team.get("id")) if isinstance(team, dict) else None
+            if team_id is None:
+                raise InvalidRounds("A round result has an unreadable team ID.")
+            if team.get("won") is True:
+                if winner is not None or team_id not in team_ids:
+                    raise InvalidRounds("A round result must name a single winning team from this game.")
+                winner = team_id
+
+
 def check_round_boundary(kind, number, round_id, matched, rounds, current, ended, round_ids, abandoned_ids):
     require_round_number(number)
     if kind == "game-started-round":
@@ -830,6 +859,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     # The round being played when the results in use were reported. They can't give that round a result.
     reported_during: int | None = None
     ended = set()
+    # The rounds whose own end report lists a result for them.
+    end_results: set[int] = set()
     unmatched_ends = set()
     round_ids: dict[str, int] = {}
     attempt_ids: set[str] = set()
@@ -843,10 +874,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     # Each round's player totals as of its start, so undoing the start can tell which totals the round changed.
     start_totals: dict[int, dict[str, PlayerTotals]] = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
+    team_ids = {team.id for team in entry.game.teams}
     for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
         if check_rounds:
             check_reports(event)
+            if event.get("includesFullState", False) and game.get("segments") is not None:
+                check_results(game["segments"], team_ids)
         starts_attempt = kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id
         if starts_attempt:
             # A start after round events or results were reported restarts the map, even if they were undone since.
@@ -860,6 +894,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             reported_during = None
             game_ended = False
             ended.clear()
+            end_results.clear()
             unmatched_ends.clear()
             round_ids.clear()
             reported_teams.clear()
@@ -932,6 +967,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 raise InvalidRounds("The file contains an unreadable round result.")
             # Replay reads results that aren't a list as none.
             final_segments = segments if isinstance(segments, list) else []
+            if kind == "game-ended-round" and matched.number in map(round_result_number, final_segments):
+                # The round's own end report gives its result. A later report can still change or drop it.
+                end_results.add(matched.number)
             if ends_game:
                 game_end_results = {round_result_number(segment) for segment in final_segments} - {None}
             reported_play = reported_play or bool(final_segments)
@@ -968,6 +1006,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             reopened = number if kind == "game-started-round" else matched.number
             final_segments = [segment for segment in final_segments if round_result_number(segment) != reopened]
             game_end_results.discard(reopened)
+            end_results.discard(reopened)
         if kind == "game-!started-round":
             del rounds[matched.number]
             ended.discard(matched.number)
@@ -1026,45 +1065,23 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 current.round_id = round_id
             current = None
 
-    result_numbers = set()
-    team_ids = {team.id for team in entry.game.teams}
+    # Adding a game has already checked every results list as it came, so Replay skips what it can't read.
     for segment in final_segments:
-        if not isinstance(segment, dict):
-            if check_rounds:
-                raise InvalidRounds("The file contains an unreadable round result.")
+        number = round_result_number(segment)
+        if number is None or number < 1:
             continue
-        if segment.get("type") != "round":
-            continue
-        number = segment.get("sequenceNumber")
-        if type(number) is not int or number < 1:
-            if check_rounds:
-                require_round_number(number)
-            continue
-        if check_rounds:
-            if number in result_numbers:
-                raise InvalidRounds("The file contains two results for the same round.")
-            result_numbers.add(number)
-        result_teams = segment.get("teams")
-        if result_teams is not None and not isinstance(result_teams, list):
-            if check_rounds:
-                raise InvalidRounds("The file contains an unreadable round result.")
-            result_teams = None
-        # Adding a game needs every listed result readable, even one Replay doesn't use.
-        if check_rounds and not all(
-            isinstance(team, dict) and nonblank_text(team.get("id")) for team in result_teams or []
-        ):
-            raise InvalidRounds("A round result has an unreadable team ID.")
         if number == reported_during:
             # It was listed while that round was being played, so it isn't the round's result.
             continue
-        if restarted and number not in ended and number not in game_end_results:
+        if restarted and number not in end_results and number not in game_end_results:
             # After a restart, a report can still list the abandoned attempt's results, so the new attempt takes a
-            # result only for a round it has ended or one the game end's own full report gives a result for.
+            # result only for a round whose own end report lists one, or one the game end's own full report lists.
             continue
         if number not in rounds:
             rounds[number] = RoundData(number)
         result = rounds[number]
-        for team in result_teams or []:
+        result_teams = segment.get("teams")
+        for team in result_teams if isinstance(result_teams, list) else []:
             team_id = nonblank_text(team.get("id")) if isinstance(team, dict) else None
             if team_id is None:
                 continue
@@ -1072,8 +1089,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 result.sides[team_id] = team["side"]
             # Only a won flag of true names the winner.
             if team.get("won") is True:
-                if check_rounds and (result.winner is not None or team_id not in team_ids):
-                    raise InvalidRounds("A round result must name a single winning team from this game.")
                 result.winner = team_id
                 result.reason = nonblank_text(team.get("winType"))
 
