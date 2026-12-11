@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
+import { HeaderSlot } from "../headerSlot";
 import { getMapByName } from "../map";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
@@ -10,51 +12,57 @@ import { useDrawingEditor } from "./draw/useDrawingEditor";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
-import { roundDuration } from "./roundClock";
+import { roundDuration, timeLabel } from "./roundClock";
 import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
 import "./review.css";
 
-type Game = components["schemas"]["Game"];
 type GameDetail = components["schemas"]["GameDetail"];
 
 const matchDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+// The match sits in the app's top bar, after the logo. Without the app shell (in a test) it heads the review instead.
+function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamColours }) {
+  const slot = useContext(HeaderSlot);
+  const { game, rounds } = detail;
   const [first, second] = game.teams;
   const event = game.event?.trim();
   const stage = game.stage?.trim();
-  return (
-    <header className="review-match">
+  const match = (
+    <div className="review-match">
       <h1 className="review-scoreline">
         <TeamName team={first} colours={colours} />{" "}
         <span className="review-score" title={game.score_scope}>
-          <span className="review-score-label">Rounds won</span>{" "}
-          <span>
-            <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
-            {" - "}
-            <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
-          </span>
+          <span className="sr-only">Rounds won</span>{" "}
+          <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
+          {" - "}
+          <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
         </span>{" "}
         <TeamName team={second} colours={colours} />
       </h1>
       <p className="review-metadata">
-        <strong title={game.missing.map}>{game.map ?? "Map unknown"}</strong>
-        {game.started_at
-          ? <time dateTime={game.started_at}>{matchDate.format(new Date(game.started_at))}</time>
-          : <span title={game.missing.started_at}>Date unknown</span>}
-        <span className="review-event">
-          <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{" "}
+        <span>
+          <span title={game.missing.map}>{game.map ?? "Map unknown"}</span>,{" "}
+          {game.started_at
+            ? <time dateTime={game.started_at}>{matchDate.format(new Date(game.started_at))}</time>
+            : <span title={game.missing.started_at}>Date unknown</span>}
+        </span>
+        {rounds ? <span>{plural(rounds.length, "round")}</span> : <span title={detail.missing.rounds}>Rounds unknown</span>}
+        {game.source === "invented" && <span className="review-sample">Invented game</span>}
+        <span className="review-event" title={[event, stage].filter(Boolean).join(", ") || undefined}>
+          <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{", "}
           <span title={stage ? undefined : game.missing.stage}>{stage || "Stage unavailable"}</span>
         </span>
       </p>
-      {game.source === "invented" && <span className="review-sample">Invented game</span>}
-    </header>
+    </div>
   );
+  return slot ? createPortal(match, slot) : <header className="review-match-bar">{match}</header>;
 }
 
 function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<typeof useCoachTeam> }) {
@@ -64,7 +72,9 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   const round = detail.rounds?.find((item) => item.number === position.roundNumber);
   const drawingSurface = useRef<SVGRectElement>(null);
   const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
-  const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
+  const duration = roundDuration(round?.started_at, round?.ended_at);
+  // Replay and Stats both show the map with the coach's drawings. Stats shows its numbers in the side panel.
+  const mapTab = tab === "Replay" || tab === "Stats";
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
@@ -96,33 +106,37 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
 
   return (
     <div className="game-review">
-      <MatchHeader game={detail.game} colours={colours} />
+      <MatchHeader detail={detail} colours={colours} />
       <ReviewTabs active={tab} select={setTab} />
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid"
-        onKeyDown={tab === "Replay" ? editor.onKeyDown : undefined}>
-        <aside className={tab === "Replay" ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
-          {tab === "Replay"
+        onKeyDown={mapTab ? editor.onKeyDown : undefined}>
+        <aside className={mapTab ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
+          {mapTab
             ? <DrawingTools editor={editor} returnToMap={() => drawingSurface.current?.focus()} />
             : <h2>Tools</h2>}
         </aside>
-        {tab === "Stats" ? (
-          <StatsPanel gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
-            opponentTeam={opponentTeam} selectedRound={position.roundNumber} selectRound={selectRound}
-            watch={watch} state={stats} />
-        ) : tab === "Replay" ? (
+        {mapTab ? (
           <section className="review-map" aria-label="Replay map">
             <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId}>
               {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
             </ReplayMap>
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
-        <aside className="review-side" aria-label="Round details">
-          <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-          {round && showWinner && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
-        </aside>
+        {tab === "Stats" ? (
+          <StatsPanel gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
+            opponentTeam={opponentTeam} selectedRound={position.roundNumber} selectRound={selectRound}
+            watch={watch} state={stats} />
+        ) : (
+          <aside className="review-side" aria-label="Round details">
+            <div className="review-side-head">
+              <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
+              {round && duration !== null && <span>{timeLabel(position.seconds)} of {timeLabel(duration)}</span>}
+            </div>
+          </aside>
+        )}
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-      <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds}
+      <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds} showResult={showWinner}
         selectRound={selectRound}
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
     </div>

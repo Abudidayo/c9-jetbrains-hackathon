@@ -1,14 +1,16 @@
-import { useContext, useState } from "react";
+import { useContext, useState, type Ref } from "react";
 import { signOut } from "./api/client";
 import { SessionContext } from "./auth/session";
 import { Link, NavLink, useMatch } from "react-router-dom";
 
 interface HeaderProps {
   context?: string;
+  /** A page can show its own details here, after the logo (the game review shows the match). */
+  contextSlot?: Ref<HTMLDivElement>;
   sampleDataLoaded: boolean;
 }
 
-export function Header({ context, sampleDataLoaded }: HeaderProps) {
+export function Header({ context, contextSlot, sampleDataLoaded }: HeaderProps) {
   const libraryPage = useMatch("/library");
 
   // The hosted sample site has no sign-in, so it has no session (DECISIONS D-030).
@@ -43,7 +45,7 @@ export function Header({ context, sampleDataLoaded }: HeaderProps) {
             <path d="M11 6.4 15.6 11 11 15.6 6.4 11z" fill="currentColor" />
           </svg>
         </Link>
-        {context && <span className="app-header-context">{context}</span>}
+        <div className="app-header-context" ref={contextSlot}>{context}</div>
       </div>
 
       <nav className="app-nav" aria-label="Main">

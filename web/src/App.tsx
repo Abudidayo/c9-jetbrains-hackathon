@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
 import { LibraryPage, MyTeamPage } from "./games/GamePages";
 import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
+import { HeaderSlot } from "./headerSlot";
 import { GameReview } from "./review/GameReview";
 
 interface AppProps {
@@ -12,26 +13,29 @@ interface AppProps {
 
 function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const addGame = useMatch("/library/add");
-  const gameReview = useMatch("/library/games/:gameId");
-  const context = addGame ? "Add a game" : gameReview ? "Game review" : undefined;
+  // The game review puts its match in the header slot instead of a page name.
+  const context = addGame ? "Add a game" : undefined;
+  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
 
   return (
-    <>
+    <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <Header context={context} sampleDataLoaded={sampleDataLoaded} />
+      <Header context={context} contextSlot={setHeaderSlot} sampleDataLoaded={sampleDataLoaded} />
       {hosted && (
-        <aside aria-label="Demo notices" className="space-y-1 border-b border-border px-gutter py-2 text-sm">
+        <aside aria-label="Demo notices" className="app-notices">
           <p>Changes you make here are temporary.</p>
-          <p className="text-muted">
+          <p>
             Team Scouter was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by
             Riot Games. Riot Games does not endorse or sponsor this project.
           </p>
         </aside>
       )}
-      <main id="main-content" tabIndex={-1} className="px-gutter pt-section pb-gutter">
-        <Outlet />
+      <main id="main-content" tabIndex={-1} className="app-main px-gutter pt-section pb-gutter">
+        <HeaderSlot value={headerSlot}>
+          <Outlet />
+        </HeaderSlot>
       </main>
-    </>
+    </div>
   );
 }
 
