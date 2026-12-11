@@ -50,6 +50,7 @@ KILL_EVENTS = {
     "player-selfkilled-player": "selfkill",
 }
 TOTAL_FIELDS = {"kills", "deaths"}
+PLAYER_STATE_LEVELS = ("series", "game", "round")
 
 
 def has_total_fields(record: dict) -> bool:
@@ -68,7 +69,7 @@ def mentions_totals(record: object) -> bool:
     if not isinstance(record, dict):
         raise ValueError("A player's event state or change is not an object.")
     mentions = has_total_fields(record)
-    for key in ("series", "game", "round"):
+    for key in PLAYER_STATE_LEVELS:
         level = record.get(key)
         if level is None:
             continue
@@ -210,9 +211,12 @@ def event_team_memberships(event: dict) -> Iterator[tuple[str, str]]:
             continue
         for key in ("state", "stateDelta"):
             state = entity.get(key)
-            team_id = nonblank_team_id(state.get("teamId")) if isinstance(state, dict) else None
-            if team_id is not None:
-                yield player_id, team_id
+            if not isinstance(state, dict):
+                continue
+            for part in (state, *(state.get(level) for level in PLAYER_STATE_LEVELS)):
+                team_id = nonblank_team_id(part.get("teamId")) if isinstance(part, dict) else None
+                if team_id is not None:
+                    yield player_id, team_id
 
 
 def total_reports(report, selected_game) -> dict:

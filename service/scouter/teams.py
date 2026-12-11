@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from .agents import agent_name
 from .catalog import Catalog, Entry
-from .feed import GameReplay, RoundData
+from .feed import GameReplay, RoundData, nonblank_team_id
 from .library import READ_ERRORS
 from .models import Game, Observation
 
@@ -167,9 +167,12 @@ def named_teams(entries: Iterable[Entry]) -> dict[str, LibraryTeam]:
     teams: dict[str, LibraryTeam] = {}
     for entry in sorted(entries, key=lambda entry: game_date_key(entry.game), reverse=True):
         for team in entry.game.teams:
+            team_id = nonblank_team_id(team.id)
+            if team_id is None:
+                continue
             name = team.name if (team.name or "").strip() else None
-            if team.id and (team.id not in teams or (teams[team.id].name is None and name is not None)):
-                teams[team.id] = LibraryTeam(id=team.id, name=name)
+            if team_id not in teams or (teams[team_id].name is None and name is not None):
+                teams[team_id] = LibraryTeam(id=team_id, name=name)
     return teams
 
 
@@ -181,6 +184,8 @@ class TeamGame:
 
 
 def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
+    if nonblank_team_id(team_id) is None:
+        return []
     result = []
     for entry in entries:
         game = entry.game
@@ -195,9 +200,10 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
                 outcome = "draw"
             else:
                 outcome = "win" if team.rounds_won > other.rounds_won else "loss"
-        # An opponent recorded by name only keeps its name, with an empty ID like the game card's team.
+        # An opponent with no usable ID keeps its recorded name and an empty ID.
         name = other.name if other and (other.name or "").strip() else None
-        opponent = LibraryTeam(id=other.id, name=name) if other and (other.id or name) else None
+        other_id = nonblank_team_id(other.id) if other else None
+        opponent = LibraryTeam(id=other_id or "", name=name) if other_id or name else None
         result.append(TeamGame(entry, opponent, outcome))
     return result
 
@@ -214,10 +220,11 @@ def by_date(games: Iterable[TeamGame], order: GameOrder = "newest") -> list[Team
 
 
 def is_opponent(team: LibraryTeam | None, opponent: str | None, opponent_name: str | None) -> bool:
-    if opponent is not None and (team is None or team.id != opponent):
+    team_id = nonblank_team_id(team.id) if team is not None else None
+    if opponent is not None and team_id != opponent:
         return False
     # Without an ID the recorded name is all that names the opponent.
-    return opponent_name is None or (team is not None and not team.id and team.name == opponent_name)
+    return opponent_name is None or (team is not None and team_id is None and team.name == opponent_name)
 
 
 def filter_games(

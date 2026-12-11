@@ -1691,25 +1691,34 @@ def test_a_whitespace_team_id_on_a_cast_uses_the_previous_player_team(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("role", "field", "entity"),
+    ("role", "field", "level"),
     [
-        pytest.param("actor", "state", {"id": "kite"}, id="actor-state"),
-        pytest.param("target", "stateDelta", {"id": "kite", "type": "player"}, id="target-change"),
+        pytest.param("actor", "state", None, id="actor-state"),
+        pytest.param("target", "stateDelta", None, id="target-change"),
+        pytest.param("actor", "state", "game", id="nested-game-state"),
+        pytest.param("actor", "stateDelta", "game", id="nested-game-change"),
+        pytest.param("target", "state", "series", id="nested-series-state"),
+        pytest.param("target", "stateDelta", "round", id="nested-round-change"),
     ],
 )
-def test_a_player_event_between_rounds_can_report_another_team(tmp_path, role, field, entity):
+def test_a_player_event_between_rounds_can_report_another_team(tmp_path, role, field, level):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
     records = practice_records()
     first_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
     update = game_update()
     update["occurredAt"] = "2026-01-01T12:01:00Z"
-    update["events"][0][role] = {**entity, field: {"teamId": "  "}}
+    observation = {"teamId": "  "}
+    state = {level: observation} if level else observation
+    entity = {"id": "kite", field: state}
+    if role == "target":
+        entity["type"] = "player"
+    update["events"][0][role] = entity
     records.insert(first_end + 1, update)
     records.append(game_update(post={"kills": 4, "deaths": 2}))
     assert blue_player(tmp_path / "blank", records)["id"] == "kite"
 
-    update["events"][0][role][field]["teamId"] = "red"
+    observation["teamId"] = "red"
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
@@ -1839,3 +1848,37 @@ def test_an_opponent_recorded_without_an_id_keeps_its_name_in_recent_form_and_th
     assert matching(opponent_name="Invented other name") == 0
     assert matching(opponent="red") == 0
     assert matching(opponent="red", opponent_name="Team Liquid") == 0
+
+
+@pytest.mark.parametrize("name", [None, "Team Liquid"], ids=["unnamed", "named"])
+def test_whitespace_opponent_id_is_absent_in_the_picker_and_filters(tmp_path, name):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    index = games / "meta/games.csv"
+    text = index.read_text().replace(",red,Team Liquid,", f",  ,{name or ''},", 1)
+    if name:
+        # The opponent with an empty ID and the same name should be grouped with the whitespace ID.
+        text += "val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,,Team Liquid,1\n"
+    index.write_text(text)
+    api = signed_in_client(games, tmp_path / "work")
+    local = {"source": "local"}
+
+    directory = api.get("/teams", params=local).json()
+    overview = api.get("/teams/blue", params=local).json()
+    opponents = [(team["id"], team["name"], team["games"]) for team in overview["opponents"]]
+    assert ([team["id"] for team in directory["teams"]], opponents) == (
+        ["blue"],
+        [("", name, 2)] if name else [],
+    )
+    expected = {"id": "", "name": name, "missing": {}} if name else None
+    assert all(item["opponent"] == expected for item in overview["recent"]["games"])
+    assert overview["record"]["draws"] == (2 if name else 1)
+    ascent = next(item["game"] for item in overview["game_list"]["games"] if item["game"]["id"] == PRACTICE_ID)
+    assert ascent["teams"][1]["id"] == "  "
+
+    assert api.get("/teams/%20%20", params=local).json()["game_list"]["total_games"] == 0
+    assert api.get("/teams/%20%20/games", params=local).json()["total_games"] == 0
+    if name:
+        assert api.get("/teams/blue/games", params=local | {"opponent_name": name}).json()["matching_games"] == 2
+    for blank_id in ("", "  "):
+        assert api.get("/teams/blue/games", params=local | {"opponent": blank_id}).json()["matching_games"] == 0

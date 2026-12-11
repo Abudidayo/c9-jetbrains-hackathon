@@ -99,8 +99,10 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 | `GET /teams/{team_id}/games?source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
 
 Use the same `source` as the Library display (`local` or `invented`). An old saved team ID can still be requested
-when it has no games. The overview then returns an unnamed team and an empty list. Hosted mode serves these same
-read-only routes over the bundled, invented game. The browser's hosted team choice lives in tab memory.
+when it has no games. The overview then returns an unnamed team and an empty list. A blank or whitespace-only
+team ID on a game card is treated as absent in My team. It has no team picker entry, and a request for a blank
+team ID matches no games. Hosted mode serves these same read-only routes over the bundled, invented game. The
+browser's hosted team choice lives in tab memory.
 
 - The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
   only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
@@ -112,7 +114,8 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. If the feed reports a player on more than one team anywhere in the game,
   including reports outside rounds, no team counts that player's agents, K/D or appearances for that game. A
-  team ID in a player's own event state or change counts too. Blank or whitespace-only team IDs count as absent.
+  team ID in a player's own event state or change counts at the top level and in its series, game and round
+  parts. Blank or whitespace-only team IDs count as absent.
   The game counts towards a team's player coverage only if it has another player recorded for that team alone.
   Player data coverage can be lower than the team's Library game count. The service caches the outcome of reading
   each game's players, including an unreadable feed, until the game's summary, feed or ability file changes. It
@@ -141,9 +144,9 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   `kills` and `deaths` are the summed totals and `games` counts the games used. A player with no such game has a
   null K/D object. If the counted games have zero deaths, the ratio is null and the kills still count. A game
   whose feed or rounds can't be read still supplies its index result and card, without its players.
-- A final score counts even when the other team's ID was not recorded. That opponent keeps its recorded name in
-  recent form and the opponent counts, with an empty `id` like the game card's team. Its games stay a separate
-  opponent from any team with an ID, even one with the same name, because a name alone doesn't prove it is that team.
+- A final score counts when the other team's ID is missing or blank. That opponent is grouped by its recorded
+  name in recent form and the opponent counts, with an empty `id`. An opponent with neither an ID nor a name has
+  no opponent entry. A name alone cannot link those games to an opponent with a recorded ID.
 - Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
   and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date appear after the dated games in both orders. Each entry wraps the same `Game`
   used in the Library with the selected team's outcome. Opponent counts cover all of that team's cards before filtering.
