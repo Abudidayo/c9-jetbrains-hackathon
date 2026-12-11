@@ -396,17 +396,22 @@ def game_events(envelopes: Iterable, entry: Entry):
             continue
         for event in events:
             kind = event["type"]
+            event_game = None
             games = (event.get("seriesState") or {}).get("games") or []
             changed = (event.get("seriesStateDelta") or {}).get("games") or []
             if kind in {"series-started-game", "series-!started-game", "series-ended-game", "series-!ended-game"}:
                 current_game = event["target"]["id"]
             elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
                 current_game = event["actor"]["id"]
+            elif kind == "game-!ended-round" and (actor_game := (event.get("actor") or {}).get("id")):
+                # A reversed round end can arrive after the next map has started. It goes to the map it names, and
+                # the map in progress stays the same.
+                event_game = actor_game
             elif changed:
                 current_game = changed[-1]["id"]
             elif len(games) == 1:
                 current_game = games[0]["id"]
-            if current_game == entry.grid_id:
+            if (event_game or current_game) == entry.grid_id:
                 state = next((g for g in games if g["id"] == entry.grid_id), {})
                 delta = next((g for g in changed if g["id"] == entry.grid_id), {})
                 yield envelope["occurredAt"], event, state, delta
@@ -454,30 +459,18 @@ class PlayerTotals:
     kills: int | None = None
     deaths: int | None = None
 
-    def observe(self, post, delta):
-        self.kills = total_after(self.kills, post, delta, "kills")
-        self.deaths = total_after(self.deaths, post, delta, "deaths")
-
-
-def total_after(previous: int | None, post: dict, delta: dict, key: str) -> int | None:
-    absolute, increment = post.get(key), delta.get(key)
-    if type(absolute) is int and absolute >= 0:
-        return absolute
-    # An explicit null means the feed no longer knows the total, as with ability charges.
-    if (key in post and absolute is None) or (key in delta and increment is None):
-        return None
-    if type(increment) is int:
-        # A reversed kill reports a negative change. A total that would go below zero is no longer known.
-        total = charge_after(previous, increment)
-        return total if total is None or total >= 0 else None
-    # A reported total or change that can't be read, with no readable change beside it, leaves the total unknown.
-    if key in post or key in delta:
-        return None
-    return previous
+    def observe(self, post: dict, full: bool):
+        # Only a full report of the game giving both totals proves them. After a change on its own, a missed update
+        # can't be ruled out, so the totals stay unknown until the next such report.
+        kills, deaths = post.get("kills"), post.get("deaths")
+        if full and type(kills) is int and kills >= 0 and type(deaths) is int and deaths >= 0:
+            self.kills, self.deaths = kills, deaths
+        else:
+            self.kills = self.deaths = None
 
 
 class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
-    """A game read as the `(detail, rounds)` pair callers unpack, plus each player's last kill and death totals."""
+    """A game read as the `(detail, rounds)` pair callers unpack, plus each player's known kill and death totals."""
 
     player_totals: dict[str, PlayerTotals]
 
@@ -508,7 +501,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     if not player_id.strip():
                         raise ValueError("A player observation has a blank player ID.")
                     if {"kills", "deaths"} & (post.keys() | patch.keys()):
-                        player_totals.setdefault(player_id, PlayerTotals()).observe(post, patch)
+                        player_totals.setdefault(player_id, PlayerTotals()).observe(post, full)
             except KeyError, TypeError, ValueError:
                 # A player report that can't be read, or has a blank ID, leaves the game's totals unknown. Inside a
                 # round the replay below still fails on it, as before.

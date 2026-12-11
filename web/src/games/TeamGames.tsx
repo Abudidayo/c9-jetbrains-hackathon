@@ -123,7 +123,7 @@ function nameOnly(team: Opponent, opponents: Opponent[]) {
 
 function opponentLabels(opponents: Opponent[]) {
   return numberedLabels(opponents, opponentKey, (team) => ({
-    name: team.name?.trim() || "Unknown team",
+    name: team.name?.trim() || "Unknown opponent",
     note: nameOnly(team, opponents) ? "name only" : undefined,
   }));
 }

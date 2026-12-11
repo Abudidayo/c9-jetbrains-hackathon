@@ -758,11 +758,11 @@ it("numbers opponents that would otherwise read the same", async () => {
 
   const user = await openApp("/", true);
   await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
-  expect(screen.getByRole("button", { name: /^Unknown team\s*\(1\)\s*1\s*game$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Unknown opponent\s*\(1\)\s*1\s*game$/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(2\)\s*1\s*game$/ }));
+  await user.click(screen.getByRole("button", { name: /^Unknown opponent\s*\(2\)\s*1\s*game$/ }));
   expect(await screen.findByText("1 of 3 games")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Remove Unknown team (2)" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove Unknown opponent (2)" })).toBeVisible();
 });
 
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {

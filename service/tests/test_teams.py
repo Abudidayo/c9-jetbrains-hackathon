@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from auth_helpers import signed_in_client
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -282,20 +283,33 @@ def test_kd_uses_absolute_game_player_totals_even_without_a_kill_event(tmp_path)
     assert blue_player(tmp_path, records)["kd"] == expected
 
 
-def test_kd_adds_a_readable_change_when_the_reported_total_cannot_be_read(tmp_path):
-    records = [
-        *practice_records(),
-        game_update(post={"kills": 4, "deaths": 2}, delta={"kills": 8}),
-        game_update(post={"kills": True, "deaths": -1}, delta={"kills": 5, "deaths": 1}),
-    ]
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 9, "deaths": 3, "games": 1, "missing": {}}
+@pytest.mark.parametrize(
+    "update",
+    [game_update(delta={"deaths": 1}), game_update(post={"deaths": 1})],
+    ids=["change-only", "one-total-full-report"],
+)
+def test_kd_cannot_reuse_a_kill_total_after_a_death_only_report(tmp_path, update):
+    records = [*practice_records(), game_update(post={"kills": 0, "deaths": 0}), update]
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
 
-    # A change that can't be read, with nothing readable beside it, leaves the totals unknown.
-    records.append(game_update(delta={"kills": 1.5, "deaths": "2"}))
+
+def test_kd_ignores_changes_beside_full_totals_and_rejects_unreadable_totals(tmp_path):
+    records = [*practice_records(), game_update(post={"kills": 4, "deaths": 2}, delta={"kills": 8})]
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+
+    records.append(game_update(post={"kills": True, "deaths": -1}, delta={"kills": 5, "deaths": 1}))
+    player = blue_player(tmp_path / "unreadable-totals", records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    # An unreadable change also makes a previously known pair unknown.
+    records.extend([game_update(post={"kills": 4, "deaths": 2}), game_update(delta={"kills": 1.5, "deaths": "2"})])
     assert blue_player(tmp_path / "unreadable-change", records)["kd"] is None
 
 
-def test_kd_needs_an_absolute_baseline_for_each_total(tmp_path):
+def test_kd_needs_both_totals_in_one_full_report(tmp_path):
     records = [
         *practice_records(),
         game_update(delta={"kills": 7, "deaths": 3}),
@@ -306,7 +320,9 @@ def test_kd_needs_an_absolute_baseline_for_each_total(tmp_path):
     assert player["missing"]["kd"]
 
     records.append(game_update(post={"deaths": 2}))
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
 
 
 def test_kd_with_zero_deaths_has_a_game_count_and_a_missing_ratio(tmp_path):
@@ -321,27 +337,36 @@ def test_kd_uses_corrected_totals_after_the_last_round(tmp_path):
     records = [
         *practice_records(),
         game_update(post={"kills": 5, "deaths": 2}),
-        game_update(post={"kills": 4}, delta={"kills": -1}, kind="player-!killed-player"),
+        game_update(post={"kills": 4, "deaths": 2}, delta={"kills": -1}, kind="player-!killed-player"),
     ]
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
 
-
-def test_kd_takes_a_reversed_kill_off_the_total_when_only_the_change_is_reported(tmp_path):
-    records = [
-        *practice_records(),
-        game_update(post={"kills": 5, "deaths": 2}),
-        game_update(delta={"kills": -1}, kind="player-!killed-player"),
-    ]
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
-
-    # A change that would take a total below zero leaves it unknown, so the game is left out.
-    records.append(game_update(delta={"deaths": -3}, kind="player-!killed-player"))
+    records.append(game_update(post={"kills": 3}, delta={"kills": -1}, kind="player-!killed-player"))
     player = blue_player(tmp_path, records)
     assert player["kd"] is None
     assert player["missing"]["kd"]
 
 
-def test_kd_leaves_a_total_unknown_after_an_explicit_null(tmp_path):
+def test_kd_needs_a_full_report_after_a_kill_reversal_reported_as_a_change(tmp_path):
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 5, "deaths": 2}),
+        game_update(delta={"kills": -1}, kind="player-!killed-player"),
+    ]
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(game_update(delta={"deaths": -3}, kind="player-!killed-player"))
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(game_update(post={"kills": 4, "deaths": 2}))
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
+
+
+def test_kd_stays_unknown_after_an_explicit_null_until_both_totals_are_reported(tmp_path):
     records = [
         *practice_records(),
         game_update(post={"kills": 5, "deaths": 2}),
@@ -352,6 +377,11 @@ def test_kd_leaves_a_total_unknown_after_an_explicit_null(tmp_path):
     assert player["missing"]["kd"]
 
     records.append(game_update(post={"kills": 6}))
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(game_update(post={"kills": 6, "deaths": 2}))
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 6, "deaths": 2, "games": 1, "missing": {}}
 
     records.append(game_update(delta={"deaths": None}))
@@ -537,6 +567,56 @@ def test_kd_requires_the_final_round_to_remain_ended(tmp_path):
         }
     )
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+
+def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
+    # Invented two-map practice feed: Ascent's last round end is reversed after Bind has been played.
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    index = games / "meta/games.csv"
+    with index.open("a") as rows:
+        rows.write("val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n")
+
+    records = practice_records()
+    ascent_end = records[-1]["events"][0]
+    records.extend(
+        [
+            game_update(post={"kills": 3, "deaths": 1}),
+            {
+                "occurredAt": "2026-01-01T13:00:00Z",
+                "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
+            },
+        ]
+    )
+    for record in practice_records():
+        event = record["events"][0]
+        if event["type"] not in {"game-started-round", "game-ended-round"}:
+            continue
+        event["actor"]["id"] = "bind"
+        event["seriesState"]["games"][0]["id"] = "bind"
+        record["occurredAt"] = record["occurredAt"].replace("T12:", "T13:")
+        records.append(record)
+
+    bind_totals = game_update(post={"kills": 8, "deaths": 2})
+    bind_totals["occurredAt"] = "2026-01-01T13:01:47Z"
+    bind_totals["events"][0]["seriesState"]["games"][0]["id"] = "bind"
+    records.extend(
+        [
+            bind_totals,
+            {
+                "occurredAt": "2026-01-01T13:01:48Z",
+                "events": [{"type": "game-!ended-round", "actor": ascent_end["actor"], "target": ascent_end["target"]}],
+            },
+        ]
+    )
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    api = signed_in_client(games, tmp_path / "work")
+    response = api.get("/teams/blue", params={"source": "local"})
+    assert response.status_code == 200
+    (player,) = response.json()["players"]
+    assert player["observed_games"] == 2
+    assert player["kd"] == {"ratio": 4.0, "kills": 8, "deaths": 2, "games": 1, "missing": {}}
 
 
 def test_kd_needs_a_game_end_when_the_final_score_is_zero_zero(tmp_path):
