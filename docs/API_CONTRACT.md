@@ -101,8 +101,9 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. Player data coverage can be lower than the team's Library game count.
 - K/D divides the sum of a player's kill totals by the sum of their death totals, one pair per game. The last report
-  that mentions either total, including updates after the last round, must give both totals as non-negative whole
-  numbers in a full report of that game. Changes sent alongside those full totals are ignored. A game is left out
+  that touches either total must give both totals as non-negative whole numbers in a full report of that game.
+  Kills and their reversals touch both players' totals, and a change to either total on a player's own event record
+  also counts, even after the last round. Changes sent alongside full totals are ignored. A game is left out
   rather than counted as zero when the last report does not give both totals this way, or when the feed doesn't show
   the game finished: no game end and no rounds up to the last round of a known final score. `kills` and `deaths` are
   the summed totals and `games` counts the games used. A player with no such game has a null K/D object. If the

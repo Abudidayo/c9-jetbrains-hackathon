@@ -47,6 +47,24 @@ KILL_EVENTS = {
     "player-teamkilled-player": "teamkill",
     "player-selfkilled-player": "selfkill",
 }
+TOTAL_FIELDS = {"kills", "deaths"}
+
+
+def event_total_players(event: dict) -> set[str]:
+    """Find players whose kill or death totals this action could change."""
+    is_kill = event["type"].replace("-!", "-") in KILL_EVENTS
+    players = set()
+    for role in ("actor", "target"):
+        entity = event.get(role) or {}
+        if entity.get("type") != "player":
+            continue
+        delta = entity.get("stateDelta") or {}
+        if is_kill or any(TOTAL_FIELDS.intersection(delta.get(level) or {}) for level in ("game", "series")):
+            player_id = entity.get("id")
+            if not isinstance(player_id, str) or not player_id.strip():
+                raise ValueError("A player observation has no valid player ID.")
+            players.add(player_id)
+    return players
 
 
 def reported_event(event, at, supplement):
@@ -403,6 +421,14 @@ class RoundData:
         )
 
 
+MAP_REVERSAL_ROLES = {
+    "series-!started-game": "target",
+    "series-!ended-game": "target",
+    "game-!started-round": "actor",
+    "game-!ended-round": "actor",
+}
+
+
 def game_events(envelopes: Iterable, entry: Entry):
     """Select the requested feed session and map, even when full snapshots include earlier maps."""
     session = 0
@@ -418,21 +444,21 @@ def game_events(envelopes: Iterable, entry: Entry):
             continue
         for event in events:
             kind = event["type"]
-            event_game = None
+            # A reversal can arrive after the next map has started. It goes to the map it names, and the map in
+            # progress stays the same.
+            reversal_role = MAP_REVERSAL_ROLES.get(kind)
+            event_game = (event.get(reversal_role) or {}).get("id") if reversal_role else None
             games = (event.get("seriesState") or {}).get("games") or []
             changed = (event.get("seriesStateDelta") or {}).get("games") or []
-            if kind in {"series-started-game", "series-!started-game", "series-ended-game", "series-!ended-game"}:
-                current_game = event["target"]["id"]
-            elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
-                current_game = event["actor"]["id"]
-            elif kind == "game-!ended-round" and (actor_game := (event.get("actor") or {}).get("id")):
-                # A reversed round end can arrive after the next map has started. It goes to the map it names, and
-                # the map in progress stays the same.
-                event_game = actor_game
-            elif changed:
-                current_game = changed[-1]["id"]
-            elif len(games) == 1:
-                current_game = games[0]["id"]
+            if not event_game:
+                if kind in {"series-started-game", "series-!started-game", "series-ended-game", "series-!ended-game"}:
+                    current_game = event["target"]["id"]
+                elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
+                    current_game = event["actor"]["id"]
+                elif changed:
+                    current_game = changed[-1]["id"]
+                elif len(games) == 1:
+                    current_game = games[0]["id"]
             if (event_game or current_game) == entry.grid_id:
                 state = next((g for g in games if g["id"] == entry.grid_id), {})
                 delta = next((g for g in changed if g["id"] == entry.grid_id), {})
@@ -519,11 +545,15 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         delta_teams = delta.get("teams") or []
         if player_totals is not None:
             try:
+                touched = event_total_players(event)
                 for _, player_id, post, patch in player_patches(teams, delta_teams):
                     if not player_id.strip():
                         raise ValueError("A player observation has a blank player ID.")
-                    if {"kills", "deaths"} & (post.keys() | patch.keys()):
+                    if player_id in touched or TOTAL_FIELDS & (post.keys() | patch.keys()):
                         player_totals.setdefault(player_id, PlayerTotals()).observe(post, full)
+                        touched.discard(player_id)
+                for player_id in touched:
+                    player_totals.setdefault(player_id, PlayerTotals()).observe({}, False)
             except KeyError, TypeError, ValueError:
                 # A player report that can't be read, or has a blank ID, leaves the game's totals unknown. Inside a
                 # round the replay below still fails on it, as before.

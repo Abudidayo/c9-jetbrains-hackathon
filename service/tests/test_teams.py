@@ -274,13 +274,55 @@ def test_kd_uses_absolute_game_player_totals_even_without_a_kill_event(tmp_path)
     snapshot = records[2]["events"][0]["seriesState"]["games"][0]
     snapshot["teams"][0]["players"][0].update(kills=5, deaths=2)
     expected = {"ratio": 2.5, "kills": 5, "deaths": 2, "games": 1, "missing": {}}
-    assert blue_player(tmp_path, records)["kd"] == expected
+    # The sample kills Kite after that report, so its totals are out of date and K/D is unknown.
+    assert blue_player(tmp_path, records)["kd"] is None
 
     # Drop the whole update that announced Kite's death, including its player state.
     records = [
         record for record in records if not any(event["type"] == "player-killed-player" for event in record["events"])
     ]
-    assert blue_player(tmp_path, records)["kd"] == expected
+    assert blue_player(tmp_path / "without-kill", records)["kd"] == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "kite_role", "state_delta"),
+    [
+        ("player-killed-player", "actor", {"game": {"kills": 1}}),
+        ("player-killed-player", "actor", None),
+        ("player-killed-player", "target", None),
+        ("player-!killed-player", "target", None),
+        ("player-updated-player", "actor", {"game": {"kills": 1}}),
+        ("player-updated-player", "target", {"series": {"deaths": 1}}),
+    ],
+    ids=["kill-with-delta", "killer", "victim", "reversed-kill", "game-delta", "series-delta"],
+)
+def test_kd_needs_full_totals_after_a_player_action(tmp_path, kind, kite_role, state_delta):
+    update = game_update(kind=kind)
+    event = update["events"][0]
+    actor_id, target_id = ("kite", "fern") if kite_role == "actor" else ("fern", "kite")
+    event.update(actor={"type": "player", "id": actor_id}, target={"type": "player", "id": target_id})
+    if state_delta is not None:
+        event[kite_role]["stateDelta"] = state_delta
+
+    records = [*practice_records(), game_update(post={"kills": 0, "deaths": 2}), update]
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    totals = {"kills": 5, "deaths": 2}
+    expected = {"ratio": 2.5, **totals, "games": 1, "missing": {}}
+    assert blue_player(tmp_path / "later-report", [*records, game_update(post=totals)])["kd"] == expected
+
+    event.update(includesFullState=True, seriesState=player_report(totals))
+    assert blue_player(tmp_path / "same-report", records)["kd"] == expected
+
+
+@pytest.mark.parametrize("player_id", [" ", 42], ids=["blank", "not-text"])
+def test_kd_is_unknown_for_the_whole_game_after_a_kill_with_an_invalid_player_id(tmp_path, player_id):
+    update = game_update(kind="player-killed-player")
+    update["events"][0].update(actor={"type": "player", "id": player_id}, target={"type": "player", "id": "fern"})
+    records = [*practice_records(), game_update(post={"kills": 0, "deaths": 2}), update]
+    assert blue_player(tmp_path, records)["kd"] is None
 
 
 @pytest.mark.parametrize(
@@ -609,6 +651,56 @@ def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
             },
         ]
     )
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    api = signed_in_client(games, tmp_path / "work")
+    response = api.get("/teams/blue", params={"source": "local"})
+    assert response.status_code == 200
+    (player,) = response.json()["players"]
+    assert player["observed_games"] == 2
+    assert player["kd"] == {"ratio": 4.0, "kills": 8, "deaths": 2, "games": 1, "missing": {}}
+
+
+@pytest.mark.parametrize("kind", ["series-!ended-game", "series-!started-game", "game-!started-round"])
+def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path, kind):
+    # Invented two-map practice feed: a reversal naming Ascent arrives while Bind is in progress.
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    with (games / "meta/games.csv").open("a") as rows:
+        rows.write("val,practice,bind,1,true,true,Bind,2026-01-01T13:00:00Z,blue,Cloud9,1,red,Team Liquid,1\n")
+
+    records = practice_records()
+    ascent_end = records[-1]["events"][0]
+    records.append(
+        {
+            "occurredAt": "2026-01-01T13:00:00Z",
+            "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
+        }
+    )
+    for record in practice_records():
+        event = record["events"][0]
+        if event["type"] in {"game-started-round", "game-ended-round"}:
+            event["actor"]["id"] = "bind"
+            event["seriesState"]["games"][0]["id"] = "bind"
+            record["occurredAt"] = record["occurredAt"].replace("T12:", "T13:")
+            records.append(record)
+
+    original = game_update(post={"kills": 2, "deaths": 2})
+    original["occurredAt"] = "2026-01-01T13:01:47Z"
+    original["events"][0]["seriesState"]["games"][0]["id"] = "bind"
+    records.append(original)
+
+    reversal = {"type": kind, "target": {"id": "ascent"}}
+    if kind == "game-!started-round":
+        reversal.update(actor=ascent_end["actor"], target=ascent_end["target"])
+    records.append({"occurredAt": "2026-01-01T13:01:48Z", "events": [reversal]})
+
+    report = game_update(post={"kills": 8, "deaths": 2})
+    report["occurredAt"] = "2026-01-01T13:01:49Z"
+    bind_games = report["events"][0]["seriesState"]["games"]
+    bind_games[0]["id"] = "bind"
+    bind_games.insert(0, {"id": "ascent"})
+    records.append(report)
     (games / "val/practice.json").write_text(json.dumps(records))
 
     api = signed_in_client(games, tmp_path / "work")
