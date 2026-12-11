@@ -63,6 +63,33 @@ def test_hosted_teams_only_read_the_invented_sample():
     }
 
 
+def test_a_team_id_with_a_slash_opens_on_my_team(tmp_path):
+    # Team IDs come from the feed, so one can contain a slash. Its address carries the slash encoded.
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    index = games / "meta/games.csv"
+    text = index.read_text()
+    assert text.count(",blue,Cloud9,") == 1
+    index.write_text(text.replace(",blue,Cloud9,", ",academy/blue,Cloud9,"))
+    report = games / "val/practice.json"
+    text = report.read_text()
+    assert text.count('"blue"') == 9
+    report.write_text(text.replace('"blue"', '"academy/blue"'))
+    api = signed_in_client(games, tmp_path / "work")
+    local = {"source": "local"}
+
+    teams = api.get("/teams", params=local).json()["teams"]
+    assert [team["id"] for team in teams] == ["academy/blue", "red"]
+    overview = api.get("/teams/academy%2Fblue", params=local)
+    assert overview.status_code == 200
+    team = overview.json()["team"]
+    assert (team["id"], team["name"]) == ("academy/blue", "Cloud9")
+    assert [player["name"] for player in overview.json()["players"]] == ["Kite"]
+    listed = api.get("/teams/academy%2Fblue/games", params=local)
+    assert listed.status_code == 200
+    assert [game["game"]["id"] for game in listed.json()["games"]] == [PRACTICE_ID]
+
+
 def test_a_blank_name_in_a_newer_game_keeps_the_older_team_name():
     # Two invented games with the same team ID and different recorded names.
     sample = catalog(SAMPLE).entries[PRACTICE_ID]

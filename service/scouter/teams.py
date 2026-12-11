@@ -383,18 +383,9 @@ def teams_router(
         teams = named_teams(source_entries(source, refresh=True))
         return TeamDirectory(teams=sorted(teams.values(), key=lambda team: ((team.name or "").casefold(), team.id)))
 
-    @router.get("/{team_id}", operation_id="getTeamOverview")
-    def overview(team_id: str, source: Source) -> TeamOverview:
-        with read_lock:
-            listing = get_catalog().entries
-            # Forget the readings of games that have left the Library, so the cache can't outgrow it.
-            for game_id in players_by_game.keys() - listing.keys():
-                players_by_game.pop(game_id, None)
-            games = team_games([entry for entry in listing.values() if entry.game.source == source], team_id)
-            team = named_teams(match.entry for match in games).get(team_id)
-            return summarize_team(team or LibraryTeam(id=team_id, name=None), games, read_players)
-
-    @router.get("/{team_id}/games", operation_id="listTeamGames")
+    # A team ID can contain any character, a slash included. The service receives an encoded slash decoded, so the
+    # games route comes first and both routes take the rest of the path as the ID.
+    @router.get("/{team_id:path}/games", operation_id="listTeamGames")
     def list_games(
         team_id: str,
         source: Source,
@@ -406,5 +397,16 @@ def teams_router(
     ) -> TeamGames:
         matches = team_games(source_entries(source), team_id)
         return filter_games(matches, opponent, map_name, result, order, opponent_name)
+
+    @router.get("/{team_id:path}", operation_id="getTeamOverview")
+    def overview(team_id: str, source: Source) -> TeamOverview:
+        with read_lock:
+            listing = get_catalog().entries
+            # Forget the readings of games that have left the Library, so the cache can't outgrow it.
+            for game_id in players_by_game.keys() - listing.keys():
+                players_by_game.pop(game_id, None)
+            games = team_games([entry for entry in listing.values() if entry.game.source == source], team_id)
+            team = named_teams(match.entry for match in games).get(team_id)
+            return summarize_team(team or LibraryTeam(id=team_id, name=None), games, read_players)
 
     return router

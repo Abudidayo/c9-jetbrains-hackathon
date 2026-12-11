@@ -117,8 +117,10 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 Use the same `source` as the Library display (`local` or `invented`). An old saved team ID can still be requested
 when it has no games. The overview then returns an unnamed team and an empty list. A blank or whitespace-only
 team ID on a game card is treated as absent in My team. It has no team picker entry, and a request for a blank
-team ID matches no games. Hosted mode serves these same read-only routes over the bundled, invented game. The
-browser's hosted team choice lives in tab memory.
+team ID matches no games. A team ID can contain any character, a slash included, and is sent encoded in the
+address. The service reads an encoded slash as a slash, so an ID that ends in `/games` reads as the games of
+another team and can't be opened. Hosted mode serves these same read-only routes over the bundled, invented game.
+The browser's hosted team choice lives in tab memory.
 
 - The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
   only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
