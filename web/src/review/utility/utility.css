@@ -166,19 +166,13 @@
 }
 .utility-chip:hover { border-color: var(--color-border-strong); }
 
-/* The key line above the map. */
-.utility-key {
-  position: absolute;
-  z-index: 1;
-  top: 10px;
-  right: 64px;
-  left: 64px;
-  margin: 0;
-  color: var(--color-muted);
-  font-size: 12.5px;
-  text-align: center;
-  pointer-events: none;
-}
+/* The key line, first in the map's notices row above the map, so it never covers a notice or the map. */
+.utility-key { font-size: 12.5px; }
+
+/* While the next filter's answer loads, the last one stays, dimmed, under a line that says what it is for. */
+.utility-loading { margin: 0 0 8px; color: var(--color-ink); font-size: 13px; }
+.utility-shown, .utility-marks { transition: opacity .15s ease-out; }
+.utility-shown[data-stale], .utility-marks[data-stale] { opacity: .5; }
 
 /* A mark on the map: the ability's icon where the player stood. Sizes are in map units (44 is the prototype's 30px). */
 .utility-mark {
@@ -198,10 +192,11 @@
 }
 .utility-mark[data-team="coach"] { border-color: var(--color-team-coach); }
 .utility-mark .utility-icon { width: 64%; height: 64%; }
-.utility-mark[data-state="dim"] { opacity: .55; }
+/* Full strength at rest; only pointing at or keeping a place fades the marks elsewhere. */
 .utility-mark[data-state="off"] { opacity: .16; }
 .utility-mark:hover, .utility-mark:focus-visible { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .utility-teams button, .utility-seg button, .utility-face, .utility-ability, .utility-mark { transition: none; }
+  .utility-teams button, .utility-seg button, .utility-face, .utility-ability, .utility-mark, .utility-shown,
+  .utility-marks { transition: none; }
 }

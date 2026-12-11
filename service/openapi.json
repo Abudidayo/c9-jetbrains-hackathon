@@ -99,12 +99,12 @@
                 "type": "null"
               }
             ],
-            "description": "No named place is within reach of where the player stood (`place_status` is `elsewhere`), or the position or the map's named places are unknown (`place_status` is `unknown`).",
+            "description": "No named place is within reach of where the player stood (`place_status` is `elsewhere`), no position was recorded (`no_position`), or the map has no named places (`no_named_places`).",
             "title": "Place"
           },
           "place_status": {
             "$ref": "#/components/schemas/PlaceStatus",
-            "description": "`named`: `place` is the nearest named place on the map to where the player stood, within the radius in `place_rule`. `elsewhere`: no named place is that close. `unknown`: no position, or no named places."
+            "description": "`named`: `place` is the nearest named place on the map to where the player stood, within the radius in `place_rule`. `elsewhere`: no named place is that close. `no_position`: no position was recorded. `no_named_places`: the map has no named places."
           },
           "player_id": {
             "title": "Player Id",
@@ -1268,12 +1268,13 @@
         "enum": [
           "named",
           "elsewhere",
-          "unknown"
+          "no_position",
+          "no_named_places"
         ],
         "type": "string"
       },
       "PlaceUsage": {
-        "description": "Uses at one place: the nearest named place within reach, or elsewhere, or unknown (`place_status`).",
+        "description": "Uses at one place: the nearest named place within reach, or elsewhere, or no place and why (`place_status`).",
         "properties": {
           "place": {
             "anyOf": [
@@ -1974,11 +1975,6 @@
             "description": "The uses with a recorded time after the buy phase.",
             "title": "Uses Timed",
             "type": "integer"
-          },
-          "uses_untimed": {
-            "description": "The uses whose round did not record when the buy phase ended.",
-            "title": "Uses Untimed",
-            "type": "integer"
           }
         },
         "required": [
@@ -1986,8 +1982,7 @@
           "to_seconds",
           "covers",
           "uses_timed",
-          "uses_in_range",
-          "uses_untimed"
+          "uses_in_range"
         ],
         "title": "UsualTime",
         "type": "object"
@@ -2059,7 +2054,7 @@
             "type": "array"
           },
           "places": {
-            "description": "Uses by place, most rounds first, then elsewhere, then unknown. Empty when there is no use.",
+            "description": "Uses by place, most rounds first, then elsewhere, then no position, then no named places. Empty when there is no use.",
             "items": {
               "$ref": "#/components/schemas/PlaceUsage"
             },
@@ -2085,6 +2080,11 @@
             "title": "Use Count",
             "type": "integer"
           },
+          "uses_untimed": {
+            "description": "The uses whose round did not record when the buy phase ended, also when `usual_time` is null.",
+            "title": "Uses Untimed",
+            "type": "integer"
+          },
           "usual_time": {
             "anyOf": [
               {
@@ -2103,6 +2103,7 @@
           "use_count",
           "parts",
           "usual_time",
+          "uses_untimed",
           "places"
         ],
         "title": "UtilityCount",
@@ -2378,6 +2379,14 @@
             "title": "Excluded Rounds",
             "type": "array"
           },
+          "excluded_use_rounds": {
+            "description": "The rounds with at least one use in `excluded_uses`, each once, in the order of `excluded_uses`.",
+            "items": {
+              "$ref": "#/components/schemas/RoundRef"
+            },
+            "title": "Excluded Use Rounds",
+            "type": "array"
+          },
           "excluded_uses": {
             "items": {
               "$ref": "#/components/schemas/UtilityExcludedUse"
@@ -2410,7 +2419,8 @@
           "players",
           "abilities",
           "excluded_rounds",
-          "excluded_uses"
+          "excluded_uses",
+          "excluded_use_rounds"
         ],
         "title": "UtilityStats",
         "type": "object"

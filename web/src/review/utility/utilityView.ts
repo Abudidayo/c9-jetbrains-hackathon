@@ -1,5 +1,5 @@
 import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, type AbilityInfo } from "../../map";
-import type { PlayerChoice, UtilityAbility, UtilityPlayer, UtilityState, UtilityStats } from "./useUtilityState";
+import { placeKey, type PlayerChoice, type UtilityAbility, type UtilityPlayer, type UtilityState, type UtilityStats } from "./useUtilityState";
 
 export interface AbilityChoice {
   row: UtilityAbility;
@@ -15,6 +15,10 @@ export interface UtilityView {
   ability: AbilityChoice | undefined;
   /** The agent's abilities with no recorded inventory or use, by name. */
   withoutRecord: string[];
+  /** The kept place, while the chosen ability has uses there in the answer shown. A filter can empty it. */
+  keptPlace: string | undefined;
+  /** The place whose marks stand out on the map: the one pointed at, else the kept one. */
+  activePlace: string | undefined;
 }
 
 const samePlayer = (player: UtilityPlayer, choice: PlayerChoice) =>
@@ -23,7 +27,8 @@ const rowOf = (row: UtilityAbility, player: UtilityPlayer) =>
   row.team_id === player.team_id && row.player_id === player.player_id && row.agent === player.agent;
 const roundsUsed = (row: UtilityAbility) => row.overall.rounds_used.length;
 
-export function utilityView(stats: UtilityStats, state: Pick<UtilityState, "teamId" | "player" | "abilityId">,
+export function utilityView(stats: UtilityStats,
+  state: Pick<UtilityState, "teamId" | "player" | "abilityId" | "keptPlace" | "pointedPlace">,
   firstTeamId: string | undefined): UtilityView {
   const teamId = state.teamId ?? firstTeamId;
   const players = stats.players.filter((player) => player.team_id === teamId);
@@ -40,5 +45,9 @@ export function utilityView(stats: UtilityStats, state: Pick<UtilityState, "team
     ?? abilities.reduce<AbilityChoice | undefined>(
       (best, item) => (!best || roundsUsed(item.row) > roundsUsed(best.row) ? item : best), undefined);
   const withoutRecord = player ? abilitiesWithoutRecord(player.agent, abilities.map((item) => item.row.ability_id)) : [];
-  return { teamId, players, player, abilities, ability, withoutRecord };
+  const places = new Set(ability?.row.overall.places.map(placeKey));
+  const present = (place: string | undefined) => (place !== undefined && places.has(place) ? place : undefined);
+  const keptPlace = present(state.keptPlace);
+  const activePlace = present(state.pointedPlace) ?? keptPlace;
+  return { teamId, players, player, abilities, ability, withoutRecord, keptPlace, activePlace };
 }

@@ -449,10 +449,10 @@ export interface components {
             part: "before_plant" | "after_plant";
             /**
              * Place
-             * @description No named place is within reach of where the player stood (`place_status` is `elsewhere`), or the position or the map's named places are unknown (`place_status` is `unknown`).
+             * @description No named place is within reach of where the player stood (`place_status` is `elsewhere`), no position was recorded (`no_position`), or the map has no named places (`no_named_places`).
              */
             place: string | null;
-            /** @description `named`: `place` is the nearest named place on the map to where the player stood, within the radius in `place_rule`. `elsewhere`: no named place is that close. `unknown`: no position, or no named places. */
+            /** @description `named`: `place` is the nearest named place on the map to where the player stood, within the radius in `place_rule`. `elsewhere`: no named place is that close. `no_position`: no position was recorded. `no_named_places`: the map has no named places. */
             place_status: components["schemas"]["PlaceStatus"];
             /** Player Id */
             player_id: string;
@@ -886,10 +886,10 @@ export interface components {
             summary: string;
         };
         /** @enum {string} */
-        PlaceStatus: "named" | "elsewhere" | "unknown";
+        PlaceStatus: "named" | "elsewhere" | "no_position" | "no_named_places";
         /**
          * PlaceUsage
-         * @description Uses at one place: the nearest named place within reach, or elsewhere, or unknown (`place_status`).
+         * @description Uses at one place: the nearest named place within reach, or elsewhere, or no place and why (`place_status`).
          */
         PlaceUsage: {
             /** Place */
@@ -1146,11 +1146,6 @@ export interface components {
              * @description The uses with a recorded time after the buy phase.
              */
             uses_timed: number;
-            /**
-             * Uses Untimed
-             * @description The uses whose round did not record when the buy phase ended.
-             */
-            uses_untimed: number;
         };
         /** UtilityAbility */
         UtilityAbility: {
@@ -1183,7 +1178,7 @@ export interface components {
             parts: components["schemas"]["PartUsage"][];
             /**
              * Places
-             * @description Uses by place, most rounds first, then elsewhere, then unknown. Empty when there is no use.
+             * @description Uses by place, most rounds first, then elsewhere, then no position, then no named places. Empty when there is no use.
              */
             places: components["schemas"]["PlaceUsage"][];
             /**
@@ -1195,6 +1190,11 @@ export interface components {
             rounds_used: components["schemas"]["RoundRef"][];
             /** Use Count */
             use_count: number;
+            /**
+             * Uses Untimed
+             * @description The uses whose round did not record when the buy phase ended, also when `usual_time` is null.
+             */
+            uses_untimed: number;
             /** @description No use with a recorded time after the buy phase. */
             usual_time: components["schemas"]["UsualTime"] | null;
         };
@@ -1290,6 +1290,11 @@ export interface components {
             counted_over: components["schemas"]["UtilityScope"];
             /** Excluded Rounds */
             excluded_rounds: components["schemas"]["UtilityExcludedRound"][];
+            /**
+             * Excluded Use Rounds
+             * @description The rounds with at least one use in `excluded_uses`, each once, in the order of `excluded_uses`.
+             */
+            excluded_use_rounds: components["schemas"]["RoundRef"][];
             /** Excluded Uses */
             excluded_uses: components["schemas"]["UtilityExcludedUse"][];
             filters: components["schemas"]["UtilityFilters"];

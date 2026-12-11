@@ -120,7 +120,7 @@ def test_the_sample_use_says_when_where_and_over_which_rounds():
     client = signed_in_client(SAMPLE)
     stats = get_stats(client)
     assert stats["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [1, 2]}]}
-    assert stats["excluded_rounds"] == [] and stats["excluded_uses"] == []
+    assert stats["excluded_rounds"] == [] and stats["excluded_uses"] == [] and stats["excluded_use_rounds"] == []
     assert stats["filters"] == {"side": None, "part": None, "team_id": None, "player_id": None, "ability": None}
     assert [(p["team_id"], p["player_id"], p["name"], p["agent"]) for p in stats["players"]] == [
         ("blue", "kite", "Kite", "Jett"),
@@ -304,7 +304,7 @@ def test_a_use_with_no_recorded_position_is_missing_not_zero(starter):
     (use,) = ability_of(stats, "kite", "cloudburst")["uses"]
     assert use["cast_position"] is None and use["position_source"] is None
     # With no position there is no place either, and the place says why.
-    assert (use["place"], use["place_status"]) == (None, "unknown")
+    assert (use["place"], use["place_status"]) == (None, "no_position")
     assert set(use["missing"]) == {"cast_position", "position_source", "place"}
     assert use["seconds"] == 9.0 and use["side"] == "attacker"
 
@@ -390,7 +390,10 @@ def test_a_use_whose_team_cannot_be_verified_is_reported_not_dropped(starter, me
             "reason": f"{membership}_team",
         }
     ]
-    assert get_stats(signed_in_client(root), params={"player_id": "fern"})["excluded_uses"] == []
+    # The rounds they were in, each once, so a screen can say where the left-out uses were without counting.
+    assert stats["excluded_use_rounds"] == [ref(1)]
+    fern = get_stats(signed_in_client(root), params={"player_id": "fern"})
+    assert fern["excluded_uses"] == [] and fern["excluded_use_rounds"] == []
 
 
 def test_two_games_are_counted_together_over_both_games_rounds(starter):
@@ -700,6 +703,7 @@ def test_a_player_on_two_teams_in_a_game_is_ambiguous_for_the_whole_game(starter
         (1, "ambiguous_team"),
         (2, "ambiguous_team"),
     ]
+    assert stats["excluded_use_rounds"] == [ref(1), ref(2)]
 
 
 def test_a_cast_is_before_or_after_the_plant_by_its_exact_time(starter):

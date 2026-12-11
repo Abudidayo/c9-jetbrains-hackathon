@@ -26,6 +26,8 @@ export interface MapViewProps {
   underlay?: MapLayer;
   /** Marks above the players (e.g. a drawing or a cast). */
   children?: MapLayer;
+  /** A line in the notices row above the map, before the map's own notices (e.g. a key to the marks). */
+  notices?: ReactNode;
 }
 
 function playerName(player: Player) {
@@ -78,7 +80,7 @@ function SpikeIcon() {
 }
 
 export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker", showPlayers = true,
-  underlay, children }: MapViewProps) {
+  underlay, children, notices }: MapViewProps) {
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
   const art = useMapImage(mapImageUrl(mapName));
@@ -163,6 +165,7 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">
+        {notices}
         {mapMissing && <span>Map picture not installed yet.</span>}
         {portraitMissing && <span>Agent portraits not installed yet.</span>}
         {showPlayers && players.length === 0 && <span>{timeline.players?.length ? "No player positions yet." : "No player positions for this round."}</span>}

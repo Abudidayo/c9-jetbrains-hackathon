@@ -223,7 +223,7 @@ class DuelStats(BaseModel):
 
 
 type Side = Literal["attacker", "defender"]
-type PlaceStatus = Literal["named", "elsewhere", "unknown"]
+type PlaceStatus = Literal["named", "elsewhere", "no_position", "no_named_places"]
 
 
 class RoundRef(BaseModel):
@@ -293,14 +293,15 @@ class AbilityUse(Observation):
     )
     place: str | None = Field(
         description=(
-            "No named place is within reach of where the player stood (`place_status` is `elsewhere`), or the "
-            "position or the map's named places are unknown (`place_status` is `unknown`)."
+            "No named place is within reach of where the player stood (`place_status` is `elsewhere`), no position "
+            "was recorded (`no_position`), or the map has no named places (`no_named_places`)."
         )
     )
     place_status: PlaceStatus = Field(
         description=(
             "`named`: `place` is the nearest named place on the map to where the player stood, within the radius in "
-            "`place_rule`. `elsewhere`: no named place is that close. `unknown`: no position, or no named places."
+            "`place_rule`. `elsewhere`: no named place is that close. `no_position`: no position was recorded. "
+            "`no_named_places`: the map has no named places."
         )
     )
     # The unrounded time after the buy phase, so a summary never compares rounded times. Not in the response.
@@ -352,11 +353,10 @@ class UsualTime(BaseModel):
     covers: Literal["all", "middle_half"]
     uses_timed: int = Field(description="The uses with a recorded time after the buy phase.")
     uses_in_range: int = Field(description="The timed uses between `from_seconds` and `to_seconds`.")
-    uses_untimed: int = Field(description="The uses whose round did not record when the buy phase ended.")
 
 
 class PlaceUsage(BaseModel):
-    """Uses at one place: the nearest named place within reach, or elsewhere, or unknown (`place_status`)."""
+    """Uses at one place: the nearest named place within reach, or elsewhere, or no place and why (`place_status`)."""
 
     place: str | None
     status: PlaceStatus
@@ -378,8 +378,14 @@ class UtilityCount(BaseModel):
     use_count: int
     parts: list[PartUsage]
     usual_time: UsualTime | None = Field(description="No use with a recorded time after the buy phase.")
+    uses_untimed: int = Field(
+        description="The uses whose round did not record when the buy phase ended, also when `usual_time` is null."
+    )
     places: list[PlaceUsage] = Field(
-        description="Uses by place, most rounds first, then elsewhere, then unknown. Empty when there is no use."
+        description=(
+            "Uses by place, most rounds first, then elsewhere, then no position, then no named places. Empty when "
+            "there is no use."
+        )
     )
 
 
@@ -425,3 +431,6 @@ class UtilityStats(BaseModel):
     abilities: list[UtilityAbility]
     excluded_rounds: list[UtilityExcludedRound]
     excluded_uses: list[UtilityExcludedUse]
+    excluded_use_rounds: list[RoundRef] = Field(
+        description="The rounds with at least one use in `excluded_uses`, each once, in the order of `excluded_uses`."
+    )

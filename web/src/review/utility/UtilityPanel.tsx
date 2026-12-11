@@ -4,7 +4,9 @@ import { agentPortraitUrl } from "../../map";
 import { watchLeadSeconds } from "../stats/duelsGrid";
 import { AbilityIcon } from "./AbilityIcon";
 import { placeKey, placeOfUse, type Part, type PlaceUsage, type Side, type UtilityState, type UtilityStats } from "./useUtilityState";
-import { countedOverText, placeLabel, plural, sideWord, timeText, usedText } from "./utilityText";
+import {
+  countedOverText, filtersText, notUsedText, placeDetail, placeLabel, plural, timeCountText, timeText, usedText,
+} from "./utilityText";
 import { utilityView, type UtilityView } from "./utilityView";
 import "./utility.css";
 
@@ -21,6 +23,8 @@ export interface UtilityPanelProps {
 const teamName = (team: Team) => team.name?.trim() || "Team unknown";
 const playerName = (player: { name: string | null } | undefined) => player?.name?.trim() || "Unknown player";
 const agentName = (agent: string | null) => agent?.trim() || "Agent unknown";
+// A face with no portrait shows the agent's first letters, or a question mark when the agent is unknown.
+const agentInitials = (agent: string | null) => agent?.trim().slice(0, 2) || "?";
 const roundList = (rounds: RoundRef[]) => rounds.map((round) => round.round_number).join(", ");
 
 const sides: { value: Side | null; label: string }[] = [
@@ -49,10 +53,14 @@ function Choices<T extends string | null>({ label, options, value, choose }: {
   );
 }
 
-/** Rounds and uses that are missing from the counts, and why. Nothing is left out without saying so. */
-function notesFor(stats: UtilityStats, view: UtilityView, side: Side | null) {
+/**
+ * Rounds and uses that are missing from the counts, and why. Nothing is left out without saying so. The side is the
+ * one the answer was counted for, which differs from the one picked while the next answer loads.
+ */
+function notesFor(stats: UtilityStats, view: UtilityView) {
   const notes: string[] = [];
   const { player, ability } = view;
+  const side = stats.filters.side;
   if (player?.rounds_without_inventory.length) {
     const rounds = player.rounds_without_inventory;
     notes.push(`Inventory not recorded in ${plural(rounds.length, "round")} (${roundList(rounds)}), so an ability not used there is unknown, not unused.`);
@@ -61,14 +69,18 @@ function notesFor(stats: UtilityStats, view: UtilityView, side: Side | null) {
     const uses = ability.row.uses;
     const noPosition = uses.filter((use) => !use.cast_position).length;
     if (noPosition) notes.push(`${plural(noPosition, "use")} with no recorded position ${noPosition === 1 ? "is" : "are"} not on the map.`);
-    const untimed = ability.row.overall.usual_time?.uses_untimed ?? 0;
+    const untimed = ability.row.overall.uses_untimed;
     if (untimed) notes.push(`${plural(untimed, "use")} ${untimed === 1 ? "has" : "have"} no time, because the round did not record when the barriers dropped.`);
     if (!side) {
       const noSide = uses.filter((use) => !use.side).length;
       if (noSide) notes.push(`${plural(noSide, "use")} in rounds with no recorded side ${noSide === 1 ? "is" : "are"} counted only with both sides.`);
     }
-    const left = stats.excluded_uses.filter((use) => use.player_id === ability.row.player_id && use.ability_id === ability.row.ability_id);
-    if (left.length) notes.push(`${plural(left.length, "use")} left out because the player's team could not be confirmed.`);
+  }
+  // A player whose team is not confirmed has no face to pick, so their uses are noted for the whole game.
+  const left = stats.excluded_uses.length;
+  if (left) {
+    const rounds = stats.excluded_use_rounds;
+    notes.push(`${plural(left, "use")} left out because the player's team could not be confirmed (${rounds.length === 1 ? "round" : "rounds"} ${roundList(rounds)}).`);
   }
   const noTimeline = stats.excluded_rounds.filter((round) => round.reason === "no_timeline");
   if (noTimeline.length) {
@@ -81,17 +93,18 @@ function notesFor(stats: UtilityStats, view: UtilityView, side: Side | null) {
   return notes;
 }
 
-function PlaceRow({ place, playedCount, state }: { place: PlaceUsage; playedCount: number; state: UtilityState }) {
+function PlaceRow({ place, playedCount, kept, state }: {
+  place: PlaceUsage; playedCount: number; kept: boolean; state: UtilityState;
+}) {
   const key = placeKey(place);
   const used = place.rounds_used.length;
-  const kept = state.keptPlace === key;
   const label = placeLabel(place);
-  const detail = place.status === "elsewhere" ? "no named place near" : place.status === "unknown" ? "no position" : undefined;
+  const detail = placeDetail(place.status);
   const share = playedCount ? Math.min(100, (used / playedCount) * 100) : 0;
   return (
     <li>
       <button type="button" className="utility-place" aria-pressed={kept} data-pointed={state.pointedPlace === key || undefined}
-        aria-label={`${label}: used here in ${used} of ${playedCount} rounds, ${plural(place.use_count, "use")}`}
+        aria-label={`${label}${detail ? ` (${detail})` : ""}: used here in ${used} of ${plural(playedCount, "round")}, ${plural(place.use_count, "use")}`}
         title={`${plural(place.use_count, "use")} in ${plural(used, "round")}`}
         onClick={() => state.setKeptPlace(kept ? undefined : key)}
         onPointerEnter={() => state.setPointedPlace(key)} onPointerLeave={() => state.setPointedPlace(undefined)}
@@ -105,11 +118,11 @@ function PlaceRow({ place, playedCount, state }: { place: PlaceUsage; playedCoun
 }
 
 /** The kept place's rounds, each a way into the Replay a moment before the use. */
-function KeptPlace({ view, state, watch }: { view: UtilityView; state: UtilityState; watch: UtilityPanelProps["watch"] }) {
+function KeptPlace({ view, watch }: { view: UtilityView; watch: UtilityPanelProps["watch"] }) {
   const ability = view.ability;
-  const place = ability?.row.overall.places.find((item) => placeKey(item) === state.keptPlace);
+  const place = ability?.row.overall.places.find((item) => placeKey(item) === view.keptPlace);
   if (!ability || !place) return null;
-  const uses = ability.row.uses.filter((use) => placeOfUse(use) === state.keptPlace);
+  const uses = ability.row.uses.filter((use) => placeOfUse(use) === view.keptPlace);
   const firstUse = new Map<number, number>();
   for (const use of uses) if (!firstUse.has(use.round_number)) firstUse.set(use.round_number, use.seconds);
   return (
@@ -143,7 +156,22 @@ export function UtilityPanel({ coachTeam, opponentTeam, watch, state }: UtilityP
   let body;
   if (result.error) body = <p role="alert">{result.error.message}</p>;
   else if (!stats || !view) body = <p role="status">Loading ability uses...</p>;
-  else body = <UtilityBody stats={stats} view={view} state={state} watch={watch} />;
+  else {
+    // While the next answer loads, the last one stays, dimmed, and says which filters its numbers are for.
+    const { side: shownSide, part: shownPart } = stats.filters;
+    body = (
+      <>
+        {state.stale && (
+          <p role="status" className="utility-loading">
+            Loading the new counts. Until then, these are for {filtersText(shownSide, shownPart)}.
+          </p>
+        )}
+        <div className="utility-shown" data-stale={state.stale || undefined}>
+          <UtilityBody stats={stats} view={view} state={state} watch={watch} />
+        </div>
+      </>
+    );
+  }
 
   return (
     <section className="utility-panel" aria-label="Utility" aria-busy={result.loading}>
@@ -167,7 +195,10 @@ function UtilityBody({ stats, view, state, watch }: {
 }) {
   const { players, player, abilities, ability } = view;
   if (!players.length) return <p className="utility-muted">No player of this team was recorded in this game.</p>;
-  const notes = notesFor(stats, view, state.side);
+  const notes = notesFor(stats, view);
+  const notesList = notes.length > 0 && <ul className="utility-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>;
+  // Every word next to a number is for the filters the answer was counted for.
+  const { side, part } = stats.filters;
   const overall = ability?.row.overall;
   const time = overall?.usual_time;
 
@@ -183,7 +214,7 @@ function UtilityBody({ stats, view, state, watch }: {
               <button key={`${item.player_id}|${item.agent}`} type="button" className="utility-face" aria-pressed={on}
                 aria-label={name} title={name}
                 onClick={() => state.setPlayer({ playerId: item.player_id, agent: item.agent })}>
-                {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{agentName(item.agent).slice(0, 2)}</span>}
+                {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{agentInitials(item.agent)}</span>}
               </button>
             );
           })}
@@ -193,9 +224,10 @@ function UtilityBody({ stats, view, state, watch }: {
             {abilities.map((item) => {
               const on = item === ability;
               const counted = countedOverText(item.row.overall);
+              const played = item.row.overall.rounds_played.length;
               return (
                 <button key={item.row.ability_id} type="button" className="utility-ability" aria-pressed={on}
-                  aria-label={`${item.info.name}, ${counted === "No rounds" ? "no rounds to count over" : `used in ${counted} rounds`}`}
+                  aria-label={`${item.info.name}, ${played ? `used in ${counted} ${played === 1 ? "round" : "rounds"}` : "no rounds to count over"}`}
                   onClick={() => state.setAbilityId(item.row.ability_id)}>
                   <AbilityIcon info={item.info} />
                   <span>{item.info.name}</span>
@@ -213,34 +245,34 @@ function UtilityBody({ stats, view, state, watch }: {
       </div>
 
       {!ability || !overall ? (
-        <p className="utility-muted">No ability of {playerName(player)} was recorded in this game.</p>
+        <>
+          <p className="utility-muted">No ability of {playerName(player)} was recorded in this game.</p>
+          {notesList}
+        </>
       ) : (
         <>
           <div className="utility-name">
             <h3><AbilityIcon info={ability.info} />{agentName(ability.row.agent)} {ability.info.name}</h3>
             <p>
-              {usedText(playerName(player), overall, state.side, state.part)}
-              {time && <>, <span title="Time after the barriers dropped">{timeText(time)}</span></>}.
+              {usedText(playerName(player), overall, side, part)}
+              {time && <>, <span title="Time after the barriers dropped">{timeText(time)}</span> ({timeCountText(time)})</>}.
             </p>
           </div>
-          {notes.length > 0 && <ul className="utility-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+          {notesList}
 
           <h4 className="utility-hd" id="utility-where">Where</h4>
           {overall.places.length ? (
             <ul className="utility-places" aria-labelledby="utility-where">
               {overall.places.map((place) => (
-                <PlaceRow key={placeKey(place)} place={place} playedCount={overall.rounds_played.length} state={state} />
+                <PlaceRow key={placeKey(place)} place={place} playedCount={overall.rounds_played.length}
+                  kept={view.keptPlace === placeKey(place)} state={state} />
               ))}
             </ul>
           ) : (
-            <p className="utility-muted">
-              {overall.rounds_played.length
-                ? `Not used in these ${plural(overall.rounds_played.length, "round")}${state.side ? ` on ${sideWord[state.side]}` : ""}.`
-                : "No rounds to count over."}
-            </p>
+            <p className="utility-muted">{notUsedText(overall, side, part)}</p>
           )}
-          {state.keptPlace && overall.places.some((place) => placeKey(place) === state.keptPlace)
-            ? <KeptPlace view={view} state={state} watch={watch} />
+          {view.keptPlace
+            ? <KeptPlace view={view} watch={watch} />
             : overall.places.length > 0 && (
               <p className="utility-muted utility-hint">Point at a place to see only those on the map. Click to keep it.</p>
             )}

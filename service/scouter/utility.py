@@ -19,6 +19,7 @@ from .models import (
     PartRule,
     PartUsage,
     PlaceRule,
+    PlaceStatus,
     PlaceUsage,
     RoundRef,
     Side,
@@ -218,7 +219,7 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
     return evidence
 
 
-def rounds_of(uses: Iterable[AbilityUse]) -> list[RoundRef]:
+def rounds_of(uses: Iterable[AbilityUse | UtilityExcludedUse]) -> list[RoundRef]:
     """The rounds these uses happened in, each once, in the order they were counted."""
     return list(dict.fromkeys(RoundRef(game_id=u.game_id, round_number=u.round_number) for u in uses))
 
@@ -247,15 +248,14 @@ def usual_time(times: Iterable[float | None]) -> UsualTime | None:
         covers=covers,
         uses_timed=len(timed),
         uses_in_range=sum(1 for t in timed if start <= t <= end),
-        uses_untimed=len(times) - len(timed),
     )
 
 
-PLACE_ORDER = {"named": 0, "elsewhere": 1, "unknown": 2}
+PLACE_ORDER: dict[PlaceStatus, int] = {"named": 0, "elsewhere": 1, "no_position": 2, "no_named_places": 3}
 
 
 def places_of(uses: list[AbilityUse]) -> list[PlaceUsage]:
-    """Uses grouped by place: most rounds first, then most uses, then by name; elsewhere and unknown last."""
+    """Uses grouped by place: most rounds first, then most uses, then by name; the uses with no place last."""
     groups: dict[tuple[str, str | None], list[AbilityUse]] = defaultdict(list)
     for use in uses:
         groups[(use.place_status, use.place)].append(use)
@@ -360,6 +360,7 @@ def count_utility(
                 for row_part in parts
             ],
             usual_time=usual_time(u._exact_after_buy_phase for u in found),
+            uses_untimed=sum(1 for u in found if u._exact_after_buy_phase is None),
             places=places_of(found),
         )
         abilities.append(
@@ -374,6 +375,7 @@ def count_utility(
             )
         )
 
+    left_out = [u for u in excluded_uses if player_id in (None, u.player_id) and ability in (None, u.ability_id)]
     return UtilityStats(
         rule=RULE,
         place_rule=PLACE_RULE,
@@ -392,7 +394,6 @@ def count_utility(
         ],
         abilities=abilities,
         excluded_rounds=[r for r in excluded_rounds if r.team_id is None or team_id in (None, r.team_id)],
-        excluded_uses=[
-            u for u in excluded_uses if player_id in (None, u.player_id) and ability in (None, u.ability_id)
-        ],
+        excluded_uses=left_out,
+        excluded_use_rounds=rounds_of(left_out),
     )

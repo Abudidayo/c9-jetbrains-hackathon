@@ -193,8 +193,9 @@ timeline, with the same round clock and the same positions.
         "use_count": 1,
         "parts": ["... as in a side row ..."],
         "usual_time": {
-          "from_seconds": 0, "to_seconds": 5, "covers": "all", "uses_timed": 1, "uses_in_range": 1, "uses_untimed": 0
+          "from_seconds": 0, "to_seconds": 5, "covers": "all", "uses_timed": 1, "uses_in_range": 1
         },
+        "uses_untimed": 0,
         "places": [
           {
             "place": "Attacker Side Spawn", "status": "named", "use_count": 1,
@@ -205,7 +206,8 @@ timeline, with the same round clock and the same positions.
     }
   ],
   "excluded_rounds": [],
-  "excluded_uses": []
+  "excluded_uses": [],
+  "excluded_use_rounds": []
 }
 ```
 
@@ -251,12 +253,15 @@ timeline, with the same round clock and the same positions.
   it and their casts there have `side: null`; the entry has that `team_id`). `excluded_uses` lists casts whose team
   could not be verified, with the reason `ambiguous_team` (the player was seen on both teams anywhere in the game,
   the same rule as Duels, so every one of their casts in that game is left out) or `unknown_team` (the player has no
-  known team, or was not seen in that round), so a missing use is explained and never dropped.
+  known team, or was not seen in that round), so a missing use is explained and never dropped. `excluded_use_rounds`
+  lists the rounds those uses were in, each once, so a screen can say "3 uses left out (rounds 4, 7)" without
+  counting.
 - **Each use has a place.** `place` is the nearest named place on the map (the map's own named points, the ones
   the map labels show) to where the player stood, if one is within `place_rule.radius` (1500 game units, 15
   metres), with `place_status: "named"`. A use farther than that from every named point has `place: null` and
-  `place_status: "elsewhere"`. A use with no position, or on a map with no named points, has `place: null` and
-  `place_status: "unknown"`. Either null has a reason in `missing`. The map has points, not area shapes, so a place
+  `place_status: "elsewhere"`. A use with no position has `place: null` and `place_status: "no_position"`; a use
+  with a position on a map with no named points has `place: null` and `place_status: "no_named_places"`. Every null
+  has a reason in `missing`. The map has points, not area shapes, so a place
   is a nearest named point and never "inside" an area. `place_rule.summary` says this in words for the screen.
 - **`overall` is the count a screen shows** for one ability: over the rounds the filters select. Without `side` it
   is over every round the player played on this agent, also a round with no recorded side; with `side` it is that
@@ -266,10 +271,11 @@ timeline, with the same round clock and the same positions.
     fewer than four timed uses the range covers all of them (`covers: "all"`); with four or more it covers the
     middle half, the 25th to the 75th percentile by nearest rank (`covers: "middle_half"`). The bounds are widened
     to whole five-second steps, so the range always holds the uses it says. A negative bound is before the barriers
-    dropped. `uses_untimed` counts uses whose round did not record when the barriers dropped. It is `null` when no
-    use has a time. It is computed from the unrounded times.
+    dropped. It is `null` when no use has a time. It is computed from the unrounded times.
+  - `uses_untimed`: the uses whose round did not record when the barriers dropped, so they have no time. It is sent
+    also when `usual_time` is `null`, so a screen can say why there is no usual time.
   - `places`: the uses by place, with `use_count` and the `rounds_used` there (a round with uses at two places is in
-    both), most rounds first, then elsewhere, then unknown. "Used here in 5 of 12 rounds" is
+    both), most rounds first, then elsewhere, then no position, then no named places. "Used here in 5 of 12 rounds" is
     `len(rounds_used)` of `len(overall.rounds_played)`.
 
 Optional filters: `side` (`attacker` or `defender`), `part` (`before_plant` or `after_plant`), `team_id`,

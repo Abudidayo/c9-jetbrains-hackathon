@@ -45,23 +45,26 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   const view = stats ? utilityView(stats, state, opponentTeam?.id ?? coachTeam?.id) : undefined;
   const ability = view?.ability;
   const team = view?.teamId === coachTeam?.id ? "coach" : "opponent";
-  const active = state.pointedPlace ?? state.keptPlace;
-  const placed = ability?.row.uses.filter((use) => use.cast_position) ?? [];
+  const active = view?.activePlace;
+  // Each use keeps its place in the answer as its key: two uses can share a round and a moment.
+  const placed = (ability?.row.uses ?? []).map((use, index) => ({ use, key: index })).filter(({ use }) => use.cast_position);
   // The marks of the chosen place are drawn last, so they sit on top.
-  const ordered = active ? [...placed].sort((a, b) => Number(placeOfUse(a) === active) - Number(placeOfUse(b) === active)) : placed;
+  const ordered = active
+    ? [...placed].sort((a, b) => Number(placeOfUse(a.use) === active) - Number(placeOfUse(b.use) === active))
+    : placed;
   const playerName = view?.player?.name?.trim() || "The player";
 
   function marks(projection: MapProjection) {
     if (!ability) return null;
     return (
-      <g className="utility-marks">
-        {ordered.map((use) => {
+      <g className="utility-marks" data-stale={state.stale || undefined}>
+        {ordered.map(({ use, key }) => {
           const { x, y } = projection.project(use.cast_position!);
-          const state = !active ? "dim" : placeOfUse(use) === active ? "on" : "off";
+          const mark = !active ? "rest" : placeOfUse(use) === active ? "on" : "off";
           return (
-            <foreignObject key={`${use.game_id}-${use.round_number}-${use.at}`} x={x - MARK_SIZE / 2} y={y - MARK_SIZE / 2}
+            <foreignObject key={key} x={x - MARK_SIZE / 2} y={y - MARK_SIZE / 2}
               width={MARK_SIZE} height={MARK_SIZE} overflow="visible">
-              <button type="button" className="utility-mark" data-team={team} data-state={state}
+              <button type="button" className="utility-mark" data-team={team} data-state={mark}
                 aria-label={markLabel(ability, use)} title={markLabel(ability, use)}
                 onClick={() => watch(use.round_number, Math.max(0, use.seconds - watchLeadSeconds))}>
                 <AbilityIcon info={ability.info} letters />
@@ -73,16 +76,16 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
     );
   }
 
-  // The key explains the marks, so it shows only when there are marks to explain.
+  // The key explains the marks, so it shows only when there are marks to explain. It sits in the map's notices row.
   const key = ability && placed.length
     ? `Each mark is where ${playerName} stood when using ${ability.info.name}, not where it landed. Click one to watch it.`
     : undefined;
   return (
     <div className="review-map-content">
-      {key && <p className="utility-key">{key}</p>}
       {getMapByName(game.map)
         ? (
-          <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId="" showPlayers={false}>
+          <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId="" showPlayers={false}
+            notices={key && <span className="utility-key">{key}</span>}>
             {(projection) => <>{marks(projection)}{children?.(projection)}</>}
           </MapView>
         )

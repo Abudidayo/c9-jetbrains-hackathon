@@ -46,6 +46,8 @@ export interface UtilityState {
   stats: ApiResult<UtilityStats>;
   /** The answer to show: the one asked for, or the last one while the next is on its way. */
   shown: UtilityStats | null;
+  /** The answer shown is the last one, for other filters, while the one asked for is on its way. */
+  stale: boolean;
 }
 
 const loading = { loading: true, error: null, data: null } as const;
@@ -85,7 +87,8 @@ function useUtilityStats(gameId: string, wanted: boolean, side: Side | null, par
   }, [wanted, loaded, gameId, key, side, part]);
 
   const stats = settled ?? loading;
-  return { stats, shown: stats.data ?? (stats.loading ? last ?? null : null) };
+  const shown = stats.data ?? (stats.loading ? last ?? null : null);
+  return { stats, shown, stale: !stats.data && shown !== null };
 }
 
 export function useUtilityState(gameId: string, active: boolean): UtilityState {
@@ -96,7 +99,7 @@ export function useUtilityState(gameId: string, active: boolean): UtilityState {
   const [abilityId, setAbility] = useState<string>();
   const [keptPlace, setKeptPlace] = useState<string>();
   const [pointedPlace, setPointedPlace] = useState<string>();
-  const { stats, shown } = useUtilityStats(gameId, active, side, part);
+  const { stats, shown, stale } = useUtilityStats(gameId, active, side, part);
 
   // A new choice above starts the choices below it afresh, and a kept place belongs to one ability.
   function setTeamId(next: string) {
@@ -117,6 +120,6 @@ export function useUtilityState(gameId: string, active: boolean): UtilityState {
 
   return {
     side, setSide, part, setPart, teamId, setTeamId, player, setPlayer, abilityId, setAbilityId,
-    keptPlace, setKeptPlace, pointedPlace, setPointedPlace, stats, shown,
+    keptPlace, setKeptPlace, pointedPlace, setPointedPlace, stats, shown, stale,
   };
 }

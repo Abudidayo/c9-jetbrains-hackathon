@@ -7,7 +7,7 @@ import pytest
 from auth_helpers import signed_in_client
 from test_service import starter as starter
 from test_service import write_feed
-from test_utility import PATH, ability_of, cast, get_stats, insert_before, ref, with_casts
+from test_utility import PATH, ability_of, cast, get_stats, insert_before, ref, with_casts, without_freezetime_end
 
 from scouter.catalog import SAMPLE
 from scouter.models import Position
@@ -30,7 +30,6 @@ def test_a_few_uses_give_the_range_of_all_of_them_on_five_second_steps():
         "covers": "all",
         "uses_timed": 1,
         "uses_in_range": 1,
-        "uses_untimed": 1,
     }
     three = usual_time([2.0, 9.5, 12.0])
     assert (three.from_seconds, three.to_seconds, three.covers, three.uses_in_range) == (0, 15, "all", 3)
@@ -40,7 +39,7 @@ def test_four_or_more_uses_give_the_middle_half():
     # Nearest rank: the 25th percentile of eight uses is the 2nd (7), the 75th is the 6th (41).
     summary = usual_time([95, 3, 12, 41, 7, 18, 40, 90])
     assert (summary.from_seconds, summary.to_seconds, summary.covers) == (5, 45, "middle_half")
-    assert (summary.uses_timed, summary.uses_in_range, summary.uses_untimed) == (8, 5, 0)
+    assert (summary.uses_timed, summary.uses_in_range) == (8, 5)
 
 
 def test_a_bound_on_a_five_second_step_stays_on_it():
@@ -90,9 +89,11 @@ def test_a_use_far_from_every_named_place_is_elsewhere():
     assert nearest_place(PLACES, Position(x=0, y=PLACE_RADIUS + 0.1)) == (None, "elsewhere")
 
 
-def test_a_use_with_no_position_or_no_named_places_has_an_unknown_place():
-    assert nearest_place(PLACES, None) == (None, "unknown")
-    assert nearest_place([], Position(x=0, y=0)) == (None, "unknown")
+def test_a_use_with_no_position_or_on_a_map_with_no_named_places_says_which():
+    assert nearest_place(PLACES, None) == (None, "no_position")
+    assert nearest_place([], Position(x=0, y=0)) == (None, "no_named_places")
+    # With neither, the use is not on the map at all, so the missing position is what a screen says.
+    assert nearest_place([], None) == (None, "no_position")
 
 
 def test_the_named_places_come_from_the_maps_own_data():
@@ -130,7 +131,7 @@ def test_a_place_that_is_not_named_says_why(starter):
     assert [(u["place"], u["place_status"]) for u in uses] == [
         ("Attacker Side Spawn", "named"),
         (None, "elsewhere"),
-        (None, "unknown"),
+        (None, "no_position"),
     ]
     assert "place" in uses[1]["missing"] and "place" in uses[2]["missing"]
 
@@ -152,8 +153,8 @@ def test_overall_counts_every_side_over_every_round_played(starter):
         "covers": "all",
         "uses_timed": 3,
         "uses_in_range": 3,
-        "uses_untimed": 0,
     }
+    assert overall["uses_untimed"] == 0
     assert overall["places"] == [
         {"place": "Attacker Side Spawn", "status": "named", "use_count": 3, "rounds_used": [ref(1), ref(2)]}
     ]
@@ -180,7 +181,16 @@ def test_overall_follows_the_side_and_part_filters(starter):
     # An ability held and never cast has a real zero over the rounds it was held, and no time or place.
     orb = ability_of(get_stats(client, params={"side": "defender"}), "fern", "slow-orb")["overall"]
     assert (orb["rounds_played"], orb["rounds_used"], orb["use_count"]) == ([ref(1)], [], 0)
-    assert orb["usual_time"] is None and orb["places"] == []
+    assert orb["usual_time"] is None and orb["places"] == [] and orb["uses_untimed"] == 0
+
+
+def test_overall_counts_the_uses_with_no_time_even_when_none_has_one(starter):
+    root, envelopes = starter
+    # No round recorded when the barriers dropped, so no use has a time after them.
+    write_feed(root, without_freezetime_end(with_casts(envelopes)))
+    overall = ability_of(get_stats(signed_in_client(root)), "kite", "cloudburst")["overall"]
+    assert overall["usual_time"] is None
+    assert (overall["use_count"], overall["uses_untimed"]) == (3, 3)
 
 
 def test_places_are_ordered_by_rounds_with_elsewhere_and_unknown_last(starter):
@@ -199,7 +209,7 @@ def test_places_are_ordered_by_rounds_with_elsewhere_and_unknown_last(starter):
     assert [(p["place"], p["status"], p["rounds_used"]) for p in overall["places"]] == [
         ("Attacker Side Spawn", "named", [ref(1)]),
         (None, "elsewhere", [ref(2)]),
-        (None, "unknown", [ref(2)]),
+        (None, "no_position", [ref(2)]),
     ]
 
 
@@ -207,5 +217,7 @@ def test_the_contract_has_the_new_fields():
     schemas = signed_in_client(SAMPLE).app.openapi()["components"]["schemas"]
     assert {"place", "place_status"} <= schemas["AbilityUse"]["properties"].keys()
     assert "overall" in schemas["UtilityAbility"]["required"]
-    assert {"usual_time", "places"} <= schemas["UtilityCount"]["properties"].keys()
+    assert {"usual_time", "uses_untimed", "places"} <= set(schemas["UtilityCount"]["required"])
+    assert "excluded_use_rounds" in schemas["UtilityStats"]["required"]
+    assert set(schemas["PlaceStatus"]["enum"]) == {"named", "elsewhere", "no_position", "no_named_places"}
     assert PATH.endswith("/stats/utility")

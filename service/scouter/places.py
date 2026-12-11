@@ -14,8 +14,10 @@ from pydantic import BaseModel
 
 from .models import PlaceStatus, Position
 
+# The web app's tracked snapshot of the public map data, so a use's place and the map's labels always agree.
 MAP_DATA = Path(__file__).resolve().parents[2] / "web/src/map/data/map-metadata.json"
-# Game units are centimetres, so this is 15 metres. Named points on a map are about 12 to 19 metres apart.
+# Game units are centimetres, so this is 15 metres. On Ascent each named point's nearest neighbour is 6.8 to 25 metres
+# away, about 17 at the median, so the closest pair is nearer than the radius and the nearest point decides.
 PLACE_RADIUS = 1500.0
 
 
@@ -51,8 +53,11 @@ def places_for_map(map_name: str | None) -> list[MapPlace]:
 
 
 def nearest_place(places: list[MapPlace], position: Position | None) -> tuple[str | None, PlaceStatus]:
-    """The nearest named place within `PLACE_RADIUS`. With no position or no named places, the place is unknown."""
-    if position is None or not places:
-        return None, "unknown"
+    """The nearest named place within `PLACE_RADIUS`, else why there is none. A use with no position is not on the
+    map at all, so that is the reason given even on a map with no named places."""
+    if position is None:
+        return None, "no_position"
+    if not places:
+        return None, "no_named_places"
     distance, nearest = min((math.hypot(p.x - position.x, p.y - position.y), p.name) for p in places)
     return (nearest, "named") if distance <= PLACE_RADIUS else (None, "elsewhere")
