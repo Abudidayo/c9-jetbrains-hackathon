@@ -62,6 +62,34 @@ class Round(Observation):
     teams: list[RoundTeam]
 
 
+type BuyKind = Literal["pistol", "full buy", "half buy", "eco"]
+
+
+class BuyRule(BaseModel):
+    """The one rule that names the kind of round (DECISIONS D-032)."""
+
+    pistol_rounds: list[int]
+    full_buy_from: int
+    half_buy_from: int
+    summary: str
+
+
+class TeamBuy(RoundTeam):
+    round_number: int
+    kind: BuyKind | None = Field(description="The kind of round cannot be named without the team's loadout value.")
+
+
+class Economy(Observation):
+    game_id: str
+    counted_over: Literal["each team's total at the end of the buy phase, one entry per team per round"] = (
+        "each team's total at the end of the buy phase, one entry per team per round"
+    )
+    rule: BuyRule
+    kinds: list[BuyKind] = Field(description="The kinds of round this list was limited to; all four when not filtered.")
+    team_ids: list[str] = Field(description="The teams this list was limited to; both teams when not filtered.")
+    buys: list[TeamBuy] | None = Field(description="No round records were available for this game.")
+
+
 class ErrorResponse(BaseModel):
     detail: str
 
@@ -121,6 +149,8 @@ class Kill(BaseModel):
     at: datetime
     killer_id: str
     victim_id: str
+    # The feed's own label for the kill. Duels trust it over rosters; it is not part of the API.
+    label: Literal["kill", "teamkill", "selfkill"] = Field("kill", exclude=True)
 
 
 class Spike(Observation):
@@ -138,3 +168,67 @@ class Timeline(Observation):
     round_number: int
     players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
     events: list[RoundEvent] | None = Field(description="The round event stream was unavailable.")
+
+
+class DuelPlayer(Observation):
+    player_id: str
+    team_id: str
+    name: str | None
+    agent: str | None
+
+
+class DuelRoster(BaseModel):
+    game_id: str
+    team_id: str
+    players: list[DuelPlayer]
+
+
+class DuelGameScope(BaseModel):
+    game_id: str
+    round_numbers: list[int]
+
+
+class DuelScope(BaseModel):
+    games: list[DuelGameScope]
+
+
+class DuelExcludedRound(BaseModel):
+    game_id: str
+    round_number: int
+    reason: Literal["no_timeline", "no_opposing_players"]
+
+
+class DuelFight(BaseModel):
+    game_id: str
+    round_number: int
+    at: datetime
+    killer_id: str
+    victim_id: str
+
+
+class DuelExcludedKill(DuelFight):
+    reason: Literal["ambiguous_team", "unknown_team"]
+
+
+class DuelPair(Observation):
+    player_ids: tuple[str, str]
+    fight_count: int | None
+    wins_by_player: dict[str, int] | None
+    fights: list[DuelFight]
+    counted_over: DuelScope
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, Literal["never_met", "no_evidence"]]:
+        if self.fight_count is not None:
+            return {}
+        reason = "never_met" if self.counted_over.games else "no_evidence"
+        return {"fight_count": reason, "wins_by_player": reason}
+
+
+class DuelStats(BaseModel):
+    rosters: list[DuelRoster]
+    pairs: list[DuelPair]
+    counted_over: DuelScope
+    excluded_rounds: list[DuelExcludedRound]
+    excluded_kills: list[DuelExcludedKill]

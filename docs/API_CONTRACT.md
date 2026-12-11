@@ -31,6 +31,9 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
 | `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
+| `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
+| `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
+| `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team bought in each round of that game, and the kind of round |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
@@ -56,6 +59,24 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 - A missing round list is null. A known round with no recoverable timeline still has a round summary.
   If an added copy no longer passes the add checks, game detail returns the rounds it can read with the
   reason in `missing.rounds`, including when the list still has rounds.
+
+## Economy
+
+`GET /games/{game_id}/stats/economy` returns one entry in `buys` for each team in each round, in round order. An
+entry has `round_number`, `team_id`, `side`, `credits`, `loadout_value` and `kind`. `credits` and `loadout_value` are
+the team's totals at the end of that round's buy phase, which is what `counted_over` says. They are team totals, not
+per-player buys. A total that was not recorded is `null` with a reason in the entry's `missing` map. It is never zero.
+
+- `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
+  every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a
+  loadout value of `full_buy_from` or more, a half buy from `half_buy_from` up to one below `full_buy_from`, and an eco
+  below `half_buy_from`. Without a loadout value a round that is not a pistol round has `kind: null`.
+- Find rounds by kind with the optional query parameters `kind` and `team_id`. Repeat `kind` to ask for several
+  kinds, for example `?kind=eco&team_id=blue` for every eco round of one team. Entries without a kind never match a
+  `kind` filter. An unknown `team_id` returns 404 and an unknown `kind` returns 422.
+- `kinds` and `team_ids` say what the list was limited to: all four kinds and both teams when it was not filtered.
+- The response has no round winner. It is not tied to who won the round, and no win rate is counted by kind of round.
+- `buys` is `null` with a reason in `missing` when the game has no round records.
 
 ## One round over time
 
@@ -83,6 +104,40 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503. After changing the contract, update this document, export the schema and regenerate existing
 web types in the same pull request.
+
+## Duels
+
+Every kill between opposing players is one fight and the killer gets one win (DECISIONS D-031). The service uses
+the corrected timeline and can verify a player's team from another round of the same game. Each participant must
+have one unambiguous team for the game. Teamkills, self-kills, reversed kills and rolled-back attempts are excluded.
+
+- `rosters` contains one entry per game and team, with `game_id`, `team_id` and `players`. Each player has a
+  `player_id`, `team_id`, `name` and `agent`. The roster shows each player's last recorded name and agent for
+  that game and team. Conflicting team observations can place a player on multiple rosters in the same game.
+- `pairs` contains one entry for every pair with confirmed opposing team assignments in any selected game. Each
+  entry has two opaque `player_ids`, `fight_count`, `wins_by_player` keyed by ID, and `fights`. Each fight gives
+  `game_id`, `round_number`, `at`, `killer_id` and `victim_id` for opening the replay at the kill. Fights follow the
+  requested game order, then round and event time. A player can have zero wins after a recorded fight.
+- `counted_over.games` lists each requested `game_id` and its usable `round_numbers`. The same shape on each pair
+  lists rounds where both players had observations or a corrected kill confirmed they met. It includes only games
+  with such rounds.
+  When the pair had no recorded fights, both counts are null and `fights` is empty. `missing.fight_count` and
+  `missing.wins_by_player` are `never_met` if the pair has usable rounds or `no_evidence` if it has none.
+- `excluded_rounds` identifies rounds by `game_id` and `round_number`. `no_timeline` means the round lacked an
+  event stream. `no_opposing_players` means the service found no pair of opponents from observations or corrected
+  kills. A game with no round records has an empty `round_numbers` list and no excluded round entries.
+- `excluded_kills` lists corrected Replay kills whose opposing teams could not be verified. Each entry has the same
+  fields as a fight plus `reason`. `ambiguous_team` means at least one player had conflicting team observations.
+  `unknown_team` means at least one player had no known team in the game. A round can still contain usable evidence
+  for other pairs. Teamkills and self-kills are not fights and are not listed here, because their teams are known.
+
+The multi-game route requires at least one `game_id`. Repeated game IDs are counted once, in first-requested order.
+One optional `player_id` selects pairs containing that player. Two distinct IDs always return the pair containing
+both: when no selected game confirms them as opponents, the pair has null counts, `no_evidence` and no counted
+rounds, and any kill that could not be assigned stays in `excluded_kills`.
+A duplicate player ID returns 422. Filters apply to `pairs`. Matching player IDs are combined across games, with
+names, teams and agents recorded per game. An unknown game returns 404. An unreadable feed or invalid player
+observation returns 503.
 
 ## Coach work
 
