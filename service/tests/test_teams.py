@@ -1150,6 +1150,35 @@ def results_report(segments, at):
     return {"occurredAt": at, "events": [event]}
 
 
+@pytest.mark.parametrize("undone", [True, False], ids=["game-end-undone", "game-end-stands"])
+def test_a_kill_after_an_undone_game_end_counts_in_the_round_it_left_open(tmp_path, undone):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    kill = next(record for record in records if record["events"][0]["type"] == "player-killed-player")
+    last_end = round_end(records, 2)
+    records.remove(kill)
+    records.remove(last_end)
+    # The game ends while round 2 is open and a kill follows. Then the game end is undone, or not, and round 2 ends.
+    end = game_end()
+    end["occurredAt"] = "2026-01-01T12:01:40Z"
+    records.extend([end, kill])
+    if undone:
+        undo = game_end("series-!ended-game")
+        undo["occurredAt"] = "2026-01-01T12:01:50Z"
+        records.append(undo)
+    last_end["occurredAt"] = "2026-01-01T12:01:55Z"
+    records.append(last_end)
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    events = rounds[2].timeline(PRACTICE_ID).events or []
+    assert [(event.killer_id, event.victim_id) for event in events if event.kind == "kill"] == (
+        [("fern", "kite")] if undone else []
+    )
+    assert rounds[2].ended_at is not None
+
+
 @pytest.mark.parametrize("names_winner", [True, False], ids=["names-winner", "no-winner"])
 def test_after_a_restart_the_game_end_gives_a_result_only_for_a_round_it_names_a_winner_for(
     tmp_path, restarted_one_round_map, names_winner
@@ -2816,13 +2845,26 @@ def test_starting_a_round_again_takes_back_the_totals_reported_in_its_first_play
         assert player["missing"]["kd"] == "No game has complete kill and death totals for this player."
 
 
-@pytest.mark.parametrize("extra", ["end-without-start", "undone-start", "repeated-last-end"])
+@pytest.mark.parametrize("extra", ["end-without-start", "undone-start", "buy-phase-end", "repeated-last-end"])
 def test_kd_without_a_game_end_needs_the_feed_to_show_no_round_after_the_final_score(tmp_path, extra):
     records = practice_records()
     second_end = round_end(records, 2)
     later = copy.deepcopy(second_end)
     later["occurredAt"] = "2026-01-01T12:01:50Z"
-    if extra == "end-without-start":
+    if extra == "buy-phase-end":
+        # The feed ends a round 3 buy phase, naming round 3 as the event's actor, with no start for it.
+        buy = copy.deepcopy(
+            next(
+                record
+                for record in records
+                if record["events"][0]["type"] == "round-ended-freezetime"
+                and record["events"][0]["actor"]["id"] == "drill-2"
+            )
+        )
+        buy["occurredAt"] = "2026-01-01T12:01:50Z"
+        buy["events"][0]["actor"].update(id="drill-3", state={"sequenceNumber": 3})
+        records.append(buy)
+    elif extra == "end-without-start":
         # The index says 1-1, and the feed then ends a round 3 that never started.
         later["events"][0]["target"].update(id="drill-3", state={"sequenceNumber": 3})
         records.append(later)

@@ -87,19 +87,19 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   leave the earlier ones in place; within a list, an entry Replay can't read gives that round no result.
   An end or reversal that names a round of the abandoned attempt and none of the new one is a late report from the
   abandoned attempt, so nothing it reports counts, not even its teams. The start itself is outside a round. Replay
-  skips player observations while no round is open, and after the game end, even when the last round never had an
-  end of its own; the game end's own report still counts for that round, as a round end's does, and so do round
-  events. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay,
-  and undoing an end reopens it, unless a later round has started since. Rounds are played in order, so such a late
-  undo is ignored along with its results and team and player reports, and its round stays as it was. A start, an
-  undone start and a reopened round also lose the round's result, including one reported with them, and a later
-  report can give it again. A round being played has no result yet, so a report made during it gives it none,
-  such as a result left over from an abandoned attempt; only the report with its end, or the game end's own
-  report, can give it one. Once the game has ended, no round is being played. Undoing the game end means the round
-  it left open was still being played, so the game end's own report and later ones made before that round's end
-  can't give it a result, even if it has ended since. A round still open at the end of the feed never ended, so it
-  has no result unless the game end stands. Adding a game still checks that such a result can be read, but doesn't
-  use it.
+  skips player observations while no round is open, and after a game end that stands, even when the last round never
+  had an end of its own; the game end's own report still counts for that round, as a round end's does, and so do round
+  events. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay, and
+  undoing an end reopens it, unless a later round has started since. Rounds are played in order, so such a late undo
+  is ignored along with its results and team and player reports, and its round stays as it was. A start, an undone
+  start and a reopened round also lose the round's result, including one reported with them, and a later report can
+  give it again. A round being played has no result yet, so a report made during it gives it none, such as a result
+  left over from an abandoned attempt; only the report with its end, or the game end's own report, can give it one.
+  Once the game has ended, no round is being played. A game end that a later reversal undoes counts as never having
+  happened: the round it left open was still being played, so the game end's own report and later ones made during
+  that round can't give it a result, and the events after it count as part of that round. A round still open at the
+  end of the feed never ended, so it has no result unless the game end stands. Adding a game still checks that such a
+  result can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
@@ -194,7 +194,8 @@ team choice lives in tab memory.
   attempt and clears the earlier game end, round ends and player totals. A full report on the start or later can
   establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
   0-0, every round up to that score's last round must be closed, and the feed must show no round after it, not even
-  in a round event Replay can't use, such as an end without its start or an undone start.
+  in an event Replay can't use, such as an end without its start, an undone start or the end of a later round's buy
+  phase. Any event whose actor or target is a round with a readable number shows that round.
   A round that starts again or has its end reversed needs another end. Undoing a round's start, or starting the round
   again, takes back the play since it started, so each player whose totals changed since then has unknown totals until
   a full report gives both again, which may be that event's own. `kills` and `deaths` are the summed totals and

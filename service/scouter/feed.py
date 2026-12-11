@@ -688,6 +688,40 @@ def require_round_number(number):
         raise InvalidRounds("A round is missing a valid round number.")
 
 
+def game_end_outcomes(events: Iterable, grid_id: str):
+    """Pair each of the map's events with whether it is a game end that a later reversal undoes.
+
+    Replay treats an undone game end as never having happened, so the round it left open was still being played. Only
+    the events from a game end on are held back, until a reversal, a new start of the map or the end of the feed shows
+    whether that end stands, so the feed is still read once.
+    """
+    held: list[tuple[tuple, bool]] = []
+
+    def release(undone: bool):
+        for item, is_end in held:
+            yield item, undone and is_end
+        held.clear()
+
+    for item in events:
+        event = item[1]
+        kind = event["type"]
+        names_map = map_id(event.get("target")) == grid_id
+        if kind == "series-ended-game" and names_map:
+            held.append((item, True))
+        elif not held:
+            yield item, False
+        elif kind == "series-!ended-game":
+            # A reversal undoes the game's end, however many times it was reported.
+            yield from release(True)
+            yield item, False
+        elif kind == "series-started-game" and names_map:
+            yield from release(False)
+            yield item, False
+        else:
+            held.append((item, False))
+    yield from release(False)
+
+
 ROUND_BOUNDARIES = {"game-started-round", "game-ended-round", "game-!started-round", "game-!ended-round"}
 
 
@@ -872,9 +906,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     final_segments = []
     # The rounds being played when the results in use were reported. They can't give those rounds a result.
     reported_during: set[int] = set()
-    # The round the game end left open, when the results in use were reported with or after that end and before the
-    # round's own end. If the game end is undone, that round was still being played when they were reported.
-    reported_while_left_open: int | None = None
     ended = set()
     # Every round number a round event of this attempt names, even one Replay can't use, such as an end without its
     # start or an undone start.
@@ -895,7 +926,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     start_totals: dict[int, dict[str, PlayerTotals]] = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
     team_ids = {team.id for team in entry.game.teams}
-    for at, event, game, delta in game_events(records(entry.feed), entry):
+    events = game_end_outcomes(game_events(records(entry.feed), entry), entry.grid_id)
+    for (at, event, game, delta), undone_end in events:
         kind = event["type"]
         if check_rounds:
             check_reports(event)
@@ -912,7 +944,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             current = None
             final_segments = []
             reported_during = set()
-            reported_while_left_open = None
             game_ended = False
             ended.clear()
             shown_rounds.clear()
@@ -944,6 +975,15 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 continue
             if number is not None:
                 shown_rounds.add(number)
+        for role in ("actor", "target"):
+            # Any other event that names a round, such as the end of its buy phase, also shows that round, unless it
+            # names a round of an abandoned attempt.
+            entity = event.get(role)
+            if not isinstance(entity, dict) or entity.get("type") != "round":
+                continue
+            named, named_id = round_number(entity), entity.get("id")
+            if named is not None and not (isinstance(named_id, str) and named_id in abandoned_ids):
+                shown_rounds.add(named)
         # A player reported on more than one team anywhere in the attempt counts for neither, so the teams in every
         # report of the attempt count, even in one whose totals and results are left out below.
         for report in (game, delta):
@@ -983,7 +1023,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     doubt_totals(player_totals)
                 continue
         full = event.get("includesFullState", False)
-        ends_game = kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id
+        # A game end that a later reversal undoes counts as never having happened, so it ends nothing, and the round it
+        # left open goes on, with its own report and the events after it counting as part of that round.
+        ends_game = kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id and not undone_end
         # A new attempt has no results yet, even ones reported with its start, as a round start has none. A later
         # report can give them.
         # A full report's results replace the earlier ones. Results given as null, or as anything but a list, give
@@ -1003,8 +1045,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             round_event = kind in {"game-started-round", "game-ended-round"}
             playing = current is not None and not round_event and not ends_game and not game_ended
             reported_during = {current.number} if playing else set()
-            left_open = current is not None and not round_event and (ends_game or game_ended)
-            reported_while_left_open = current.number if left_open else None
         restarts_round = kind == "game-started-round" and number in start_totals
         if kind == "game-!started-round" or restarts_round:
             # Undoing a round's start, or starting the round again, takes back its play so far. Totals that changed
@@ -1023,13 +1063,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             start_totals[number] = {player_id: replace(totals) for player_id, totals in player_totals.items()}
         if ends_game:
             game_ended = True
-        elif kind == "series-!ended-game":
-            game_ended = False
-            game_end_results.clear()
-            if reported_while_left_open is not None:
-                # Undoing the game end means the round it left open was still being played when the results in use
-                # were reported, even if that round has ended since, so they can't give it one.
-                reported_during.add(reported_while_left_open)
         if check_rounds:
             teams = replay_teams(game, check_rounds=True)
             delta_teams = replay_teams(delta, check_rounds=True)
