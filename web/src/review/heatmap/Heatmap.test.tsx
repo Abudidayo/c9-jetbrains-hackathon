@@ -11,7 +11,7 @@ type HeatStats = components["schemas"]["HeatStats"];
 type HeatLayer = components["schemas"]["HeatLayer"];
 
 // Invented practice game on Ascent: North attacks in round 12 and defends in round 13.
-const side = (team_id: string, value: "attacker" | "defender") =>
+const side = (team_id: string, value: string | null) =>
   ({ team_id, side: value, credits: null, loadout_value: null, missing: {} });
 const detail: components["schemas"]["GameDetail"] = {
   game: {
@@ -52,6 +52,25 @@ const scope = (...round_numbers: number[]) => ({
 });
 const layers = (positions: HeatLayer, kills = layer("kills", [[1, 1, 2]]), deaths = layer("deaths", [])) => ({ positions, kills, deaths });
 
+// The filters the service echoes for a request, as it applies them.
+function echoed(url: URL): HeatStats["filters"] {
+  const rounds = url.searchParams.getAll("round").map(Number);
+  return {
+    side: (url.searchParams.get("side") as "attacker" | "defender" | null),
+    part: (url.searchParams.get("part") as "before_plant" | "after_plant" | null),
+    rounds: rounds.length ? rounds : null,
+    team_id: null,
+    player_ids: null,
+    show: ["positions", "kills", "deaths"],
+  };
+}
+
+/** The invented answer, with the filters and games of the request it answers. */
+const answerFor = (url: URL, overrides: Partial<HeatStats> = {}) => {
+  const games = url.searchParams.getAll("game_id");
+  return Response.json(heat({ filters: echoed(url), ...(games.length ? { game_ids: games } : {}), ...overrides }));
+};
+
 function heat(overrides: Partial<HeatStats> = {}, roundsCounted = [12, 13]): HeatStats {
   return {
     game_ids: [gameId],
@@ -86,9 +105,10 @@ function heat(overrides: Partial<HeatStats> = {}, roundsCounted = [12, 13]): Hea
   };
 }
 
-// Another invented game on Ascent with North, one on Bind, and one on Ascent without North.
+// Two other invented games on Ascent with North, one on Bind, and one on Ascent without North.
 const otherGames = [
   { ...inventedGame, id: "invented:ascent-two", started_at: "2030-02-01T12:00:00Z", teams: detail.game.teams },
+  { ...inventedGame, id: "invented:ascent-three", started_at: "2030-03-01T12:00:00Z", teams: detail.game.teams },
   { ...inventedGame, id: "invented:bind", map: "Bind", teams: detail.game.teams },
   { ...inventedGame, id: "invented:ascent-others", teams: [{ id: "x", name: "East", rounds_won: 2, missing: {} }] },
 ];
@@ -98,11 +118,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openHeatmap(answer: (url: URL) => Response | Promise<Response> = () => Response.json(heat())) {
+function openHeatmap(answer: (url: URL) => Response | Promise<Response> = (url) => answerFor(url), game = detail) {
   const user = userEvent.setup();
   const asked: URL[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (url === `/api${path}`) return Response.json(detail);
+    if (url === `/api${path}`) return Response.json(game);
     if (url === "/api/work/my-team") return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url === "/api/games") return Response.json({ games: [detail.game, ...otherGames], unreadable: [] });
@@ -174,7 +194,7 @@ it("shows a player with no counted round as not recorded, never as zero, and an 
   const ben = await panel.findByRole("button", { name: "Ben, not recorded" });
   expect(within(ben).getByText("Not recorded")).toBeVisible();
   expect(within(ben).queryByText("0")).not.toBeInTheDocument();
-  expect(panel.getByRole("button", { name: "Ana, 13 moments over 2 rounds" })).toBeVisible();
+  expect(panel.getByRole("button", { name: "Ana, 13 moments over 2 rounds, too few to read much into" })).toBeVisible();
 
   await user.click(panel.getAllByRole("button", { name: "Ben" })[0]);
   expect(screen.getByText("Not recorded: Ben played no counted rounds on attack in this game.")).toBeVisible();
@@ -217,7 +237,7 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   await screen.findByText(/14 moments/, { selector: ".heat-key" });
   await user.click(panel.getByRole("button", { name: "Pick rounds" }));
   expect(panel.getByRole("button", { name: "Pick rounds" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByText("Pick rounds in the round bar below.")).toBeVisible();
+  expect(screen.getByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
   expect(asked).toHaveLength(1);
 
   const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
@@ -229,7 +249,7 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   expect(panel.getByText("round picked")).toBeVisible();
 
   await user.click(panel.getByRole("button", { name: "Clear" }));
-  expect(await screen.findByText("Pick rounds in the round bar below.")).toBeVisible();
+  expect(await screen.findByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
   await user.click(panel.getByRole("button", { name: "All rounds" }));
   expect(screen.getByRole("region", { name: "Round selection" })).toBeVisible();
 });
@@ -245,8 +265,8 @@ it("adds other games on this map only, and turns Pick rounds off for them", asyn
 
   const dialog = within(await screen.findByRole("dialog", { name: "Games in the heat map, North on Ascent" }));
   const rows = await dialog.findAllByRole("checkbox");
-  // This game, always in, and the other North game on Ascent. Not the Bind game, nor the Ascent game without North.
-  expect(rows).toHaveLength(2);
+  // This game, always in, and the other North games on Ascent. Not the Bind game, nor the Ascent game without North.
+  expect(rows).toHaveLength(3);
   expect(rows[0]).toBeDisabled();
   await user.click(rows[1]);
   await user.click(dialog.getByRole("button", { name: "Done" }));
@@ -273,12 +293,12 @@ it("mentions moments with no recorded position and kills or deaths with no team"
 
 it("says when the heat could not be counted, and asks again on request", async () => {
   let fail = true;
-  const { user, asked } = openHeatmap(() => fail
-    ? Response.json({ detail: "Selected games are on different maps" }, { status: 422 })
-    : Response.json(heat()));
+  const { user, asked } = openHeatmap((url) => fail
+    ? Response.json({ detail: "The match feed could not be read." }, { status: 503 })
+    : answerFor(url));
   await heatmapTab(user);
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("Could not count where players were. Selected games are on different maps");
+  expect(alert).toHaveTextContent("Could not count where players were. The match feed could not be read.");
   fail = false;
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await screen.findByText(/14 moments over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
@@ -295,4 +315,164 @@ it("keeps the filters after a trip to the Replay", async () => {
   expect(panel.getByRole("button", { name: "Kills" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText(/2 kills over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(asked).toHaveLength(1);
+});
+
+it("shows nothing on the small maps while Pick rounds waits for a pick, never the last answer's numbers", async () => {
+  const { user, asked } = openHeatmap();
+  const panel = await heatmapTab(user);
+  expect(await panel.findByRole("button", { name: "Ana, 13 moments over 2 rounds, too few to read much into" })).toBeVisible();
+  await user.click(panel.getByRole("button", { name: "Pick rounds" }));
+  await user.click(panel.getByRole("button", { name: "Defense" }));
+
+  expect(screen.getByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
+  expect(panel.getByText("Pick rounds in the round bar below.")).toBeVisible();
+  expect(panel.queryByRole("button", { name: /^Ana, / })).not.toBeInTheDocument();
+  expect(screen.queryByText(/moments over/)).not.toBeInTheDocument();
+  // The players can still be chosen.
+  expect(panel.getByRole("button", { name: "Ana" })).toBeVisible();
+  expect(asked).toHaveLength(1);
+});
+
+it("labels the picture shown with its own filters while a new one is counted, and says it is updating", async () => {
+  let release: (() => void) | undefined;
+  const { user } = openHeatmap((url) => {
+    if (url.searchParams.get("side") !== "defender") return answerFor(url);
+    return new Promise((resolve) => { release = () => resolve(answerFor(url)); });
+  });
+  const panel = await heatmapTab(user);
+  await screen.findByText(/14 moments over 2 rounds of this game\./, { selector: ".heat-key" });
+  await user.click(panel.getByRole("button", { name: "Defense" }));
+
+  // The attack picture stays, dimmed, and says what it is: attack, not the defense the filters now ask for.
+  await waitFor(() => expect(release).toBeDefined());
+  expect(screen.getByText("Updating...")).toBeVisible();
+  expect(document.querySelector(".heat-board")).toHaveAttribute("data-stale");
+  expect(screen.getByText(/14 moments over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText(/Heat map of North on attack:/)).toBeInTheDocument();
+  expect(panel.getByRole("button", { name: "Ana, updating" })).toBeVisible();
+
+  release!();
+  expect(await screen.findByText(/Heat map of North on defense:/)).toBeInTheDocument();
+  expect(screen.queryByText("Updating...")).not.toBeInTheDocument();
+  expect(document.querySelector(".heat-board")).not.toHaveAttribute("data-stale");
+  expect(panel.getByRole("button", { name: "Ana, 13 moments over 2 rounds, too few to read much into" })).toBeVisible();
+});
+
+it("names the picked rounds and the part of the round from the answer itself", async () => {
+  const { user } = openHeatmap((url) => answerFor(url, url.searchParams.has("round")
+    ? { counted_over: scope(12), teams: heat({}, [12]).teams }
+    : {}));
+  const panel = await heatmapTab(user);
+  await screen.findByText(/14 moments over 2 rounds/, { selector: ".heat-key" });
+  await user.click(panel.getByRole("button", { name: "Before the plant" }));
+  expect(await screen.findByText(/14 moments before the plant over 2 rounds of this game\./, { selector: ".heat-key" }))
+    .toBeVisible();
+  await user.click(panel.getByRole("button", { name: "Pick rounds" }));
+  const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
+  await user.click(bar.getByRole("checkbox", { name: "Round 12, North" }));
+  expect(await screen.findByText(/14 moments before the plant over 1 picked round\./, { selector: ".heat-key" }))
+    .toBeVisible();
+});
+
+it("offers only rounds whose side is recorded in the service's words", async () => {
+  // Round 14 says "Attack" and round 15 "attack": the service counts neither as attack, so neither can be picked.
+  const rounds = [12, 14, 15].map((number) => ({
+    ...detail.rounds![0],
+    number,
+    teams: [side("a", number === 12 ? "attacker" : number === 14 ? "Attack" : "attack"), side("b", "defender")],
+  }));
+  const { user } = openHeatmap(undefined, { ...detail, rounds });
+  const panel = await heatmapTab(user);
+  await screen.findByText(/14 moments/, { selector: ".heat-key" });
+  await user.click(panel.getByRole("button", { name: "Pick rounds" }));
+  const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
+  expect(bar.getByRole("checkbox", { name: "Round 12, North" })).toBeEnabled();
+  expect(bar.getByRole("checkbox", { name: "Round 14: side not recorded" })).toBeDisabled();
+  expect(bar.getByRole("checkbox", { name: "Round 15: side not recorded" })).toBeDisabled();
+  await user.click(panel.getByRole("button", { name: "All" }));
+  expect(panel.getByText("round picked")).toBeVisible();
+});
+
+it("asks once for a set of games, whatever order they were added in", async () => {
+  const { user, asked } = openHeatmap();
+  const panel = await heatmapTab(user);
+  await screen.findByText(/14 moments/, { selector: ".heat-key" });
+  await user.click(panel.getByRole("button", { name: "Select games" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Games in the heat map, North on Ascent" }));
+  const [, two, three] = await dialog.findAllByRole("checkbox");
+  const settle = async (count: number) => {
+    await waitFor(() => expect(asked).toHaveLength(count));
+    await waitFor(() => expect(screen.queryByText("Updating...")).not.toBeInTheDocument());
+  };
+  await user.click(two);
+  await settle(2);
+  await user.click(three);
+  await settle(3);
+  expect(params(asked[2]).game_id).toBe(`${gameId},invented:ascent-three,invented:ascent-two`);
+  await user.click(two);
+  await settle(4);
+  await user.click(two);
+  await screen.findByText(/over 2 rounds of these games/, { selector: ".heat-key" });
+  expect(asked).toHaveLength(4);
+});
+
+it("keeps each team's games, so the Games button always matches the picker", async () => {
+  const { user } = openHeatmap();
+  const panel = await heatmapTab(user);
+  await screen.findByText(/14 moments/, { selector: ".heat-key" });
+  await user.click(panel.getByRole("button", { name: "Select games" }));
+  let dialog = within(await screen.findByRole("dialog", { name: "Games in the heat map, North on Ascent" }));
+  await user.click((await dialog.findAllByRole("checkbox"))[1]);
+  await user.click(dialog.getByRole("button", { name: "Done" }));
+  expect(panel.getByRole("button", { name: "2 games" })).toHaveAttribute("aria-pressed", "true");
+
+  await user.click(panel.getByRole("button", { name: "South" }));
+  expect(panel.getByRole("button", { name: "This game" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(panel.getByRole("button", { name: "Select games" }));
+  dialog = within(await screen.findByRole("dialog", { name: "Games in the heat map, South on Ascent" }));
+  const rows = await dialog.findAllByRole("checkbox");
+  expect(rows.filter((row) => (row as HTMLInputElement).checked)).toHaveLength(1);
+  await user.click(dialog.getByRole("button", { name: "Done" }));
+
+  await user.click(panel.getByRole("button", { name: "North" }));
+  expect(panel.getByRole("button", { name: "2 games" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("offers to go back to this game when the games cannot be combined", async () => {
+  const { user, asked } = openHeatmap((url) => url.pathname === "/api/stats/heatmap"
+    ? Response.json({ detail: "Selected games are on different maps" }, { status: 422 })
+    : answerFor(url));
+  const panel = await heatmapTab(user);
+  await screen.findByText(/14 moments/, { selector: ".heat-key" });
+  await user.click(panel.getByRole("button", { name: "Select games" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Games in the heat map, North on Ascent" }));
+  await user.click((await dialog.findAllByRole("checkbox"))[1]);
+  await user.click(dialog.getByRole("button", { name: "Done" }));
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Selected games are on different maps");
+  expect(within(alert).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  await user.click(within(alert).getByRole("button", { name: "Back to this game" }));
+  expect(await screen.findByText(/14 moments over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(panel.getByRole("button", { name: "This game" })).toHaveAttribute("aria-pressed", "true");
+  expect(asked).toHaveLength(2);
+});
+
+it("marks a thin player's small map, and writes Not recorded on the map itself", async () => {
+  const answer = heat({}, [1, 2, 3, 4, 5, 6]);
+  const busy = layer("moments", [[0, 0, 30], [1, 1, 12]]);
+  answer.teams[0].players = [
+    { ...answer.teams[0].players[0], positions: busy },
+    { ...answer.teams[0].players[0], player_id: "dee", name: "Dee", counted_over: scope(1, 2), positions: layer("moments", [[0, 0, 3]]) },
+    answer.teams[0].players[1],
+  ];
+  const { user } = openHeatmap(() => Response.json(answer));
+  const panel = await heatmapTab(user);
+  const ana = await panel.findByRole("button", { name: "Ana, 42 moments over 6 rounds" });
+  const dee = panel.getByRole("button", { name: "Dee, 3 moments over 2 rounds, too few to read much into" });
+  expect(within(dee).getByText("Too few")).toBeVisible();
+  expect(within(ana).queryByText("Too few")).not.toBeInTheDocument();
+
+  const ben = panel.getByRole("button", { name: "Ben, not recorded" });
+  expect(within(ben).getByText("Not recorded")).toHaveClass("heat-mini-missing");
 });

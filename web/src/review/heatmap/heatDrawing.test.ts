@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getMapByName } from "../../map";
 import { mapProjection } from "../../map/projection";
 import {
-  brightness, busiestPlaces, cellAt, compositeAt, falloff, heatStyle, leftOutNote, spotOpacity, spotsOf, thinPicture,
+  brightness, busiestPlaces, compositeAt, falloff, heatAt, heatStyle, leftOutNote, spotOpacity, spotsOf, thinPicture,
 } from "./heatDrawing";
 
 // Invented cells, in the 400-unit squares the service counts over.
@@ -73,13 +73,6 @@ describe("thinPicture", () => {
   });
 });
 
-describe("cellAt", () => {
-  it("finds the square holding a game point, for negative positions too", () => {
-    expect(cellAt({ x: 399, y: 0 }, 400)).toEqual({ cell_x: 0, cell_y: 0 });
-    expect(cellAt({ x: -1, y: -400 }, 400)).toEqual({ cell_x: -1, cell_y: -1 });
-  });
-});
-
 describe("busiestPlaces", () => {
   const callouts = [
     { region: "Main", superRegion: "A", x: 0, y: 0 },
@@ -118,5 +111,31 @@ describe("leftOutNote", () => {
     expect(leftOutNote([out(2, "no_barrier_time_positions_only")], "us", "kills", false)).toBeNull();
     expect(leftOutNote([out(2, "no_barrier_time_positions_only")], "us", "positions", false))
       .toBe("Left out: round 2 (the barrier drop was not recorded).");
+  });
+});
+
+describe("heatAt", () => {
+  const ascent = getMapByName("Ascent")!;
+  const view = mapProjection(ascent, "attacker");
+  const cells = [cell(0, 0, 9), cell(3, 0, 4)];
+  const centre = (x: number, y: number) => view.project({ x: (x + 0.5) * 400, y: (y + 0.5) * 400 });
+  const side = Math.hypot(view.project({ x: 400, y: 0 }).x - view.project({ x: 0, y: 0 }).x,
+    view.project({ x: 400, y: 0 }).y - view.project({ x: 0, y: 0 }).y);
+
+  it("finds the counted square whose spot is under the pointer, not only its centre square", () => {
+    // One and a quarter squares from the centre of (0, 0), inside a positions spot of two squares.
+    const near = view.project({ x: 200 + 500, y: 200 });
+    expect(heatAt(near, cells, 400, view.project, 2 * side)).toEqual(cell(0, 0, 9));
+    expect(heatAt(centre(3, 0), cells, 400, view.project, 2 * side)).toEqual(cell(3, 0, 4));
+  });
+
+  it("takes the nearest square where two spots overlap", () => {
+    const between = view.project({ x: 200 + 1000, y: 200 });
+    expect(heatAt(between, cells, 400, view.project, 2 * side)).toEqual(cell(3, 0, 4));
+  });
+
+  it("finds nothing outside every spot's drawn reach", () => {
+    expect(heatAt(view.project({ x: 200, y: 200 + 900 }), cells, 400, view.project, 2 * side)).toBeNull();
+    expect(heatAt(centre(0, 0), [], 400, view.project, 2 * side)).toBeNull();
   });
 });

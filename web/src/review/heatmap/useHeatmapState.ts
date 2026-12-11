@@ -10,11 +10,19 @@ export type HeatPart = "whole" | "before_plant" | "after_plant";
 
 /** Where the picture stands: the answer for the current filters, or the last answer while the new one is counted. */
 export interface HeatAnswer {
+  /**
+   * The answer drawn. While the answer for the current filters is on its way it is the last one, for other filters, so
+   * every label is built from its own `filters` and `game_ids`. Null when nothing is drawn.
+   */
   data: HeatStats | null;
-  /** The answer shown is for other filters, and the answer for these is on its way. */
+  /** The answer drawn is for other filters, and the answer for these is on its way. */
   stale: boolean;
   loading: boolean;
   error: Error | null;
+  /** Pick rounds is on and no round is picked: nothing is asked and nothing is drawn until the coach picks. */
+  waitingForPicks: boolean;
+  /** The last answer, whatever its filters. Only for who plays in each team, never for a number. */
+  roster: HeatStats | null;
 }
 
 /**
@@ -40,11 +48,13 @@ export interface HeatmapState {
   picked: number[];
   /** Whether the team shown played the side shown in a round, so the round can be picked. */
   canPick: (round: Round) => boolean;
+  /** Why a round cannot be picked, in a few words, or null when it can. */
+  whyNot: (round: Round) => string | null;
   /** Every round the team shown played on the side shown. */
   pickable: number[];
   togglePick: (roundNumber: number) => void;
   setPicks: (roundNumbers: number[]) => void;
-  /** Other games on the same map, added to this one. */
+  /** Other games on the same map, added to this one, for the team shown. Each team keeps its own. */
   otherGames: string[];
   setOtherGames: (gameIds: string[]) => void;
   answer: HeatAnswer;
@@ -52,12 +62,11 @@ export interface HeatmapState {
   retry: () => void;
 }
 
-// The feed's side words, as the round records give them.
+// The service counts a round on a side only when the round record says "attacker" or "defender", exactly. A round in
+// any other words is counted on neither side, so it is never offered.
 const sideOf = (round: Round, teamId: string | undefined): HeatSide | null => {
-  const side = round.teams.find((team) => team.team_id === teamId)?.side?.trim().toLowerCase();
-  if (side === "attacker" || side === "attack") return "attacker";
-  if (side === "defender" || side === "defense" || side === "defence") return "defender";
-  return null;
+  const side = round.teams.find((team) => team.team_id === teamId)?.side;
+  return side === "attacker" || side === "defender" ? side : null;
 };
 
 /**
@@ -74,24 +83,29 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   const [pickOn, setPicking] = useState(false);
   // Picks are kept per team, across both sides, so switching side and back keeps each side's picks.
   const [picks, setPicksByTeam] = useState<Record<string, number[]>>({});
-  const [otherGames, setOtherGames] = useState<string[]>([]);
+  // Other games are kept per team, as the games offered are the team's own.
+  const [gamesByTeam, setGamesByTeam] = useState<Record<string, string[]>>({});
   const [answers, setAnswers] = useState<{ key: string; result: { data: HeatStats } | { error: Error } }[]>([]);
 
   const shownTeam = teamId ?? coachTeamId;
+  const otherGames = gamesByTeam[shownTeam ?? ""] ?? [];
   const picking = pickOn && otherGames.length === 0;
   const canPick = (round: Round) => sideOf(round, shownTeam) === side;
+  const whyNot = (round: Round) => canPick(round) ? null : sideOf(round, shownTeam) ? "not on the side shown" : "side not recorded";
   const picked = (picks[shownTeam ?? ""] ?? [])
     .filter((number) => rounds?.some((round) => round.number === number && canPick(round)))
     .sort((a, b) => a - b);
 
-  const gameIds = [gameId, ...otherGames];
+  // In one order, so the same games asked again in another order find the answer already counted.
+  const gameIds = [gameId, ...[...otherGames].sort()];
   const filters: HeatFilters = {
     side,
     part: part === "whole" ? null : part,
     rounds: picking ? picked : undefined,
   };
   // Nothing to ask while Pick rounds is on and no round is picked: the screen asks the coach to pick.
-  const wanted = active && !(picking && picked.length === 0);
+  const waitingForPicks = picking && picked.length === 0;
+  const wanted = active && !waitingForPicks;
   const key = JSON.stringify([gameIds, filters]);
   const settled = answers.find((answer) => answer.key === key);
 
@@ -118,16 +132,14 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   }, [wanted, settled, key]);
 
   const latest = [...answers].reverse().find((answer) => "data" in answer.result);
-  const answer: HeatAnswer = settled
-    ? "data" in settled.result
-      ? { data: settled.result.data, stale: false, loading: false, error: null }
-      : { data: null, stale: false, loading: false, error: settled.result.error }
-    : {
-      data: latest && "data" in latest.result ? latest.result.data : null,
-      stale: Boolean(latest),
-      loading: wanted,
-      error: null,
-    };
+  const roster = latest && "data" in latest.result ? latest.result.data : null;
+  const answer: HeatAnswer = waitingForPicks
+    ? { data: null, stale: false, loading: false, error: null, waitingForPicks, roster }
+    : settled
+      ? "data" in settled.result
+        ? { data: settled.result.data, stale: false, loading: false, error: null, waitingForPicks, roster }
+        : { data: null, stale: false, loading: false, error: settled.result.error, waitingForPicks, roster }
+      : { data: roster, stale: Boolean(roster), loading: wanted, error: null, waitingForPicks, roster };
 
   function setPicks(roundNumbers: number[]) {
     const team = shownTeam ?? "";
@@ -148,12 +160,13 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     setPicking,
     picked,
     canPick,
+    whyNot,
     pickable: (rounds ?? []).filter(canPick).map((round) => round.number),
     togglePick: (number) => setPicks(picked.includes(number) ? picked.filter((item) => item !== number) : [...picked, number]),
     setPicks,
     otherGames,
     setOtherGames: (ids) => {
-      setOtherGames(ids);
+      setGamesByTeam({ ...gamesByTeam, [shownTeam ?? ""]: ids });
       // Pick rounds is for this game only. With other games added the picture goes back to all rounds.
       if (ids.length) setPicking(false);
     },

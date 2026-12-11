@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
+import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
 import { getMapByName, mapImageUrl, MapView, type MapLayer } from "../../map";
 import { mapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
-import { busiestPlaces, cellAt, leftOutNote, plural, thinPicture, unitWord } from "./heatDrawing";
+import { busiestPlaces, heatAt, heatStyle, leftOutNote, plural, thinPicture, unitWord } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
-import { drawnSpots, pictureKey, shownOf, sideWords } from "./shown";
+import { drawnSpots, partWords, pictureKey, shownOf, sideWords } from "./shown";
 import type { HeatmapState } from "./useHeatmapState";
 import "./heatmap.css";
 
@@ -39,60 +40,74 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const art = useMapImage(mapImageUrl(game.map));
   const board = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number } | null>(null);
+  const several = (data?.game_ids.length ?? 1) > 1;
 
   const { teamId, playerId, kind } = state;
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
     [data, teamId, playerId, kind, game.teams]);
   const { layer, roundCount, who } = shown;
   const cellSize = data?.grid.cell_size ?? 400;
-  const side = sideWords[state.side];
-  const several = (data?.game_ids.length ?? 1) > 1;
+  // Every label says what the answer drawn was counted for, from its own filters: while the answer for new filters is
+  // on its way the one drawn is for the old filters, and it must not be named by the new ones.
+  const asked = data?.filters;
+  const side = sideWords[asked?.side ?? state.side];
+  const part = asked?.part ? ` ${partWords[asked.part]}` : "";
+  const pickedRounds = asked?.rounds ?? null;
   const thin = layer ? thinPicture(roundCount, layer.total, layer.unit) : null;
 
-  // The heat only changes with the answer and what is shown, not with the pointer, so it is worked out once for each.
-  const spots = useMemo(() => {
-    if (!view) return [];
+  const cellSide = useMemo(() => {
+    if (!view) return 0;
     const origin = view.project({ x: 0, y: 0 });
     const edge = view.project({ x: cellSize, y: 0 });
-    const cellSide = Math.hypot(edge.x - origin.x, edge.y - origin.y);
-    return drawnSpots(layer, kind, cellSize, view.project, cellSide, { thin: Boolean(thin) }).spots;
-  }, [view, layer, kind, cellSize, thin]);
+    return Math.hypot(edge.x - origin.x, edge.y - origin.y);
+  }, [view, cellSize]);
+  // The heat only changes with the answer and what is shown, not with the pointer, so it is worked out once for each.
+  const spots = useMemo(() => view ? drawnSpots(layer, kind, cellSize, view.project, cellSide, { thin: Boolean(thin) }).spots : [],
+    [view, layer, kind, cellSize, cellSide, thin]);
   const counts = useMemo(() => new Map(layer?.cells.map((cell) => [`${cell.cell_x},${cell.cell_y}`, cell.count])), [layer]);
+  // The square pointed at, looked up again in the layer drawn now, so a square of an earlier picture is never named.
   const hovered = hover && counts.get(`${hover.cell_x},${hover.cell_y}`);
   const hoveredName = hover && map
     ? busiestPlaces([{ ...hover, count: 0 }], cellSize, map.callouts, 1)[0]?.name
     : null;
 
-  // Point at a square: the pointer's spot on the map, back through the projection to the square the service counted.
+  // Point at the heat: the counted square whose drawn glow is under the pointer, the nearest one where glows overlap.
+  // Its tip sits over the square, so moving within one glow changes nothing on screen.
   function point(event: PointerEvent<HTMLDivElement>) {
     const svg = board.current?.querySelector<SVGSVGElement>(".map-board");
-    const matrix = svg?.getScreenCTM?.()?.inverse();
-    if (!svg || !matrix || !view || !layer?.cells.length) return setHover(null);
-    const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix);
-    const cell = cellAt(view.unproject({ x: local.x, y: local.y }), cellSize);
-    const box = board.current!.getBoundingClientRect();
-    const next = { ...cell, left: event.clientX - box.left, top: event.clientY - box.top };
-    setHover(counts.has(`${cell.cell_x},${cell.cell_y}`) ? next : null);
+    const screen = svg?.getScreenCTM?.();
+    if (!svg || !screen || !view || !layer?.cells.length) return setHover(null);
+    const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
+    const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
+    if (!cell) return setHover(null);
+    setHover((previous) => {
+      if (previous && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
+      const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
+      const top = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: cell.cell_y * cellSize });
+      const at = new DOMPoint(centre.x, Math.min(centre.y, top.y, 2 * centre.y - top.y)).matrixTransform(screen);
+      const box = board.current!.getBoundingClientRect();
+      return { cell_x: cell.cell_x, cell_y: cell.cell_y, left: at.x - box.left, top: at.y - box.top };
+    });
   }
 
   const square = (cell: { cell_x: number; cell_y: number }) => view && [[0, 0], [1, 0], [1, 1], [0, 1]]
     .map(([dx, dy]) => view.project({ x: (cell.cell_x + dx) * cellSize, y: (cell.cell_y + dy) * cellSize }))
     .map(({ x, y }) => `${x},${y}`).join(" ");
 
-  const scope = state.picking
-    ? state.picked.length === 1 ? `round ${state.picked[0]}` : `the picked rounds`
+  const scope = pickedRounds
+    ? pickedRounds.length === 1 ? `round ${pickedRounds[0]}` : `the picked rounds`
     : several ? "these games" : "this game";
-  const builtFrom = state.picking
+  const builtFrom = pickedRounds
     ? plural(roundCount, "picked round")
     : `${plural(roundCount, "round")} of ${several ? "these games" : "this game"}`;
   const total = layer?.total;
   let message: string | null = null;
   if (error) message = null;
-  else if (state.picking && state.picked.length === 0) message = "Pick rounds in the round bar below.";
+  else if (state.answer.waitingForPicks) message = "Pick rounds in the round bar below.";
   else if (!data) message = loading ? "Counting where players were..." : null;
   else if (!layer) message = "Not recorded.";
   else if (total === null) message = `Not recorded: ${who} played no counted rounds on ${side} in ${scope}.`;
-  else if (total === 0) message = `${who} ${shown.player ? "has" : "have"} no ${layer.unit} on ${side} in ${scope}.`;
+  else if (total === 0) message = `${who} ${shown.player ? "has" : "have"} no ${layer.unit}${part} on ${side} in ${scope}.`;
 
   const notes = [
     data && leftOutNote(data.excluded_rounds, state.teamId ?? "", state.kind, several),
@@ -102,13 +117,19 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       : null,
   ].filter((note): note is string => Boolean(note));
   const places = layer && map ? busiestPlaces(layer.cells, cellSize, map.callouts, 3) : [];
-  const showHeat = Boolean(layer?.total) && !(state.picking && state.picked.length === 0);
+  const showHeat = Boolean(layer?.total);
+  // Games that cannot be counted together are refused. Asking again gives the same answer, so the way out is back.
+  const refused = error instanceof ApiError && error.status === 422;
+  const heatKey = pictureKey(data, state, String(Boolean(thin)));
+  const heat = useMemo(() => showHeat && view
+    ? <HeatSpots layerKey={heatKey} spots={spots} mask={art.image ? { href: art.image.src, rotation: view.rotation } : undefined} />
+    : null, [showHeat, view, heatKey, spots, art.image]);
 
   return (
     <div className="heat-map" aria-busy={loading}>
       <p className="heat-key" role="status">
         {showHeat && layer && total
-          ? <>{unitWord(total, layer.unit)} over {builtFrom}. Point at a bright area to see how many there.</>
+          ? <>{unitWord(total, layer.unit)}{part} over {builtFrom}. Point at a bright area to see how many there.</>
           : <span aria-hidden="true">&nbsp;</span>}
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>
@@ -119,8 +140,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
           <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId={coachTeamId} showPlayers={false}
             underlay={() => (
               <>
-                {showHeat && <HeatSpots layerKey={pictureKey(data, state, String(Boolean(thin)))} spots={spots}
-                  mask={art.image ? { href: art.image.src, rotation: view.rotation } : undefined} />}
+                {heat}
                 {hover && hovered && <polygon className="heat-square" points={square(hover) ?? ""} />}
               </>
             )}>
@@ -131,13 +151,17 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
         {error && (
           <div className="heat-empty" role="alert">
             <p>Could not count where players were. {error.message}</p>
-            <button type="button" className="heat-retry" onClick={state.retry}>Try again</button>
+            {refused
+              ? state.otherGames.length > 0 && (
+                <button type="button" className="heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>
+              )
+              : <button type="button" className="heat-retry" onClick={state.retry}>Try again</button>}
           </div>
         )}
         {hover && hovered && layer && (
           <div className="heat-tip" style={{ left: hover.left, top: hover.top }} aria-hidden="true">
             {hoveredName && <b>Near {hoveredName}</b>}
-            <span>{unitWord(hovered, layer.unit)} in this square</span>
+            <span>{unitWord(hovered, layer.unit)}{part} in this square</span>
           </div>
         )}
       </div>
@@ -150,7 +174,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       </div>
       {showHeat && layer && total ? (
         <p className="sr-only">
-          {`Heat map of ${who} on ${side}: ${unitWord(total, layer.unit)} over ${builtFrom}. `}
+          {`Heat map of ${who} on ${side}: ${unitWord(total, layer.unit)}${part} over ${builtFrom}. `}
           {`Busiest places: ${places.map((place) => `${place.name ? `near ${place.name}` : "a square"}, ${unitWord(place.count, layer.unit)}`).join("; ")}.`}
         </p>
       ) : null}

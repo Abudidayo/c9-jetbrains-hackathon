@@ -10,6 +10,8 @@ type Round = components["schemas"]["Round"];
 export interface RoundPicks {
   picked: number[];
   canPick: (round: Round) => boolean;
+  /** Why a round cannot be picked, in a few words, or null when it can. */
+  whyNot: (round: Round) => string | null;
   togglePick: (roundNumber: number) => void;
 }
 
@@ -46,7 +48,7 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
                   const label = `Round ${item.number}, ${winner?.name ?? "winner unknown"}`;
                   if (pick) {
                     const allowed = pick.canPick(item);
-                    const why = allowed ? label : `Round ${item.number}: not on the side shown`;
+                    const why = allowed ? label : `Round ${item.number}: ${pick.whyNot(item) ?? "not on the side shown"}`;
                     return (
                       <label key={item.number} className="review-round review-pick" title={why}
                         data-team={winner && colours.get(winner.id)} data-blocked={!allowed || undefined}>

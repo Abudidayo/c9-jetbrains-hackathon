@@ -154,7 +154,9 @@
   color: var(--color-ink);
 }
 
-.heat-players { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin: 0 0 8px; }
+/* The whole team's column is as wide as its name, so "Whole team" is never cut off on a narrow screen. */
+.heat-players { display: grid; grid-template-columns: max-content repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0 0 8px; }
+.heat-players > .heat-player:first-child { padding-inline: 4px; }
 .heat-player {
   min-width: 0;
   display: flex;
@@ -275,7 +277,29 @@
   background: #0e1821;
   transition: border-color .15s ease-out, background-color .15s ease-out;
 }
+.heat-mini-art { position: relative; display: block; }
 .heat-mini svg { display: block; width: 100%; height: auto; aspect-ratio: 9 / 8; }
+.heat-minis[data-stale] .heat-spots { opacity: .55; transition: opacity .2s ease-out; }
+/* What a small map cannot show is written on the map itself. */
+.heat-mini-missing {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #b7c1c8;
+  font-size: 12px;
+}
+.heat-mini-thin {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--color-sample) 45%, var(--color-border-strong));
+  background: rgba(12, 20, 28, .88);
+  color: var(--color-sample);
+  font-size: 11px;
+  line-height: 1.3;
+}
 .heat-mini:hover { border-color: var(--color-border-hover); background: var(--color-raised); }
 .heat-mini[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-raised); }
 .heat-mini-name {
@@ -292,7 +316,6 @@
 }
 .heat-mini-name > span:not(.heat-portrait) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .heat-mini-name i { margin-left: auto; color: var(--color-muted); font-style: normal; }
-.heat-mini-name i[data-missing] { font: 400 11.5px var(--font-sans); letter-spacing: 0; text-transform: none; }
 .heat-mini[aria-pressed="true"] .heat-mini-name { color: var(--color-ink); }
 
 /* ---- Games in the heat map ---- */
@@ -353,18 +376,27 @@
 .heat-games-done { border-color: var(--color-accent); color: var(--color-ink); }
 
 /* ---- Picking rounds in the round bar ---- */
-/* Dimmed by colour, not opacity, so the round's own tooltip stays readable. A picked round is tinted and underlined. */
-.review-round.review-pick span { background: color-mix(in srgb, currentColor 6%, transparent); color: color-mix(in srgb, var(--team-colour, var(--color-muted)) 55%, var(--color-canvas)); }
-.review-round.review-pick:hover span { background: color-mix(in srgb, currentColor 16%, transparent); color: var(--team-colour, var(--color-ink)); }
-.review-round.review-pick input:checked + span {
-  background: color-mix(in srgb, var(--team-colour, var(--color-ink)) 20%, transparent);
+/* A round that can be picked keeps its team colour at full strength and is outlined (5:1 or more for both team
+   colours on its tint). A picked round is filled, as a chosen round is, and underlined. A round that cannot be picked
+   is greyed, with a dashed outline and no fill. */
+.review-round.review-pick span {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent);
   color: var(--team-colour, var(--color-ink));
+}
+.review-round.review-pick:hover span { background: color-mix(in srgb, currentColor 14%, transparent); }
+.review-round.review-pick input:checked + span {
+  background: var(--team-colour, var(--color-ink));
+  color: var(--color-canvas);
   box-shadow: inset 0 -3px 0 var(--color-accent);
 }
 .review-round.review-pick input:checked + span::after { display: none; }
 .review-round.review-pick input:disabled { cursor: default; }
 .review-round.review-pick[data-blocked] span, .review-round.review-pick[data-blocked]:hover span {
-  background: rgba(255, 255, 255, .025);
+  background: none;
+  box-shadow: none;
+  outline: 1px dashed #2e3d4c;
+  outline-offset: -1px;
   color: #4d5b67;
 }
 .review-round-bar[data-picking] .review-clock-lead,
@@ -375,7 +407,7 @@
 @keyframes heat-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .heat-slot, .heat-board[data-stale] .heat-spots, .heat-team, .heat-player, .heat-seg button, .heat-mini,
+  .heat-slot, .heat-board[data-stale] .heat-spots, .heat-minis[data-stale] .heat-spots, .heat-team, .heat-player, .heat-seg button, .heat-mini,
   .heat-portrait-big, .heat-games-button svg { transition: none; }
   .heat-empty, .heat-tip, .heat-panel, .heat-picks, .heat-games { animation: none; }
 }

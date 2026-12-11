@@ -7,7 +7,7 @@ import type { TeamColours } from "../useCoachTeam";
 import { GamesPicker } from "./GamesPicker";
 import { unitWord, plural, type HeatKind } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
-import { drawnSpots, isThin, kindNames, pictureKey, playerName, shownOf } from "./shown";
+import { kindNames, miniPictures, pictureKey, playerName, shownOf } from "./shown";
 import type { HeatmapState, HeatPart, HeatSide } from "./useHeatmapState";
 import "./heatmap.css";
 
@@ -60,9 +60,10 @@ interface HeatmapPanelProps {
 
 /** The Heatmap's side panel: whose heat, which filters, and a small map for each player. */
 export function HeatmapPanel({ game, colours, state }: HeatmapPanelProps) {
-  const { data } = state.answer;
+  const { data, roster } = state.answer;
+  // Who plays can be chosen from the last answer, whatever its filters. Their numbers come only from the answer drawn.
+  const players = shownOf(data ?? roster, state, game.teams).team?.players ?? [];
   const shown = shownOf(data, state, game.teams);
-  const players = shown.team?.players ?? [];
   const [gamesAnchor, setGamesAnchor] = useState<DOMRect | null>(null);
   const several = state.otherGames.length > 0;
   const unit = shown.layer?.unit ?? (state.kind === "positions" ? "moments" : state.kind);
@@ -133,63 +134,63 @@ export function HeatmapPanel({ game, colours, state }: HeatmapPanelProps) {
       {gamesAnchor && <GamesPicker game={game} teamId={state.teamId} anchor={gamesAnchor} chosen={state.otherGames}
         choose={state.setOtherGames} close={() => setGamesAnchor(null)} />}
       <div className="heat-each-head"><h3>Each player</h3><em>{unit}</em></div>
-      <EachPlayer game={game} state={state} players={players} />
+      <EachPlayer game={game} state={state} players={shown.team?.players ?? []} />
     </section>
   );
 }
 
-/** A small map for each player, drawn on one scale so they can be compared. Click one to show that player. */
+/**
+ * A small map for each player, drawn on one scale so they can be compared. Click one to show that player. Only the
+ * answer drawn on the main map gives numbers here, so the small maps never show an answer the main map does not.
+ */
 function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState; players: HeatPlayer[] }) {
   const map = getMapByName(game.map);
   const view = useMemo(() => map && mapProjection(map, "attacker"), [map]);
   const art = useMapImage(mapImageUrl(game.map));
-  const { data } = state.answer;
+  const { data, stale, waitingForPicks } = state.answer;
   const cellSize = data?.grid.cell_size ?? 400;
 
   const minis = useMemo(() => {
     if (!view) return [];
     const origin = view.project({ x: 0, y: 0 });
     const edge = view.project({ x: cellSize, y: 0 });
-    const cellSide = Math.hypot(edge.x - origin.x, edge.y - origin.y);
-    const options = (layer: HeatPlayer["positions"], roundCount: number) =>
-      ({ thin: isThin(layer, roundCount), radiusScale: 1.2 });
-    // One scale for all: the faintest scale of the players, so the busiest player is not dimmed to match the others.
-    const scales = players.map((player) => drawnSpots(player[state.kind], state.kind, cellSize, view.project, cellSide,
-      options(player[state.kind], player.counted_over.round_count)).k).filter((k) => k > 0);
-    const k = scales.length ? Math.min(...scales) : 0;
-    return players.map((player) => ({
-      player,
-      spots: drawnSpots(player[state.kind], state.kind, cellSize, view.project, cellSide,
-        { ...options(player[state.kind], player.counted_over.round_count), k }).spots,
-    }));
+    return miniPictures(players, state.kind, cellSize, view.project, Math.hypot(edge.x - origin.x, edge.y - origin.y));
   }, [view, players, state.kind, cellSize]);
 
+  if (waitingForPicks) return <p className="heat-each-none">Pick rounds in the round bar below.</p>;
   if (!players.length) {
-    return <p className="heat-each-none">{state.answer.data ? "No players recorded for this team." : " "}</p>;
+    return <p className="heat-each-none">{data ? "No players recorded for this team." : " "}</p>;
   }
   const viewBox = view && view.rotation % 180 ? "128 96 800 900" : "96 96 900 800";
   return (
-    <div className="heat-minis">
-      {minis.map(({ player, spots }) => {
+    <div className="heat-minis" data-stale={stale || undefined}>
+      {minis.map(({ player, spots, thin }) => {
         const layer = player[state.kind];
         const total = layer?.total;
+        const missing = total === null || total === undefined;
         const rounds = plural(player.counted_over.round_count, "round");
-        const count = total === null || total === undefined ? "Not recorded" : String(total);
-        const label = `${playerName(player)}, ${total === null || total === undefined ? "not recorded" : `${unitWord(total, layer!.unit)} over ${rounds}`}`;
+        // While a new answer is counted the numbers drawn are for other filters, so they are not named.
+        const label = `${playerName(player)}, ${stale ? "updating"
+          : missing ? "not recorded"
+            : `${unitWord(total, layer!.unit)} over ${rounds}${thin ? ", too few to read much into" : ""}`}`;
         return (
           <button key={player.player_id} type="button" className="heat-mini" aria-pressed={state.playerId === player.player_id}
-            aria-label={label} title={total === null || total === undefined ? layer?.missing.total : `Over ${rounds}`}
+            aria-label={label} title={missing ? layer?.missing.total : stale ? undefined : `Over ${rounds}`}
             onClick={() => state.setPlayerId(state.playerId === player.player_id ? null : player.player_id)}>
-            <svg viewBox={viewBox} aria-hidden="true">
-              {art.image && view && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
-                transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
-              {view && <HeatSpots layerKey={pictureKey(data, { ...state, playerId: player.player_id })} spots={spots}
-                mask={art.image ? { href: art.image.src, rotation: view.rotation } : undefined} />}
-            </svg>
+            <span className="heat-mini-art">
+              <svg viewBox={viewBox} aria-hidden="true">
+                {art.image && view && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
+                  transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
+                {view && <HeatSpots layerKey={pictureKey(data, { ...state, playerId: player.player_id })} spots={spots}
+                  mask={art.image ? { href: art.image.src, rotation: view.rotation } : undefined} />}
+              </svg>
+              {missing && <span className="heat-mini-missing">Not recorded</span>}
+              {thin && !missing && !stale && <span className="heat-mini-thin">Too few</span>}
+            </span>
             <span className="heat-mini-name">
               <Portrait agent={player.agent} size="small" />
               <span>{playerName(player)}</span>
-              <i data-missing={total === null || total === undefined || undefined}>{count}</i>
+              {!missing && !stale && <i>{total}</i>}
             </span>
           </button>
         );

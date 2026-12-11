@@ -11,6 +11,7 @@ type Team = components["schemas"]["Team"];
 type Project = (point: { x: number; y: number }) => { x: number; y: number };
 
 export const sideWords = { attacker: "attack", defender: "defense" } as const;
+export const partWords = { before_plant: "before the plant", after_plant: "after the plant" } as const;
 export const kindNames: Record<HeatKind, string> = { positions: "Positions", kills: "Kills", deaths: "Deaths" };
 
 export function playerName(player: Pick<HeatPlayer, "name">) {
@@ -64,4 +65,25 @@ export function drawnSpots(layer: HeatLayer | null, kind: HeatKind, cellSize: nu
 
 export function isThin(layer: HeatLayer | null, roundCount: number) {
   return Boolean(layer && thinPicture(roundCount, layer.total, layer.unit));
+}
+
+/**
+ * The small map of each player. The players are drawn on one scale so they can be compared: the faintest of their own
+ * scales, so the busiest player is not dimmed to match the others. A thin player is left out of that choice, so one
+ * player with too little to show does not dim everyone, and is drawn at its own fainter scale when that is lower.
+ */
+export function miniPictures(players: HeatPlayer[], kind: HeatKind, cellSize: number, project: Project, cellSide: number) {
+  const own = players.map((player) => {
+    const options = { thin: isThin(player[kind], player.counted_over.round_count), radiusScale: 1.2 };
+    return { player, options, k: drawnSpots(player[kind], kind, cellSize, project, cellSide, options).k };
+  });
+  const scales = (thin: boolean) => own.filter((item) => item.options.thin === thin && item.k > 0).map((item) => item.k);
+  const full = scales(false);
+  const shared = full.length ? Math.min(...full) : Math.min(...scales(true), Infinity);
+  return own.map(({ player, options, k }) => ({
+    player,
+    thin: options.thin,
+    spots: drawnSpots(player[kind], kind, cellSize, project, cellSide,
+      { ...options, k: options.thin ? Math.min(k, shared) : shared }).spots,
+  }));
 }

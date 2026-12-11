@@ -28,9 +28,22 @@ export function spotsOf(cells: HeatCell[], cellSize: number, project: Project): 
   }));
 }
 
-/** The square holding a game point. The service's squares are exact floor divisions. */
-export function cellAt(point: GamePoint, cellSize: number) {
-  return { cell_x: Math.floor(point.x / cellSize), cell_y: Math.floor(point.y / cellSize) };
+/**
+ * The counted square whose glow is under a point on the map: the one with the nearest centre, within the drawn radius
+ * of its spot. A lookup of what the service counted, never a count of its own. Point and radius are in map units.
+ */
+export function heatAt(point: { x: number; y: number }, cells: HeatCell[], cellSize: number, project: Project,
+  radius: number): HeatCell | null {
+  let nearest: HeatCell | null = null;
+  let distance = radius;
+  for (const spot of spotsOf(cells, cellSize, project).map((spot, index) => ({ ...spot, cell: cells[index] }))) {
+    const away = Math.hypot(point.x - spot.x, point.y - spot.y);
+    if (away < distance) {
+      nearest = spot.cell;
+      distance = away;
+    }
+  }
+  return nearest;
 }
 
 /**
