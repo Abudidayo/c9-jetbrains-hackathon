@@ -24,7 +24,8 @@
 .draw-heading button svg { width: 16px; height: 16px; flex: none; }
 
 .draw-tools, .draw-markers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 4px; }
-.draw-markers { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.draw-markers { grid-template-columns: repeat(6, minmax(max-content, 1fr)); }
+.draw-markers .draw-tool span { overflow-wrap: normal; white-space: nowrap; }
 .draw-tool {
   display: flex;
   flex-direction: column;
@@ -106,6 +107,6 @@
   overflow-wrap: anywhere;
 }
 
-@container (max-width: 330px) {
+@container (max-width: 240px) {
   .draw-markers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

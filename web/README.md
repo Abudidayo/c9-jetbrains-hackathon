@@ -56,8 +56,12 @@ Library lists unreadable games separately and lets the coach see why each game c
 
 The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time
 stay in place when switching views. The Replay map slot is in `src/review/GameReview.tsx`.
-The review reads the coach's saved team from `GET /work/my-team` and gives it Cloud9 blue when it plays.
-Otherwise, the first listed team uses blue. The other team keeps the opponent colour throughout the game.
+The review reads the coach's saved team from `GET /work/my-team` and gives it the coach's teal when it plays.
+Otherwise, the first listed team uses teal. The other team keeps the opponent's red throughout the game (D-027).
+The match (teams, score, map, date and rounds) sits in the app's top bar, in the slot `Header` leaves after the logo.
+Stats shows the map with the coach's drawings, as Replay does, with its numbers in the side panel. The round bar groups
+the rounds by half, names the side the coach's team played when every round of that half recorded it, and shows the
+score after the chosen round. The Economy view leaves the score and the round's winner out.
 
 ## API
 

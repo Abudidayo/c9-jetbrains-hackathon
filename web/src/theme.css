@@ -102,13 +102,19 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
+  min-width: 0;
   font: 600 15px/1 var(--font-display);
   letter-spacing: .12em;
   text-transform: uppercase;
 }
 
+.app-header-context:empty {
+  display: none;
+}
+
 .app-header-context::before {
   content: "";
+  flex: none;
   width: 1px;
   height: 20px;
   background: var(--color-border-strong);
@@ -222,6 +228,42 @@ body {
   border-radius: 50%;
   background: var(--color-sample);
   opacity: .7;
+}
+
+/* The page fills the window and the game review fits in it, like the prototype board. */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+
+.app-main {
+  flex: 1;
+}
+
+/* The game review fits the window exactly; its panels scroll on their own. */
+.app-shell:has(.game-review) {
+  height: 100svh;
+}
+
+.app-main:has(> .game-review) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-notices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  padding: 6px var(--shell-gutter);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-faint);
+  font-size: 12px;
+}
+
+.app-notices p:first-child {
+  color: var(--color-ink);
 }
 
 .page-title {
