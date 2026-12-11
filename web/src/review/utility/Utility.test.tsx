@@ -259,6 +259,27 @@ it("shows only one place's uses while pointing at it, and keeps it on a click wi
   expect(screen.getByRole("button", { name: /^A Site: used here/ })).toHaveAttribute("aria-pressed", "true");
 });
 
+it("keeps the drawing shortcuts for the map: a key pressed in the Utility panel does not pick a drawing tool", async () => {
+  const { user } = await openUtilityTab();
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  const tools = within(screen.getByRole("group", { name: "Draw on the map" }));
+  const pen = () => tools.getByRole("button", { name: "Pen" });
+  expect(pen()).toHaveAttribute("aria-pressed", "false");
+
+  // Focus is on a button of the panel: the letter belongs to the panel, and Ctrl+Z is not an Undo of the drawing.
+  within(panel()).getByRole("button", { name: "North" }).focus();
+  await user.keyboard("p");
+  expect(pen()).toHaveAttribute("aria-pressed", "false");
+  const undo = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+  fireEvent(document.activeElement!, undo);
+  expect(undo.defaultPrevented).toBe(false);
+
+  // The same key on the map is still a shortcut.
+  screen.getByRole("group", { name: "Drawing area" }).focus();
+  await user.keyboard("p");
+  expect(pen()).toHaveAttribute("aria-pressed", "true");
+});
+
 it("opens the Replay 3 seconds before a use when its mark is clicked", async () => {
   const { user } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });

@@ -94,8 +94,8 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
   const picking = tab === "Heatmap" && heat.picking;
   const focusReplayTab = useRef(false);
-  const statsPanel = useRef<HTMLElement>(null);
-  const heatPanel = useRef<HTMLElement>(null);
+  // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
+  const sidePanel = useRef<HTMLElement>(null);
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
   const showWinner = !(tab === "Stats" && stats.view === "Economy");
 
@@ -113,10 +113,9 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
     setPosition({ roundNumber, seconds: 0 });
   }
 
-  // The drawing shortcuts belong to the map and its tools. Keys pressed in the Stats or Heatmap panel are the panel's own.
+  // The drawing shortcuts belong to the map and its tools. Keys pressed in the Utility, Stats or Heatmap panel are the panel's own.
   function drawingKeys(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.target instanceof Node
-      && (statsPanel.current?.contains(event.target) || heatPanel.current?.contains(event.target))) return;
+    if (event.target instanceof Node && sidePanel.current?.contains(event.target)) return;
     editor.onKeyDown(event);
   }
 
@@ -159,13 +158,13 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         {tab === "Heatmap" ? (
-          <aside ref={heatPanel} className="review-heat-side" aria-label="Heatmap filters">
+          <aside ref={sidePanel} className="review-heat-side" aria-label="Heatmap filters">
             <HeatmapPanel game={detail.game} colours={colours} state={heat} />
           </aside>
         ) : tab === "Utility" ? (
-          <UtilityPanel coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} />
+          <UtilityPanel ref={sidePanel} coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} />
         ) : tab === "Stats" ? (
-          <StatsPanel ref={statsPanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
+          <StatsPanel ref={sidePanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
             opponentTeam={opponentTeam} selectedRound={position.roundNumber} selectRound={selectRound}
             watch={watch} state={stats} />
         ) : (

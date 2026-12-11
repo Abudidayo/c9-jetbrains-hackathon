@@ -16,7 +16,8 @@
 .review-match {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   min-width: 0;
   color: var(--color-muted);
   font: 400 14px/1.35 var(--font-sans);
@@ -57,12 +58,14 @@
 }
 .review-match > .review-sample { flex: none; color: var(--color-sample); font-size: 12px; }
 
+/* The details take the rest of the line. When the map, date and rounds would not fit beside the scoreline, with a
+   little of the tournament, the details move under it, so they are never cut off. */
 .review-metadata {
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 0;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: min(20rem, 100%);
   margin: 0;
 }
 .review-metadata > span {
@@ -74,8 +77,9 @@
   border-left: 1px solid var(--color-border-strong);
   text-overflow: ellipsis;
 }
-/* The tournament and stage give up their room long before the map, date and rounds do. */
-.review-metadata > .review-event { flex-shrink: 1000; }
+/* Only the tournament and stage shorten. The map, date and rounds always show in full. */
+.review-metadata > span:not(.review-event) { flex: none; overflow: visible; }
+.review-metadata > .review-event { flex-shrink: 1; }
 
 /* Team names: the coach's team teal, the opponent red, with a monogram where the prototype has the team logo. */
 .review-team { gap: 7px; }

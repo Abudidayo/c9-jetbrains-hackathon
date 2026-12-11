@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, Ref } from "react";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { watchLeadSeconds } from "../stats/duelsGrid";
@@ -145,7 +145,7 @@ function KeptPlace({ view, watch }: { view: UtilityView; watch: UtilityPanelProp
   );
 }
 
-export function UtilityPanel({ coachTeam, opponentTeam, watch, state }: UtilityPanelProps) {
+export function UtilityPanel({ ref, coachTeam, opponentTeam, watch, state }: UtilityPanelProps & { ref?: Ref<HTMLElement> }) {
   const teams = [coachTeam, opponentTeam].filter((team): team is Team => Boolean(team));
   const { stats: result, shown: stats, side, part } = state;
 
@@ -189,7 +189,7 @@ export function UtilityPanel({ coachTeam, opponentTeam, watch, state }: UtilityP
   }
 
   return (
-    <section className="utility-panel" aria-label="Utility" aria-busy={result.loading}>
+    <section ref={ref} className="utility-panel" aria-label="Utility" aria-busy={result.loading}>
       <div className="utility-teams" role="group" aria-label="Team">
         {teams.map((team) => (
           <button key={team.id} type="button" aria-pressed={team.id === view?.teamId}
