@@ -227,6 +227,10 @@ def is_opponent(team: LibraryTeam | None, opponent: str | None, opponent_name: s
     return opponent_name is None or (team is not None and team_id is None and team.name == opponent_name)
 
 
+def normalized_map_name(name: str | None) -> str | None:
+    return (name or "").strip() or None
+
+
 def filter_games(
     games: list[TeamGame],
     opponent: str | None,
@@ -235,11 +239,12 @@ def filter_games(
     order: GameOrder,
     opponent_name: str | None = None,
 ) -> TeamGames:
+    map_name = normalized_map_name(map_name)
     matches = [
         match
         for match in games
         if is_opponent(match.opponent, opponent, opponent_name)
-        and (map_name is None or match.entry.game.map == map_name)
+        and (map_name is None or normalized_map_name(match.entry.game.map) == map_name)
         and (result == "all" or match.outcome == result)
     ]
     return TeamGames(
@@ -306,7 +311,7 @@ def summarize_team(
         players=players or None,
         games_with_players=games_with_players,
         opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
-        maps=sorted({match.entry.game.map for match in games if match.entry.game.map is not None}),
+        maps=sorted({name for match in games if (name := normalized_map_name(match.entry.game.map)) is not None}),
         game_list=filter_games(games, None, None, "all", "newest"),
     )
 

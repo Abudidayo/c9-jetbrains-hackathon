@@ -230,6 +230,37 @@ def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
         assert cards[-1].game.id == "example-13"
 
 
+@pytest.fixture
+def matches_with_padded_map_names():
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    entries = [
+        replace(sample, game=sample.game.model_copy(update={"id": f"invented-map-{i}", "map": name}))
+        for i, name in enumerate(["Ascent", " Ascent ", "  ", None, "ascent"])
+    ]
+    return team_games(entries, "blue")
+
+
+def test_my_team_lists_trimmed_map_names_once(matches_with_padded_map_names):
+    team = LibraryTeam(id="blue", name="Practice Blue")
+    overview = summarize_team(team, matches_with_padded_map_names, lambda _: {})
+    assert overview.maps == ["Ascent", "ascent"]
+    assert overview.game_list.total_games == 5
+
+
+@pytest.mark.parametrize(
+    ("map_name", "expected"),
+    [
+        pytest.param("Ascent", {"Ascent", " Ascent "}, id="plain"),
+        pytest.param(" Ascent ", {"Ascent", " Ascent "}, id="padded"),
+        pytest.param("  ", {"Ascent", " Ascent ", "  ", None, "ascent"}, id="blank"),
+    ],
+)
+def test_my_team_trims_the_requested_map_filter(matches_with_padded_map_names, map_name, expected):
+    games = filter_games(matches_with_padded_map_names, None, map_name, "all", "newest")
+    assert {item.game.map for item in games.games} == expected
+    assert games.matching_games == len(expected)
+
+
 def practice_records():
     return json.loads((SAMPLE / "val/practice.json").read_text())
 
@@ -662,6 +693,70 @@ def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
     # A reversed game end means the feed no longer shows the game ended.
     records.append(game_end("series-!ended-game"))
     assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
+
+
+def test_kd_keeps_the_invented_samples_first_map_attempt(tmp_path):
+    records = practice_records()
+    assert any(record["events"][0]["type"] == "series-started-game" for record in records)
+    totals = {"kills": 4, "deaths": 2}
+    player = blue_player(tmp_path, [*records, game_update(post=totals)])
+    assert player["kd"] == {"ratio": 2.0, **totals, "games": 1, "missing": {}}
+
+
+@pytest.mark.parametrize("has_final_score", [False, True], ids=["game-end", "round-ends"])
+def test_kd_requires_the_current_map_attempt_to_finish(tmp_path, has_final_score):
+    rounds = practice_records()
+    before = [*rounds, game_update(post={"kills": 9, "deaths": 1})]
+    if not has_final_score:
+        before.append(game_end())
+
+    totals = {"kills": 4, "deaths": 2}
+    start = game_update(kind="series-started-game", post=None if has_final_score else totals)
+    start["occurredAt"] = "2026-01-01T12:03:00Z"
+    start["events"][0]["target"] = {"id": "ascent"}
+    records = [*before, start]
+    if has_final_score:
+        report = game_update(post=totals)
+        report["occurredAt"] = "2026-01-01T12:03:01Z"
+        records.append(report)
+
+    unfinished = not has_final_score
+    player = blue_player(tmp_path / "open-attempt", records, unfinished=unfinished)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    if has_final_score:
+        boundaries = [
+            record["events"][0]
+            for record in rounds
+            if record["events"][0]["type"] in {"game-started-round", "game-ended-round"}
+        ]
+        second_attempt = [
+            {"occurredAt": f"2026-01-01T12:03:{i:02}Z", "events": [event]}
+            for i, event in enumerate(boundaries, start=2)
+        ]
+        assert blue_player(tmp_path / "one-round-ended", [*records, *second_attempt[:2]])["kd"] is None
+        records.extend(second_attempt)
+    else:
+        end = game_end()
+        end["occurredAt"] = "2026-01-01T12:03:10Z"
+        records.append(end)
+
+    player = blue_player(tmp_path / "ended-attempt", records, unfinished=unfinished)
+    assert player["kd"] == {"ratio": 2.0, **totals, "games": 1, "missing": {}}
+
+
+def test_kd_cannot_use_totals_from_an_earlier_map_attempt(tmp_path):
+    start = game_update(kind="series-started-game")
+    start["occurredAt"] = "2026-01-01T12:03:00Z"
+    start["events"][0]["target"] = {"id": "ascent"}
+    end = game_end()
+    end["occurredAt"] = "2026-01-01T12:03:10Z"
+    records = [*practice_records(), game_update(post={"kills": 9, "deaths": 1}), game_end(), start, end]
+
+    player = blue_player(tmp_path, records, unfinished=True)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
 
 
 @pytest.mark.parametrize("target", [{"id": 42}, {"id": None}, {}], ids=["number-id", "null-id", "missing-id"])

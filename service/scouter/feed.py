@@ -723,6 +723,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         for player_id, team_id in event_team_memberships(event):
             reported_teams[player_id].add(team_id)
         kind = event["type"]
+        if kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id:
+            game_ended = False
+            ended.clear()
+            for totals in player_totals.values():
+                totals.observe({}, False)
         full = event.get("includesFullState", False)
         if full and "segments" in game:
             final_segments = game["segments"] or []
