@@ -107,6 +107,8 @@ class Kill(BaseModel):
     at: datetime
     killer_id: str
     victim_id: str
+    # The feed's own label for the kill. Duels trust it over rosters; it is not part of the API.
+    label: Literal["kill", "teamkill", "selfkill"] = Field("kill", exclude=True)
 
 
 class Spike(Observation):

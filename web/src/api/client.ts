@@ -31,10 +31,25 @@ const serviceUnavailable = "Could not reach the local match service. Check that 
 export const signedOutEvent = "scouter:signed-out";
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number | null = null) {
+  constructor(
+    message: string,
+    readonly status: number | null = null,
+    // True only for the service's own error answers: JSON with a detail, sent instead of doing the request.
+    // A plain answer from something in between, such as the development server's proxy after losing the
+    // connection, or from the service's server after an unexpected failure, does not show what was done.
+    readonly fromService = false,
+  ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+const nothingSaved = "No saved work here yet.";
+
+// Only the service's own answer that nothing is saved shows there is no saved work. Another 404, such as the
+// service's answer for a path it doesn't know or a plain one from something in between, does not.
+export function isNothingSaved(error: unknown) {
+  return error instanceof ApiError && error.status === 404 && error.fromService && error.message === nothingSaved;
 }
 
 function request<Operation extends keyof operations>(
@@ -42,6 +57,11 @@ function request<Operation extends keyof operations>(
   options: RequestInit,
 ): Promise<SuccessBody<operations[Operation]["responses"]>>;
 async function request(path: string, options: RequestInit): Promise<unknown> {
+  const response = await requestResponse(path, options);
+  return response.status === 204 ? undefined : readJson(response, options.signal);
+}
+
+async function requestResponse(path: string, options: RequestInit) {
   const { signal } = options;
   let response: Response;
   try {
@@ -62,11 +82,14 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
     const message = typeof error?.detail === "string"
       ? error.detail
       : `The match service request failed (HTTP ${response.status}).`;
-    throw new ApiError(message, response.status);
+    const fromService = typeof error === "object" && error !== null && "detail" in error;
+    throw new ApiError(message, response.status, fromService);
   }
 
-  if (response.status === 204) return;
+  return response;
+}
 
+async function readJson(response: Response, signal?: AbortSignal | null) {
   try {
     return await response.json();
   } catch {
@@ -104,7 +127,8 @@ function usesTabWork() {
 
 function readTabWork<T>(document: T | undefined, signal?: AbortSignal): T {
   signal?.throwIfAborted();
-  if (document === undefined) throw new ApiError("No saved work here yet.", 404);
+  // The tab's own store stands in for the service, so its answer counts as the service's.
+  if (document === undefined) throw new ApiError(nothingSaved, 404, true);
   return structuredClone(document);
 }
 
@@ -160,6 +184,24 @@ export async function saveGameWork<Kind extends WorkKind>(
     return;
   }
   return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(gameWorkPath(gameId, kind), jsonPut(document, signal));
+}
+
+export async function getDrawings(gameId: string, signal?: AbortSignal) {
+  if (usesTabWork()) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
+  const response = await requestResponse(gameWorkPath(gameId, "drawings"), { signal, cache: "no-store" });
+  const etag = response.headers.get("ETag");
+  if (!etag) throw new ApiError("The saved drawings for this game could not be read.", response.status);
+  const document: WorkDocument<"drawings"> = await readJson(response, signal);
+  return { document, etag };
+}
+
+export function saveDrawings(gameId: string, document: WorkDocument<"drawings">, etag: string | null) {
+  if (usesTabWork()) return saveGameWork(gameId, "drawings", document);
+  const options = jsonPut(document);
+  const headers = new Headers(options.headers);
+  if (etag === null) headers.set("If-None-Match", "*");
+  else headers.set("If-Match", etag);
+  return request<"saveDrawings">(gameWorkPath(gameId, "drawings"), { ...options, headers });
 }
 
 type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =

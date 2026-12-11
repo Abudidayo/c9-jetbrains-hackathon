@@ -1,10 +1,12 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
+import { getMapByName } from "../map";
+import { MAP_SIZE, mapProjection } from "../map/projection";
 import { GameReview } from "./GameReview";
 
 // Invented, partial practice game with one recorded round on each side of half-time.
@@ -34,6 +36,7 @@ const detail = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 const gamePath = `/games/${encodeURIComponent(inventedGame.id)}`;
@@ -48,10 +51,12 @@ function openReview(
   response: Response,
   myTeam = Response.json({ detail: "No saved work here yet." }, { status: 404 }),
   loadRound: (number: number) => Response | Promise<Response> = emptyTimeline,
+  work: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
 ) {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${gamePath}`) return response;
     if (url === "/api/work/my-team") return myTeam;
+    if (url === `/api/work${gamePath}/drawings`) return work(options);
     if (url.startsWith(`/api${gamePath}/rounds/`)) return loadRound(Number(url.split("/").at(-1)));
     throw new Error(`Unexpected URL: ${url}`);
   }));
@@ -128,7 +133,7 @@ it("shows the selected round at the shared time, with the review's team colours"
   });
   const user = openReview(Response.json({ ...detail, rounds }), Response.json({ team_id: "b" }), loadRound);
   const map = within(await screen.findByRole("figure", { name: "Ascent round map" }));
-  expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-team", "coach");
+  expect(await map.findByRole("button", { name: /Lark/ })).toHaveAttribute("data-team", "coach");
   expect(map.getByRole("button", { name: /Fern/ })).toHaveAttribute("data-team", "opponent");
   expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "false");
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 5 } });
@@ -203,7 +208,7 @@ it.each([
   expect(map.queryByRole("button", { name: /Lark/ })).not.toBeInTheDocument();
   const clock = screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
   fireEvent.change(clock, { target: { value: clock.max } });
-  expect(map.getByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "false");
+  expect(await map.findByRole("button", { name: /Lark/ })).toHaveAttribute("data-dead", "false");
   expect(clock).toHaveAttribute("aria-valuetext", label);
 });
 
@@ -300,4 +305,1209 @@ it("shows the service error when the game is unavailable", async () => {
   openReview(Response.json({ detail: "Game not found." }, { status: 404 }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Game not found.");
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+});
+
+type WorkDocument = components["schemas"]["WorkDocument"];
+function noDrawings() {
+  return Response.json({ detail: "No saved work here yet." }, { status: 404 });
+}
+
+function drawingStore() {
+  let saved: WorkDocument | undefined;
+  let version = 0;
+  return vi.fn((options?: RequestInit) => {
+    const etag = `"${version}"`;
+    if (options?.method === "PUT") {
+      const headers = new Headers(options.headers);
+      const match = headers.get("If-Match");
+      if ((match !== null && (!saved || match !== etag)) || (headers.get("If-None-Match") === "*" && saved)) {
+        return Response.json({ detail: "The saved drawings changed before this save." }, { status: 412 });
+      }
+      saved = JSON.parse(String(options.body)) as WorkDocument;
+      version++;
+      return new Response(null, { status: 204 });
+    }
+    return saved ? Response.json(saved, { headers: { ETag: etag } }) : noDrawings();
+  });
+}
+
+type DrawingRequest = (options?: RequestInit) => Response | Promise<Response>;
+
+async function openEditor(work = vi.fn<DrawingRequest>(drawingStore())) {
+  const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
+  const tools = within(await screen.findByRole("group", { name: "Draw on the map" }));
+  await waitFor(() => expect(tools.getByRole("button", { name: "Pen" })).toBeEnabled());
+  const surface = screen.getByRole("group", { name: "Drawing area" });
+  const layer = surface.parentElement!;
+  const bounds = vi.spyOn(surface, "getBoundingClientRect");
+  bounds.mockReturnValue(new DOMRect(20, 10, 400, 400));
+  return {
+    user, tools, surface, layer, bounds, work,
+    choose: (name: string) => user.click(tools.getByRole("button", { name })),
+  };
+}
+
+function drag(surface: Element, from: [number, number], to = from, via?: [number, number]) {
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer(from));
+  if (via) fireEvent.pointerMove(surface, pointer(via));
+  fireEvent.pointerUp(surface, pointer(to));
+}
+
+function lastSave(work: { mock: { calls: [options?: RequestInit][] } }) {
+  const write = work.mock.calls.filter(([options]) => options?.method === "PUT").at(-1);
+  return write ? JSON.parse(String(write[0]?.body)) as WorkDocument : undefined;
+}
+
+it.each([
+  ["Pen", "polyline", 3], ["Line", "polyline", 2], ["Arrow", "polyline", 2],
+  ["Rectangle", "polyline", 2], ["Circle", "circle", 2],
+])("draws %s using the mouse, selected size and color", async (tool, element, pointCount) => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose(tool);
+  await choose("Thick");
+  await choose("Teal");
+  drag(surface, [100, 100], [180, 150], [130, 130]);
+  const mark = layer.querySelector(`${element}[data-drawing="${tool}"]`);
+  expect(mark).toHaveAttribute("stroke", "#2fd9b6");
+  expect(mark).toHaveAttribute("stroke-width", "9");
+  const content = [{ id: expect.any(String), kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array) }];
+  await waitFor(() => expect(lastSave(work)?.content).toEqual(content));
+  expect(lastSave(work)?.content).toMatchObject([{ points: Array(pointCount).fill(expect.any(Object)) }]);
+});
+
+it("moves a mark, erases with a mouse swipe, and supports Undo, Redo and Clear", async () => {
+  const { choose, layer, surface, user, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [100, 100], [180, 100]);
+  let line = layer.querySelector('[data-drawing="Line"]')!;
+  const original = line.getAttribute("points");
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const [created] = lastSave(work)?.content as { id: string; points: unknown }[];
+
+  await choose("Move");
+  drag(line, [140, 100], [160, 150]);
+  line = layer.querySelector('[data-drawing="Line"]')!;
+  const moved = line.getAttribute("points");
+  expect(moved).not.toEqual(original);
+  await waitFor(() => expect(lastSave(work)?.content).not.toEqual([created]));
+  expect(lastSave(work)?.content).toMatchObject([{ id: created.id }]);
+
+  await choose("Eraser");
+  drag(surface, [155, 120], [155, 180]);
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).toHaveAttribute("points", moved);
+  await user.click(screen.getByRole("button", { name: "Redo" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).toHaveAttribute("points", moved);
+});
+
+it("erases the line, not a marker, when the click is only near the marker's label", async () => {
+  const { choose, layer, surface } = await openEditor();
+  // The surface maps 400 screen pixels onto 1024 map units, starting at (20, 10).
+  const at = (x: number, y: number): [number, number] => [20 + x * 400 / 1024, 10 + y * 400 / 1024];
+  await choose("Line");
+  drag(surface, at(266, 492), at(456, 492));
+  await choose("Star");
+  drag(surface, at(256, 512));
+  expect(layer.querySelector('[data-drawing="Star"]')).toHaveTextContent("Star");
+
+  // 30 units right of the Star and 20 above it: on the line, inside the label's box, outside its plate.
+  await choose("Eraser");
+  drag(surface, at(286, 492));
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  drag(surface, at(290, 512));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
+// Lets a test give the map a size, so hit distances scale as they do in the browser.
+function observeResize() {
+  let resize: (width: number, height: number) => void = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: ResizeObserverCallback) {
+      resize = (width, height) => {
+        callback([{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry], this);
+      };
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  return (width: number, height: number) => act(() => resize(width, height));
+}
+
+it("erases the line under the pointer, not a newer line close beside it", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Line");
+  await choose("Thin");
+  drag(surface, [100, 100], [200, 100]);
+  drag(surface, [100, 106], [200, 106]);
+  const [, newer] = layer.querySelectorAll('[data-drawing="Line"]');
+  const newerPoints = newer.getAttribute("points");
+
+  await choose("Eraser");
+  drag(surface, [150, 100]);
+  const left = layer.querySelectorAll('[data-drawing="Line"]');
+  expect(left).toHaveLength(1);
+  expect(left[0]).toHaveAttribute("points", newerPoints);
+});
+
+it("keeps a marker on the map when it is dragged by its label past the edge", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface, work } = await openEditor();
+  resize(400, 400);
+  await choose("Star");
+  drag(surface, [90, 200]);
+  const iconX = () => Number(/translate\(([-\d.]+) /.exec(
+    layer.querySelector('[data-drawing="Star"] [data-marker-icon]')!.getAttribute("transform")!)![1]);
+  expect(iconX()).toBeCloseTo(70 * 1024 / 400);
+
+  // The label sits to the right of the Star, so the Star would leave the map before the pointer does.
+  // The drag stops with the whole icon on the map, its centre one icon radius from the edge.
+  await choose("Move");
+  drag(surface, [130, 200], [25, 200]);
+  expect(iconX()).toBeCloseTo(12 * 1024 / 400);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("erases only the line a swipe follows, not the line beside it", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Line");
+  await choose("Thin");
+  drag(surface, [100, 100], [200, 100]);
+  drag(surface, [100, 106], [200, 106]);
+  const besidePoints = layer.querySelectorAll('[data-drawing="Line"]')[1].getAttribute("points");
+
+  await choose("Eraser");
+  drag(surface, [110, 100], [190, 100], [150, 100]);
+  const left = layer.querySelectorAll('[data-drawing="Line"]');
+  expect(left).toHaveLength(1);
+  expect(left[0]).toHaveAttribute("points", besidePoints);
+});
+
+it("does not erase along the edge where an eraser swipe leaves the map", async () => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [20, 110], [20, 310]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const saves = () => work.mock.calls.filter(([options]) => options?.method === "PUT").length;
+  const before = saves();
+
+  // The swipe starts above the line on the map, leaves it to the left and runs down outside, past the line.
+  await choose("Eraser");
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer([40, 50]));
+  fireEvent.pointerMove(surface, pointer([5, 50]));
+  fireEvent.pointerMove(surface, pointer([5, 360]));
+  fireEvent.pointerUp(surface, pointer([5, 360]));
+
+  expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(saves()).toBe(before);
+});
+
+it("keeps empty eraser clicks and swipes out of the save and Undo history", async () => {
+  const { choose, layer, surface, user, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [100, 100], [200, 100]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+
+  await choose("Eraser");
+  await act(async () => {
+    drag(surface, [300, 250]);
+    drag(surface, [300, 250], [350, 250]);
+  });
+  expect.soft(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+});
+
+it("places a marker's whole icon on the map when the click is at the edge", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Flag");
+  drag(surface, [22, 408]);
+  const [x, y] = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(
+    layer.querySelector('[data-drawing="Flag"] [data-marker-icon]')!.getAttribute("transform")!)!.slice(1).map(Number);
+  expect(x).toBeCloseTo(12 * 1024 / 400);
+  expect(y).toBeCloseTo(1024 - 12 * 1024 / 400);
+});
+
+it("keeps an edge marker's whole icon on the map after shrinking it", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface, bounds, work } = await openEditor();
+  resize(400, 400);
+  await choose("Star");
+  drag(surface, [20, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const icon = layer.querySelector('[data-drawing="Star"] [data-marker-icon]')!;
+  const radius = Number(icon.querySelector("circle")?.getAttribute("r"));
+  const iconX = () => {
+    const [x, scale] = /translate\(([-\d.]+) [-\d.]+\) scale\(([-\d.]+)\)/.exec(icon.getAttribute("transform")!)!.slice(1).map(Number);
+    return x / scale;
+  };
+  expect(iconX()).toBeCloseTo(radius);
+
+  bounds.mockReturnValue(new DOMRect(20, 10, 200, 200));
+  resize(200, 200);
+  expect(iconX()).toBeGreaterThanOrEqual(radius);
+  expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(1);
+
+  await choose("Move");
+  drag(surface, [43, 110], [53, 110]);
+  expect(iconX()).toBeCloseTo(radius + 10);
+});
+
+it("limits the circle's visible outline when it is dragged by its top", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Circle");
+  drag(surface, [220, 210], [220, 130]);
+  const circle = layer.querySelector('[data-drawing="Circle"]')!;
+  expect(Number(circle.getAttribute("r"))).toBeCloseTo(80 * 1024 / 400);
+
+  await choose("Move");
+  drag(circle, [220, 130], [390, 130]);
+  const moved = layer.querySelector('[data-drawing="Circle"]')!;
+  const halfStroke = Number(moved.getAttribute("stroke-width")) / 2;
+  expect(halfStroke).toBeGreaterThan(0);
+  expect(Number(moved.getAttribute("cx")) + Number(moved.getAttribute("r")) + halfStroke).toBeCloseTo(1024);
+});
+
+it("keeps the whole arrowhead on the map when moving an arrow to the edge", async () => {
+  const { choose, layer, surface } = await openEditor();
+  const outline = () => layer.querySelector('[data-drawing="Arrow"]')!.getAttribute("points")!;
+  await choose("Arrow");
+  drag(surface, [220, 150], [220, 250]);
+  const before = outline();
+
+  await choose("Move");
+  drag(surface, [220, 200], [420, 200]);
+  expect(outline()).not.toBe(before);
+  const points = outline().split(" ").map(point => point.split(",").map(Number));
+  // The line's round ends reach half its width past each point.
+  const halfStroke = Number(layer.querySelector('[data-drawing="Arrow"]')!.getAttribute("stroke-width")) / 2;
+  expect(halfStroke).toBeGreaterThan(0);
+  expect(Math.max(...points.map(([x]) => x)) + halfStroke).toBeCloseTo(MAP_SIZE);
+  for (const coordinate of points.flat()) {
+    expect(coordinate - halfStroke).toBeGreaterThanOrEqual(-1e-9);
+    expect(coordinate + halfStroke).toBeLessThanOrEqual(MAP_SIZE + 1e-9);
+  }
+});
+
+it("stops a new circle at the edge of the map", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Circle");
+  // Start 20px inside the right edge and drag 100px left.
+  drag(surface, [400, 210], [300, 210]);
+  const circle = layer.querySelector('[data-drawing="Circle"]')!;
+  const [cx, r, width] = ["cx", "r", "stroke-width"].map(name => Number(circle.getAttribute(name)));
+  expect(cx).toBeCloseTo(380 * MAP_SIZE / 400);
+  expect(r).toBeGreaterThan(0);
+  expect(cx + r + width / 2).toBeCloseTo(MAP_SIZE);
+});
+
+it("keeps a new arrow's whole head on the map when it runs along the top edge", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Arrow");
+  await choose("Thick");
+  drag(surface, [120, 10], [320, 10]);
+  const arrow = layer.querySelector('[data-drawing="Arrow"]')!;
+  const halfStroke = Number(arrow.getAttribute("stroke-width")) / 2;
+  const points = arrow.getAttribute("points")!.split(" ").map(point => point.split(",").map(Number));
+  expect(Math.min(...points.map(([, y]) => y)) - halfStroke).toBeCloseTo(0);
+  for (const coordinate of points.flat()) {
+    expect(coordinate - halfStroke).toBeGreaterThanOrEqual(-1e-9);
+    expect(coordinate + halfStroke).toBeLessThanOrEqual(MAP_SIZE + 1e-9);
+  }
+});
+
+it("keeps a Thick line drawn from one edge to the other on the map", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Line");
+  await choose("Thick");
+  drag(surface, [20, 210], [420, 210]);
+  const line = layer.querySelector('[data-drawing="Line"]')!;
+  const halfStroke = Number(line.getAttribute("stroke-width")) / 2;
+  const [[x1], [x2]] = line.getAttribute("points")!.split(" ").map(point => point.split(",").map(Number));
+  expect(x1).toBeCloseTo(halfStroke);
+  expect(x2).toBeCloseTo(MAP_SIZE - halfStroke);
+});
+
+it("keeps a Thick pen line drawn along the edge on the map", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Pen");
+  await choose("Thick");
+  drag(surface, [20, 110], [20, 310], [20, 210]);
+  const pen = layer.querySelector('[data-drawing="Pen"]')!;
+  const halfStroke = Number(pen.getAttribute("stroke-width")) / 2;
+  const xs = pen.getAttribute("points")!.split(" ").map(point => Number(point.split(",")[0]));
+  expect(xs).toHaveLength(3);
+  for (const x of xs) expect(x).toBeCloseTo(halfStroke);
+});
+
+it("lets the pointer through the empty space around a marker label", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Star");
+  drag(surface, [120, 210]);
+  const label = layer.querySelector('[data-drawing="Star"] [data-drawing-label]')!;
+  expect(label).toHaveAttribute("pointer-events", "none");
+  expect(label.querySelector("span")).toHaveStyle({ pointerEvents: "auto" });
+});
+
+it("aims Vision right when a rightward drag starts next to the left edge", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [22, 210], [30, 210]);
+  const icon = layer.querySelector('[data-drawing="Vision"] [data-marker-icon]')!;
+  expect(Number(icon.getAttribute("transform")?.match(/^translate\(([^ ]+)/)?.[1])).toBeCloseTo(12 * MAP_SIZE / 400);
+  const rotation = Number(icon.firstElementChild?.nextElementSibling?.getAttribute("transform")?.match(/^rotate\(([^)]+)\)$/)?.[1]);
+  expect(rotation).toBeCloseTo(90);
+});
+
+it("moves a Vision marker that is aimed at the edge of the map", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [220, 210], [420, 210]);
+  const iconX = () => Number(/translate\(([-\d.]+) /.exec(
+    layer.querySelector('[data-drawing="Vision"] [data-marker-icon]')!.getAttribute("transform")!)![1]);
+  expect(iconX()).toBeCloseTo(512);
+
+  // Its aim sits on the right edge, but only the icon has to stay on the map.
+  await choose("Move");
+  drag(surface, [220, 210], [240, 210]);
+  expect(iconX()).toBeCloseTo(512 + 20 * 1024 / 400);
+});
+
+it("keeps another tab's drawing on save and can still undo this tab's drawing", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  const savedKinds = () => (lastSave(work)?.content as { kind: string }[] | undefined)?.map(drawing => drawing.kind);
+  // Another tab's save lands after this tab loaded or reloaded, and this tab is not refocused.
+  const elsewhere = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
+    content: [{ kind: "Line", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] }] };
+  store({ method: "PUT", body: JSON.stringify(elsewhere) });
+
+  await choose("Circle");
+  drag(surface, [100, 100], [150, 150]);
+  await waitFor(() => expect(savedKinds()).toEqual(["Circle", "Line"]));
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument());
+  expect(layer.querySelector('[data-drawing="Circle"]')).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(savedKinds()).toEqual(["Line"]));
+});
+
+it("reads and merges again when another browser saves between the read and write", async () => {
+  const store = drawingStore();
+  let writeElsewhere = false;
+  const work = vi.fn<DrawingRequest>(options => {
+    const response = store(options);
+    if (options?.method !== "PUT" && writeElsewhere) {
+      writeElsewhere = false;
+      store({ method: "PUT", body: JSON.stringify({ schema_version: 2, updated_at: "2030-01-01T12:00:00Z", content: [
+        { id: "other-line", kind: "Line", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] },
+      ] }) });
+    }
+    return response;
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  await choose("Circle");
+  writeElsewhere = true;
+  await act(async () => { drag(surface, [100, 100], [150, 150]); });
+
+  expect(await store().json()).toMatchObject({ content: [{ kind: "Circle" }, { id: "other-line", kind: "Line" }] });
+  expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument();
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET", "PUT", "GET", "PUT"]);
+  expect(new Headers(work.mock.calls[2][0]?.headers).get("If-None-Match")).toBe("*");
+  expect(new Headers(work.mock.calls[4][0]?.headers).get("If-Match")).toBe('"1"');
+});
+
+it("keeps the drawing on screen and offers a retry when the saved version keeps changing", async () => {
+  const store = drawingStore();
+  let changing = true;
+  const work = vi.fn<DrawingRequest>(options => (
+    changing && options?.method === "PUT"
+      ? Response.json({ detail: "The saved drawings changed before this save." }, { status: 412 })
+      : store(options)
+  ));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Circle");
+  drag(surface, [100, 100], [150, 150]);
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The saved drawings for this game kept changing in another browser, so they were not replaced.");
+  expect(layer.querySelector('[data-drawing="Circle"]')).toBeInTheDocument();
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET"))
+    .toEqual(["GET", "GET", "PUT", "GET", "PUT", "GET", "PUT"]);
+
+  changing = false;
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("does not erase again a Star that another browser erased and then brought back before this save", async () => {
+  const store = drawingStore();
+  let beforeNextSave: (() => void) | undefined;
+  const work = vi.fn<DrawingRequest>(options => {
+    if (options?.method === "PUT" && beforeNextSave) {
+      beforeNextSave();
+      beforeNextSave = undefined;
+    }
+    return store(options);
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!;
+  // Another browser erases the Star, then brings it back with Undo just before this tab's erase is saved.
+  store({ method: "PUT", body: JSON.stringify({ ...placed, content: [] }) });
+  beforeNextSave = () => store({ method: "PUT", body: JSON.stringify(placed) });
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+
+  // The service refuses the first save. The retry finds the Star back and leaves it, as the Undo came last.
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(3));
+  expect(lastSave(work)?.content).toEqual(placed.content);
+  expect(await store().json()).toMatchObject({ content: placed.content });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("does not erase again on a retry a Star that another browser erased and brought back while this save failed", async () => {
+  const store = drawingStore();
+  let refuse = false;
+  const work = vi.fn<DrawingRequest>(options => {
+    if (options?.method === "PUT" && refuse) {
+      refuse = false;
+      return Response.json({ detail: "Storage unavailable." }, { status: 503 });
+    }
+    return store(options);
+  });
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!;
+  // Another browser erases the Star. This tab erases it too and reads that it is gone, but the save fails.
+  store({ method: "PUT", body: JSON.stringify({ ...placed, content: [] }) });
+  refuse = true;
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+
+  // The other browser brings the Star back with Undo before the coach tries saving again here.
+  store({ method: "PUT", body: JSON.stringify(placed) });
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(3));
+  expect(lastSave(work)?.content).toEqual(placed.content);
+  expect(await store().json()).toMatchObject({ content: placed.content });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("rebases Undo and Redo when focus reloads another tab's drawing", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  const savedKinds = () => (lastSave(work)?.content as { kind: string }[] | undefined)?.map(drawing => drawing.kind);
+  await choose("Circle");
+  drag(surface, [100, 100], [150, 150]);
+  await waitFor(() => expect(savedKinds()).toEqual(["Circle"]));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(savedKinds()).toEqual([]));
+  // Another tab adds a drawing while this tab has a Redo step.
+  const elsewhere = { ...lastSave(work), content: [
+    { id: "other-pen", kind: "Pen", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }] },
+  ] };
+  store({ method: "PUT", body: JSON.stringify(elsewhere) });
+
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Redo" }));
+  await waitFor(() => expect(savedKinds()).toEqual(["Circle", "Pen"]));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(savedKinds()).toEqual(["Pen"]));
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+it("does not bring back a moved Star erased in another tab when undoing or redoing", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await choose("Move");
+  drag(surface, [120, 210], [160, 210]);
+  drag(surface, [160, 210], [200, 210]);
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  store({ method: "PUT", body: JSON.stringify({ ...lastSave(work), content: [] }) });
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument());
+
+  for (const action of ["Undo", "Redo", "Redo"]) {
+    await user.click(screen.getByRole("button", { name: action }));
+    expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+    await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  }
+});
+
+it("keeps a Star erased in another tab erased when Undo runs before this tab reloads", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!.content;
+  await choose("Move");
+  drag(surface, [120, 210], [160, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).not.toEqual(placed));
+
+  // Another tab erases the Star, and this tab undoes its move before it reloads.
+  store({ method: "PUT", body: JSON.stringify({ ...lastSave(work), content: [] }) });
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument());
+
+  await user.click(screen.getByRole("button", { name: "Redo" }));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
+it("lets Undo bring back a Star this tab erased, even after another tab erased the same Star again", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!.content;
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+
+  // Another tab that has not reloaded erases the same Star. It was already gone from the saved
+  // drawings, so that removes nothing, and this tab can still undo its own erase.
+  store({ method: "PUT", body: JSON.stringify({ ...lastSave(work), content: [] }) });
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual(placed));
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+});
+
+it("does not let Undo bring back a Star another tab erased first, when this tab erased it too", async () => {
+  const store = drawingStore();
+  const work = vi.fn<DrawingRequest>(options => store(options));
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+
+  // Another tab erases the Star first, so this tab's own erase removes nothing from the saved drawings.
+  store({ method: "PUT", body: JSON.stringify({ ...lastSave(work), content: [] }) });
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  const saves = work.mock.calls.filter(([options]) => options?.method === "PUT").length;
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT").length).toBeGreaterThan(saves));
+  expect(lastSave(work)?.content).toEqual([]);
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
+const noAnswer = (): Response => {
+  throw new TypeError("Failed to fetch");
+};
+
+// The service saves the drawings, but the answer to the next save never reaches the browser: the browser
+// gets `lostAnswer` instead. With `stopped`, the read that follows fails too, as if the service stopped
+// right after saving.
+function losingAnswers(store = drawingStore(), lostAnswer = noAnswer) {
+  let lose = false;
+  let stopAfter = false;
+  let failRead = false;
+  const work = vi.fn<DrawingRequest>(async options => {
+    if (failRead && options?.method !== "PUT") {
+      failRead = false;
+      throw new TypeError("Failed to fetch");
+    }
+    const response = await store(options);
+    if (!lose || options?.method !== "PUT") return response;
+    lose = false;
+    failRead = stopAfter;
+    return lostAnswer();
+  });
+  return { work, loseNextAnswer: (stopped = false) => { lose = true; stopAfter = stopped; } };
+}
+
+it.each([
+  { kind: "no answer", lostAnswer: noAnswer },
+  // The development server's proxy answers this way when it loses the connection to the service.
+  { kind: "a proxy error answer", lostAnswer: () => new Response(null, { status: 502 }) },
+  { kind: "a plain-text server error", lostAnswer: () => new Response("Internal Server Error", { status: 500 }) },
+])("counts a save as saved after $kind when the saved drawings show it, so Undo removes the Star", async ({ lostAnswer }) => {
+  const { work, loseNextAnswer } = losingAnswers(undefined, lostAnswer);
+  const { choose, layer, surface, user } = await openEditor(work);
+  loseNextAnswer();
+  await choose("Star");
+  drag(surface, [120, 210]);
+  // The read after the lost answer finds the Star, so the save needs no retry and shows no error.
+  await waitFor(() => expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET", "PUT", "GET"]));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
+it("counts a save as saved when its drawings come back under another browser's change, and keeps that browser's erase", async () => {
+  const store = drawingStore();
+  const line = { kind: "Line", colour: "Teal", size: "Medium" };
+  const other = { ...line, id: "other-line", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] };
+  const later = { ...line, id: "later-line", points: [{ x: 100, y: 300 }, { x: 150, y: 300 }] };
+  const put = (content: unknown[]) => store({ method: "PUT", body: JSON.stringify({
+    schema_version: 2, updated_at: "2030-01-01T12:00:00Z", content,
+  }) });
+  const { work, loseNextAnswer } = losingAnswers(store, () => {
+    // Another browser draws a second line right after this tab's save is written, and the answer is lost.
+    put([...lastSave(work)!.content as unknown[], later]);
+    throw new TypeError("Failed to fetch");
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  put([other]);
+  loseNextAnswer();
+  await choose("Star");
+  drag(surface, [120, 210]);
+
+  // The read after the lost answer finds the Star under the second line, so the save worked.
+  await waitFor(() => expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  // The other browser erases the Star. The next save here keeps it erased.
+  put([other, later]);
+  await choose("Circle");
+  drag(surface, [300, 300], [340, 340]);
+  const kinds = () => (lastSave(work)?.content as { kind: string }[]).map(drawing => drawing.kind);
+  await waitFor(() => expect(kinds()).toEqual(["Line", "Line", "Circle"]));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("removes with Undo a Star whose save went unanswered as the service stopped, even after another tab moved it", async () => {
+  const store = drawingStore();
+  const { work, loseNextAnswer } = losingAnswers(store);
+  const { choose, layer, surface, user } = await openEditor(work);
+  loseNextAnswer(true);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");
+
+  // Another tab moves the Star that this tab's unanswered save put there.
+  const saved = lastSave(work)!;
+  const [star] = JSON.parse(JSON.stringify(saved.content)) as { points: { x: number; y: number }[] }[];
+  const moved = { ...star, points: [{ x: star.points[0].x + 10, y: star.points[0].y }] };
+  store({ method: "PUT", body: JSON.stringify({ ...saved, content: [moved] }) });
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("removes with Undo a Star whose save got a plain refusal from something in between as the service stopped", async () => {
+  const store = drawingStore();
+  // Only the service's own refusal shows that nothing was written. The service saved this Star.
+  const { work, loseNextAnswer } = losingAnswers(store, () => new Response("Precondition Failed", { status: 412 }));
+  const { choose, layer, surface, user } = await openEditor(work);
+  loseNextAnswer(true);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings.");
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+  expect(await store().json()).toMatchObject({ content: [] });
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("lets Undo bring back a Star whose erase went unanswered as the service stopped", async () => {
+  const { work, loseNextAnswer } = losingAnswers();
+  const { choose, layer, surface, user } = await openEditor(work);
+  await choose("Star");
+  drag(surface, [120, 210]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  const placed = lastSave(work)!.content;
+  loseNextAnswer(true);
+  await choose("Eraser");
+  drag(surface, [120, 210]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(lastSave(work)?.content).toEqual(placed));
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+});
+
+it("erases a line beside a narrow label, using the label as the browser drew it", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface, user } = await openEditor();
+  resize(400, 400);
+  await choose("Line");
+  drag(surface, [275, 150], [275, 270]);
+  await choose("Star");
+  const label = screen.getByRole("textbox", { name: "Marker label" });
+  await user.clear(label);
+  await user.type(label, "i".repeat(24));
+  drag(surface, [120, 210]);
+  // Narrow letters make a plate much shorter than the estimate, which would reach the line.
+  const drawnPlate = () => vi.spyOn(layer.querySelector('[data-drawing="Star"] [data-drawing-label] span')!,
+    "getBoundingClientRect").mockReturnValue(new DOMRect(139, 200, 94, 20));
+  drawnPlate();
+
+  await choose("Eraser");
+  drag(surface, [275, 210]);
+  expect(layer.querySelector('[data-drawing="Line"]')).not.toBeInTheDocument();
+  expect(layer.querySelector('[data-drawing="Star"]')).toBeInTheDocument();
+
+  drawnPlate();
+  drag(surface, [230, 210]);
+  expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
+});
+
+it("uses shortcuts inside Replay and lets the coach type them as map text", async () => {
+  const { choose, tools, surface, layer, user } = await openEditor();
+  await choose("Move");
+  const shortcuts = [
+    ["p", "Pen"], ["l", "Line"], ["a", "Arrow"], ["r", "Rectangle"],
+    ["c", "Circle"], ["e", "Eraser"], ["v", "Move"], ["t", "Text"],
+  ] as const;
+  surface.focus();
+  for (const [key, name] of shortcuts) {
+    await user.keyboard(key);
+    expect(tools.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    expect(surface).toHaveFocus();
+  }
+  drag(surface, [125, 100]);
+  const input = screen.getByRole("textbox", { name: "Map text" });
+  expect(input).toHaveFocus();
+  await user.type(input, "place at C");
+  expect(tools.getByRole("button", { name: "Text" })).toHaveAttribute("aria-pressed", "true");
+  const undoInInput = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+  fireEvent(input, undoInInput);
+  expect(undoInInput.defaultPrevented).toBe(false);
+  await user.keyboard("{Enter}");
+  expect(within(layer).getByText("place at C")).toBeInTheDocument();
+  expect(surface).toHaveFocus();
+  await user.keyboard("{Control>}z{/Control}");
+  expect(within(layer).queryByText("place at C")).not.toBeInTheDocument();
+  await user.keyboard("{Control>}{Shift>}Z{/Shift}{/Control}");
+  expect(within(layer).getByText("place at C")).toBeInTheDocument();
+  await user.keyboard("{Meta>}z{/Meta}");
+  expect(within(layer).queryByText("place at C")).not.toBeInTheDocument();
+  await user.keyboard("{Meta>}y{/Meta}");
+  expect(within(layer).getByText("place at C")).toBeInTheDocument();
+
+  const time = screen.getByRole("slider", { name: "Time in round" });
+  time.focus();
+  await user.keyboard("p");
+  expect(tools.getByRole("button", { name: "Text" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("drops all six marker types and leaves a readable label clear of its marker after a resize", async () => {
+  let resize: (width: number, height: number) => void = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: ResizeObserverCallback) {
+      resize = (width, height) => {
+        callback([{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry], this);
+      };
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const { choose, surface, layer, user, work } = await openEditor();
+  const markers = ["Spike", "Vision", "Danger", "Unsure", "Star", "Flag"];
+  for (const [index, marker] of markers.entries()) {
+    await choose(marker);
+    const label = screen.getByRole("textbox", { name: "Marker label" });
+    if (index === 0) {
+      await user.clear(label);
+      await user.type(label, "Plant here");
+    }
+    const x = 60 + 60 * index;
+    drag(surface, [x, 150], marker === "Vision" ? [x + 10, 140] : [x, 150]);
+    const mark = layer.querySelector(`[data-drawing="${marker}"]`)!;
+    expect(mark).toHaveTextContent(index === 0 ? "Plant here" : marker);
+    const icon = mark.querySelector("[data-marker-icon]")!;
+    const text = mark.querySelector("[data-drawing-label]")!;
+    const anchorX = (x - 20) * 1024 / 400;
+    const labelX = Number(text.getAttribute("x"));
+    const labelWidth = Number(text.getAttribute("width"));
+    const iconX = Number(icon.getAttribute("transform")?.match(/^translate\(([^ ]+)/)?.[1]);
+    expect(iconX).toBeCloseTo(anchorX);
+    const gap = anchorX < 512 ? labelX - anchorX : anchorX - labelX - labelWidth;
+    expect(gap).toBeCloseTo(19);
+    expect(gap).toBeGreaterThan(Number(icon.querySelector("circle")?.getAttribute("r")));
+  }
+  act(() => resize(200, 250));
+  const spike = layer.querySelector('[data-drawing="Spike"]')!;
+  const icon = spike.querySelector("[data-marker-icon]")!;
+  const label = spike.querySelector("[data-drawing-label]")!;
+  const unit = 1024 / 200;
+  expect(icon.getAttribute("transform")).toContain(`scale(${unit})`);
+  expect(Number(label.getAttribute("x")) - 102.4).toBeCloseTo(19 * unit);
+  expect(Number(label.getAttribute("x")) + Number(label.getAttribute("width")) * unit).toBeLessThanOrEqual(1024);
+  expect(label.firstElementChild).toHaveStyle({ fontSize: "13px" });
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([
+    { label: "Plant here" }, { kind: "Vision", points: [expect.any(Object), expect.any(Object)] },
+    { kind: "Danger" }, { kind: "Unsure" }, { kind: "Star" }, { kind: "Flag" },
+  ]));
+});
+
+it("holds the same world coordinates after resizing, seeking and changing round or tab", async () => {
+  const { choose, surface, layer, bounds, user, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [120, 110], [220, 210]);
+  await waitFor(() => expect(lastSave(work)).toBeDefined());
+  const saved = lastSave(work)?.content;
+  const view = mapProjection(getMapByName("Ascent")!, "attacker");
+  expect(saved).toMatchObject([{ points: [view.unproject({ x: 256, y: 256 }), view.unproject({ x: 512, y: 512 })] }]);
+  expect(layer.querySelector('[data-drawing="Line"]')).toHaveAttribute("points", "256,256 512,512");
+
+  bounds.mockReturnValue(new DOMRect(35, 55, 200, 200));
+  drag(surface, [85, 105], [135, 155]);
+  const [first] = saved as { id: string }[];
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([first, { ...first, id: expect.any(String) }]));
+  expect((lastSave(work)?.content as { id: string }[])[1].id).not.toBe(first.id);
+  fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
+  await user.click(screen.getByRole("tab", { name: "Utility" }));
+  expect(screen.queryByRole("group", { name: "Drawing area" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  const reopened = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
+  for (const line of reopened.querySelectorAll('[data-drawing="Line"]')) {
+    expect(line).toHaveAttribute("points", "256,256 512,512");
+  }
+  expect(reopened.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
+});
+
+it("fits an 80-letter Thick note on the map after it shrinks to 200 pixels", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface, user } = await openEditor();
+  resize(400, 400);
+  await choose("Text");
+  await choose("Thick");
+  drag(surface, [220, 210]);
+  const note = "W".repeat(80);
+  fireEvent.change(screen.getByRole("textbox", { name: "Map text" }), { target: { value: note } });
+  await user.keyboard("{Enter}");
+  resize(200, 200);
+
+  const box = layer.querySelector('[data-drawing="Text"] [data-drawing-label]')!;
+  expect(box).toHaveTextContent(note);
+  const [x, y, width, height] = ["x", "y", "width", "height"].map(name => Number(box.getAttribute(name)));
+  const unit = MAP_SIZE / 200;
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(y).toBeGreaterThanOrEqual(0);
+  expect(x + width * unit).toBeLessThanOrEqual(MAP_SIZE);
+  expect(y + height * unit).toBeLessThanOrEqual(MAP_SIZE);
+
+  const fontSize = parseFloat((box.firstElementChild as HTMLElement).style.fontSize);
+  const lettersPerLine = Math.floor((width - 8) / (fontSize * 1.1));
+  const lines = Math.ceil(note.length / lettersPerLine);
+  expect(lines * fontSize * 1.15 + 4).toBeLessThanOrEqual(height);
+  expect(fontSize).toBeLessThan(18);
+});
+
+it("coalesces edits during a save and restores the finished document when the review reopens", async () => {
+  const store = drawingStore();
+  let complete: (() => void) | undefined;
+  const work = vi.fn((options?: RequestInit) => {
+    if (options?.method !== "PUT" || complete) return store(options);
+    return new Promise<Response>(resolve => {
+      complete = () => resolve(store(options));
+    });
+  });
+  const { choose, surface, layer } = await openEditor(work);
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  await waitFor(() => expect(complete).toBeTypeOf("function"));
+  drag(surface, [220, 210]);
+  drag(surface, [320, 310]);
+  expect(layer.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(3);
+  expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(1);
+
+  cleanup();
+  openReview(Response.json(detail), undefined, emptyTimeline, work);
+  // The first load and the first save's look at the saved copy; the reopened game waits for the saves.
+  expect(work.mock.calls.filter(([options]) => options?.method !== "PUT")).toHaveLength(2);
+  complete?.();
+  await waitFor(() => {
+    const restored = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
+    expect(restored.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(3);
+  });
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET"))
+    .toEqual(["GET", "GET", "PUT", "GET", "PUT", "GET"]);
+  expect(lastSave(store)).toMatchObject({ schema_version: 2, updated_at: expect.stringMatching(/Z$/) });
+  expect(lastSave(store)?.content).toHaveLength(3);
+});
+
+it("keeps both requests for a save inside the same game lock", async () => {
+  let held = false;
+  const request = vi.fn(async (_name: string, save: () => Promise<void>) => {
+    held = true;
+    try {
+      await save();
+    } finally {
+      held = false;
+    }
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  const store = drawingStore();
+  const requests: [string, boolean][] = [];
+  const work = vi.fn((options?: RequestInit) => {
+    requests.push([options?.method ?? "GET", held]);
+    return store(options);
+  });
+  const { choose, surface } = await openEditor(work);
+  await choose("Line");
+  drag(surface, [100, 100], [150, 150]);
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+
+  expect(request).toHaveBeenCalledExactlyOnceWith(`team-scouter-drawings:${inventedGame.id}`, expect.any(Function));
+  expect(requests).toEqual([["GET", false], ["GET", true], ["PUT", true]]);
+});
+
+it("asks before the page closes while a drawing is still waiting to be saved", async () => {
+  const store = drawingStore();
+  let complete: (() => void) | undefined;
+  const work = vi.fn((options?: RequestInit) => {
+    if (options?.method !== "PUT" || complete) return store(options);
+    return new Promise<Response>(resolve => {
+      complete = () => resolve(store(options));
+    });
+  });
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const { choose, surface } = await openEditor(work);
+  expect(leave()).toBe(false);
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  await waitFor(() => expect(complete).toBeTypeOf("function"));
+  drag(surface, [220, 210]);
+  expect(leave()).toBe(true);
+
+  complete?.();
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(2));
+  await waitFor(() => expect(leave()).toBe(false));
+});
+
+it.each([
+  { kind: "the service can't read them", failure: () => Response.json({ detail: "Storage unavailable." }, { status: 503 }),
+    message: "Could not load drawings. Storage unavailable." },
+  // A 404 without the service's own answer does not show that nothing is saved.
+  { kind: "a plain 404 answers instead of the service", failure: () => new Response("Not Found", { status: 404 }),
+    message: "Could not load drawings. The match service request failed (HTTP 404)." },
+  // Nor does the service's answer for a path it doesn't know, such as from an older service.
+  { kind: "the service does not know the path", failure: () => Response.json({ detail: "Not Found" }, { status: 404 }),
+    message: "Could not load drawings. Not Found" },
+])("blocks writes after a failed load when $kind and restores saved work after a retry", async ({ failure, message }) => {
+  const stored = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
+    content: [{ kind: "Pen", colour: "White", size: "Medium", points: [{ x: 100, y: 200 }] }] };
+  const work = vi.fn<(options?: RequestInit) => Response>()
+    .mockImplementationOnce(failure)
+    .mockImplementation(() => Response.json(stored, { headers: { ETag: '"1"' } }));
+  const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  const surface = screen.getByRole("group", { name: "Drawing area" });
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+  drag(surface, [20, 20], [50, 50]);
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET"]);
+
+  await user.click(screen.getByRole("button", { name: "Try loading again" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Pen" })).toBeEnabled());
+  expect(surface.parentElement?.querySelector('[data-drawing="Pen"]')).toBeInTheDocument();
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET"]);
+});
+
+it("keeps the edit on screen and skips the write when the saved copy cannot be read", async () => {
+  const store = drawingStore();
+  let unreadable = false;
+  const work = vi.fn((options?: RequestInit) => {
+    if (unreadable && options?.method !== "PUT") {
+      return Response.json({ detail: "Storage unavailable." }, { status: 503 });
+    }
+    return store(options);
+  });
+  const { choose, layer, surface, user } = await openEditor(work);
+  unreadable = true;
+  await choose("Pen");
+  await act(async () => { drag(surface, [120, 110]); });
+
+  expect.soft(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET"]);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The saved drawings for this game could not be read, so they were not replaced. Your latest changes are not saved yet.",
+  );
+  expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument();
+
+  unreadable = false;
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+});
+
+it("says the service can't be reached when the read before a save fails for that reason", async () => {
+  const store = drawingStore();
+  let offline = false;
+  const work = vi.fn((options?: RequestInit) => (
+    offline ? Promise.reject(new TypeError("Failed to fetch")) : store(options)
+  ));
+  const { choose, surface, user } = await openEditor(work);
+  offline = true;
+  await choose("Pen");
+  await act(async () => { drag(surface, [120, 110]); });
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the local match service.");
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET"]);
+
+  offline = false;
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+});
+
+it("keeps a stroke drawn while another tab's drawing arrives", async () => {
+  const store = drawingStore();
+  let release: (() => void) | undefined;
+  let reads = 0;
+  const work = vi.fn<DrawingRequest>(options => {
+    if (options?.method === "PUT" || ++reads !== 2) return store(options);
+    // Hold the read for this tab's first save until the next stroke is under way.
+    return new Promise<Response>(resolve => { release = () => resolve(store(options)); });
+  });
+  const { choose, layer, surface } = await openEditor(work);
+  const savedKinds = () => (lastSave(work)?.content as { kind: string }[] | undefined)?.map(drawing => drawing.kind);
+  // Another tab saved a line after this tab loaded.
+  store({ method: "PUT", body: JSON.stringify({ schema_version: 2, updated_at: "2030-01-01T12:00:00Z", content: [
+    { id: "other-line", kind: "Line", colour: "Teal", size: "Medium", points: [{ x: 100, y: 200 }, { x: 150, y: 200 }] },
+  ] }) });
+
+  await choose("Circle");
+  drag(surface, [100, 100], [150, 150]);
+  await waitFor(() => expect(release).toBeDefined());
+  await choose("Pen");
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer([200, 300]));
+  fireEvent.pointerMove(surface, pointer([260, 320]));
+  // The held read lands mid-stroke and brings in the other tab's line.
+  await act(async () => { release?.(); });
+  await waitFor(() => expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument());
+  expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument();
+
+  fireEvent.pointerUp(surface, pointer([300, 330]));
+  await waitFor(() => expect(savedKinds()).toEqual(["Circle", "Pen", "Line"]));
+});
+
+it("shows a failed save and retries the latest drawing document", async () => {
+  const store = drawingStore();
+  let failed = false;
+  const work = vi.fn((options?: RequestInit) => {
+    if (options?.method === "PUT" && !failed) {
+      failed = true;
+      return Response.json({ detail: "Storage unavailable." }, { status: 503 });
+    }
+    return store(options);
+  });
+  const { choose, surface, user } = await openEditor(work);
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(2));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(lastSave(store)?.content).toHaveLength(1);
+});
+
+it("keeps a drawing whose save fails after Replay closes and saves it from the reopened game", async () => {
+  const store = drawingStore();
+  let fail: (() => void) | undefined;
+  const work = vi.fn((options?: RequestInit) => {
+    if (options?.method !== "PUT" || fail) return store(options);
+    return new Promise<Response>(resolve => {
+      fail = () => resolve(Response.json({ detail: "Storage unavailable." }, { status: 503 }));
+    });
+  });
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const { choose, surface } = await openEditor(work);
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  await waitFor(() => expect(fail).toBeTypeOf("function"));
+
+  cleanup();
+  fail?.();
+  const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+  expect(leave()).toBe(true);
+  const layer = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
+  await waitFor(() => expect(layer.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(1));
+  await user.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(lastSave(store)?.content).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(leave()).toBe(false);
+  // Each save looks at the saved copy first; the reopened game shows the unsaved drawing without a load.
+  expect(work.mock.calls.map(([options]) => options?.method ?? "GET")).toEqual(["GET", "GET", "PUT", "GET", "PUT"]);
+});
+
+it("keeps hosted drawings in the open tab through the existing tab store", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const { choose, surface, work } = await openEditor();
+  await choose("Pen");
+  drag(surface, [120, 110]);
+  cleanup();
+  openReview(Response.json(detail), undefined, emptyTimeline, work);
+  await waitFor(() => expect(screen.getByRole("group", { name: "Drawing area" })
+    .parentElement?.querySelector('[data-drawing="Pen"]')).toBeInTheDocument());
+  expect(work).not.toHaveBeenCalled();
+});
+
+it("keeps an unrecognized drawing document protected from edits", async () => {
+  const work = vi.fn(() => Response.json({ schema_version: 3, content: [] }, { headers: { ETag: '"1"' } }));
+  openReview(Response.json(detail), undefined, emptyTimeline, work);
+  expect(await screen.findByRole("alert")).toHaveTextContent("The saved drawings for this game could not be read.");
+  expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();
+  expect(work).toHaveBeenCalledTimes(1);
 });

@@ -107,10 +107,12 @@ have one unambiguous team for the game. Teamkills, self-kills, reversed kills an
 - `excluded_kills` lists corrected Replay kills whose opposing teams could not be verified. Each entry has the same
   fields as a fight plus `reason`. `ambiguous_team` means at least one player had conflicting team observations.
   `unknown_team` means at least one player had no known team in the game. A round can still contain usable evidence
-  for other pairs.
+  for other pairs. Teamkills and self-kills are not fights and are not listed here, because their teams are known.
 
 The multi-game route requires at least one `game_id`. Repeated game IDs are counted once, in first-requested order.
-One optional `player_id` selects pairs containing that player. Two distinct IDs select the pair containing both.
+One optional `player_id` selects pairs containing that player. Two distinct IDs always return the pair containing
+both: when no selected game confirms them as opponents, the pair has null counts, `no_evidence` and no counted
+rounds, and any kill that could not be assigned stays in `excluded_kills`.
 A duplicate player ID returns 422. Filters apply to `pairs`. Matching player IDs are combined across games, with
 names, teams and agents recorded per game. An unknown game returns 404. An unreadable feed or invalid player
 observation returns 503.
@@ -132,7 +134,13 @@ use another local folder. Use the same folder after a restart. Match routes and 
 Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and
 returns 204 once the service has written a temporary file and renamed it into place. Other features can save
 independently. Send successive edits to the same document in order and wait for each response before sending the
-next one. The last replacement wins. The service does not use the timestamp to resolve competing edits.
+next one. Unconditional saves use the last replacement. The service does not use timestamps to resolve competing edits.
+
+A successful drawings `GET` includes an `ETag` based on the saved file bytes. For a drawings `PUT`, send that tag
+as `If-Match` to replace the version you read, or send `If-None-Match: *` to create the first saved version.
+The service checks the condition before replacing the file. If the condition fails, it returns 412 with a
+`detail` message and leaves the file untouched. Read the current drawings before merging and retrying.
+Drawings saves without either header are still accepted.
 
 A document carries a positive integer `schema_version` chosen by the feature, an `updated_at` timestamp with a
 UTC offset supplied by the client, and an opaque JSON `content` value. An evaluation also requires `status`
@@ -147,7 +155,8 @@ with one of the exact values `Not started`, `In progress` or `Done`. An invented
 }
 ```
 
-A first-time load of any unsaved document or team returns 404. A game with no evaluation has status `Not started`.
+A first-time load of any unsaved document or team returns 404 with the `detail` `No saved work here yet.`. The web
+app tells that answer from other 404s by its `detail`. A game with no evaluation has status `Not started`.
 An invalid save returns 422. A damaged document or filesystem error returns 503. If an evaluation cannot be read,
 the status request also returns 503 and the match list remains available. The web app should surface the error and
 retry before starting an edit from an empty document.
