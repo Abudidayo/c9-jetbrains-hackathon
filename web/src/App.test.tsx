@@ -7,12 +7,15 @@ import { saveGameWork, saveMyTeam } from "./api/client";
 import type { components } from "./api/schema";
 import { App } from "./App";
 import { inventedGame as apiInventedGame, inventedGameList } from "./api/fixtures";
-import { mapImageUrl } from "./map";
+import { agentPortraitUrl, mapImageUrl } from "./map";
 
 type Game = components["schemas"]["Game"];
 type GameList = components["schemas"]["GameList"];
 
-vi.mock(import("./map"), async (importOriginal) => ({ ...await importOriginal(), mapImageUrl: vi.fn() }));
+vi.mock(import("./map"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, agentPortraitUrl: vi.fn(actual.agentPortraitUrl), mapImageUrl: vi.fn() };
+});
 
 // Invented game, teams and result. The map name is public.
 const inventedGame: Game = {
@@ -99,6 +102,7 @@ beforeEach(() => {
   respond("/work/my-team", { detail: "No saved work here yet." }, 404);
   respond("/work/evaluation-statuses", {});
   respond(`/work${reviewPath}/drawings`, { detail: "No saved work here yet." }, 404);
+  vi.mocked(agentPortraitUrl).mockReset();
   vi.mocked(mapImageUrl).mockReset();
   fetchApi.mockReset().mockImplementation(async (path) => {
     const reply = replies.get(String(path));
@@ -686,6 +690,34 @@ it("shows agent coverage when no agent was recorded for a player", async () => {
   const card = (await screen.findByRole("heading", { name: "Practice Player" })).closest("li")!;
   expect(within(card).getByText(note)).toBeVisible();
   expect(within(card).getByText("0 of 1 game with an agent recorded")).toBeVisible();
+});
+
+it.each(["missing", "failed"])("shows an agent name in the list when its portrait is %s", async (portrait) => {
+  const agent = "Invented Agent";
+  const imageUrl = "/invented-assets/agent.png";
+  vi.mocked(agentPortraitUrl).mockImplementation((name) => name === agent && portrait === "failed" ? imageUrl : undefined);
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  const [player] = overview.players!;
+  overview.players = [{ ...player, main_agent: agent, agents: [{ agent, games: 1 }] }];
+  respondWithTeam(overview);
+
+  await openApp("/", true);
+  const list = await screen.findByRole("list", { name: "Games played by agent" });
+  const chip = within(list).getByRole("listitem");
+  if (portrait === "failed") {
+    const image = chip.querySelector("img")!;
+    expect(image).toHaveAttribute("src", imageUrl);
+    expect(within(chip).queryByText(agent, { selector: ":not(.sr-only)" })).not.toBeInTheDocument();
+    fireEvent.error(image);
+  }
+
+  const label = within(chip).getByText(agent, { selector: ":not(.sr-only)" });
+  expect(label).toBeVisible();
+  expect(label).toHaveAttribute("aria-hidden", "true");
+  expect(within(chip).getByText(`${agent},`, { selector: ".sr-only" })).toBeInTheDocument();
+  expect(within(chip).getByText("1")).toBeVisible();
 });
 
 it("shows zero games with a final score under Record unavailable", async () => {

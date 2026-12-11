@@ -155,6 +155,10 @@ def team_players(teams, *, for_totals=False):
                 yield reported_player_id(player), (None if for_totals else team["id"], player)
 
 
+def nonblank_team_id(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def replay_teams(game, *, check_rounds):
     """Team observations usable for sides, economy and player attribution."""
     teams = []
@@ -168,6 +172,7 @@ def replay_teams(game, *, check_rounds):
         team_id = team.get("id")
         if team_id is not None and not isinstance(team_id, str):
             raise ValueError("A team observation has an unreadable ID.")
+        team_id = nonblank_team_id(team_id)
         if check_rounds and team_id is None:
             raise InvalidRounds("A round event has a team without an ID.")
         if team_id is None or check_rounds:
@@ -186,11 +191,27 @@ def team_memberships(game) -> Iterator[tuple[str, str]]:
     """Each player and team ID pair in a game's team report. Anything unreadable is skipped, so it can't stop Replay."""
     reports = game.get("teams") if isinstance(game, dict) else None
     for team in reports if isinstance(reports, list) else ():
-        team_id = team.get("id") if isinstance(team, dict) else None
-        players = team.get("players") if isinstance(team_id, str) else None
+        team_id = nonblank_team_id(team.get("id")) if isinstance(team, dict) else None
+        players = team.get("players") if team_id is not None else None
         for player in players if isinstance(players, list) else ():
             player_id = player.get("id") if isinstance(player, dict) else None
             if isinstance(player_id, str):
+                yield player_id, team_id
+
+
+def event_team_memberships(event: dict) -> Iterator[tuple[str, str]]:
+    """Read team IDs from the player records attached to an event."""
+    for role in ("actor", "target"):
+        entity = event.get(role)
+        if not isinstance(entity, dict) or entity.get("type") not in (None, "player"):
+            continue
+        player_id = entity.get("id")
+        if not isinstance(player_id, str):
+            continue
+        for key in ("state", "stateDelta"):
+            state = entity.get(key)
+            team_id = nonblank_team_id(state.get("teamId")) if isinstance(state, dict) else None
+            if team_id is not None:
                 yield player_id, team_id
 
 
@@ -443,7 +464,8 @@ class RoundData:
         caster_team, cost, measured = None, None, False
         if cast:
             previous = self.states.get(cast.player_id, {})
-            caster_team = (event["actor"].get("state") or {}).get("teamId") or previous.get("team_id")
+            reported_team = nonblank_team_id((event["actor"].get("state") or {}).get("teamId"))
+            caster_team = reported_team or previous.get("team_id")
             previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
         edits_by_player = {}
@@ -694,6 +716,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         for report in (game, delta):
             for player_id, team_id in team_memberships(report):
                 reported_teams[player_id].add(team_id)
+        for player_id, team_id in event_team_memberships(event):
+            reported_teams[player_id].add(team_id)
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:
@@ -802,8 +826,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             rounds[number] = RoundData(number)
         result = rounds[number]
         for team in segment.get("teams") or []:
-            team_id = team.get("id") if team is not None else None
-            if not isinstance(team_id, str):
+            team_id = nonblank_team_id(team.get("id")) if team is not None else None
+            if team_id is None:
                 if check_rounds:
                     raise InvalidRounds("A round result has an unreadable team ID.")
                 continue

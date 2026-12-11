@@ -69,7 +69,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   round alone. A round start without a readable number also leaves the map in progress alone. A game start can
   switch maps when it names its own map.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
-  with no ID. A non-text team or player ID in an observation makes Replay unreadable.
+  with no ID, including a blank or whitespace-only ID. A non-text team or player ID in an observation makes
+  Replay unreadable.
 
 ## Economy
 
@@ -110,7 +111,8 @@ read-only routes over the bundled, invented game. The browser's hosted team choi
   one agent, under its name. The main agent has the largest such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. If the feed reports a player on more than one team anywhere in the game,
-  including reports outside rounds, no team counts that player's agents, K/D or appearances for that game.
+  including reports outside rounds, no team counts that player's agents, K/D or appearances for that game. A
+  team ID in a player's own event state or change counts too. Blank or whitespace-only team IDs count as absent.
   The game counts towards a team's player coverage only if it has another player recorded for that team alone.
   Player data coverage can be lower than the team's Library game count. The service caches the outcome of reading
   each game's players, including an unreadable feed, until the game's summary, feed or ability file changes. It
@@ -528,9 +530,9 @@ has a finished index entry, the listed feed and any listed ability file, and rea
 with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
 checks apply even when both scores are blank. Adding a game requires readable final round results. A null result,
-a null team entry, or a team entry without a text ID fails the check. On an event that opens or reopens a round, an
-actor or target that is given must be an object, with a text ID if it has one. The check also rejects null team
-or player observations and team observations with missing or null IDs in the game's reports and changes.
+a null team entry, or a team entry without a nonblank text ID fails the check. On an event that opens or reopens
+a round, an actor or target that is given must be an object, with a text ID if it has one. The check also rejects
+null team or player observations and team observations with missing, null or blank IDs in reports and changes.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the

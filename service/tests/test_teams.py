@@ -794,7 +794,9 @@ def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):
 
 
 @pytest.mark.parametrize("field", ["seriesState", "seriesStateDelta"])
-@pytest.mark.parametrize("damage", ["null-team", "null-player", "missing-team-id", "null-team-id"])
+@pytest.mark.parametrize(
+    "damage", ["null-team", "null-player", "missing-team-id", "null-team-id", "blank-team-id", "whitespace-team-id"]
+)
 def test_replay_skips_unattributed_observations_but_import_rejects_them(tmp_path, field, damage):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
@@ -811,8 +813,8 @@ def test_replay_skips_unattributed_observations_but_import_rejects_them(tmp_path
         teams[0]["players"].append(None)
     else:
         team = {"side": "attacker", "money": 500, "players": [{"id": "invented-unattributed"}]}
-        if damage == "null-team-id":
-            team["id"] = None
+        if damage in {"null-team-id", "blank-team-id", "whitespace-team-id"}:
+            team["id"] = {"null-team-id": None, "blank-team-id": "", "whitespace-team-id": "  "}[damage]
         teams.append(team)
     records.append(game_update(post={"kills": 4, "deaths": 2}))
     (games / "val/practice.json").write_text(json.dumps(records))
@@ -1074,7 +1076,9 @@ def test_import_rejects_an_unreadable_actor_when_an_event_opens_a_round(tmp_path
         read_game(entry, check_rounds=True)
 
 
-@pytest.mark.parametrize("damage", ["null-segment", "null-number", "null-team", "non-text-team-id", "missing-team-id"])
+@pytest.mark.parametrize(
+    "damage", ["null-segment", "null-number", "null-team", "non-text-team-id", "missing-team-id", "blank-team-id"]
+)
 def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_path, damage):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
@@ -1088,6 +1092,8 @@ def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_pa
         team = {"side": "attacker"}
         if damage == "non-text-team-id":
             team["id"] = []
+        elif damage == "blank-team-id":
+            team["id"] = " "
         segments[-1]["teams"].append(None if damage == "null-team" else team)
 
     report = game_update(post={"kills": 3, "deaths": 1})
@@ -1655,6 +1661,64 @@ def test_player_reported_on_another_team_outside_rounds_does_not_count(tmp_path,
     assert red["games_with_players"] == 1
     (fern,) = red["players"]
     assert (fern["id"], fern["observed_games"], fern["games_with_agent"]) == ("fern", 1, 1)
+
+
+@pytest.mark.parametrize("team_id", ["", "  "], ids=["blank", "whitespace"])
+def test_a_blank_team_in_a_late_report_does_not_count_as_another_team(tmp_path, team_id):
+    totals = {"kills": 4, "deaths": 2}
+    end = game_end()
+    report = player_report(totals)
+    report["games"][0]["teams"][0]["id"] = team_id
+    end["events"][0].update(includesFullState=True, seriesState=report)
+
+    player = blue_player(tmp_path, [*practice_records(), end])
+    assert (player["id"], player["main_agent"], player["observed_games"]) == ("kite", "Jett", 1)
+    assert player["kd"] == {"ratio": 2.0, **totals, "games": 1, "missing": {}}
+
+
+def test_a_whitespace_team_id_on_a_cast_uses_the_previous_player_team(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    cast = next(record["events"][0] for record in records if record["events"][0]["type"] == "player-used-ability")
+    cast["actor"]["state"]["teamId"] = "  "
+    del cast["seriesState"]
+    (games / "val/practice.json").write_text(json.dumps(records))
+
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    samples = rounds[1].timeline(PRACTICE_ID).players
+    assert {sample.team_id for sample in samples if sample.player_id == "kite"} == {"blue"}
+
+
+@pytest.mark.parametrize(
+    ("role", "field", "entity"),
+    [
+        pytest.param("actor", "state", {"id": "kite"}, id="actor-state"),
+        pytest.param("target", "stateDelta", {"id": "kite", "type": "player"}, id="target-change"),
+    ],
+)
+def test_a_player_event_between_rounds_can_report_another_team(tmp_path, role, field, entity):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    first_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
+    update = game_update()
+    update["occurredAt"] = "2026-01-01T12:01:00Z"
+    update["events"][0][role] = {**entity, field: {"teamId": "  "}}
+    records.insert(first_end + 1, update)
+    records.append(game_update(post={"kills": 4, "deaths": 2}))
+    assert blue_player(tmp_path / "blank", records)["id"] == "kite"
+
+    update["events"][0][role][field]["teamId"] = "red"
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+    local = {"source": "local"}
+    blue = api.get("/teams/blue", params=local).json()
+    assert blue["games_with_players"] == 0
+    assert blue["players"] is None
+
+    red = api.get("/teams/red", params=local).json()
+    assert [player["id"] for player in red["players"]] == ["fern"]
 
 
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():

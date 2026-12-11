@@ -133,12 +133,16 @@ function TeamHeader({ team, label, coach, overview, children }: {
   );
 }
 
-function AgentFace({ agent }: { agent: string | null }) {
+function AgentFace({ agent, showName = false }: { agent: string | null; showName?: boolean }) {
   const [failed, setFailed] = useState(false);
   const source = agentPortraitUrl(agent);
-  return source && !failed
-    ? <img src={source} alt="" loading="lazy" onError={() => setFailed(true)} />
-    : <span className="my-team-initials" aria-hidden="true">{agent?.slice(0, 2) || "?"}</span>;
+  if (source && !failed) {
+    return <img src={source} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  }
+  if (showName && agent) {
+    return <span className="my-team-agent-name" aria-hidden="true">{agent}</span>;
+  }
+  return <span className="my-team-initials" aria-hidden="true">{agent?.slice(0, 2) || "?"}</span>;
 }
 
 function PlayerCard({ player }: { player: Player }) {
@@ -166,7 +170,7 @@ function PlayerCard({ player }: { player: Player }) {
           <ul aria-label="Games played by agent" role="list">
             {player.agents.map(({ agent, games }) => (
               <li key={agent} title={`${agent} · ${gameCount(games)}`}>
-                <AgentFace agent={agent} />
+                <AgentFace agent={agent} showName />
                 <span className="sr-only">{agent}, </span>
                 <span>{games}<span className="sr-only">{games === 1 ? " game" : " games"}</span></span>
               </li>

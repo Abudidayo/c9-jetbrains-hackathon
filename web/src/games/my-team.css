@@ -39,7 +39,8 @@
   overflow-wrap: anywhere;
 }
 
-.my-team-initials {
+.my-team-initials,
+.my-team-agent-name {
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -524,6 +525,18 @@
   width: 22px;
   height: 22px;
   object-fit: cover;
+}
+
+/* A long name wraps inside the card instead of running past it. */
+.my-team-agents .my-team-agent-name {
+  flex: 0 1 auto;
+  width: auto;
+  height: auto;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 3px 5px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .my-team-picker {
