@@ -65,6 +65,13 @@ the rounds by half, names the side the coach's team played when every round of t
 score after the chosen round as the service counted it (`score_after`), or "Score unknown". The Economy view leaves the
 score and the round's winner out.
 
+Heatmap (`src/review/heatmap/`) draws the service's counted squares from `getGameHeatmap` or, with other games on the
+same map added, `getHeatmap`. Each square's centre goes through the same projection as Replay, and the web app only
+smooths it into heat: it never counts. One answer holds every team, player and layer, so only a new side, part of the
+round, set of rounds or set of games asks the service again, and answers already given are kept for the visit. Every
+label is built from the filters the answer drawn was counted for. When a picture is thin, and why heat is drawn only
+on the map picture, is DECISIONS D-035. With Pick rounds on, the round bar picks rounds instead of choosing one to replay.
+
 ## API
 
 Use `listGames`, `getGame` and `getRound` from `src/api/client.ts`. In React, call `useApi(listGames)` or

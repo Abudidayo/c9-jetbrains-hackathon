@@ -128,6 +128,37 @@ export function getGameDuels(
   return request<"getGameDuels">(`/games/${encodeURIComponent(gameId)}/stats/duels`, { signal });
 }
 
+/** The Heatmap's filters, as the service names them. Each one is left out of the request when it is not set. */
+export interface HeatFilters {
+  side?: operations["getHeatmap"]["parameters"]["query"]["side"];
+  part?: operations["getHeatmap"]["parameters"]["query"]["part"];
+  rounds?: number[];
+}
+
+function heatQuery(filters: HeatFilters, gameIds: string[] = []) {
+  const query = new URLSearchParams();
+  for (const gameId of gameIds) query.append("game_id", gameId);
+  if (filters.side) query.set("side", filters.side);
+  if (filters.part) query.set("part", filters.part);
+  for (const round of filters.rounds ?? []) query.append("round", String(round));
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+/** Where players were in one game. Every layer, team and player comes back at once, so those switch without asking again. */
+export function getGameHeatmap(
+  gameId: operations["getGameHeatmap"]["parameters"]["path"]["game_id"],
+  filters: HeatFilters,
+  signal?: AbortSignal,
+) {
+  return request<"getGameHeatmap">(`/games/${encodeURIComponent(gameId)}/stats/heatmap${heatQuery(filters)}`, { signal });
+}
+
+/** The same across several games. The service answers 422 when they are not all on one map. */
+export function getHeatmap(gameIds: string[], filters: HeatFilters, signal?: AbortSignal) {
+  return request<"getHeatmap">(`/stats/heatmap${heatQuery(filters, gameIds)}`, { signal });
+}
+
 type UtilityQuery = NonNullable<operations["getGameUtility"]["parameters"]["query"]>;
 
 /** Where and when each ability was used in one game, counted by the service over the side and part asked for. */

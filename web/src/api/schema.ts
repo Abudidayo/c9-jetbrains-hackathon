@@ -1000,6 +1000,8 @@ export interface components {
             teams: components["schemas"]["HeatTeam"][];
             /** Unassigned */
             unassigned: number;
+            /** Unassigned By Kind */
+            unassigned_by_kind: components["schemas"]["HeatUnassigned"][];
         };
         /** HeatTeam */
         HeatTeam: {
@@ -1018,6 +1020,20 @@ export interface components {
             positions: components["schemas"]["HeatLayer"] | null;
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * HeatUnassigned
+         * @description Kills or deaths of players with no recorded team in their round, so on neither team's map.
+         */
+        HeatUnassigned: {
+            /** Count */
+            count: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "kills" | "deaths";
+            rounds: components["schemas"]["HeatScope"];
         };
         /** ImportJob */
         ImportJob: {

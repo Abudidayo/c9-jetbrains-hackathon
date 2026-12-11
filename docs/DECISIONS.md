@@ -147,3 +147,19 @@ ability is usually used, and the screen only puts its answer into words.
   says it covers.
 - **Always counted over:** the screen always says how many timed uses the range is counted over ("3 of 4 timed
   uses"). A use whose round did not record when the barriers dropped has no time and is named, not counted.
+
+## D-035 When a heat picture is thin (Heatmap) - Accepted
+
+Decided by Abudi on 2026-12-11 (C9-50). The rule is `THIN` and `thinPicture` in `web/src/review/heatmap/heatDrawing.ts`,
+and nothing else may repeat it.
+
+- **Thin:** a picture built from fewer than 5 rounds, or fewer than 30 moments (10 kills or 10 deaths for those
+  layers), is thin. It is judged by the rounds the layer shown was counted over (its own `counted_over`), not the
+  team's or player's, as positions can be counted over fewer rounds than kills and deaths.
+- **Main map:** a thin picture is drawn fainter, with a plain warning that says what it is built from and what a clear
+  picture needs.
+- **Small maps:** every player's small map is drawn on one scale, so the same count is as bright on every small map. A
+  thin player's small map is marked "Too few", never drawn on a scale of its own.
+- **Heat only on the map picture:** heat is kept to the floor the map picture shows. With no picture (pictures turned
+  off or missing) no heat is drawn on the main map or the small maps, and the screen says "Heat needs the map
+  picture". The counts, the busiest places and the text summary are still shown.
