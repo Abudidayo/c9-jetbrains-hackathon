@@ -186,6 +186,9 @@ class TeamGame:
 def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
     if nonblank_text(team_id) is None:
         return []
+    entries = list(entries)
+    # An opponent with an ID goes by its latest recorded name, as in the team picker, even in a game that recorded none.
+    names = named_teams(entries)
     result = []
     for entry in entries:
         game = entry.game
@@ -200,9 +203,12 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
                 outcome = "draw"
             else:
                 outcome = "win" if team.rounds_won > other.rounds_won else "loss"
-        # An opponent with no usable ID keeps its recorded name and an empty ID.
-        name = other.name if other and (other.name or "").strip() else None
         other_id = nonblank_text(other.id) if other else None
+        if other_id is not None:
+            name = names[other_id].name
+        else:
+            # An opponent with no usable ID keeps its recorded name and an empty ID.
+            name = other.name if other and (other.name or "").strip() else None
         opponent = LibraryTeam(id=other_id or "", name=name) if other_id or name else None
         result.append(TeamGame(entry, opponent, outcome))
     return result

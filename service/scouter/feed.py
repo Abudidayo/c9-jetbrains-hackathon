@@ -876,6 +876,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     # round's own end. If the game end is undone, that round was still being played when they were reported.
     reported_while_left_open: int | None = None
     ended = set()
+    # Every round number a round event of this attempt names, even one Replay can't use, such as an end without its
+    # start or an undone start.
+    shown_rounds: set[int] = set()
     # The rounds whose own end report names their winner.
     end_results: set[int] = set()
     unmatched_ends = set()
@@ -912,6 +915,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             reported_while_left_open = None
             game_ended = False
             ended.clear()
+            shown_rounds.clear()
             end_results.clear()
             unmatched_ends.clear()
             round_ids.clear()
@@ -938,6 +942,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 # An end or reversal that names a round of an abandoned attempt, and none of this one, is a late report
                 # from that attempt, so nothing it reports counts here, not even its teams.
                 continue
+            if number is not None:
+                shown_rounds.add(number)
         # A player reported on more than one team anywhere in the attempt counts for neither, so the teams in every
         # report of the attempt count, even in one whose totals and results are left out below.
         for report in (game, delta):
@@ -1130,11 +1136,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     final_scores = [team.rounds_won for team in entry.game.teams]
     scored_rounds = sum(final_scores) if None not in final_scores else 0
     # Without a game end, the final score must show at least one round, all those rounds must have ended, and the
-    # feed must show no round after them.
+    # feed must show no round after them, not even in a round event Replay can't use.
     if not game_ended and not (
         scored_rounds > 0
         and all(number in ended for number in range(1, scored_rounds + 1))
-        and all(number <= scored_rounds for number in rounds)
+        and all(number <= scored_rounds for number in shown_rounds.union(rounds))
     ):
         player_totals = None
     detail = GameDetail(game=entry.game, rounds=summaries or None)

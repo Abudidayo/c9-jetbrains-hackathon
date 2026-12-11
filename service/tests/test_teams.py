@@ -2816,6 +2816,41 @@ def test_starting_a_round_again_takes_back_the_totals_reported_in_its_first_play
         assert player["missing"]["kd"] == "No game has complete kill and death totals for this player."
 
 
+@pytest.mark.parametrize("extra", ["end-without-start", "undone-start", "repeated-last-end"])
+def test_kd_without_a_game_end_needs_the_feed_to_show_no_round_after_the_final_score(tmp_path, extra):
+    records = practice_records()
+    second_end = round_end(records, 2)
+    later = copy.deepcopy(second_end)
+    later["occurredAt"] = "2026-01-01T12:01:50Z"
+    if extra == "end-without-start":
+        # The index says 1-1, and the feed then ends a round 3 that never started.
+        later["events"][0]["target"].update(id="drill-3", state={"sequenceNumber": 3})
+        records.append(later)
+    elif extra == "undone-start":
+        third = copy.deepcopy(
+            next(record for record in records if record["events"][0]["target"].get("id") == "drill-2")
+        )
+        third["occurredAt"] = "2026-01-01T12:01:50Z"
+        third["events"][0]["target"].update(id="drill-3", state={"sequenceNumber": 3})
+        undo = game_update(kind="game-!started-round")
+        undo["occurredAt"] = "2026-01-01T12:01:52Z"
+        undo["events"][0].update(actor=third["events"][0]["actor"], target=third["events"][0]["target"])
+        records.extend([third, undo])
+    else:
+        # A repeated end for the last scored round shows nothing after the final score.
+        records.append(later)
+    report = game_update(post={"kills": 3, "deaths": 1})
+    report["occurredAt"] = "2026-01-01T12:01:55Z"
+    records.append(report)
+
+    player = blue_player(tmp_path, records)
+    if extra == "repeated-last-end":
+        assert player["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+    else:
+        assert player["kd"] is None
+        assert player["missing"]["kd"] == "No game has complete kill and death totals for this player."
+
+
 def test_kd_requires_every_round_to_remain_ended_without_a_game_end(tmp_path):
     records = practice_records()
     totals = {"kills": 3, "deaths": 1}
@@ -3480,6 +3515,26 @@ def test_an_opponent_recorded_without_an_id_keeps_its_name_in_recent_form_and_th
     assert matching(opponent_name="Invented other name") == 0
     assert matching(opponent="red") == 0
     assert matching(opponent="red", opponent_name="Team Liquid") == 0
+
+
+@pytest.mark.parametrize(
+    ("newer_name", "expected"), [("   ", "Team Liquid"), ("Red Team", "Red Team")], ids=["blank", "renamed"]
+)
+def test_an_opponent_with_an_id_goes_by_its_latest_recorded_name_in_every_game(tmp_path, newer_name, expected):
+    games = tmp_path / "games"
+    local_copy(games)
+    index = games / "meta/games.csv"
+    # A newer game records the same opponent ID with another name, or with only spaces.
+    assert BIND_ROW.count(",red,Team Liquid,") == 1
+    index.write_text(index.read_text() + BIND_ROW.replace(",red,Team Liquid,", f",red,{newer_name},"))
+    api = signed_in_client(games, tmp_path / "work")
+
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    named = {"id": "red", "name": expected, "missing": {}}
+    assert [item["opponent"] for item in overview["recent"]["games"]] == [named, named]
+    assert [(team["id"], team["name"], team["games"]) for team in overview["opponents"]] == [("red", expected, 2)]
+    teams = api.get("/teams", params={"source": "local"}).json()["teams"]
+    assert {team["id"]: team["name"] for team in teams}["red"] == expected
 
 
 @pytest.mark.parametrize("name", [None, "Team Liquid"], ids=["unnamed", "named"])

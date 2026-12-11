@@ -193,16 +193,19 @@ team choice lives in tab memory.
   reversal routed to the map clears that end. A start that names this map in its own target record begins a new
   attempt and clears the earlier game end, round ends and player totals. A full report on the start or later can
   establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
-  0-0, every round up to that score's last round must be closed, and the feed must show no round after it.
+  0-0, every round up to that score's last round must be closed, and the feed must show no round after it, not even
+  in a round event Replay can't use, such as an end without its start or an undone start.
   A round that starts again or has its end reversed needs another end. Undoing a round's start, or starting the round
   again, takes back the play since it started, so each player whose totals changed since then has unknown totals until
   a full report gives both again, which may be that event's own. `kills` and `deaths` are the summed totals and
   `games` counts the games used. A player with no such game has a null K/D object. If the counted games have zero
   deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still supplies its
   index result and card, without its players.
-- A final score counts when the other team's ID is missing or blank. That opponent is grouped by its recorded
-  name in recent form and the opponent counts, with an empty `id`. An opponent with neither an ID nor a name has
-  no opponent entry. A name alone cannot link those games to an opponent with a recorded ID.
+- A final score counts when the other team's ID is missing or blank. That opponent is grouped by its recorded name in
+  recent form and the opponent counts, with an empty `id`. An opponent with neither an ID nor a name has no opponent
+  entry. A name alone cannot link those games to an opponent with a recorded ID. An opponent with an ID goes by its
+  latest recorded name in recent form and the opponent counts, as in the team picker, even in a game that recorded
+  another name for it or none.
 - Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
   and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date appear after the dated games in both orders. Each entry wraps the same `Game`
   used in the Library with the selected team's outcome. My team trims spaces around recorded and requested map
