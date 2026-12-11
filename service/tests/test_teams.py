@@ -1116,6 +1116,61 @@ def test_a_round_id_names_one_round_in_an_attempt(tmp_path):
         read_game(entry, check_rounds=True)
 
 
+@pytest.mark.parametrize("reused_by", ["same-round", "next-round"])
+def test_a_round_id_keeps_naming_its_round_after_the_start_is_undone(tmp_path, reused_by):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    start = next(record for record in records if record["events"][0]["type"] == "game-started-round")
+    # Round 1 starts as drill-1, that start is undone, and round 1 starts again.
+    undo, restart = copy.deepcopy(start), copy.deepcopy(start)
+    undo["events"][0]["type"] = "game-!started-round"
+    after_start = records.index(start) + 1
+    records[after_start:after_start] = [undo, restart]
+    if reused_by == "next-round":
+        # The restarted round 1 has a new ID, and round 2 takes the ID of the start that was undone.
+        restart["events"][0]["target"]["id"] = "drill-1b"
+        round_end(records, 1)["events"][0]["target"]["id"] = "drill-1b"
+        for record in records:
+            target = record["events"][0].get("target") or {}
+            if target.get("id") == "drill-2":
+                target["id"] = "drill-1"
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    assert sorted(read_game(entry)[1]) == [1, 2]
+    if reused_by == "same-round":
+        validate_replay(entry)
+    else:
+        with pytest.raises(PickError, match="round ID names more than one round"):
+            validate_replay(entry)
+
+
+@pytest.mark.parametrize("damage", ["maps-as-an-object", "null-map", "report-as-a-list"])
+def test_import_rejects_a_report_that_cannot_be_read(tmp_path, damage):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    # A player update inside round 2.
+    update = game_update(delta={"name": "Kite"})
+    update["occurredAt"] = "2026-01-01T12:01:40Z"
+    event = update["events"][0]
+    if damage == "maps-as-an-object":
+        event["seriesStateDelta"]["games"] = {"ascent": event["seriesStateDelta"]["games"][0]}
+    elif damage == "null-map":
+        event["seriesStateDelta"]["games"].append(None)
+    else:
+        event["seriesState"] = ["ascent"]
+    records.insert(records.index(round_end(records, 2)), update)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    # Replay skips what it can't read; adding the game needs every report readable.
+    assert sorted(read_game(entry)[1]) == [1, 2]
+    with pytest.raises(PickError, match="report that can't be read"):
+        validate_replay(entry)
+
+
 def restarted_map_records(*, kite_returns):
     records = practice_records()
     if kite_returns:

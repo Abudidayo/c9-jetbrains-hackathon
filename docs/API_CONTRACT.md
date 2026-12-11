@@ -613,7 +613,8 @@ a game card and its `already_in_library` flag. Repeat the check with the chosen 
 has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
 with no gaps or repeats. A rolled-back round may reuse its round number. A map restart discards the earlier
 attempt's rounds and results, so the new attempt can reuse its round numbers. Round boundaries need a readable
-number, and a reversal needs a matching round from that attempt. Each round ID names one round in an attempt.
+number, and a reversal needs a matching round from that attempt. Each round ID names one round in an attempt,
+even after that round's start is undone.
 An end must agree with the open round's number and its ID when both give one. An end with no start is accepted if
 a separate result records that round in the latest attempt. The service ignores the unmatched end and its report,
 but the report must still pass the checks below. It ignores an undo of a round's end after a later round has
@@ -622,8 +623,10 @@ Each available team score must match that team's round wins. Blank scores remain
 team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable final
 round results. A null result, a null team entry, or a team entry without a nonblank text ID fails the check. On an
 event that opens or reopens a round, an actor or target that is given must be an object with a text ID if it has
-one, even if another round is still open. The check also rejects null team or player observations and team
-observations with missing, null or blank IDs in reports and changes, including outside a round.
+one, even if another round is still open. Every report and change sent with the game's events must be an object,
+with its list of maps a list of objects; Replay skips one that isn't. The check also rejects null team or player
+observations and team observations with missing, null or blank IDs in reports and changes, including outside a
+round.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the

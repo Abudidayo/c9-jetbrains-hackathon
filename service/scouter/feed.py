@@ -720,7 +720,20 @@ def round_result_number(segment) -> int | None:
     return number if type(number) is int else None
 
 
-def check_round_boundary(kind, number, round_id, matched, rounds, current, ended):
+def check_reports(event):
+    """Adding a game needs every report and change an event sends to be readable. Replay skips one that isn't."""
+    for role in ("seriesState", "seriesStateDelta"):
+        report = event.get(role)
+        if report is None:
+            continue
+        games = report.get("games") if isinstance(report, dict) else None
+        if not isinstance(report, dict) or not (
+            games is None or (isinstance(games, list) and all(isinstance(game, dict) for game in games))
+        ):
+            raise InvalidRounds("The file contains a report that can't be read.")
+
+
+def check_round_boundary(kind, number, round_id, matched, rounds, current, ended, round_ids):
     require_round_number(number)
     if kind == "game-started-round":
         if (
@@ -741,6 +754,9 @@ def check_round_boundary(kind, number, round_id, matched, rounds, current, ended
                 raise InvalidRounds("A round ends with a different ID from the one that started.")
     elif matched is None:
         raise InvalidRounds("A round reversal appears without a matching round in this map attempt.")
+    # In an attempt a round ID names one round, even after that round's start is undone.
+    if round_id is not None and round_ids.setdefault(round_id, number) != number:
+        raise InvalidRounds("A round ID names more than one round in this map attempt.")
 
 
 @dataclass
@@ -805,11 +821,14 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     final_segments = []
     ended = set()
     unmatched_ends = set()
+    round_ids: dict[str, int] = {}
     game_ended = False
     player_totals: dict[str, PlayerTotals] | None = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
     for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
+        if check_rounds:
+            check_reports(event)
         if kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id:
             rounds.clear()
             current = None
@@ -817,6 +836,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             game_ended = False
             ended.clear()
             unmatched_ends.clear()
+            round_ids.clear()
             reported_teams.clear()
             player_totals.clear()
         try:
@@ -829,7 +849,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             round_id = round_boundary_id(target, number)
             matched = matching_round(rounds, number, round_id) if kind != "game-started-round" else None
             if check_rounds:
-                check_round_boundary(kind, number, round_id, matched, rounds, current, ended | unmatched_ends)
+                check_round_boundary(
+                    kind, number, round_id, matched, rounds, current, ended | unmatched_ends, round_ids
+                )
             late_end = kind == "game-ended-round" and matched is not None and matched is not current
             # Rounds are played in order, so undoing an end can't reopen a round once a later round has started.
             late_reversal = (
