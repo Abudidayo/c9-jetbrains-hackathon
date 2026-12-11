@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import type { components } from "../api/schema";
+import lateMove from "./fixtures/invented-late-move.json";
 import { indexRound } from "./frame";
 
 type Player = components["schemas"]["PlayerSample"];
@@ -39,6 +40,35 @@ it("holds the player until the unchanged feed event before moving", () => {
     const earlierStart = { ...moved, previous_event_at };
     expect(fromSamples(start, earlierStart)(unchanged).players[0]?.position).toEqual({ x: 20, y: 15 });
   }
+});
+
+it("holds the reported position until a move arriving late at 0:20", () => {
+  // These are the position and clock fields returned by the service for the invented late move.
+  const frame = fromSamples(...lateMove.map(sample => ({ ...first, ...sample })));
+  expect(frame("2026-01-01T12:00:24.999999Z").players[0].position).toEqual({ x: 20, y: 40 });
+  expect(frame("2026-01-01T12:00:25Z").players[0].position).toEqual({ x: 50, y: 40 });
+});
+
+it("updates a kill-only player's status on a later death and leaves players with samples on their own track", () => {
+  const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
+  const kill = (s: number, killer_id: string, victim_id: string) => ({
+    kind: "kill" as const, at: at(s), time_recorded: true, killer_id, victim_id,
+  });
+  const frame = indexRound({
+    game_id: "invented-test", round_number: 1, missing: {},
+    players: [{ ...first, at: at(3) }],
+    roster: [
+      { player_id: "fern", name: "Fern", team_id: "south", missing: {} },
+      { player_id: "wren", name: "Wren", team_id: "north", missing: {} },
+      { player_id: "moth", name: "Moth", team_id: null, missing: {} },
+    ],
+    events: [kill(1, "fern", "wren"), kill(2, "moth", "fern"), kill(3, "fern", "moth")],
+  });
+  const status = (s: number) => frame(at(s)).players.map(p => [p.player_id, p.alive]);
+  expect(status(1)).toEqual([["fern", null]]);
+  expect(status(2)).toEqual([["fern", false]]);
+  expect(status(3)).toEqual(expect.arrayContaining([["fern", false], ["wren", true]]));
+  expect(status(3)).toHaveLength(2);
 });
 
 it("interpolates toward the last player sample at a shared time", () => {

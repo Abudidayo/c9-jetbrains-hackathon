@@ -58,7 +58,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
           <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>{" "}
           <span title={missing.alive}>{alive === false ? "Dead" : alive === true ? "Alive" : "Status unknown"}</span>
         </span>
-        <small>{weaponUnavailable}</small>
+        <small title={missing.weapon}>{weaponUnavailable}</small>
       </div>
       {abilities?.length ? (
         <ul className="review-abilities" aria-label={`Ability charges for ${playerName(name)}`}>

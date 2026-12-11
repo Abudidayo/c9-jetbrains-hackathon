@@ -398,8 +398,9 @@ def test_undone_end_restores_the_preceding_clock(starter, corrected, expected):
     assert first["ended_at"] == f"2026-01-01T12:{expected}Z"
     samples = client.get(ROUND + "1").json()["players"]
     assert all(s["at"] <= first["ended_at"] for s in samples)
-    assert all(s["previous_event_at"] is None or s["previous_event_at"] < s["at"] for s in samples)
     moves = [s for s in samples if s["position"] and s["position"]["x"] in (31, 32)]
+    assert all(s["previous_event_at"] == s["at"] for s in moves)
+    assert all(s["previous_event_at"] is None or s["previous_event_at"] < s["at"] for s in samples if s not in moves)
     assert [(s["position"]["x"], s["at"]) for s in moves] == [
         (31, first["ended_at"]),
         (32, first["ended_at"]),
@@ -460,6 +461,37 @@ def test_unreadable_player_reports_outside_a_round_do_not_stop_the_replay(starte
     replay = client.get(ROUND + "1")
     assert replay.status_code == 200
     assert {player["player_id"] for player in replay.json()["roster"]} >= {"kite", "fern"}
+
+
+def late_move_samples(starter):
+    # Invented round. Kite stays at spawn at 0:10 and 0:20, then a move stamped 0:18 arrives.
+    root, envelopes = starter
+    start = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-started-round")
+    end = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-ended-round")
+    standing = {"position": {"x": 20, "y": 40}}
+    envelopes[start + 1 : end] = [
+        observation("2026-01-01T12:00:15Z", "player-updated-player", state=standing),
+        observation("2026-01-01T12:00:25Z", "player-updated-player", state=standing),
+        observation("2026-01-01T12:00:23Z", "player-updated-player", state={"position": {"x": 50, "y": 40}}),
+        observation("2026-01-01T12:00:25Z", "player-updated-player", state={"abilities": []}),
+    ]
+    write_feed(root, envelopes)
+    samples = signed_in_client(root).get(ROUND + "1").json()["players"]
+    return [
+        {key: p[key] for key in ("at", "previous_event_at", "position")} for p in samples if p["player_id"] == "kite"
+    ]
+
+
+def test_late_move_and_following_sample_jump_at_the_reported_position(starter):
+    samples = late_move_samples(starter)
+    start, moved, ability_update = samples
+    assert start["position"] == {"x": 20, "y": 40}
+    for sample in (moved, ability_update):
+        assert sample["at"] == sample["previous_event_at"] == "2026-01-01T12:00:25Z"
+        assert sample["position"] == {"x": 50, "y": 40}
+    # The frame regression reads the same service output without needing Python to run Web CI.
+    fixture = Path(__file__).resolve().parents[2] / "web/src/map/fixtures/invented-late-move.json"
+    assert samples == json.loads(fixture.read_text())
 
 
 def test_replay_keeps_out_of_order_times_in_feed_order(starter):
@@ -589,7 +621,7 @@ def test_replay_carries_forward_player_updates_without_a_readable_time(starter):
         ],
     )
     kite = [sample for sample in replay["players"] if sample["player_id"] == "kite"]
-    assert kite[-2]["at"] == replay["events"][0]["at"]
+    assert kite[-2]["at"] == kite[-2]["previous_event_at"] == replay["events"][0]["at"]
     assert kite[-2]["position"] == {"x": 30, "y": 40}
     (sample,) = [sample for sample in kite if sample["at"] == later]
     assert sample["alive"] is False

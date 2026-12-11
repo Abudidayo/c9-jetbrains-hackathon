@@ -938,6 +938,36 @@ it("paints a team-coloured last kill above the taller end tick at the same momen
   expect(end.compareDocumentPosition(kill)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
+it("shows the two kill-only players in the roster from the kill on without drawing either on the map", async () => {
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: null,
+    roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
+      { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
+    events: [{ kind: "kill", time_recorded: true, at: "2030-01-01T12:00:20Z", killer_id: "fern", victim_id: "kite" }],
+  } satisfies components["schemas"]["Timeline"]));
+  await screen.findByTitle("0:20 Fern killed Kite");
+  const map = within(screen.getByRole("region", { name: "Replay map" }));
+  const roster = within(screen.getByRole("complementary", { name: "Round details" }));
+  const seek = (value: number) => fireEvent.change(scrubber(), { target: { value } });
+  seek(19);
+  expect(roster.queryAllByRole("listitem")).toHaveLength(0);
+  seek(20);
+  const opponent = within(roster.getByRole("list", { name: "South players" }));
+  const coach = within(roster.getByRole("list", { name: "North players" }));
+  expect(opponent.getByText("Fern")).toBeVisible();
+  expect(opponent.getByText("Status unknown")).toBeVisible();
+  expect(coach.getByText("Kite")).toBeVisible();
+  expect(coach.getByText("Dead")).toBeVisible();
+  for (const team of [coach, opponent]) {
+    for (const label of ["Unknown agent", "Weapon unavailable", "Abilities unavailable"]) {
+      expect(team.getByText(label)).toHaveAttribute("title", "No record of this player in this round.");
+    }
+  }
+  expect(map.queryByRole("button", { name: /Fern|Kite/ })).not.toBeInTheDocument();
+  seek(19);
+  expect(roster.queryAllByRole("listitem")).toHaveLength(0);
+});
+
 it("labels and colours a kill from the game roster when the killer has no round sample", async () => {
   const [round] = detail.rounds;
   openReview(Response.json(detail), undefined, number => Response.json({

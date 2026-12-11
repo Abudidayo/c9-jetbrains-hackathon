@@ -371,9 +371,8 @@ class RoundData:
         target = event.get("target") or {}
         key = (kind.replace("-!", "-"), actor.get("id"), target.get("id"))
         reverse = "-!" in kind
-        if recorded_at is None or moment != recorded_at:
-            self.times_unusable = True
         if moment is None:
+            self.times_unusable = True
             # Before the feed clock starts, there is nowhere to put this event. Reserve its place in the
             # pairing stack so a later undo cannot remove a different action. The round is then missing an event,
             # so Stats leave it out.
@@ -383,6 +382,10 @@ class RoundData:
         if moment != self.event_at:
             # Events reported together share the same previous event time.
             self.previous_event_at, self.event_at = self.event_at, moment
+        if moment != recorded_at:
+            self.times_unusable = True
+            # This event follows the earlier reports at this instant. Its move can only happen now.
+            self.previous_event_at = moment
         feed_states = self.states
         untimed_reversal = False
         if reverse and self.reversals.get(key):
