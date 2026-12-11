@@ -1,4 +1,5 @@
 import type { components, operations } from "./schema";
+import { apiDate } from "./time";
 
 type ResponseBody<Response> = Response extends { content: { "application/json": infer Body } } ? Body : void;
 
@@ -230,8 +231,13 @@ function isTeamPlayer(player: unknown) {
     && (player.kd === null || isPlayerRatio(player.kd)) && isMissingMap(player.missing);
 }
 
+// The recent results show each game's date, so it must read as a date the way the page reads it.
+function isDateTime(value: unknown) {
+  return typeof value === "string" && Number.isFinite(apiDate(value).getTime());
+}
+
 function isRecentGame(game: unknown) {
-  return isRecord(game) && nonemptyText(game.game_id) && typeof game.started_at === "string"
+  return isRecord(game) && nonemptyText(game.game_id) && isDateTime(game.started_at)
     && (game.opponent === null || isLibraryTeam(game.opponent)) && nullableOutcome(game.outcome)
     && isMissingMap(game.missing);
 }

@@ -208,6 +208,10 @@ it.each([
   ["a team's games whose result isn't one", () => listTeamGames("invented-blue", { source: "local" }), {
     ...noTeamGames, games: [{ game: inventedGame, outcome: "victory", missing: {} }], matching_games: 1, total_games: 1,
   }],
+  ["an overview whose recent game's date isn't a date", () => getTeamOverview("invented-blue", "local"), {
+    ...emptyOverview, recent: { ...emptyOverview.recent, shown_games: 1, dated_games: 1, total_games: 1,
+      games: [{ game_id: inventedGame.id, started_at: "unknown", opponent: null, outcome: null, missing: {} }] },
+  }],
 ])("rejects %s as an unreadable response", async (_, load, body) => {
   fetchMock.mockResolvedValue(Response.json(body));
 
