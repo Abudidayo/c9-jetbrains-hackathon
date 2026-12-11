@@ -1742,6 +1742,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1789,7 +1790,10 @@ export interface operations {
     saveDrawings: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "if-match"?: string | null;
+                "if-none-match"?: string | null;
+            };
             path: {
                 game_id: string;
             };
@@ -1810,6 +1814,15 @@ export interface operations {
             };
             /** @description Sign in to use Team Scouter. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The saved drawings changed before this save */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
