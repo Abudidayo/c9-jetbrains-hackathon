@@ -19,6 +19,15 @@ uv run --locked --directory service python server.py
 Then run `npm --prefix web run dev`. Vite forwards `/api` to the service on `127.0.0.1:8000`. See the
 [service README](../service/README.md) for local data setup.
 
+To run a second copy beside the usual one, start the service on another port and point Vite at it with
+`SCOUTER_API_PORT`. Vite allows one dev server per checkout, so a second one from the same checkout needs
+`--bypass-lock`. For example, the hosted sample on ports 8010 and 5180:
+
+```sh
+SCOUTER_HOSTED=1 PORT=8010 uv run --locked --directory service python server.py
+SCOUTER_API_PORT=8010 VITE_SCOUTER_HOSTED=1 VITE_SCOUTER_DEMO=1 npm --prefix web run dev -- --port 5180 --strictPort --bypass-lock
+```
+
 Follow [Sign in setup](../README.md#sign-in-setup) to configure Auth0 on the service. Opening any page first checks
 `GET /api/auth/session`. If the local service cannot be reached, the sign-in screen says so and checks again every
 3 seconds, so a coach with a valid session gets in once the service starts, even offline. The browser sends an HttpOnly `scouter_session` cookie to the local service, which keeps
@@ -37,7 +46,9 @@ The demo displays only invented games from the service and labels them in the he
 | Add a game | `/library/add` |
 | Game review | `/library/games/:gameId` |
 
-The shared Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`.
+The shared Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`, and
+the prototype's surfaces and text tones: `--color-raised` and `--color-selected` for panels and chosen items,
+`--color-faint` for quieter secondary text, and `--color-border-hover`.
 
 Library and My team share the card in `src/games/GameCard.tsx`. They read the coach's team and saved
 evaluation statuses from the local work API. The match API has no team or tournament logo fields, so
@@ -46,8 +57,13 @@ Library lists unreadable games separately and lets the coach see why each game c
 
 The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time
 stay in place when switching views. The Replay map slot is in `src/review/GameReview.tsx`.
-The review reads the coach's saved team from `GET /work/my-team` and gives it Cloud9 blue when it plays.
-Otherwise, the first listed team uses blue. The other team keeps the opponent colour throughout the game.
+The review reads the coach's saved team from `GET /work/my-team` and gives it the coach's teal when it plays.
+Otherwise, the first listed team uses teal. The other team keeps the opponent's red throughout the game (D-027).
+The match (teams, score, map, date and rounds) sits in the app's top bar, in the slot `Header` leaves after the logo.
+Stats shows the map with the coach's drawings, as Replay does, with its numbers in the side panel. The round bar groups
+the rounds by half, names the side the coach's team played when every round of that half recorded it, and shows the
+score after the chosen round as the service counted it (`score_after`), or "Score unknown". The Economy view leaves the
+score and the round's winner out.
 
 ## API
 

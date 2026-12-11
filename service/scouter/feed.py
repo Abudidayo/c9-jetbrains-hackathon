@@ -18,6 +18,7 @@ from .models import (
     Timeline,
 )
 from .replay import Edit, PlayerUpdate, edits_for_player, position
+from .score import running_score
 
 
 def records(path: Path):
@@ -385,7 +386,7 @@ class RoundData:
         if not reverse:
             self.reversals.setdefault(key, []).append(frame)
 
-    def summary(self, game):
+    def summary(self, game, score_after):
         teams = []
         for team in game.teams:
             economy = self.economy.get(team.id, {})
@@ -404,6 +405,7 @@ class RoundData:
             winner_team_id=self.winner,
             end_reason=self.reason,
             teams=teams,
+            score_after=score_after,
         )
 
     def replay(self) -> Iterator[tuple[list[PlayerSample], RoundEvent | None]]:
@@ -642,9 +644,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
-    summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
-    scores = [team.rounds_won for team in entry.game.teams]
-    scored_rounds = sum(scores) if None not in scores else 0
+    scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
+    summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
+    final_scores = [team.rounds_won for team in entry.game.teams]
+    scored_rounds = sum(final_scores) if None not in final_scores else 0
     last_completed_round = max(ended, default=0)
     # A positive final score identifies the last round when the feed lacks a game end.
     if not game_ended and not (0 < scored_rounds <= last_completed_round):

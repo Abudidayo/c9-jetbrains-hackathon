@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { PointerEvent, RefObject } from "react";
 import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
+import { useScreenUnit } from "../../map/useScreenUnit";
 import { DrawGlyph } from "./DrawIcon";
 import { distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
@@ -78,20 +79,8 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
   const gesture = useRef<Gesture | null>(null);
   const plates = useRef(new WeakMap<Drawing, HTMLElement>());
   const [preview, setPreview] = useState<{ before: Drawing[]; drawings: Drawing[]; tool: Tool }>();
-  const [unit, setUnit] = useState(1);
+  const unit = useScreenUnit(surface);
   const { project, unproject } = view;
-
-  useEffect(() => {
-    const board = surface.current?.ownerSVGElement;
-    if (!board || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      const side = Math.min(width, height);
-      if (side > 0) setUnit(MAP_SIZE / side);
-    });
-    observer.observe(board);
-    return () => observer.disconnect();
-  }, [surface]);
 
   function pointerPoint(event: PointerEvent<SVGGElement>) {
     const rect = surface.current?.getBoundingClientRect();
