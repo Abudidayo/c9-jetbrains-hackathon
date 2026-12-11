@@ -1196,10 +1196,8 @@ def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(clien
     assert check(client, pick)["library_records_missing"] is None
 
 
-@pytest.fixture
-def reversed_cast_copy(client, pick, tmp_path):
+def reverse_sample_cast(source):
     # Add an undo for the invented cast, which has a known charge count before and after it.
-    source = pick / "val/practice.json"
     envelopes = json.loads(source.read_text())
     cast_index = next(
         i for i, envelope in enumerate(envelopes) if envelope["events"][0]["type"] == "player-used-ability"
@@ -1219,6 +1217,11 @@ def reversed_cast_copy(client, pick, tmp_path):
         },
     )
     source.write_text(json.dumps(envelopes))
+
+
+@pytest.fixture
+def reversed_cast_copy(client, pick, tmp_path):
+    reverse_sample_cast(pick / "val/practice.json")
     assert start(client, pick)["status"] == "done"
     return tmp_path / "added-games" / folder_name(ADDED)
 
@@ -1263,18 +1266,75 @@ def test_saved_copy_recovers_from_an_ability_record_that_breaks_the_timeline(
     assert detail["missing"]["rounds"] == reason
 
 
-def test_saved_copy_with_a_broken_round_timeline_cannot_be_opened(client, pick, reversed_cast_copy):
-    path = reversed_cast_copy / "val/feed.json"
+def damage_opening_charge(path):
     envelopes = json.loads(path.read_text())
     started = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-started-round")
     started["seriesState"]["games"][0]["teams"][0]["players"][0]["abilities"][0]["charges"] = 1.5
     path.write_text(json.dumps(envelopes))
 
+
+def test_saved_copy_with_a_broken_round_timeline_cannot_be_opened(client, pick, reversed_cast_copy):
+    damage_opening_charge(reversed_cast_copy / "val/feed.json")
     result = check(client, pick)
     assert result["already_in_library"]
     assert result["library_copy_problem"] == library.ROUNDS_UNREADABLE
     assert result["library_records_missing"] is None
     assert client.get(f"/games/{ADDED}/rounds/1").status_code == 503
+
+
+@pytest.mark.parametrize("broken_file", ["rounds", "abilities"])
+def test_find_games_keeps_an_originals_link_and_names_the_broken_records(tmp_path, pick, broken_file):
+    original = shutil.copytree(pick, tmp_path / "original")
+    source = original / "val/practice.json"
+    if broken_file == "rounds":
+        damage_opening_charge(source)
+        reason = library.ROUNDS_UNREADABLE
+    else:
+        reverse_sample_cast(source)
+        ability = original / "val/casts.json"
+        records = json.loads(ability.read_text())
+        records[0]["charges_consumed"] = 0.5
+        ability.write_text(json.dumps(records))
+        reason = library.ABILITIES_UNREADABLE
+    client = signed_in_client(original, library_dir=tmp_path / "added-games")
+    url = f"/games/{ADDED}"
+    detail = client.get(url)
+    assert detail.status_code == 200
+    assert "rounds" not in detail.json()["missing"]
+    before = client.get(f"{url}/rounds/1")
+    assert before.status_code == 503
+
+    result = check(client, pick)
+    assert result["readable"] and result["already_in_library"]
+    assert result["game_id"] == ADDED and not result["game"]["added"]
+    assert result["library_copy_problem"] is None
+    assert result["library_records_missing"] == reason
+    assert client.get(url).json() == detail.json()
+    assert client.get(f"{url}/rounds/1").json() == before.json()
+
+
+def test_find_games_retries_a_temporary_original_timeline_failure(tmp_path, pick, monkeypatch):
+    original = shutil.copytree(pick, tmp_path / "original")
+    client = signed_in_client(original, library_dir=tmp_path / "added-games")
+    build = library.RoundData.timeline
+    failed = False
+
+    def timeline(round_, game_id):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise OSError("simulated timeline I/O failure")
+        return build(round_, game_id)
+
+    monkeypatch.setattr(library.RoundData, "timeline", timeline)
+    failed_check = check(client, pick)
+    assert failed_check["already_in_library"]
+    assert failed_check["library_copy_problem"] == library.ROUNDS_UNREADABLE
+
+    recovered = check(client, pick)
+    assert recovered["readable"] and recovered["already_in_library"]
+    assert recovered["library_copy_problem"] is None
+    assert recovered["library_records_missing"] is None
 
 
 def test_check_and_detail_report_a_saved_copy_marked_unfinished(client, pick, tmp_path):

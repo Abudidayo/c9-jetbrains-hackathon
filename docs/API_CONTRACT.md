@@ -478,7 +478,10 @@ checking or importing the selected game. When the selection covers several games
 a game card and its `already_in_library` flag. The top-level result and each choice include
 `library_copy_problem`, the reason an existing Library copy cannot be opened. This field is `null` when the
 copy opens or the game is absent. If the copy opens with some records missing, `library_records_missing` contains
-the same reason as `missing.rounds` in game detail. Repeat the check with the chosen card's ID.
+the same reason as `missing.rounds` in game detail for added copies. For an original game whose details open but
+a timeline fails, Find games keeps the review link and puts the warning in `library_records_missing`. It names
+the ability file only if the rounds replay without it. Review still uses the original files and reports a
+failure when opening a broken round. Repeat the check with the chosen card's ID.
 A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
 A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
 "The game's ability records could not be read.", or "This game is marked as unfinished." for a copy marked unfinished.
@@ -498,7 +501,8 @@ be about the chosen game when they name one. The page rejects replies about anot
 or invalid fields it needs to display a card or decide what to do next. It shows the unreadable-reply message.
 Every page that opens a game checks the full game details against the API schema. That includes all game fields,
 the text values in each missing-data map, and every round summary and its team and score entries when rounds are
-available. Invalid details count as an unreadable reply, so Add a game only links to details Review can show.
+available. Recorded dates in game details must be readable as dates by Review. Invalid details count as an
+unreadable reply, so Add a game only links to details Review can show.
 On `done`, find the saved copy by the chosen game ID. Adding a game whose ID is already in the Library also
 returns `done`, even if the selected path is gone. On `failed`, show the `message`.
 The service keeps active jobs and the 128 most recently finished jobs until it restarts. Unknown or expired jobs

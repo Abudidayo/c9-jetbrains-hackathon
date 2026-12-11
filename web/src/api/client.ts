@@ -142,12 +142,16 @@ function isMissingMap(value: unknown) {
   return isRecord(value) && Object.values(value).every((reason) => typeof reason === "string");
 }
 
+function nullableDateTime(value: unknown) {
+  return value === null || (typeof value === "string" && Number.isFinite(Date.parse(value)));
+}
+
 function nullableInteger(value: unknown) {
   return value === null || Number.isInteger(value);
 }
 
 function isGame(game: unknown) {
-  return isRecord(game) && isGameCard(game) && typeof game.added === "boolean"
+  return isRecord(game) && isGameCard(game) && typeof game.added === "boolean" && nullableDateTime(game.started_at)
     && (game.source === "local" || game.source === "invented") && game.score_scope === "all rounds in this game"
     && isMissingMap(game.missing) && Array.isArray(game.teams) && game.teams.every((team: unknown) =>
       isRecord(team) && nullableInteger(team.rounds_won) && isMissingMap(team.missing));
@@ -163,8 +167,8 @@ function isTeamScore(score: unknown) {
 }
 
 function isRound(round: unknown) {
-  return isRecord(round) && Number.isInteger(round.number) && nullableText(round.started_at)
-    && nullableText(round.ended_at) && nullableText(round.winner_team_id) && nullableText(round.end_reason)
+  return isRecord(round) && Number.isInteger(round.number) && nullableDateTime(round.started_at)
+    && nullableDateTime(round.ended_at) && nullableText(round.winner_team_id) && nullableText(round.end_reason)
     && Array.isArray(round.teams) && round.teams.every(isRoundTeam) && isMissingMap(round.missing)
     && (round.score_after === null || (Array.isArray(round.score_after) && round.score_after.every(isTeamScore)));
 }

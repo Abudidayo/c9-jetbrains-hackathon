@@ -538,6 +538,9 @@ it.each([
     ...importedDetail, rounds: [{ ...importedDetail.rounds[0], score_after: [{ team_id: "a", rounds_won: "1" }] }],
   } },
   { kind: "an invalid entry in the missing map", body: { ...importedDetail, missing: { unrelated: 7 } } },
+  { kind: "an invalid game date", body: { ...importedDetail, game: { ...importedDetail.game, started_at: "unknown" } } },
+  { kind: "an invalid round start date", body: { ...importedDetail, rounds: [{ ...importedDetail.rounds[0], started_at: "unknown" }] } },
+  { kind: "an invalid round end date", body: { ...importedDetail, rounds: [{ ...importedDetail.rounds[0], ended_at: "unknown" }] } },
   { kind: "a game without a source", body: { ...importedDetail, game: { ...importedDetail.game, source: undefined } } },
 ])("checks progress again when saved details contain $kind", async ({ body }) => {
   respond(jobPath, job("done"));

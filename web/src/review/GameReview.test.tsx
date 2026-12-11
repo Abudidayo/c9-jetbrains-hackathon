@@ -108,6 +108,9 @@ it.each([
     ...detail, rounds: [{ ...detail.rounds[0], score_after: [{ team_id: "a", rounds_won: "1" }] }],
   } },
   { kind: "an invalid entry in the missing map", body: { ...detail, missing: { unrelated: 7 } } },
+  { kind: "an invalid game date", body: { ...detail, game: { ...detail.game, started_at: "unknown" } } },
+  { kind: "an invalid round start date", body: { ...detail, rounds: [{ ...detail.rounds[0], started_at: "unknown" }] } },
+  { kind: "an invalid round end date", body: { ...detail, rounds: [{ ...detail.rounds[0], ended_at: "unknown" }] } },
   { kind: "a game without a source", body: { ...detail, game: { ...detail.game, source: undefined } } },
 ])("rejects game details with $kind before showing Review", async ({ body }) => {
   openReview(Response.json(body));

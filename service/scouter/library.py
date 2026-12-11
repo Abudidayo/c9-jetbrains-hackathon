@@ -207,10 +207,14 @@ def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
             raise PickError("The file is missing a round result.", can_retry=False)
 
 
-def read_playable_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
-    detail, rounds = read_game(entry, check_rounds=check_rounds)
+def validate_timelines(entry: Entry, rounds: dict[int, RoundData]):
     for record in rounds.values():
         record.timeline(entry.game.id)
+
+
+def read_playable_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
+    detail, rounds = read_game(entry, check_rounds=check_rounds)
+    validate_timelines(entry, rounds)
     return detail, rounds
 
 
@@ -404,7 +408,24 @@ def saved_copy_health(version: CopyVersion) -> tuple[str | None, str | None]:
         detail, rounds = read_version(version)
     except CONTENT_READ_ERRORS:
         return ROUNDS_UNREADABLE, None
+    if not version.entry.game.added and rounds:
+        return None, original_timeline_warning(version, rounds)
     return replay_health(detail, rounds)
+
+
+def original_timeline_warning(version: CopyVersion, rounds: dict[int, RoundData]) -> str | None:
+    # Review still opens the original's game details. Check the same timelines it will try to show.
+    try:
+        validate_timelines(version.entry, rounds)
+    except CONTENT_READ_ERRORS:
+        if version.supplement is not None:
+            try:
+                read_playable_game(replace(version.entry, supplement=None))
+            except CONTENT_READ_ERRORS:
+                return ROUNDS_UNREADABLE
+            return ABILITIES_UNREADABLE
+        return ROUNDS_UNREADABLE
+    return None
 
 
 def replay_health(detail: GameDetail, rounds: dict[int, RoundData]) -> tuple[str | None, str | None]:
