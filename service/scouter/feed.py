@@ -3,6 +3,7 @@ from compression import zstd
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 import orjson
 
@@ -256,7 +257,7 @@ class RoundData:
     barriers_dropped_at: datetime | None = None
     states: dict = field(default_factory=dict)
     frames: list[ReplayFrame] = field(default_factory=list)
-    reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
+    reversals: dict[tuple, list[ReplayFrame | Literal["untimed"] | None]] = field(default_factory=dict)
     history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
     event_at: datetime | None = None
     previous_event_at: datetime | None = None
@@ -305,17 +306,21 @@ class RoundData:
         moment = parse_event_time(at)
         if moment is None:
             # An event without a readable time is left out of the replay, as if the feed hadn't sent it. A later
-            # reversal of it still pairs with it, so it can't undo an earlier event instead.
+            # reversal of it still pairs with it, so it can't undo an earlier event instead. Keep any state
+            # the reversal reports, but leave out its changes because the original changes were left out.
             if not reverse:
-                self.reversals.setdefault(key, []).append(None)
+                self.reversals.setdefault(key, []).append("untimed")
             return
         if moment != self.event_at:
             # Events reported together share the same previous event time.
             self.previous_event_at, self.event_at = self.event_at, moment
         feed_states = self.states
+        use_changes = True
         if reverse and self.reversals.get(key):
             matched = self.reversals[key].pop()
-            if matched is not None:
+            if matched == "untimed":
+                use_changes = False
+            elif matched is not None:
                 self.resolve_cast_refund(matched, event, teams, delta_teams)
                 self.reverse_frame(matched)
 
@@ -341,7 +346,7 @@ class RoundData:
             # Every kill owns a death, including a second kill of an already reported dead player.
             edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
         for team_id, player_id, post, delta in player_patches(
-            teams, delta_teams, None if full else cast, caster_team, cost
+            teams, delta_teams if use_changes else [], None if full else cast, caster_team, cost
         ):
             if full and not post:
                 continue
@@ -362,7 +367,7 @@ class RoundData:
             if player_id == victim:
                 state.setdefault("alive", False)
             state["team_id"] = team_id
-            fields, charges = event_effects(event, player_id, delta)
+            fields, charges = event_effects(event, player_id, delta) if use_changes else (set(), set())
             cast_id = player_cast.ability_id if player_cast else None
             edits_by_player.setdefault(player_id, []).extend(
                 edits_for_player(old, state, increments, fields, charges, cast_id)

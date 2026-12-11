@@ -626,6 +626,37 @@ def test_reversal_of_untimed_cast_keeps_the_previous_cast(starter):
     assert charges == [2, 1]
 
 
+@pytest.mark.parametrize("reports_state", [False, True], ids=["refund-only", "with-reported-state"])
+def test_reversal_of_untimed_cast_ignores_changes_and_keeps_reported_state(starter, reports_state):
+    actor = {"type": "player", "id": "kite"}
+    target = {"type": "ability", "id": "cloudburst"}
+    spent = {"abilities": [{"id": "cloudburst", "charges": -1}]}
+    refund = {"abilities": [{"id": "cloudburst", "charges": 1}]}
+    untimed = observation("unreadable", "player-used-ability", actor=actor, target=target, delta=spent)
+    untimed["events"][0]["id"] = "invented-untimed-cast"
+    state = None
+    if reports_state:
+        state = {"abilities": [{"id": "cloudburst", "charges": 1}], "position": {"x": 28}}
+        refund["position"] = {"y": 76}
+        actor = {**actor, "stateDelta": {"game": refund}}
+        target = {**target, "stateDelta": {"charges": 1}}
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            untimed,
+            observation(
+                "2026-01-01T12:00:16Z", "player-!used-ability", actor=actor, target=target, state=state, delta=refund
+            ),
+        ],
+    )
+    assert sum(event["kind"] == "cast" for event in replay["events"]) == 1
+    last = [player for player in replay["players"] if player["player_id"] == "kite"][-1]
+    assert {ability["id"]: ability["charges"] for ability in last["abilities"]} == {"cloudburst": 1}
+    if reports_state:
+        assert last["position"] == {"x": 28, "y": 45}
+
+
 def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
     _, envelopes = starter
     cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")

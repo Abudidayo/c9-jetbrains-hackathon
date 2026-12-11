@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { glideMarkers } from "./glide";
 import { playerMarkers, PORTRAIT_SIZE } from "./layout";
+import { MAP_SIZE } from "./projection";
 
 // Invented projected positions, on either side of the overlap threshold.
 function pair(gap: number, x = 300) {
@@ -51,4 +52,24 @@ it("starts a player missing from the previous frame at its layout position", () 
   const first = glideMarkers(before, null, 0, true);
   const withoutMoth = glideMarkers([before[0]], first.state, 16, true);
   expect(glideMarkers(crowded, withoutMoth.state, 32, true).shown[1]).toEqual(crowded[1]);
+});
+
+it.each([
+  ["bottom", "y", 985, 1009],
+  ["top", "y", MAP_SIZE - 985, MAP_SIZE - 1009],
+  ["right", "x", 985, 1009],
+  ["left", "x", MAP_SIZE - 985, MAP_SIZE - 1009],
+] as const)("leaves a settled portrait in place and keeps it inside the %s edge when it moves", (_, axis, from, to) => {
+  const lone = (coordinate: number) => playerMarkers([
+    { player_id: "wren", position: { x: 400, y: 400, [axis]: coordinate } },
+  ], point => point);
+  const start = lone(from);
+  const first = glideMarkers(start, null, 0, true);
+  const settled = glideMarkers(start, first.state, 16, true);
+  expect(settled.shown).toEqual(start);
+
+  const { shown: [marker] } = glideMarkers(lone(to), settled.state, 32, true);
+  const margin = PORTRAIT_SIZE / 2 + 8;
+  expect(marker[axis]).toBeGreaterThanOrEqual(margin);
+  expect(marker[axis]).toBeLessThanOrEqual(MAP_SIZE - margin);
 });
