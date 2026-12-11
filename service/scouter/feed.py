@@ -491,7 +491,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     final_segments = []
     ended = set()
     game_ended = False
-    player_totals: dict[str, PlayerTotals] = {}
+    player_totals: dict[str, PlayerTotals] | None = {}
     for at, event, game, delta in game_events(records(entry.feed), entry):
         kind = event["type"]
         full = event.get("includesFullState", False)
@@ -499,9 +499,14 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             final_segments = game["segments"] or []
         teams = game.get("teams") or []
         delta_teams = delta.get("teams") or []
-        for _, player_id, post, patch in player_patches(teams, delta_teams):
-            if {"kills", "deaths"} & (post.keys() | patch.keys()):
-                player_totals.setdefault(player_id, PlayerTotals()).observe(post, patch)
+        if player_totals is not None:
+            try:
+                for _, player_id, post, patch in player_patches(teams, delta_teams):
+                    if {"kills", "deaths"} & (post.keys() | patch.keys()):
+                        player_totals.setdefault(player_id, PlayerTotals()).observe(post, patch)
+            except KeyError, TypeError, ValueError:
+                # Outside a round, an unreadable player report only invalidates the game totals.
+                player_totals = None
         if kind in {"series-ended-game", "series-!ended-game"}:
             game_ended = kind == "series-ended-game"
         target = event.get("target") or {}
@@ -570,8 +575,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         raise InvalidRounds("A round ends without a matching start or result.")
     summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
     scores = [team.rounds_won for team in entry.game.teams]
+    scored_rounds = sum(scores) if None not in scores else 0
     last_completed_round = max(ended, default=0)
-    # The totals are final only when the feed shows the game ended or reaches the last round of the known final score.
-    if not game_ended and (not scores or None in scores or last_completed_round < sum(scores)):
-        player_totals.clear()
-    return GameReplay(GameDetail(game=entry.game, rounds=summaries or None), rounds, player_totals)
+    # A positive final score identifies the last round when the feed lacks a game end.
+    if not game_ended and not (0 < scored_rounds <= last_completed_round):
+        player_totals = None
+    return GameReplay(GameDetail(game=entry.game, rounds=summaries or None), rounds, player_totals or {})

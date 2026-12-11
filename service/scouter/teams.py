@@ -187,7 +187,8 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
             else:
                 outcome = "win" if team.rounds_won > other.rounds_won else "loss"
         # An opponent recorded by name only keeps its name, with an empty ID like the game card's team.
-        opponent = LibraryTeam(id=other.id, name=other.name) if other and (other.id or other.name) else None
+        name = other.name if other and (other.name or "").strip() else None
+        opponent = LibraryTeam(id=other.id, name=name) if other and (other.id or name) else None
         result.append(TeamGame(entry, opponent, outcome))
     return result
 

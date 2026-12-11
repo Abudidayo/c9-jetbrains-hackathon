@@ -80,6 +80,30 @@ def test_a_blank_name_in_a_newer_game_keeps_the_older_team_name():
     assert named_teams(entries)[blue.id].name == "Practice Blue"
 
 
+def test_a_blank_name_in_a_newer_game_keeps_the_older_opponent_name():
+    # Two invented games against the same opponent, with the newer name left blank.
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    entries = [
+        replace(
+            sample,
+            game=sample.game.model_copy(
+                update={
+                    "id": f"example-{day}",
+                    "started_at": datetime(2030, 1, day, tzinfo=UTC),
+                    "teams": [blue, red.model_copy(update={"name": name})],
+                }
+            ),
+        )
+        for day, name in [(1, "Practice Red"), (2, "   ")]
+    ]
+
+    team = summarize_team(LibraryTeam(id=blue.id, name=blue.name), team_games(entries, blue.id), lambda _: {})
+    assert [(opponent.id, opponent.name, opponent.games) for opponent in team.opponents] == [
+        (red.id, "Practice Red", 2)
+    ]
+
+
 def test_saved_choice_drives_the_overview_after_restart(tmp_path):
     first = signed_in_client(SAMPLE, tmp_path / "work")
     assert first.get("/work/my-team").status_code == 404
@@ -407,6 +431,30 @@ def test_team_overview_includes_players_when_the_supplement_is_missing(tmp_path)
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
 
 
+def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_path):
+    # Invented practice feed with known totals and a name-only player in its game-end snapshot.
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    end = game_end()
+    snapshot = player_report({"kills": 3, "deaths": 1})
+    snapshot["games"][0]["teams"][0]["players"].append({"name": "Practice Reserve"})
+    end["events"][0].update(includesFullState=True, seriesState=snapshot)
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), end]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    review = api.get(f"/games/{PRACTICE_ID}")
+    assert review.status_code == 200
+    assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
+    assert api.get(f"/games/{PRACTICE_ID}/rounds/1").status_code == 200
+
+    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    (player,) = overview["players"]
+    assert player["main_agent"] == "Jett"
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+
 def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
     records = practice_records()
     first_round_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
@@ -444,6 +492,25 @@ def test_kd_requires_the_final_round_to_remain_ended(tmp_path):
         }
     )
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+
+def test_kd_needs_a_game_end_when_the_final_score_is_zero_zero(tmp_path):
+    # Invented practice feed with a 0-0 index score that stops during the first round.
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    index = games / "meta/games.csv"
+    index.write_text(index.read_text().replace(",1,red,Team Liquid,1", ",0,red,Team Liquid,0"))
+    records = practice_records()
+    first_round_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
+    records = [*records[:first_round_end], game_update(post={"kills": 0, "deaths": 1})]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    (player,) = overview["players"]
+    assert player["main_agent"] == "Jett"
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
 
 
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():

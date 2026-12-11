@@ -707,6 +707,27 @@ it("tells apart a team recorded by name only from a team with an ID and the same
   expect(screen.getByRole("button", { name: "Remove Practice Red (name only)" })).toBeVisible();
 });
 
+it("marks the name-only opponent when names differ in spacing and capitals", async () => {
+  // Invented opponent names that read the same in the filter.
+  const name = " practice  RED ";
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  overview.opponents = [{ id: "", name, games: 1, missing: {} }, { ...red, games: 1 }];
+  overview.game_list.total_games = 2;
+  respondWithTeam(overview);
+  respond("/teams/invented-blue/games?source=invented&opponent_name=+practice++RED+&result=all&order=newest", {
+    games: [blueGame], matching_games: 1, total_games: 2,
+  });
+
+  const user = await openApp("/", true);
+  await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
+  const nameOnly = screen.getByRole("button", { name: /^practice RED\s*\(name only\)\s*1\s*game$/ });
+  expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
+  await user.click(nameOnly);
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+});
+
 it("numbers opponents that would otherwise read the same", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);

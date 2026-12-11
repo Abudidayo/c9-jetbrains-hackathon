@@ -4,7 +4,7 @@ import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../ap
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
-import { labelText, numberedLabels, type TeamLabel } from "./teamLabels";
+import { labelText, normalizeLabel, numberedLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -116,7 +116,9 @@ function opponentKey(team: Opponent) {
 // A team with an ID and a team recorded by the same name only find different games, so the
 // name-only one says so.
 function nameOnly(team: Opponent, opponents: Opponent[]) {
-  return !team.id && opponents.some((other) => other.id && other.name === team.name);
+  if (team.id || !team.name) return false;
+  const name = normalizeLabel(team.name);
+  return name !== "" && opponents.some((other) => other.id && normalizeLabel(other.name ?? "") === name);
 }
 
 function opponentLabels(opponents: Opponent[]) {
