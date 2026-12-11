@@ -619,7 +619,10 @@ def routing_games(report) -> list:
 
 
 def game_events(envelopes: Iterable, entry: Entry):
-    """Select the requested feed session and map, even when full snapshots include earlier maps."""
+    """Select the requested feed session and map, even when full snapshots include earlier maps.
+
+    Each event comes with whether it names a map the feed has moved on from.
+    """
     session = 0
     current_game = None
     # The maps the feed has moved on from: each was the map in progress until a start switched to another map.
@@ -652,14 +655,15 @@ def game_events(envelopes: Iterable, entry: Entry):
             starts_map = kind == "series-started-game" and own_map is not None
             starts_round = kind == "game-started-round" and round_number(event.get("target")) is not None
             starts = named_game is not None and (starts_map or starts_round)
-            if named_game and (current_game is None or (starts and named_game not in left_games)):
+            moved_on = named_game in left_games
+            if named_game and (current_game is None or (starts and not moved_on)):
                 if current_game is not None and current_game != named_game:
                     left_games.add(current_game)
                 current_game = named_game
             if (named_game or current_game) == entry.grid_id:
                 state = next((g for g in games if map_id(g) == entry.grid_id), {})
                 delta = next((g for g in changed if map_id(g) == entry.grid_id), {})
-                yield envelope["occurredAt"], event, state, delta
+                yield envelope["occurredAt"], event, state, delta, moved_on
 
 
 def round_number(target: object) -> int | None:
@@ -710,7 +714,7 @@ def game_end_outcomes(events: Iterable, grid_id: str):
         held.clear()
 
     for item in events:
-        event = item[1]
+        event, moved_on = item[1], item[4]
         kind = event["type"]
         names_map = map_id(event.get("target")) == grid_id
         if kind == "series-ended-game" and names_map:
@@ -721,7 +725,9 @@ def game_end_outcomes(events: Iterable, grid_id: str):
             # A reversal undoes the game's end, however many times it was reported.
             yield from release(True)
             yield item, False
-        elif kind == "series-started-game" and names_map:
+        elif kind == "series-started-game" and names_map and not moved_on:
+            # A new start of the map shows that the end stood. A start for a map the feed has moved on from is only a
+            # late report, so it is held like any other event.
             yield from release(False)
             yield item, False
         else:
@@ -934,15 +940,20 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     reported_teams: dict[str, set[str]] = defaultdict(set)
     team_ids = {team.id for team in entry.game.teams}
     events = game_end_outcomes(game_events(records(entry.feed), entry), entry.grid_id)
-    for (at, event, game, delta), undone_end in events:
+    for (at, event, game, delta, moved_on), undone_end in events:
         kind = event["type"]
         if check_rounds:
             check_reports(event)
             if event.get("includesFullState", False) and game.get("segments") is not None:
                 check_results(game["segments"], team_ids)
-        starts_attempt = kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id
+        names_start = kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id
+        # Maps are played one after another, so a start for a map the feed has moved on from can only be a late report
+        # of that map's start, and it begins no new attempt.
+        starts_attempt = names_start and not moved_on
+        names_end = kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id
         if starts_attempt:
-            # A start after round events or results were reported restarts the map, even if they were undone since.
+            # A start after round events, results or the map's end were reported restarts the map, even if they were
+            # undone since.
             # The round IDs reported before it name the abandoned attempt's rounds.
             restarted = restarted or reported_play
             abandoned_ids |= attempt_ids
@@ -1002,9 +1013,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if isinstance(entity := event.get(role), dict) and entity.get("type") == "round"
         ]
         named_ids = {named_id for entity in named_rounds if (named_id := nonblank_text(entity.get("id"))) is not None}
-        # Any event that names a round, such as the end of its buy phase, reports play, so a later start of the map
-        # restarts it.
-        reported_play = reported_play or bool(named_rounds)
+        # Any event that names a round, such as the end of its buy phase, reports play, and so does the end of the
+        # map, so a later start of the map restarts it.
+        reported_play = reported_play or bool(named_rounds) or names_end
         if not boundary and any(
             named_id in abandoned_ids and all(round_.round_id != named_id for round_ in rounds.values())
             for named_id in named_ids
@@ -1033,6 +1044,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 reported_teams[player_id].add(team_id)
         for player_id, team_id in event_team_memberships(event):
             reported_teams[player_id].add(team_id)
+        if names_start and moved_on:
+            # The results and totals a late start reports are older than any reported since, so they don't count. Its
+            # teams do, as above, and adding a game still checks them.
+            if check_rounds:
+                replay_teams(game, check_rounds=True)
+                replay_teams(delta, check_rounds=True)
+            continue
         try:
             observed = total_observations(event, game, delta)
         except KeyError, TypeError, ValueError:
@@ -1075,7 +1093,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         full = event.get("includesFullState", False)
         # A game end that a later reversal undoes counts as never having happened, so it ends nothing, and the round it
         # left open goes on, with its own report and the events after it counting as part of that round.
-        ends_game = kind == "series-ended-game" and map_id(event.get("target")) == entry.grid_id and not undone_end
+        ends_game = names_end and not undone_end
         # A new attempt has no results yet, even ones reported with its start, as a round start has none. A later
         # report can give them.
         # A full report's results replace the earlier ones. Results given as null, or as anything but a list, give

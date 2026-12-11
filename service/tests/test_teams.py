@@ -1100,36 +1100,40 @@ def test_a_late_start_for_an_earlier_round_still_counts_the_teams_it_reports(tmp
     assert (blue["games_with_players"], blue["players"]) == (0, None)
 
 
-@pytest.mark.parametrize("before", ["buy-phase-end", "player-update"])
-def test_any_event_that_names_a_round_makes_a_later_start_of_the_map_a_restart(tmp_path, before):
+@pytest.mark.parametrize("before", ["buy-phase-end", "game-end", "undone-game-end", "player-update"])
+def test_any_event_that_names_a_round_or_ends_the_map_makes_a_later_start_of_it_a_restart(tmp_path, before):
     games = tmp_path / "games"
     local_copy(games)
     opening = practice_records()[:2]
     assert [record["events"][0]["type"] for record in opening] == ["grid-started-feed", "series-started-game"]
     if before == "buy-phase-end":
         # Round 1's buy phase ends, though the feed sent no start for that round, and its report gives no results.
-        earlier = next(
-            record for record in practice_records() if record["events"][0]["type"] == "round-ended-freezetime"
-        )
-        assert "segments" not in earlier["events"][0]["seriesState"]["games"][0]
-    else:
+        earlier = [
+            next(record for record in practice_records() if record["events"][0]["type"] == "round-ended-freezetime")
+        ]
+        assert "segments" not in earlier[0]["events"][0]["seriesState"]["games"][0]
+    elif before == "player-update":
         # An update that names no round.
-        earlier = game_update(post={"kills": 0, "deaths": 0})
-        earlier["occurredAt"] = "2026-01-01T12:00:10Z"
+        update = game_update(post={"kills": 0, "deaths": 0})
+        update["occurredAt"] = "2026-01-01T12:00:10Z"
+        earlier = [update]
+    else:
+        # The map ends, though the feed reported no round events or results, and that end may be undone.
+        earlier = [game_end()] if before == "game-end" else [game_end(), game_end("series-!ended-game")]
     # Once the map has started again, a full report lists round 1's result while no round is being played.
     result = round_end(practice_records(), 1)["events"][0]["seriesState"]["games"][0]["segments"]
     report = game_update()
     report["occurredAt"] = "2026-01-01T12:02:30Z"
     report["events"][0].update(includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": result}]})
-    (games / "val/practice.json").write_text(json.dumps([*opening, earlier, game_end("series-started-game"), report]))
+    (games / "val/practice.json").write_text(json.dumps([*opening, *earlier, game_end("series-started-game"), report]))
 
     detail, _ = read_game(catalog(games).entries[PRACTICE_ID])
-    if before == "buy-phase-end":
-        # The start after it restarts the map, so the result left over from the abandoned attempt gives no round.
-        assert detail.rounds is None
-    else:
+    if before == "player-update":
         (round_,) = detail.rounds
         assert round_.winner_team_id == "blue"
+    else:
+        # The start after it restarts the map, so the result left over from the abandoned attempt gives no round.
+        assert detail.rounds is None
 
 
 @pytest.mark.parametrize("view", ["replay", "kd", "import"])
@@ -3360,6 +3364,43 @@ def test_a_late_start_for_an_earlier_map_leaves_the_next_maps_events_with_it(tmp
     # The kill goes to Bind, the map in progress, so Kite's totals there are unknown after it.
     bind = read_game(catalog(games).entries["practice-copy.1.bind"]).player_totals["kite"]
     assert (bind.kills, bind.deaths) == (None, None)
+
+
+@pytest.mark.parametrize("report", ["no-report", "full-report", "unreadable-report"])
+def test_a_late_start_for_a_map_the_feed_has_moved_on_from_leaves_that_map_as_it_was(tmp_path, report):
+    # Invented two-map practice feed: Ascent is played to its end and Bind starts. Then a delayed start for Ascent
+    # arrives, with no report, with a full report from the time Ascent started, or with a report K/D can't read.
+    bind_start = {
+        "occurredAt": "2026-01-01T13:00:00Z",
+        "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
+    }
+    played = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), game_end(), bind_start]
+    delayed = game_end("series-started-game")
+    delayed["occurredAt"] = "2026-01-01T13:00:30Z"
+    if report != "no-report":
+        at_start = player_report({"kills": 0, "deaths": 0} if report == "full-report" else {"kills": "none"})
+        at_start["games"][0]["segments"] = []
+        delayed["events"][0].update(includesFullState=True, seriesState=at_start)
+
+    def blue_view(records, folder):
+        games = tmp_path / folder
+        local_copy(games)
+        with (games / "meta/games.csv").open("a") as rows:
+            rows.write(BIND_ROW)
+        (games / "val/practice.json").write_text(json.dumps(records))
+        replay = read_game(catalog(games).entries[PRACTICE_ID])
+        api = signed_in_client(games, tmp_path / f"{folder}-work")
+        overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+        return replay, overview
+
+    (detail, _), overview = blue_view(played, "before")
+    late, late_overview = blue_view([*played, delayed], "after")
+    assert [round_.winner_team_id for round_ in detail.rounds] == ["blue", "red"]
+    # Maps are played one after another, so it is a late report of Ascent's start: Ascent keeps its rounds, results
+    # and totals, and My team still counts it.
+    assert late[0].rounds == detail.rounds
+    assert (late.player_totals["kite"].kills, late.player_totals["kite"].deaths) == (3, 1)
+    assert late_overview == overview
 
 
 @pytest.mark.parametrize(
