@@ -9,6 +9,9 @@ import { getMapByName } from "../map";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { useDrawingEditor } from "./draw/useDrawingEditor";
+import { HeatmapMap } from "./heatmap/HeatmapMap";
+import { HeatmapPanel } from "./heatmap/HeatmapPanel";
+import { useHeatmapState } from "./heatmap/useHeatmapState";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
@@ -73,12 +76,16 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   const drawingSurface = useRef<SVGRectElement>(null);
   const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
   const duration = roundDuration(round?.started_at, round?.ended_at);
-  // Replay and Stats both show the map with the coach's drawings. Stats shows its numbers in the side panel.
-  const mapTab = tab === "Replay" || tab === "Stats";
+  // Replay, Stats and Heatmap show the map with the coach's drawings. Stats and Heatmap use the side panel.
+  const mapTab = tab === "Replay" || tab === "Stats" || tab === "Heatmap";
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
   const stats = useStatsState(detail.game.id, tab === "Stats");
+  // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
+  const heat = useHeatmapState(detail.game.id, detail.rounds, blueTeamId, tab === "Heatmap");
+  // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
+  const picking = tab === "Heatmap" && heat.picking;
   const focusReplayTab = useRef(false);
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
   const showWinner = !(tab === "Stats" && stats.view === "Economy");
@@ -115,14 +122,24 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
             ? <DrawingTools editor={editor} returnToMap={() => drawingSurface.current?.focus()} />
             : <h2>Tools</h2>}
         </aside>
-        {mapTab ? (
+        {tab === "Heatmap" ? (
+          <section className="review-map" aria-label="Heat map">
+            <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
+              {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
+            </HeatmapMap>
+          </section>
+        ) : mapTab ? (
           <section className="review-map" aria-label="Replay map">
             <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId}>
               {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
             </ReplayMap>
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
-        {tab === "Stats" ? (
+        {tab === "Heatmap" ? (
+          <aside className="review-heat-side" aria-label="Heatmap filters">
+            <HeatmapPanel game={detail.game} colours={colours} state={heat} />
+          </aside>
+        ) : tab === "Stats" ? (
           <StatsPanel gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
             opponentTeam={opponentTeam} selectedRound={position.roundNumber} selectRound={selectRound}
             watch={watch} state={stats} />
@@ -137,7 +154,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds} showResult={showWinner}
-        selectRound={selectRound}
+        selectRound={selectRound} pick={picking ? heat : undefined}
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
     </div>
   );

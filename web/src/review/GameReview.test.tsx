@@ -253,9 +253,9 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   for (const name of ["Utility", "Stats", "Heatmap", "Evaluations", "Replay"]) {
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name, selected: true })).toHaveFocus();
-    // Stats shows its numbers in the side panel, so only the other views head it with the round.
+    // Stats and Heatmap use the side panel for their own numbers, so only the other views head it with the round.
     const panel = screen.getByRole("tabpanel", { name });
-    if (name !== "Stats") expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
+    if (name !== "Stats" && name !== "Heatmap") expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
     expect(next).toBeChecked();
     expect(clock).toHaveValue("42");
   }

@@ -1,0 +1,156 @@
+// How the Heatmap draws what the service counted. The service counts moments, kills and deaths in 400-unit squares
+// of game coordinates. This module only places those squares on the map and decides how bright to draw them: it never
+// counts. Every number the screen shows comes from the service.
+
+import { calloutDisplayName } from "../../map/callouts";
+import type { Callout, GamePoint } from "../../map/types";
+import type { components } from "../../api/schema";
+
+type HeatCell = components["schemas"]["HeatCell"];
+type HeatExcludedRound = components["schemas"]["HeatExcludedRound"];
+export type HeatKind = components["schemas"]["HeatLayerKind"];
+export type HeatUnit = components["schemas"]["HeatLayer"]["unit"];
+
+type Project = (point: GamePoint) => { x: number; y: number };
+
+/** A counted square, placed on the map in SVG units. */
+export interface Spot {
+  x: number;
+  y: number;
+  count: number;
+}
+
+/** The centre of each counted square, through the same projection Replay draws players with. */
+export function spotsOf(cells: HeatCell[], cellSize: number, project: Project): Spot[] {
+  return cells.map((cell) => ({
+    ...project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize }),
+    count: cell.count,
+  }));
+}
+
+/** The square holding a game point. The service's squares are exact floor divisions. */
+export function cellAt(point: GamePoint, cellSize: number) {
+  return { cell_x: Math.floor(point.x / cellSize), cell_y: Math.floor(point.y / cellSize) };
+}
+
+/**
+ * How each layer is drawn. A spot's radius is a number of squares, so the heat keeps its look on every map. Positions
+ * spread wider than kills and deaths, which are single events. `gamma` softens a big count, so one busy square does
+ * not hide every other one.
+ */
+export const heatStyle: Record<HeatKind, { radius: number; gamma: number }> = {
+  positions: { radius: 2, gamma: 0.6 },
+  kills: { radius: 1.2, gamma: 0.75 },
+  deaths: { radius: 1.2, gamma: 0.75 },
+};
+
+/** The brightest spot reaches this level, or the thin level when the picture is built from too little. */
+export const PEAK = 0.9;
+export const THIN_PEAK = 0.55;
+const MAX_SPOT = 0.95;
+
+/** The spot's own fading, the same stops as its radial gradient: full at the centre, nothing at the edge. */
+export function falloff(distance: number) {
+  if (distance >= 1) return 0;
+  if (distance < 0.4) return 1 - (0.45 * distance) / 0.4;
+  if (distance < 0.75) return 0.55 - (0.4 * (distance - 0.4)) / 0.35;
+  return 0.15 * (1 - (distance - 0.75) / 0.25);
+}
+
+export function spotOpacity(count: number, gamma: number, k: number) {
+  return Math.min(MAX_SPOT, Math.round(count ** gamma * k * 1000) / 1000);
+}
+
+/** How opaque the drawn heat is at a point, with the spots laid over each other. */
+export function compositeAt(point: { x: number; y: number }, spots: Spot[], opacities: number[], radius: number) {
+  let clear = 1;
+  spots.forEach((spot, index) => {
+    const reach = falloff(Math.hypot(point.x - spot.x, point.y - spot.y) / radius);
+    if (reach > 0) clear *= 1 - opacities[index] * reach;
+  });
+  return 1 - clear;
+}
+
+/**
+ * The scale that brings the brightest place to `peak`. Checked at the 24 spots with the most heat around them, which
+ * is where the brightest place is. A small picture is never scaled up past one.
+ */
+export function brightness(spots: Spot[], radius: number, gamma: number, peak: number) {
+  if (!spots.length) return 0;
+  const around = spots.map((spot) => spots.reduce(
+    (sum, other) => sum + other.count ** gamma * falloff(Math.hypot(spot.x - other.x, spot.y - other.y) / radius), 0));
+  const candidates = around.map((heat, index) => ({ heat, index }))
+    .sort((a, b) => b.heat - a.heat).slice(0, 24).map(({ index }) => spots[index]);
+  const highest = (k: number) => {
+    const opacities = spots.map((spot) => Math.min(MAX_SPOT, spot.count ** gamma * k));
+    return Math.max(...candidates.map((spot) => compositeAt(spot, spots, opacities, radius)));
+  };
+  if (highest(1) < peak) return 1;
+  let low = 1e-4;
+  let high = 1;
+  for (let step = 0; step < 26; step++) {
+    const middle = (low + high) / 2;
+    if (highest(middle) < peak) low = middle;
+    else high = middle;
+  }
+  return Math.round(high * 1e5) / 1e5;
+}
+
+/** Below these, a picture is thin: too few rounds, or too few moments, kills or deaths, to read much into. */
+export const THIN = { rounds: 5, moments: 30, kills: 10, deaths: 10 } as const;
+
+const singular: Record<HeatUnit, string> = { moments: "moment", kills: "kill", deaths: "death" };
+export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const unitWord = (count: number, unit: HeatUnit) => plural(count, singular[unit], unit);
+
+/** A plain sentence when the picture is built from too little, or null. Missing and empty layers say so elsewhere. */
+export function thinPicture(roundCount: number, total: number | null, unit: HeatUnit): string | null {
+  if (total === null || total === 0) return null;
+  if (roundCount >= THIN.rounds && total >= THIN[unit]) return null;
+  return `Built from ${plural(roundCount, "round")} and ${unitWord(total, unit)} - too few to read much into. `
+    + `A clear picture needs at least ${THIN.rounds} rounds and ${THIN[unit]} ${unit}.`;
+}
+
+/** The busiest squares, busiest first, each named by the nearest place on the map when the map has named places. */
+export function busiestPlaces(cells: HeatCell[], cellSize: number, callouts: readonly Callout[], count: number) {
+  return [...cells].sort((a, b) => b.count - a.count).slice(0, count).map((cell) => {
+    const centre = { x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize };
+    let nearest: Callout | undefined;
+    for (const callout of callouts) {
+      if (!nearest || Math.hypot(callout.x - centre.x, callout.y - centre.y) < Math.hypot(nearest.x - centre.x, nearest.y - centre.y)) {
+        nearest = callout;
+      }
+    }
+    return { name: nearest ? calloutDisplayName(nearest) : null, count: cell.count };
+  });
+}
+
+const reasons: Record<HeatExcludedRound["reason"], string> = {
+  no_timeline: "no player records",
+  no_barrier_time: "the barrier drop was not recorded",
+  no_barrier_time_positions_only: "the barrier drop was not recorded",
+  no_plant: "no plant",
+  side_not_recorded: "side not recorded",
+};
+
+const listed = (numbers: number[]) =>
+  numbers.length === 1 ? `round ${numbers[0]}` : `rounds ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
+
+/**
+ * Which rounds the service left out of this picture, and why. A round left out for the other team only is not this
+ * team's concern. A round without its barrier drop still counts its kills and deaths, so it is only mentioned for
+ * positions. Across several games a round number alone does not say which game, so the note says so.
+ */
+export function leftOutNote(excluded: HeatExcludedRound[], teamId: string, kind: HeatKind, severalGames: boolean) {
+  const byReason = new Map<string, HeatExcludedRound[]>();
+  for (const round of excluded) {
+    if (round.team_id !== null && round.team_id !== teamId) continue;
+    if (round.reason === "no_barrier_time_positions_only" && kind !== "positions") continue;
+    const reason = reasons[round.reason];
+    byReason.set(reason, [...byReason.get(reason) ?? [], round]);
+  }
+  if (!byReason.size) return null;
+  const parts = [...byReason].map(([reason, rounds]) =>
+    `${listed([...new Set(rounds.map((round) => round.round_number))].sort((a, b) => a - b))} (${reason})`);
+  return `Left out: ${parts.join(", ")}${severalGames ? ", in one or more of the games" : ""}.`;
+}

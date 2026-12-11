@@ -63,6 +63,14 @@ Stats shows the map with the coach's drawings, as Replay does, with its numbers 
 the rounds by half, names the side the coach's team played when every round of that half recorded it, and shows the
 score after the chosen round. The Economy view leaves the score and the round's winner out.
 
+Heatmap (`src/review/heatmap/`) draws the service's counted squares from `getGameHeatmap` or, with other games on the
+same map added, `getHeatmap`. Each square's centre goes through the same projection as Replay, and the web app only
+smooths it into heat: it never counts. One answer holds every team, player and layer, so only a new side, part of the
+round, set of rounds or set of games asks the service again, and answers already given are kept for the visit. A
+picture built from fewer than 5 rounds, or fewer than 30 moments (10 kills or deaths), says it is too thin to read much
+into and is drawn fainter (`THIN` in `heatDrawing.ts`). With Pick rounds on, the round bar picks rounds instead of
+choosing one to replay.
+
 ## API
 
 Use `listGames`, `getGame` and `getRound` from `src/api/client.ts`. In React, call `useApi(listGames)` or
