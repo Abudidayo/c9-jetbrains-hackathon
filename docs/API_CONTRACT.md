@@ -64,8 +64,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
   `null`, every later round's score is `null` too.
 - A missing round list is null. A known round with no recoverable timeline still has a round summary. A round
-  start needs a readable round number and leaves the map in progress alone if it has none. A round keeps the ID
-  from its start. An end or reversal matches by ID when both give one, or by number when either ID is missing. An
+  start needs a readable round number. One without it is ignored along with its results and team and player
+  reports, and the round in progress stays open. A round keeps the ID from its start. An end or reversal matches
+  by ID when both give one, or by number when either ID is missing. An
   ID that more than one round has names the latest of them. A round ID that is given must be text. An end or
   reversal whose sequence number is given but can't be read matches no round. An end or reversal with no matching
   round is ignored along with its results and team and player reports. So is an end for a round that is not open,
@@ -74,8 +75,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   report, the service discards all earlier rounds, results and events for that map. Results on the start or later
   belong to the new attempt. The start itself is outside a round. Replay skips player observations while no round
   is open. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay.
-  Undoing an end reopens it. Either undo also drops the round's result from earlier reports, and a later report can
-  give it again.
+  Undoing an end reopens it. A start and either undo also drop the round's result, including one reported with
+  them, and a later report can give it again.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
@@ -121,7 +122,8 @@ browser's hosted team choice lives in tab memory.
 - My team uses only the latest map attempt for player observations and team reports, as Replay does.
   Player IDs, names and agents come from the observed round timelines. For each player name and agent, the
   service uses the report's state when usable and falls back to its change. Blank or whitespace-only text is
-  absent. In either record, the character's name identifies the agent when present, otherwise its ID is used.
+  absent, and so is a character that isn't an object. In either record, the character's name identifies the agent
+  when present, otherwise its ID is used.
   A partial report without a usable value keeps the earlier one. A full report leaves that value missing.
   In a full report, name and agent observations come only from players listed in the state.
   Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's
@@ -152,9 +154,9 @@ browser's hosted team choice lives in tab memory.
   nonblank text ID, and a game that reports any player needs a nonblank text map ID. Game IDs must be text when
   present. K/D does not use team IDs. Kill and death counts must be whole numbers when present, including in
   changes. An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
-  in that game unknown. An unmatched round end or reversal, or an end for a round that is not open, gives no totals,
-  but if it reports any, or they can't be read, every player's totals in that game are unknown until the next full
-  report. A later full report restores
+  in that game unknown. A round start without a readable round number, an unmatched round end or reversal, or an
+  end for a round that is not open, gives no totals, but if it reports any, or they can't be read, every player's
+  totals in that game are unknown until the next full report. A later full report restores
   totals only for the players it gives both counts for. Valid changes alongside a complete full report do not
   change its totals. A game is left out rather than counted as zero when the last report does not give both totals
   or the game has no confirmed finish. A game end must name this map in its own target record. A game-end

@@ -317,7 +317,9 @@ def ability_changes(previous, feed_charges, post, delta, full, *, cast=None, mea
 
 
 def character_agent(character):
-    character = character or {}
+    # A character that isn't an object names no agent.
+    if not isinstance(character, dict):
+        return None
     return nonblank_text(character.get("name")) or nonblank_text(character.get("id"))
 
 
@@ -813,11 +815,12 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if check_rounds:
                 check_round_boundary(kind, number, round_id, matched, rounds, current, ended | unmatched_ends)
             late_end = kind == "game-ended-round" and matched is not None and matched is not current
-            if (kind != "game-started-round" and matched is None) or late_end:
-                # An end or reversal that matches no round, or an end for a round that isn't open, may come from an
-                # earlier report, so nothing it reports is used. Import still checks its reports, and an unmatched end
-                # needs an independently reported result. Totals it reports, or can't give, may be newer than those
-                # already read.
+            unplaced_start = kind == "game-started-round" and number is None
+            if (kind != "game-started-round" and matched is None) or late_end or unplaced_start:
+                # Replay can't place a start without a readable round number or an end or reversal that matches no
+                # round, and an end for a round that isn't open may repeat an earlier report, so nothing it reports
+                # is used. Import still checks its reports, and an unmatched end needs an independently reported
+                # result. Totals it reports, or can't give, may be newer than those already read.
                 if check_rounds:
                     replay_teams(game, check_rounds=True)
                     replay_teams(delta, check_rounds=True)
@@ -849,9 +852,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if check_rounds:
             teams = replay_teams(game, check_rounds=True)
             delta_teams = replay_teams(delta, check_rounds=True)
-        if kind in {"game-!started-round", "game-!ended-round"}:
-            # A result reported before the reversal no longer holds. A later report can give it again.
-            final_segments = [segment for segment in final_segments if round_result_number(segment) != matched.number]
+        if kind in {"game-started-round", "game-!started-round", "game-!ended-round"}:
+            # A round that starts, or has its start or end undone, has no result yet, even one reported with this
+            # event. A later report can give it again.
+            reopened = number if kind == "game-started-round" else matched.number
+            final_segments = [segment for segment in final_segments if round_result_number(segment) != reopened]
         if kind == "game-!started-round":
             del rounds[matched.number]
             ended.discard(matched.number)
@@ -863,8 +868,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             current = matched
             current.ended_at = None
         elif kind == "game-started-round":
-            if number is None:
-                continue
             ended.discard(number)
             current = rounds[number] = RoundData(number, round_id=round_id, started_at=at)
         if current is None:

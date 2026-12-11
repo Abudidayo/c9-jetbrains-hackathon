@@ -905,14 +905,24 @@ def test_import_accepts_an_end_without_a_start_when_an_independent_result_exists
     assert replay.player_totals == {}
 
 
-@pytest.mark.parametrize("kind", ["game-ended-round", "game-!started-round", "game-!ended-round"])
+@pytest.mark.parametrize(
+    "kind,target",
+    [
+        ("game-ended-round", {"id": "old-1"}),
+        ("game-!started-round", {"id": "old-1"}),
+        ("game-!ended-round", {"id": "old-1"}),
+        ("game-started-round", {"id": None}),
+    ],
+    ids=["game-ended-round", "game-!started-round", "game-!ended-round", "start-without-a-number"],
+)
 @pytest.mark.parametrize("later_report", [False, True], ids=["no-later-report", "later-full-report"])
 def test_an_unmatched_round_event_that_reports_totals_leaves_kd_unknown_until_a_full_report(
-    tmp_path, kind, later_report
+    tmp_path, kind, target, later_report
 ):
-    # No round in this attempt has the ID "old-1", and round 1 has its own ID, so nothing the event reports is used.
+    # Nothing the event reports is used: no round in this attempt has the ID "old-1", as round 1 has its own ID,
+    # and a start needs a readable round number.
     unmatched = game_update(kind=kind, post={"kills": 9, "deaths": 1})
-    unmatched["events"][0]["target"] = {"id": "old-1"}
+    unmatched["events"][0]["target"] = target
     records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), unmatched]
     if later_report:
         records.append(game_update(post={"kills": 4, "deaths": 1}))
@@ -972,11 +982,28 @@ def test_a_repeated_round_end_keeps_newer_results(tmp_path):
     assert replay_rounds([*records, repeated]) == replay_rounds(records)
 
 
-@pytest.mark.parametrize("kind", ["game-!started-round", "game-!ended-round"])
-def test_a_reversed_round_loses_its_earlier_result(tmp_path, kind):
+def test_a_round_start_without_a_number_changes_nothing_in_replay(tmp_path):
+    def replay_rounds(records):
+        games = tmp_path / f"games-{len(records)}"
+        shutil.copytree(SAMPLE, games)
+        (games / "val/practice.json").write_text(json.dumps(records))
+        detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+        return detail.rounds, {number: (r.ended_at, r.winner) for number, r in rounds.items()}
+
+    records = practice_records()
+    # A full report on a start with neither a round number nor a round ID, with an empty results list.
+    start = game_update(kind="game-started-round", post={})
+    start["events"][0]["target"] = {"id": None}
+    start["events"][0]["seriesState"]["games"][0]["segments"] = []
+    start["occurredAt"] = "2026-01-01T12:01:50Z"
+    assert replay_rounds([*records, start]) == replay_rounds(records)
+
+
+@pytest.mark.parametrize("kind", ["game-started-round", "game-!started-round", "game-!ended-round"])
+def test_a_restarted_or_reversed_round_loses_its_earlier_result(tmp_path, kind):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
-    # The reversal comes without a fresh results list.
+    # The new start or the reversal comes without a fresh results list.
     reversal = game_update(kind=kind)
     reversal["occurredAt"] = "2026-01-01T12:01:50Z"
     reversal["events"][0]["target"] = {"id": "drill-2", "state": {"sequenceNumber": 2}}
@@ -2322,6 +2349,7 @@ def test_a_whitespace_character_name_falls_back_to_its_agent_id(tmp_path):
     ("state", "change", "field", "expected"),
     [
         pytest.param({"character": {"name": "  "}}, {"character": {"name": "Omen"}}, "main_agent", "Omen", id="agent"),
+        pytest.param({"character": " "}, {"character": {"name": "Omen"}}, "main_agent", "Omen", id="agent-as-text"),
         pytest.param({"name": "  "}, {"name": "Kite"}, "name", "Kite", id="name"),
     ],
 )
@@ -2336,6 +2364,19 @@ def test_partial_player_reports_use_the_change_when_state_is_blank(tmp_path, sta
     records.insert(-2, update)
 
     assert blue_player(tmp_path, records)[field] == expected
+
+
+@pytest.mark.parametrize("character", [" ", 7, ["Omen"]], ids=["text", "number", "list"])
+def test_a_character_that_is_not_an_object_names_no_agent(tmp_path, character):
+    def kite(name, change):
+        records = practice_records()
+        # A full report that leaves out the character, with the change sent with it.
+        update = game_update(post={}, delta=change)
+        update["occurredAt"] = "2026-01-01T12:01:44Z"
+        records.insert(-2, update)
+        return blue_player(tmp_path / name, records)
+
+    assert kite("not-an-object", {"character": character}) == kite("absent", {})
 
 
 @pytest.mark.parametrize("previous_name", ["Kite", None], ids=["known", "missing"])
