@@ -48,7 +48,7 @@ function CardPicture({ src }: { src: string | undefined }) {
 }
 
 function TeamLabel({ team, coachTeamId }: { team?: Team; coachTeamId: string | null }) {
-  const name = team?.name || "Unknown team";
+  const name = team?.name?.trim() || "Unknown team";
   const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
   return (
     <span className="game-team" data-side={side}>

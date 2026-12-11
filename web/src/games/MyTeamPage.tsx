@@ -93,7 +93,7 @@ function TeamHeader({ team, label, coach, overview, children }: {
                   {recent.games.map(({ game_id, started_at, opponent, outcome }) => {
                     const { label, mark } = formMarks[outcome ?? "unknown"];
                     const date = shortDate.format(apiDate(started_at));
-                    const description = `${label} · ${opponent ? (opponent.name || "Unknown opponent") : "Unknown opponent"} · ${date}`;
+                    const description = `${label} · ${opponent?.name?.trim() || "Unknown opponent"} · ${date}`;
                     return (
                       <li key={game_id}>
                         <Link
@@ -147,7 +147,7 @@ function PlayerCard({ player }: { player: Player }) {
     <li className="my-team-player">
       <div className="my-team-main-face"><AgentFace agent={player.main_agent} /></div>
       <div>
-        <h3>{player.name || "Unknown player"}</h3>
+        <h3>{player.name?.trim() || "Unknown player"}</h3>
         <p className="text-muted">{player.main_agent || "Main agent unavailable"}</p>
       </div>
       <div className="my-team-kd">
@@ -253,8 +253,8 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false }: { sampleDataLoa
     id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
   });
   const others = teams.filter((team) => team.id !== coachTeamId);
-  const labels = numberedLabels(teams, (team) => team.id, (team) => ({ name: team.name || "Unknown team" }));
-  const labelOf = (team: LibraryTeam) => labels.get(team.id) ?? { name: team.name || "Unknown team" };
+  const labels = numberedLabels(teams, (team) => team.id, (team) => ({ name: team.name?.trim() || "Unknown team" }));
+  const labelOf = (team: LibraryTeam) => labels.get(team.id) ?? { name: team.name?.trim() || "Unknown team" };
   const isLoading = directory.loading || savedTeam.loading;
   const loadError = directory.error ?? savedTeam.error;
 

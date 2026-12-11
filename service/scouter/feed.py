@@ -507,6 +507,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         target = event.get("target") or {}
         if check_rounds:
             check_round_boundary(kind, target, rounds, current, ended)
+        elif kind in {"game-ended-round", "game-!ended-round", "game-!started-round"}:
+            number = round_number(target)
+            if type(number) is int and number > 0:
+                if kind == "game-ended-round":
+                    ended.add(number)
+                else:
+                    ended.discard(number)
         if kind == "game-!started-round":
             number = round_number(target)
             rounds.pop(number, None)
@@ -563,7 +570,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         raise InvalidRounds("A round ends without a matching start or result.")
     summaries = [rounds[n].summary(entry.game) for n in sorted(rounds)]
     scores = [team.rounds_won for team in entry.game.teams]
-    last_completed_round = max((r.number for r in rounds.values() if r.ended_at or r.winner), default=0)
+    last_completed_round = max(ended, default=0)
     # The totals are final only when the feed shows the game ended or reaches the last round of the known final score.
     if not game_ended and (not scores or None in scores or last_completed_round < sum(scores)):
         player_totals.clear()

@@ -515,6 +515,26 @@ it("browses another team and makes it the saved team from the screen", async () 
   expect(within(games).getByText(red.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
 });
 
+it("uses Unknown team for a name made only of spaces in the picker and heading", async () => {
+  // Invented team with a whitespace-only name.
+  const unnamed = { ...blue, name: "   " };
+  respondWithTeams([unnamed, red]);
+  respondWithTeam(teamOverview(unnamed));
+  const fallback = fetchApi.getMockImplementation();
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path === "/api/work/my-team" && options?.method === "PUT") {
+      expect(JSON.parse(String(options.body))).toEqual({ team_id: unnamed.id });
+      return new Response(null, { status: 204 });
+    }
+    return fallback!(path, options);
+  });
+
+  const user = await openApp("/", true);
+  expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Unknown team" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Unknown team" })).toBeVisible();
+});
+
 it("numbers teams that would otherwise read the same in the team picker and Other teams", async () => {
   const unnamed = (id: string): LibraryTeam => ({ id, name: null, missing: { name: "Team name not recorded." } });
   const [first, second] = [unnamed("invented-unnamed-a"), unnamed("invented-unnamed-b")];
@@ -566,6 +586,21 @@ it("numbers team names that display the same after spaces collapse", async () =>
   await user.click(await screen.findByRole("button", { name: "Other teams" }));
   expect(screen.getByRole("button", { name: /^Practice Red\s*\(1\)$/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /^Practice Red\s*\(2\)$/ })).toBeVisible();
+});
+
+it("skips a picker number already used in a recorded team name", async () => {
+  // Invented team names, including one that reads like a numbered choice.
+  respondWithTeams([
+    { ...blue, name: "Practice" },
+    { ...red, name: "Practice" },
+    { ...green, name: "Practice  (1)" },
+  ]);
+
+  await openApp("/", true);
+  expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
+  expect(screen.getAllByRole("button", { name: /^Practice\s*\(1\)$/ })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: /^Practice\s*\(2\)$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Practice\s*\(3\)$/ })).toBeVisible();
 });
 
 it("shows kills with no deaths without a ratio, and says when K/D is unavailable", async () => {

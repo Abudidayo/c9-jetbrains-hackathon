@@ -121,7 +121,7 @@ function nameOnly(team: Opponent, opponents: Opponent[]) {
 
 function opponentLabels(opponents: Opponent[]) {
   return numberedLabels(opponents, opponentKey, (team) => ({
-    name: team.name || "Unknown team",
+    name: team.name?.trim() || "Unknown team",
     note: nameOnly(team, opponents) ? "name only" : undefined,
   }));
 }

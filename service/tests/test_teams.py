@@ -396,6 +396,35 @@ def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
     assert player["main_agent"] == "Jett"
 
 
+def test_kd_requires_the_final_round_to_remain_ended(tmp_path):
+    # The invented two-round drill keeps the last winner snapshot when the end is reversed.
+    records = practice_records()
+    last_round = records[-1]["events"][0]
+    target = last_round["target"]
+    actor = last_round["actor"]
+    records.extend(
+        [
+            game_update(post={"kills": 3, "deaths": 1}),
+            {
+                "occurredAt": "2026-01-01T12:01:48Z",
+                "events": [{"type": "game-!ended-round", "actor": actor, "target": target}],
+            },
+        ]
+    )
+
+    player = blue_player(tmp_path, records)
+    assert player["kd"] is None
+    assert player["missing"]["kd"]
+
+    records.append(
+        {
+            "occurredAt": "2026-01-01T12:01:49Z",
+            "events": [{"type": "game-ended-round", "actor": actor, "target": target}],
+        }
+    )
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
     @dataclass
     class InventedRound:

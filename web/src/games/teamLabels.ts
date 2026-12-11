@@ -8,12 +8,22 @@ export function labelText({ name, note }: TeamLabel) {
 // list order, so each choice can be told apart from the others.
 export function numberedLabels<T>(items: T[], key: (item: T) => string, label: (item: T) => TeamLabel) {
   const labels = items.map(label);
-  const texts = labels.map((item) => labelText(item).replace(/\s+/g, " ").trim());
+  const displayText = (item: TeamLabel) => labelText(item).replace(/\s+/g, " ").trim();
+  const texts = labels.map(displayText);
+  const used = new Set(texts);
   return new Map(items.map((item, index): [string, TeamLabel] => {
     const own = labels[index];
     const text = texts[index];
     if (texts.indexOf(text) === texts.lastIndexOf(text)) return [key(item), own];
-    const number = String(texts.slice(0, index + 1).filter((other) => other === text).length);
-    return [key(item), { ...own, note: own.note ? `${own.note}, ${number}` : number }];
+    let number = 0;
+    let numbered: TeamLabel;
+    let candidate: string;
+    do {
+      number += 1;
+      numbered = { ...own, note: own.note ? `${own.note}, ${number}` : String(number) };
+      candidate = displayText(numbered);
+    } while (used.has(candidate));
+    used.add(candidate);
+    return [key(item), numbered];
   }));
 }
