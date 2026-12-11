@@ -45,7 +45,8 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 // The page slides away before it is gone, unless the coach asked for less motion.
 const closeTime = 180;
 
-// A new evaluation is titled with the match, as "North vs South - Ascent, 1 Jan 2030".
+// The match, as "North vs South - Ascent, 1 Jan 2030". It stands in place of an evaluation's title until the coach
+// writes one, and is never saved as theirs (D-036).
 function matchTitle({ game }: GameDetail) {
   const [first, second] = game.teams;
   const teams = `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
@@ -122,7 +123,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   // Each save shows "Saved to Evaluations" afresh. Zero: nothing to say.
   const [savedCount, setSavedCount] = useState(0);
   // The evaluation is read as soon as the camera is used, so the snapshot can be saved to it.
-  const evaluation = useEvaluation(detail.game.id, matchTitle(detail), evaluationView !== "closed" || snapshot.step !== "idle");
+  const evaluation = useEvaluation(detail.game.id, evaluationView !== "closed" || snapshot.step !== "idle");
   const camera = useRef<HTMLButtonElement>(null);
   const mapArea = useRef<HTMLElement>(null);
   const reviewBody = useRef<HTMLDivElement>(null);
@@ -360,7 +361,8 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
       </div>
       {evaluationView !== "closed" && (
-        <EvaluationPage editor={evaluation} closing={evaluationView === "closing"} close={() => closeEvaluation()}
+        <EvaluationPage editor={evaluation} matchTitle={matchTitle(detail)} closing={evaluationView === "closing"}
+          close={() => closeEvaluation()}
           snapshots={{
             picture: (view) => <SnapshotPicture view={view} game={pictureGame} />,
             open: openSnapshot,

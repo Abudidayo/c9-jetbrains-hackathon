@@ -459,7 +459,7 @@ use another local folder. Use the same folder after a restart. Match routes and 
 | `GET` or `PUT /work/games/{game_id}/drawings` | `WorkDocument` for the map drawings and markers |
 | `GET` or `PUT /work/games/{game_id}/questions` | `WorkDocument` for questions asked to little homie |
 | `GET` or `PUT /work/games/{game_id}/evaluation` | `EvaluationDocument` for the write-up and its status |
-| `GET /work/evaluation-statuses` | Object keyed by each readable card ID in `GET /games`, with its current evaluation status |
+| `GET /work/evaluation-statuses` | Object keyed by each readable card ID in `GET /games`, with its current evaluation status, or `null` when that game's saved evaluation can't be read |
 | `DELETE /work/games/{game_id}` | Remove this game's drawings, questions and evaluation after the coach confirms |
 
 Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and
@@ -505,7 +505,17 @@ Utility tab's side, part, team, player, agent, ability and kept place; `heatmap`
 (null for the whole team), side, part, layer, picked rounds (null for all) and other games.
 
 A block of another kind, a missing field, an extra field or a repeated ID is refused with 422 and the saved
-evaluation is left as it was. An invented evaluation request body follows.
+evaluation is left as it was. Each text (the title, a block's `text`, a snapshot's `title` and `note`) holds up to
+20,000 characters, and an evaluation up to 500 blocks. The title is the coach's: a new evaluation's is empty, and the
+web app shows the match in its place without saving it.
+
+An evaluation saved before this shape, with a list as its `content` (such as `[{"heading": "Practice review"}]`), is
+still read: each item becomes a block with an ID of `earlier-1`, `earlier-2` and so on. `{"heading": ...}` becomes a
+heading, `{"text": ...}` or a string becomes body text, and any other item is kept as body text in its JSON form. The
+title is empty. The next save writes the new shape. A saved evaluation that can't be read answers 503 for that game,
+and its status is `null` in `GET /work/evaluation-statuses`; the other games' statuses are unaffected.
+
+An invented evaluation request body follows.
 
 ```json
 {

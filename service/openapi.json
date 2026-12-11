@@ -5566,6 +5566,7 @@
     },
     "/work/evaluation-statuses": {
       "get": {
+        "description": "Each game's evaluation status. Null for a game whose saved evaluation could not be read, so one bad file\nnever hides the status of the others.",
         "operationId": "listEvaluationStatuses",
         "responses": {
           "200": {
@@ -5573,7 +5574,14 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": {
-                    "$ref": "#/components/schemas/EvaluationStatus"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/EvaluationStatus"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "title": "Response Listevaluationstatuses",
                   "type": "object"

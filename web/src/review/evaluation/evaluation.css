@@ -54,10 +54,16 @@
   min-width: 0;
   color: var(--color-faint);
   font-size: 12.5px;
-  white-space: nowrap;
+  line-height: 1.35;
 }
-.evaluation-saved > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.evaluation-saved:not(:has(> span)) { overflow: hidden; text-overflow: ellipsis; }
+/* The note takes a second line before it is cut short, so what it says can be read. */
+.evaluation-saved > span, .evaluation-saved:not(:has(> span)) {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .evaluation-saved.is-failed { color: #ff8a93; }
 .evaluation-saved button {
   flex: none;
@@ -168,9 +174,16 @@
 }
 .evaluation-text::placeholder { color: var(--color-faint); }
 .evaluation-text.is-title { margin-top: 6px; font: 600 32px/1.15 var(--font-display); letter-spacing: .02em; }
+/* Until the coach writes a title, the match stands in its place, quieter than a title they wrote. */
+.evaluation-text.is-title::placeholder { color: var(--color-muted); }
 .evaluation-text.is-heading { font: 600 23px/1.2 var(--font-display); letter-spacing: .03em; }
 .evaluation-text.is-text, .evaluation-text.is-little_homie { color: #d5d9dc; font: 400 15px/1.55 var(--font-sans); }
 .evaluation-text.is-snapshot { color: #d5d9dc; font: 400 14.5px/1.5 var(--font-sans); }
+.evaluation-text.is-snapshot-title { margin-bottom: 6px; font: 600 18px/1.2 var(--font-display); letter-spacing: .03em; }
+.evaluation-text[aria-invalid="true"], .evaluation-text[aria-invalid="true"]:hover { border-color: #ff8a93; }
+
+/* Text the service could not save, and how far over the limit it is. */
+.evaluation-limit { margin: 6px 0 0; color: #ff8a93; font-size: 13px; line-height: 1.4; }
 
 .evaluation-blocks { position: relative; margin-top: 12px; }
 .evaluation-block { position: relative; padding-top: 20px; }
@@ -222,6 +235,8 @@
 }
 .evaluation-add svg { width: 14px; height: 14px; color: var(--color-accent); }
 .evaluation-add:hover { border-color: var(--color-accent); }
+.evaluation-add[aria-disabled="true"] { cursor: default; opacity: .4; }
+.evaluation-add[aria-disabled="true"]:hover { border-color: var(--color-border-strong); }
 
 .evaluation-block-body { position: relative; }
 /* The gutters keep the block hovered on the way to its handle and its buttons. */
@@ -300,13 +315,6 @@
 .evaluation-homie-head { margin: 0 0 4px; }
 
 .evaluation-snapshot { padding-top: 6px; }
-.evaluation-snapshot-title {
-  display: block;
-  margin-bottom: 10px;
-  color: var(--color-ink);
-  font: 600 18px/1.2 var(--font-display);
-  letter-spacing: .03em;
-}
 .evaluation-snapshot-foot { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 4px; }
 /* The picture: drawn again from the match data each time the page opens. */
 .evaluation-snapshot-picture {
@@ -354,6 +362,7 @@
   border-top: 1px solid var(--color-border);
 }
 .evaluation-end .evaluation-add { background: none; }
+.evaluation-full { margin: 0 0 0 4px; color: var(--color-muted); font-size: 13px; }
 
 .evaluation-empty, .evaluation-message { padding: 48px 0 8px; text-align: center; }
 .evaluation-empty b, .evaluation-message b {
@@ -392,6 +401,15 @@
   cursor: pointer;
   font-size: 13.5px;
   font-weight: 600;
+}
+
+/* On a narrow screen the note gets a row of its own under the status and Close. */
+@media (max-width: 40rem) {
+  .evaluation-top { flex-wrap: wrap; row-gap: 6px; height: auto; min-height: 56px; padding: 10px 16px; }
+  .evaluation-saved { order: 1; flex-basis: 100%; }
+  .evaluation-saved:empty { display: none; }
+  .evaluation-status { margin-right: auto; }
+  .evaluation-status-label { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

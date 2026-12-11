@@ -3,6 +3,8 @@ import { ApiError, getMyTeam, listEvaluationStatuses, listGames } from "../api/c
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 
+type EvaluationStatuses = Awaited<ReturnType<typeof listEvaluationStatuses>>;
+
 interface GamePageProps {
   sampleDataLoaded: boolean;
   hosted?: boolean;
@@ -11,6 +13,13 @@ interface GamePageProps {
 interface GameListProps extends GamePageProps {
   library: boolean;
   coachTeamId: string | null;
+}
+
+// A game with no saved evaluation is Not started. One whose saved evaluation can't be read has no status to show.
+function cardStatus({ data, error }: { data?: EvaluationStatuses | null; error?: unknown }, gameId: string) {
+  if (error || !data) return null;
+  const status = data[gameId];
+  return status === undefined ? "Not started" : status;
 }
 
 function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
@@ -66,7 +75,7 @@ function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListPr
           <li key={game.id}>
             <GameCard
               game={game}
-              status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
+              status={cardStatus(evaluations, game.id)}
               coachTeamId={coachTeamId}
             />
           </li>

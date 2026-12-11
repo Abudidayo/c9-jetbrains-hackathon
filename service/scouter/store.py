@@ -1,5 +1,6 @@
 """Local files owned by the coach. Match data is never opened for a save."""
 
+import json
 import os
 from collections.abc import Callable, Iterable
 from hashlib import sha256
@@ -209,6 +210,34 @@ class EvaluationDocument(WorkDocument):
     status: EvaluationStatus
 
 
+class EarlierEvaluation(WorkDocument):
+    """An evaluation saved before D-036, when its content was a list the web app chose, as in the contract's example
+    `[{"heading": "Practice review"}]`. It is read as a document of blocks, so nothing the coach saved is lost."""
+
+    content: list[JsonValue] | str
+    status: EvaluationStatus
+
+
+def _earlier_block(index: int, item: JsonValue) -> dict[str, str] | None:
+    if item is None or item == "":
+        return None
+    kind, text = "text", item
+    if isinstance(item, dict) and len(item) == 1:
+        [(key, value)] = item.items()
+        if key in ("heading", "text") and isinstance(value, str):
+            kind, text = key, value
+    if not isinstance(text, str):
+        # Anything else is kept as it was written, as body text the coach can edit or remove.
+        text = json.dumps(text, ensure_ascii=False)
+    return {"id": f"earlier-{index + 1}", "kind": kind, "text": text}
+
+
+def _from_earlier(earlier: EarlierEvaluation) -> EvaluationDocument:
+    items = earlier.content if isinstance(earlier.content, list) else [earlier.content]
+    blocks = [block for index, item in enumerate(items) if (block := _earlier_block(index, item))]
+    return EvaluationDocument.model_validate(earlier.model_dump() | {"content": {"title": "", "blocks": blocks}})
+
+
 def _etag(payload: bytes) -> str:
     return f'"{sha256(payload).hexdigest()}"'
 
@@ -225,6 +254,17 @@ def _read_bytes(path: Path) -> bytes | None:
 def _parse_document[T: BaseModel](payload: bytes, model: type[T]) -> T:
     try:
         return model.model_validate_json(payload)
+    except ValidationError:
+        raise HTTPException(503, "The saved work could not be read.") from None
+
+
+def _parse_evaluation(payload: bytes) -> EvaluationDocument:
+    try:
+        return EvaluationDocument.model_validate_json(payload)
+    except ValidationError:
+        pass
+    try:
+        return _from_earlier(EarlierEvaluation.model_validate_json(payload))
     except ValidationError:
         raise HTTPException(503, "The saved work could not be read.") from None
 
@@ -247,6 +287,10 @@ class CoachStore:
         if document is None:
             raise HTTPException(404, "No saved work here yet.")
         return document
+
+    def read_evaluation(self, game_id: str) -> EvaluationDocument | None:
+        payload = _read_bytes(self.game_dir(game_id) / "evaluation.json")
+        return None if payload is None else _parse_evaluation(payload)
 
     def load_drawings(self, game_id: str) -> tuple[WorkDocument, str]:
         payload = _read_bytes(self.game_dir(game_id) / "drawings.json")
@@ -302,16 +346,25 @@ def work_router(store: CoachStore, game_ids: Callable[[], Iterable[str]]) -> API
         store.save(team, document)
 
     @router.get("/evaluation-statuses", operation_id="listEvaluationStatuses")
-    def evaluation_statuses() -> dict[str, EvaluationStatus]:
-        statuses = {}
+    def evaluation_statuses() -> dict[str, EvaluationStatus | None]:
+        """Each game's evaluation status. Null for a game whose saved evaluation could not be read, so one bad file
+        never hides the status of the others."""
+        statuses: dict[str, EvaluationStatus | None] = {}
         for game_id in game_ids():
-            evaluation = store.read(store.game_dir(game_id) / "evaluation.json", EvaluationDocument)
+            try:
+                evaluation = store.read_evaluation(game_id)
+            except HTTPException:
+                statuses[game_id] = None
+                continue
             statuses[game_id] = evaluation.status if evaluation else "Not started"
         return statuses
 
     @router.get("/games/{game_id}/evaluation", operation_id="getEvaluation", responses=missing)
     def get_evaluation(game_id: str) -> EvaluationDocument:
-        return store.load(store.game_dir(game_id) / "evaluation.json", EvaluationDocument)
+        evaluation = store.read_evaluation(game_id)
+        if evaluation is None:
+            raise HTTPException(404, "No saved work here yet.")
+        return evaluation
 
     @router.put("/games/{game_id}/evaluation", operation_id="saveEvaluation", status_code=204)
     def save_evaluation(game_id: str, document: EvaluationDocument) -> None:

@@ -334,7 +334,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Evaluation Statuses */
+        /**
+         * Evaluation Statuses
+         * @description Each game's evaluation status. Null for a game whose saved evaluation could not be read, so one bad file
+         *     never hides the status of the others.
+         */
         get: operations["listEvaluationStatuses"];
         put?: never;
         post?: never;
@@ -2944,7 +2948,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        [key: string]: components["schemas"]["EvaluationStatus"];
+                        [key: string]: components["schemas"]["EvaluationStatus"] | null;
                     };
                 };
             };

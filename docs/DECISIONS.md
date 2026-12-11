@@ -171,17 +171,21 @@ Proposed on 2026-12-11 (C9-51), for Abudi to confirm.
 - **On this machine, with the coach's other work:** the local service keeps each game's evaluation as one JSON file in
   the coach-work folder (`data/coach-work/` at the repository root, git-ignored, or `SCOUTER_STORE_DIR`), next to the
   game's drawings. It is read with `GET` and saved whole with `PUT /work/games/{game_id}/evaluation`. It never holds
-  match data, so it can stay after the hackathon data is gone.
+  match data, so it can stay after the hackathon data is gone. A new evaluation's title is empty: the page shows the
+  match (teams, map and date) in its place, and only a title the coach types is saved.
 - **One shape, owned by the service:** the evaluation is a title and a list of blocks: heading, body text, snapshot and
   little homie's text, each with its own ID. The service refuses a block it can't show. Snapshots come from the camera
   (C9-54, D-037). Little homie's text (after C9-46) is in the shape already, so the page shows it when it is there,
-  but nothing adds it yet.
+  but nothing adds it yet. Each text holds up to 20,000 characters and an evaluation up to 500 blocks; the page says
+  when a text is over and sends nothing until it is shortened. An evaluation saved in the earlier shape (a list as its
+  content) is read as blocks. One that can't be read shows as unavailable on its own card only.
 - **Saved as the coach writes:** typing is saved after a short pause and every other change straight away, one save
   after another, so the last change wins. Leaving the review sends what is waiting. The game cards wait for a save on
-  its way, so a card always shows the status the coach just set.
+  its way, so a card always shows the status the coach just set. Changes that could not be saved, even after the coach
+  has left the review, are kept in the tab and offered again when the evaluation is next opened.
 - **The status is the coach's:** Not started, In progress or Done. It moves to In progress on the first save of an edit
   and never moves to Done by itself. Once the coach has chosen a status, or an evaluation is saved, it only changes
-  when the coach changes it.
+  when the coach changes it. The coach's first choice is saved even when it is the status already shown.
 - **The hosted sample site keeps nothing:** its service has no coach-work routes and takes no writes from visitors
   (D-030). The page keeps the evaluation in the tab's memory and says so: "Kept in this tab only. Reloading the page
   clears it." Nothing is written to browser storage.
