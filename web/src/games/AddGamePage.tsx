@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
-  addLibraryGame, ApiError, checkLibraryGame, getLibraryImport, getMyTeam, getSavedGame, isUnreadableResponse,
+  addLibraryGame, ApiError, checkLibraryGame, getGame, getLibraryImport, getMyTeam, isUnreadableResponse,
   listEvaluationStatuses, listGames,
 } from "../api/client";
 import type { components } from "../api/schema";
@@ -128,7 +128,7 @@ function existingCopy(result: Pick<Choice, "library_copy_problem" | "library_rec
 }
 
 async function savedGameDetail(gameId: string, signal: AbortSignal): Promise<AddState> {
-  const saved = await getSavedGame(gameId, signal);
+  const saved = await getGame(gameId, signal);
   if (!saved.rounds?.length) {
     return {
       phase: "existing",

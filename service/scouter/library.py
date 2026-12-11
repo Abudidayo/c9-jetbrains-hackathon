@@ -222,16 +222,12 @@ def validate_replay(entry: Entry):
 def unreadable_records(entry: Entry, exc: Exception) -> tuple[str, bool]:
     """Name the file that stopped the check, and whether reading it again may help.
 
-    An I/O failure is put on the ability file only while that file can't be read on its own. Otherwise the ability
-    file is named when the rounds pass the same checks without it.
+    The ability file is named only when the rounds pass the same checks without it, and after an I/O error only when
+    that error came from the ability file.
     """
     can_retry = isinstance(exc, OSError)
-    if entry.supplement is None:
+    if entry.supplement is None or (can_retry and not ability_file_failed(entry, exc)):
         return ROUNDS_UNREADABLE, can_retry
-    ability_error = ability_read_error(entry)
-    if can_retry and ability_error is None:
-        return ROUNDS_UNREADABLE, can_retry
-    can_retry = can_retry or isinstance(ability_error, OSError)
     try:
         rounds_only = replace(entry, supplement=None)
         _, rounds = read_game(rounds_only, check_rounds=True)
@@ -239,6 +235,17 @@ def unreadable_records(entry: Entry, exc: Exception) -> tuple[str, bool]:
     except (PickError, *READ_ERRORS) as rounds_error:
         return ROUNDS_UNREADABLE, can_retry or isinstance(rounds_error, OSError)
     return ABILITIES_UNREADABLE, can_retry
+
+
+def ability_file_failed(entry: Entry, exc: OSError) -> bool:
+    """Whether an I/O error came from the ability file.
+
+    An error that names a file is put on that file. One that names none is put on the ability file only while that
+    file still can't be read on its own.
+    """
+    if isinstance(exc.filename, str | bytes | os.PathLike):
+        return Path(os.fsdecode(exc.filename)) == Path(entry.supplement)
+    return ability_read_error(entry) is not None
 
 
 def ability_read_error(entry: Entry) -> Exception | None:
@@ -363,12 +370,11 @@ def read_version(version: CopyVersion):
     except READ_ERRORS as exc:
         if not entry.game.added or entry.supplement is None:
             raise
-        ability_error = ability_read_error(entry)
-        if isinstance(exc, OSError) and ability_error is None:
-            # The ability file reads on its own, so the I/O failure was in the round records.
+        if isinstance(exc, OSError) and not ability_file_failed(entry, exc):
+            # The I/O error came from the round records.
             raise
         # Review can still open the round records alone.
-        retry_read = retry_read or isinstance(exc, OSError) or isinstance(ability_error, OSError)
+        retry_read = retry_read or isinstance(exc, OSError)
         problem = problem or ABILITIES_UNREADABLE
         detail, rounds = read_game(replace(entry, supplement=None))
     else:

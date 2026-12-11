@@ -201,16 +201,13 @@ export async function getLibraryImport(jobId: string, gameId: string, signal?: A
   return job;
 }
 
+// Every page that opens a game gets details about that game, with its card, its round list or null, and the map of
+// what is missing, so Add a game only links to details the review can show.
 export async function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
   const detail = await request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
-  if (detail?.game?.id !== gameId) throw new ApiError(unreadableResponse, 200);
-  return detail;
-}
-
-export async function getSavedGame(gameId: string, signal?: AbortSignal) {
-  const detail = await getGame(gameId, signal);
-  if (!isGameCard(detail.game) || (detail.rounds !== null && !Array.isArray(detail.rounds))
-    || (detail.missing != null && (!isRecord(detail.missing) || !optionalText(detail.missing.rounds)))) {
+  if (!isRecord(detail) || !isGameCard(detail.game) || detail.game.id !== gameId
+    || (detail.rounds !== null && !Array.isArray(detail.rounds))
+    || !isRecord(detail.missing) || !optionalText(detail.missing.rounds)) {
     throw new ApiError(unreadableResponse, 200);
   }
   return detail;

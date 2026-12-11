@@ -89,6 +89,13 @@ it("shows the missing-records reason alongside selectable rounds", async () => {
   expect(bar.getByText(`Problem with the saved copy: ${reason}`)).toBeVisible();
 });
 
+it("says the reply can't be read when the game details have no list of what is missing", async () => {
+  openReview(Response.json({ ...detail, missing: undefined }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
+});
+
 it("says the round count is what was recorded, not the length of the match", async () => {
   // A game that ended 13 - 11 has 24 rounds. One round summary is missing, so 23 are recorded.
   const rounds = Array.from({ length: 23 }, (_, index) => ({ ...detail.rounds[0], number: index + 1 }));

@@ -482,7 +482,8 @@ the same reason as `missing.rounds` in game detail. Repeat the check with the ch
 A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
 A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
 "The game's ability records could not be read." The service names the ability file only when the rounds read without
-it, and after a failed read from disk, only while the ability file still can't be read on its own.
+it. After a failed read from disk, it names the file the error names; if the error names none, it names the ability
+file only while that file still can't be read on its own.
 A complete game has a finished index entry, the listed feed and any listed ability file, and readable rounds
 numbered from one with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
@@ -492,6 +493,8 @@ Poll the returned `job_id` while its `status` is `checking` or `copying`. The we
 when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also
 be about the chosen game when they name one. The page rejects replies about another game or replies with missing
 or invalid fields it needs to display a card or decide what to do next. It shows the unreadable-reply message.
+Every page that opens a game does the same for game details without a valid card, round list or null, and map of
+what is missing, so Add a game only links to details the review can show.
 On `done`, find the saved copy by the chosen game ID. Adding a game whose ID is already in the Library also
 returns `done`, even if the selected path is gone. On `failed`, show the `message`.
 The service keeps active jobs and the 128 most recently finished jobs until it restarts. Unknown or expired jobs

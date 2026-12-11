@@ -526,6 +526,7 @@ it.each([
   { kind: "a card without teams", body: { ...importedDetail, game: { ...importedGame, teams: undefined } } },
   { kind: "a string in place of the rounds", body: { ...importedDetail, rounds: "unreadable" } },
   { kind: "an invalid missing-rounds reason", body: { ...importedDetail, missing: { rounds: { problem: "missing" } } } },
+  { kind: "no list of what is missing", body: { ...importedDetail, missing: undefined } },
 ])("checks progress again when saved details contain $kind", async ({ body }) => {
   respond(jobPath, job("done"));
   respond(reviewPath, body);

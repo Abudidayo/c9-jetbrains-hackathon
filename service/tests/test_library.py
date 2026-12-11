@@ -1,4 +1,5 @@
 import csv
+import errno
 import json
 import os
 import shutil
@@ -326,6 +327,25 @@ def test_find_games_names_a_temporary_round_read_failure(client, pick, monkeypat
     result = check(client, pick)
     assert not result["readable"] and result["can_retry"]
     assert result["message"] == library.ROUNDS_UNREADABLE
+    assert check(client, pick)["readable"]
+
+
+def test_find_games_names_a_temporary_ability_read_failure(client, pick, monkeypatch):
+    source = pick / "val/casts.json"
+    read_bytes = Path.read_bytes
+    failed = False
+
+    def read(path):
+        nonlocal failed
+        if not failed and path == source:
+            failed = True
+            raise OSError(errno.EIO, "simulated ability read failure", str(path))
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    result = check(client, pick)
+    assert not result["readable"] and result["can_retry"]
+    assert result["message"] == library.ABILITIES_UNREADABLE
     assert check(client, pick)["readable"]
 
 
