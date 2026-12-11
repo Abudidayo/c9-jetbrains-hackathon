@@ -23,8 +23,6 @@
 .stats-switch button:hover, .stats-switch button[aria-selected="true"] { color: var(--color-ink); }
 .stats-switch button[aria-selected="true"] { border-color: var(--color-accent); }
 
-.stats-placeholder { margin-top: 12px; color: var(--color-muted); }
-
 .duels-sub, .duels-scope, .duels-notes { color: var(--color-muted); font-size: 13px; }
 .duels-sub { margin: 2px 0 12px; }
 
