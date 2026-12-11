@@ -84,10 +84,6 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
   const active = tab === "Replay";
   const playback = useRoundPlayback(detail.game.id, detail.rounds);
   const { round, index, seconds, duration, request, start, pause } = playback;
-  const spikeEnding = round && duration !== null && seconds >= duration
-    ? roundResult(round, detail.game.teams).spikeEnding
-    : undefined;
-  const frame = spikeEnding ? { ...playback.frame, spike: { kind: spikeEnding } } : playback.frame;
   const drawingSurface = useRef<SVGRectElement>(null);
   const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
   const drawingLayer = useCallback<MapLayer>(view =>
@@ -106,6 +102,11 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
   const statsPanel = useRef<HTMLElement>(null);
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
   const showWinner = !(tab === "Stats" && stats.view === "Economy");
+
+  const spikeEnding = showWinner && round && duration !== null && seconds >= duration
+    ? roundResult(round, detail.game.teams).spikeEnding
+    : undefined;
+  const frame = spikeEnding ? { ...playback.frame, spike: { kind: spikeEnding } } : playback.frame;
 
   // Open the Replay at a moment in a round, never past the recorded end of that round.
   function watch(roundNumber: number, seconds: number) {

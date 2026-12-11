@@ -657,6 +657,35 @@ def test_reversal_of_untimed_cast_ignores_changes_and_keeps_reported_state(start
         assert last["position"] == {"x": 28, "y": 45}
 
 
+def test_reversal_of_untimed_kill_keeps_another_players_spend(starter):
+    # The invented undo reports Lark's position and a separate charge spent by Kite.
+    actor = {"type": "player", "id": "wren"}
+    target = {"type": "player", "id": "lark"}
+    at = "2026-01-01T12:00:16Z"
+    undo = observation(
+        at,
+        "player-!killed-player",
+        actor=actor,
+        target=target,
+        state={"id": "lark", "position": {"x": 35, "y": 40}},
+        delta={"abilities": [{"id": "cloudburst", "charges": -1}]},
+    )
+    undo["events"][0]["seriesStateDelta"]["games"][0]["teams"][0]["players"].extend(
+        [{"id": "wren", "alive": True}, {"id": "lark", "alive": True}]
+    )
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [observation("unreadable", "player-killed-player", actor=actor, target=target), undo],
+    )
+    samples = {p["player_id"]: p for p in replay["players"] if p["at"] == at}
+    assert set(samples) == {"kite", "lark"}
+    assert samples["kite"]["abilities"][0]["charges"] == 0
+    assert samples["lark"]["position"] == {"x": 35, "y": 40}
+    assert samples["lark"]["alive"] is None
+    assert all(event["kind"] != "kill" for event in replay["events"])
+
+
 def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
     _, envelopes = starter
     cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")

@@ -302,13 +302,14 @@ class RoundData:
 
     def observe_event(self, event, at, teams, delta_teams, supplement):
         kind = event["type"]
-        key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
+        actor = event.get("actor") or {}
+        target = event.get("target") or {}
+        key = (kind.replace("-!", "-"), actor.get("id"), target.get("id"))
         reverse = "-!" in kind
         moment = parse_event_time(at)
         if moment is None:
             # An event without a readable time is left out of the replay, as if the feed hadn't sent it. A later
-            # reversal of it still pairs with it, so it can't undo an earlier event instead. Keep any state
-            # the reversal reports, but leave out its changes because the original changes were left out.
+            # reversal of it still pairs with it, so it can't undo an earlier event instead.
             if not reverse:
                 self.reversals.setdefault(key, []).append("untimed")
             return
@@ -316,11 +317,11 @@ class RoundData:
             # Events reported together share the same previous event time.
             self.previous_event_at, self.event_at = self.event_at, moment
         feed_states = self.states
-        use_changes = True
+        untimed_reversal = False
         if reverse and self.reversals.get(key):
             matched = self.reversals[key].pop()
             if matched == "untimed":
-                use_changes = False
+                untimed_reversal = True
             elif matched is not None:
                 self.resolve_cast_refund(matched, event, teams, delta_teams)
                 self.reverse_frame(matched)
@@ -347,8 +348,16 @@ class RoundData:
             # Every kill owns a death, including a second kill of an already reported dead player.
             edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
         for team_id, player_id, post, delta in player_patches(
-            teams, delta_teams if use_changes else [], None if full else cast, caster_team, cost
+            teams, delta_teams, None if full else cast, caster_team, cost
         ):
+            # The untimed action never changed its players. Ignore their inverse deltas, but keep reported
+            # state and any independent changes to other players in the same frame.
+            if untimed_reversal and (
+                player_id == actor.get("id") or (target.get("type") == "player" and player_id == target.get("id"))
+            ):
+                if not post:
+                    continue
+                delta = {}
             if full and not post:
                 continue
             old = self.states.get(player_id, {})
@@ -368,7 +377,7 @@ class RoundData:
             if player_id == victim:
                 state.setdefault("alive", False)
             state["team_id"] = team_id
-            fields, charges = event_effects(event, player_id, delta) if use_changes else (set(), set())
+            fields, charges = (set(), set()) if untimed_reversal else event_effects(event, player_id, delta)
             cast_id = player_cast.ability_id if player_cast else None
             edits_by_player.setdefault(player_id, []).extend(
                 edits_for_player(old, state, increments, fields, charges, cast_id)

@@ -101,6 +101,8 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions retain their original times.
+  If the original action had no readable time, the replay leaves it out. Its timed reversal keeps the reported
+  state and other players' changes. It skips the reversal's effects and the deltas for its actor and any player target.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
   When only balances are available, two known readings establish the net change. The reader pairs the observed
   spend with the refund on reversal and retains any excess movement as independent. That split is an inference

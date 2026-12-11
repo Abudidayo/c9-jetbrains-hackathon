@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -92,10 +92,11 @@ interface Options {
   detail?: components["schemas"]["GameDetail"];
   stats?: components["schemas"]["DuelStats"];
   statsResponse?: () => Response | Promise<Response>;
+  timeline?: components["schemas"]["Timeline"];
   savedTeam?: string;
 }
 
-async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, savedTeam }: Options = {}) {
+async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, savedTeam }: Options = {}) {
   const user = userEvent.setup();
   const path = `/games/${encodeURIComponent(gameId)}`;
   const fetchApi = vi.fn(async (url: string) => {
@@ -110,7 +111,7 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
     // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
-      return Response.json({ game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
+      return Response.json(timeline ?? { game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
     }
     throw new Error(`Unexpected URL: ${url}`);
   });
@@ -494,6 +495,28 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expect(roundBar.getByText("North won")).toBeVisible();
   expect(roundBar.getByText("after round 13")).toBeVisible();
   expect(roundBar.getByText("North won")).toHaveTextContent(/^North won, how it ended unavailable$/);
+});
+
+it("shows the feed's spike state at round end on Economy, even when the recorded result differs", async () => {
+  const { user } = await openStatsTab({
+    detail: { ...detail, rounds: detail.rounds?.map(round => ({ ...round, end_reason: "explosion" })) ?? null },
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {},
+      players: [{ ...player("ana", "a", "Ana", "Jett"), at: at(12, 0), previous_event_at: null,
+        position: { x: 100, y: 200 }, alive: true, abilities: [] }],
+      events: [{ kind: "spike", action: "player-completed-defuseBomb", player_id: "ana", at: at(12, 85), missing: {} }],
+    },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  await map.findByRole("button", { name: /Ana/ });
+  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
+  fireEvent.change(slider, { target: { value: slider.max } });
+  expect(map.queryByText("Spike exploded")).not.toBeInTheDocument();
+  expect(map.getByText("Spike defused")).toBeVisible();
+
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  expect(map.getByText("Spike exploded")).toBeVisible();
 });
 
 it("omits the round result from the Economy tooltip and restores it on Replay", async () => {
