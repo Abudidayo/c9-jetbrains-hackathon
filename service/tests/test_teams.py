@@ -941,6 +941,59 @@ def round_end(records, number):
     )
 
 
+def end_reversal(records, number):
+    end = round_end(records, number)["events"][0]
+    return {
+        "occurredAt": "2026-01-01T12:01:48Z",
+        "events": [{"type": "game-!ended-round", "actor": end["actor"], "target": end["target"]}],
+    }
+
+
+def test_a_late_undo_of_a_round_end_changes_nothing(tmp_path):
+    def replay(records, name):
+        games = tmp_path / name
+        shutil.copytree(SAMPLE, games)
+        (games / "val/practice.json").write_text(json.dumps(records))
+        entry = catalog(games).entries[PRACTICE_ID]
+        detail, rounds = read_game(entry)
+        return entry, detail, {number: round_.timeline(PRACTICE_ID) for number, round_ in rounds.items()}
+
+    records = practice_records()
+    # Round 1's end is undone after round 2 has started, before round 2's buy phase, kill and end.
+    reversal = end_reversal(records, 1)
+    reversal["occurredAt"] = "2026-01-01T12:01:31Z"
+    second_start = next(
+        index
+        for index, record in enumerate(records)
+        if record["events"][0]["type"] == "game-started-round" and record["events"][0]["target"]["id"] == "drill-2"
+    )
+    entry, *late = replay([*records[: second_start + 1], reversal, *records[second_start + 1 :]], "late-undo")
+    _, *without_undo = replay(records, "no-undo")
+
+    # Round 2 keeps its events and its own end, and round 1 keeps its end and result.
+    assert late == without_undo
+    # Import reads the undo the same way.
+    validate_replay(entry)
+
+
+def test_undoing_the_end_of_a_restarted_round_reopens_it(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    records = practice_records()
+    # Round 1 starts again after round 2 and ends, then that end is undone.
+    restart = copy.deepcopy(next(record for record in records if record["events"][0]["type"] == "game-started-round"))
+    restart["occurredAt"] = "2026-01-01T12:01:50Z"
+    end = copy.deepcopy(round_end(records, 1))
+    end["occurredAt"] = "2026-01-01T12:01:55Z"
+    reversal = end_reversal(records, 1)
+    reversal["occurredAt"] = "2026-01-01T12:01:56Z"
+    (games / "val/practice.json").write_text(json.dumps([*records, restart, end, reversal]))
+
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert (rounds[1].started_at, rounds[1].ended_at) == ("2026-01-01T12:01:50Z", None)
+    assert rounds[2].ended_at == "2026-01-01T12:01:46Z"
+
+
 def test_a_repeated_round_end_changes_nothing_in_replay(tmp_path):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
@@ -1931,24 +1984,19 @@ def test_kd_requires_a_restarted_round_to_end_again(tmp_path):
     }
 
 
-def test_kd_requires_earlier_rounds_to_remain_ended_without_a_game_end(tmp_path):
+def test_kd_requires_every_round_to_remain_ended_without_a_game_end(tmp_path):
     records = practice_records()
-    first_end = next(record["events"][0] for record in records if record["events"][0]["type"] == "game-ended-round")
     totals = {"kills": 3, "deaths": 1}
     records.append(game_update(post=totals))
-    assert blue_player(tmp_path / "before-reversal", records)["kd"] == {
-        "ratio": 3.0,
-        **totals,
-        "games": 1,
-        "missing": {},
-    }
+    expected = {"ratio": 3.0, **totals, "games": 1, "missing": {}}
+    assert blue_player(tmp_path / "before-reversal", records)["kd"] == expected
 
-    records.append(
-        {
-            "occurredAt": "2026-01-01T12:01:48Z",
-            "events": [{"type": "game-!ended-round", "actor": first_end["actor"], "target": first_end["target"]}],
-        }
-    )
+    # Round 1's end can't be undone once round 2 has started, so round 1 still counts as ended.
+    records.append(end_reversal(records, 1))
+    assert blue_player(tmp_path / "late-reversal", records)["kd"] == expected
+
+    # Undoing the last round's end reopens it.
+    records.append(end_reversal(records, 2))
     player = blue_player(tmp_path, records)
     assert player["kd"] is None
     assert player["missing"]["kd"]

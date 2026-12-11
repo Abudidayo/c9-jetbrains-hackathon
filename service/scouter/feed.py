@@ -831,12 +831,17 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if check_rounds:
                 check_round_boundary(kind, number, round_id, matched, rounds, current, ended | unmatched_ends)
             late_end = kind == "game-ended-round" and matched is not None and matched is not current
+            # Rounds are played in order, so undoing an end can't reopen a round once a later round has started.
+            late_reversal = (
+                kind == "game-!ended-round" and matched is not None and matched is not next(reversed(rounds.values()))
+            )
             unplaced_start = kind == "game-started-round" and number is None
-            if (kind != "game-started-round" and matched is None) or late_end or unplaced_start:
+            if (kind != "game-started-round" and matched is None) or late_end or late_reversal or unplaced_start:
                 # Replay can't place a start without a readable round number or an end or reversal that matches no
                 # round, and an end for a round that isn't open may repeat an earlier report, so nothing it reports
-                # is used. Import still checks its reports, and an unmatched end needs an independently reported
-                # result. Totals it reports, or can't give, may be newer than those already read.
+                # is used. Nor is anything reported with an undo that comes too late to reopen its round. Import
+                # still checks its reports, and an unmatched end needs an independently reported result. Totals it
+                # reports, or can't give, may be newer than those already read.
                 if check_rounds:
                     replay_teams(game, check_rounds=True)
                     replay_teams(delta, check_rounds=True)
@@ -885,6 +890,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             current.ended_at = None
         elif kind == "game-started-round":
             ended.discard(number)
+            # A start makes its round the latest one, even when it reuses a round number.
+            rounds.pop(number, None)
             current = rounds[number] = RoundData(number, round_id=round_id, started_at=at)
         if current is None:
             continue

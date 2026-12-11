@@ -75,8 +75,10 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   report, the service discards all earlier rounds, results and events for that map. Results on the start or later
   belong to the new attempt. The start itself is outside a round. Replay skips player observations while no round
   is open. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay.
-  Undoing an end reopens it. A start and either undo also drop the round's result, including one reported with
-  them, and a later report can give it again.
+  Undoing an end reopens the round, unless a later round has started since. Rounds are played in order, so that
+  late undo is ignored along with its results and team and player reports, and its round stays ended. A start, an
+  undone start and a reopened round also lose the round's result, including one reported with them, and a later
+  report can give it again.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
@@ -614,7 +616,8 @@ attempt's rounds and results, so the new attempt can reuse its round numbers. Ro
 number, and a reversal needs a matching round from that attempt. Each round ID names one round in an attempt.
 An end must agree with the open round's number and its ID when both give one. An end with no start is accepted if
 a separate result records that round in the latest attempt. The service ignores the unmatched end and its report,
-but the report must still pass the checks below.
+but the report must still pass the checks below. It ignores an undo of a round's end after a later round has
+started in the same way, as Replay does.
 Each available team score must match that team's round wins. Blank scores remain `null` with an explanation in the
 team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable final
 round results. A null result, a null team entry, or a team entry without a nonblank text ID fails the check. On an
