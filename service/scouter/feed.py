@@ -694,6 +694,14 @@ def matching_round(rounds, number, round_id):
     return None
 
 
+def round_result_number(segment) -> int | None:
+    """The round number a results entry gives, if it is a round result with a readable number."""
+    if not isinstance(segment, dict) or segment.get("type") != "round":
+        return None
+    number = segment.get("sequenceNumber")
+    return number if type(number) is int else None
+
+
 def check_round_boundary(kind, number, round_id, matched, rounds, current, ended):
     require_round_number(number)
     if kind == "game-started-round":
@@ -804,11 +812,20 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             matched = matching_round(rounds, number, round_id) if kind != "game-started-round" else None
             if check_rounds:
                 check_round_boundary(kind, number, round_id, matched, rounds, current, ended | unmatched_ends)
-            if kind != "game-started-round" and matched is None:
-                # An unmatched end needs an independently reported result for import. Nothing it reports is used, but
-                # totals it reports, or can't give, may be newer than those already read.
-                if check_rounds and kind == "game-ended-round":
-                    unmatched_ends.add(number)
+            late_end = kind == "game-ended-round" and matched is not None and matched is not current
+            if (kind != "game-started-round" and matched is None) or late_end:
+                # An end or reversal that matches no round, or an end for a round that isn't open, may come from an
+                # earlier report, so nothing it reports is used. Import still checks its reports, and an unmatched end
+                # needs an independently reported result. Totals it reports, or can't give, may be newer than those
+                # already read.
+                if check_rounds:
+                    replay_teams(game, check_rounds=True)
+                    replay_teams(delta, check_rounds=True)
+                    if kind == "game-ended-round" and matched is None:
+                        unmatched_ends.add(number)
+                if late_end:
+                    # It still shows that its round ended.
+                    ended.add(matched.number)
                 if observed != {}:
                     doubt_totals(player_totals)
                 continue
@@ -832,6 +849,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         if check_rounds:
             teams = replay_teams(game, check_rounds=True)
             delta_teams = replay_teams(delta, check_rounds=True)
+        if kind in {"game-!started-round", "game-!ended-round"}:
+            # A result reported before the reversal no longer holds. A later report can give it again.
+            final_segments = [segment for segment in final_segments if round_result_number(segment) != matched.number]
         if kind == "game-!started-round":
             del rounds[matched.number]
             ended.discard(matched.number)
@@ -847,10 +867,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 continue
             ended.discard(number)
             current = rounds[number] = RoundData(number, round_id=round_id, started_at=at)
-        elif kind == "game-ended-round" and matched is not current:
-            # A late or repeated end shows that its round ended, but its time and report belong to no open round.
-            ended.add(matched.number)
-            continue
         if current is None:
             continue
         if kind in {"game-started-round", "game-!ended-round"}:

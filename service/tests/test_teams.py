@@ -957,6 +957,68 @@ def test_a_late_end_of_an_unended_round_counts_for_kd_but_changes_nothing_in_rep
     assert (rounds[1].ended_at, rounds[2].ended_at) == (None, "2026-01-01T12:01:46Z")
 
 
+def test_a_repeated_round_end_keeps_newer_results(tmp_path):
+    def replay_rounds(records):
+        games = tmp_path / f"games-{len(records)}"
+        shutil.copytree(SAMPLE, games)
+        (games / "val/practice.json").write_text(json.dumps(records))
+        detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+        return detail.rounds, {number: (r.ended_at, r.winner) for number, r in rounds.items()}
+
+    records = practice_records()
+    # Round 1's end report again, after round 2 ended, with the results list as it was then.
+    repeated = copy.deepcopy(round_end(records, 1))
+    repeated["occurredAt"] = "2026-01-01T12:01:50Z"
+    assert replay_rounds([*records, repeated]) == replay_rounds(records)
+
+
+@pytest.mark.parametrize("kind", ["game-!started-round", "game-!ended-round"])
+def test_a_reversed_round_loses_its_earlier_result(tmp_path, kind):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    # The reversal comes without a fresh results list.
+    reversal = game_update(kind=kind)
+    reversal["occurredAt"] = "2026-01-01T12:01:50Z"
+    reversal["events"][0]["target"] = {"id": "drill-2", "state": {"sequenceNumber": 2}}
+    (games / "val/practice.json").write_text(json.dumps([*practice_records(), reversal]))
+
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    assert rounds[1].winner is not None
+    if kind == "game-!started-round":
+        assert list(rounds) == [1]
+    else:
+        assert (rounds[2].ended_at, rounds[2].winner) == (None, None)
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["end-without-start", "end-of-a-round-not-open"])
+def test_import_checks_the_reports_of_an_ignored_round_end(tmp_path, restarted_one_round_map, late):
+    if late:
+        games = tmp_path / "late"
+        shutil.copytree(SAMPLE, games)
+        records = practice_records()
+        end = round_end(records, 1)
+        records.remove(end)
+        end["occurredAt"] = "2026-01-01T12:01:50Z"
+        records.append(end)
+    else:
+        games, records, _, end = restarted_one_round_map
+        result = game_end()
+        result["occurredAt"] = "2026-01-01T12:03:11Z"
+        segments = end["events"][0]["seriesState"]["games"][0]["segments"]
+        result["events"][0].update(
+            includesFullState=True, seriesState={"games": [{"id": "ascent", "segments": segments}]}
+        )
+        records = [*records, end, result]
+    feed = games / "val/practice.json"
+    feed.write_text(json.dumps(records))
+    validate_replay(catalog(games).entries[PRACTICE_ID])
+
+    end["events"][0]["seriesState"]["games"][0]["teams"] = [{"id": "blue", "players": [None]}]
+    feed.write_text(json.dumps(records))
+    with pytest.raises(PickError, match="could not be read|unreadable player"):
+        validate_replay(catalog(games).entries[PRACTICE_ID])
+
+
 def test_a_round_id_names_one_round_in_an_attempt(tmp_path):
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)

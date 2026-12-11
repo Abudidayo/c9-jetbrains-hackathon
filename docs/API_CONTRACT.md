@@ -68,13 +68,14 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   from its start. An end or reversal matches by ID when both give one, or by number when either ID is missing. An
   ID that more than one round has names the latest of them. A round ID that is given must be text. An end or
   reversal whose sequence number is given but can't be read matches no round. An end or reversal with no matching
-  round is ignored along with its results and team and player reports. An end for a round that is not open changes
-  nothing in Replay, but that round counts as ended.
+  round is ignored along with its results and team and player reports. So is an end for a round that is not open,
+  which may repeat an earlier report, but that round counts as ended.
   A game start that names its own map begins a new attempt and switches to that map. Before reading the start's
   report, the service discards all earlier rounds, results and events for that map. Results on the start or later
   belong to the new attempt. The start itself is outside a round. Replay skips player observations while no round
   is open. A round start opens the round and clears its earlier end. Undoing a start removes the round from Replay.
-  Undoing an end reopens it.
+  Undoing an end reopens it. Either undo also drops the round's result from earlier reports, and a later report can
+  give it again.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
@@ -151,8 +152,9 @@ browser's hosted team choice lives in tab memory.
   nonblank text ID, and a game that reports any player needs a nonblank text map ID. Game IDs must be text when
   present. K/D does not use team IDs. Kill and death counts must be whole numbers when present, including in
   changes. An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
-  in that game unknown. An unmatched round end or reversal gives no totals, but if it reports any, or they can't be
-  read, every player's totals in that game are unknown until the next full report. A later full report restores
+  in that game unknown. An unmatched round end or reversal, or an end for a round that is not open, gives no totals,
+  but if it reports any, or they can't be read, every player's totals in that game are unknown until the next full
+  report. A later full report restores
   totals only for the players it gives both counts for. Valid changes alongside a complete full report do not
   change its totals. A game is left out rather than counted as zero when the last report does not give both totals
   or the game has no confirmed finish. A game end must name this map in its own target record. A game-end
@@ -606,7 +608,8 @@ with no gaps or repeats. A rolled-back round may reuse its round number. A map r
 attempt's rounds and results, so the new attempt can reuse its round numbers. Round boundaries need a readable
 number, and a reversal needs a matching round from that attempt. Each round ID names one round in an attempt.
 An end must agree with the open round's number and its ID when both give one. An end with no start is accepted if
-a separate result records that round in the latest attempt. The service ignores the unmatched end and its report.
+a separate result records that round in the latest attempt. The service ignores the unmatched end and its report,
+but the report must still pass the checks below.
 Each available team score must match that team's round wins. Blank scores remain `null` with an explanation in the
 team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable final
 round results. A null result, a null team entry, or a team entry without a nonblank text ID fails the check. On an
