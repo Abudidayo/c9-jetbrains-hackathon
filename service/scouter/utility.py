@@ -16,6 +16,7 @@ from .models import (
     AbilityUse,
     Cast,
     GameDetail,
+    Kill,
     PartRule,
     PartUsage,
     PlaceRule,
@@ -102,6 +103,18 @@ def recorded_side(value: str | None) -> Side | None:
     return value if value in SIDES else None
 
 
+def actors(event) -> tuple[str | None, ...]:
+    """The players an action shows were in the round: the caster, the killer and the one killed, or the player who
+    planted or defused."""
+    if isinstance(event, Cast):
+        return (event.player_id,)
+    if isinstance(event, Kill):
+        return (event.killer_id, event.victim_id)
+    if isinstance(event, Spike):
+        return (event.player_id,)
+    return ()
+
+
 def sort_key(key: tuple) -> tuple:
     """Order keys by team, player, agent, then ability. A player with no recorded agent comes first."""
     return (key[0], key[1], key[2] or "", *key[3:])
@@ -114,18 +127,29 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
     timelines = {number: rounds[number].timeline(game.id) for number in sorted(rounds)}
     places = places_for_map(game.map)
 
-    # As in Duels, a player seen on two teams anywhere in the game is ambiguous for the whole game.
+    # As in Duels, a player seen on two teams anywhere in the game is ambiguous for the whole game. That includes one
+    # observation that lists the player on both teams, which the replayed state keeps only one of.
     memberships: dict[str, set[str]] = defaultdict(set)
-    for timeline in timelines.values():
+    game_names: dict[str, str] = {}
+    game_agents: dict[str, set[str]] = defaultdict(set)
+    for number, timeline in timelines.items():
+        for player_id, found in rounds[number].reported_teams.items():
+            memberships[player_id] |= found
         for sample in timeline.players or []:
             if sample.team_id:
                 memberships[sample.player_id].add(sample.team_id)
+            if sample.name:
+                game_names[sample.player_id] = sample.name
+            if sample.agent:
+                game_agents[sample.player_id].add(sample.agent)
     ambiguous = {player_id for player_id, found in memberships.items() if len(found) > 1}
     team_of = {
         player_id: next(iter(found))
         for player_id, found in memberships.items()
         if len(found) == 1 and next(iter(found)) in team_ids
     }
+    # A round whose observations do not name a player's agent or name falls back to the one seen in the game.
+    agent_in_game = {player_id: next(iter(found)) for player_id, found in game_agents.items() if len(found) == 1}
 
     for number, timeline in timelines.items():
         data = rounds[number]
@@ -139,7 +163,6 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
 
         names: dict[str, tuple[str | None, str | None]] = {}
         inventories: dict[str, set[str]] = {}
-        recorded_inventory: set[str] = set()
         for sample in timeline.players or []:
             if sample.player_id not in team_of:
                 continue
@@ -147,8 +170,16 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
             names[sample.player_id] = (sample.name or name, sample.agent or agent)
             inventory = inventories.setdefault(sample.player_id, set())
             if sample.abilities is not None:
-                recorded_inventory.add(sample.player_id)
                 inventory.update(ability.id for ability in sample.abilities)
+        for event in timeline.events:
+            for player_id in actors(event):
+                # As a kill does in Duels, any action proves the player played the round, on their team for the game.
+                if player_id in team_of:
+                    names.setdefault(player_id, (None, None))
+        names = {
+            player_id: (name or game_names.get(player_id), agent or agent_in_game.get(player_id))
+            for player_id, (name, agent) in names.items()
+        }
 
         started = datetime.fromisoformat(data.started_at)
         planted = plant_seconds(timeline.events, started)
@@ -166,8 +197,8 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
             evidence.names[key] = name or evidence.names.get(key)
             side = recorded_side(data.sides.get(key[0]))
             evidence.played.setdefault(key, []).append((side, here))
-            if player_id in recorded_inventory:
-                evidence.held.setdefault(key, set()).update(inventories[player_id])
+            if player_id in data.reported_inventory:
+                evidence.held.setdefault(key, set()).update(inventories.get(player_id, set()))
             else:
                 evidence.without_inventory.setdefault(key, []).append((side, here))
         for team_id in sorted({team_of[player_id] for player_id in names}):
@@ -180,7 +211,7 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
             if not isinstance(event, Cast):
                 continue
             if event.player_id not in names:
-                # Not placed on a team in this round, or on two teams in this game.
+                # No known team in this game, or seen on two teams in this game.
                 reason = "ambiguous_team" if event.player_id in ambiguous else "unknown_team"
                 evidence.excluded_uses.append(
                     UtilityExcludedUse(
@@ -276,7 +307,8 @@ def count_utility(
     ability: str | None = None,
 ) -> UtilityStats:
     """Count the uses of the selected games. A filter narrows the uses, not the rounds a player played, except that
-    a side also narrows the rounds to that side, so "used in X of Y rounds" always compares like with like."""
+    a side narrows the rounds to that side and a part to the rounds that have that part, so "used in X of Y rounds"
+    always compares like with like."""
     scopes: list[UtilityGameScope] = []
     excluded_rounds: list[UtilityExcludedRound] = []
     excluded_uses: list[UtilityExcludedUse] = []
@@ -306,6 +338,10 @@ def count_utility(
     def on_side(found: list[SidedRound], wanted: Side | None) -> list[RoundRef]:
         return [round_ref for recorded, round_ref in found if wanted in (None, recorded)]
 
+    def counted_over(found: list[SidedRound], wanted: Side | None) -> list[RoundRef]:
+        rounds = on_side(found, wanted)
+        return rounds if part is None else rounds_for_part(part, rounds, planted)
+
     keys = {key for key in uses} | {(*key, ability_id) for key, abilities in held.items() for ability_id in abilities}
     wanted = sorted(
         (
@@ -330,7 +366,7 @@ def count_utility(
             rows.append(
                 SideUsage(
                     side=row_side,
-                    rounds_played=rounds_played,
+                    rounds_played=counted_over(played[key[:3]], row_side),
                     rounds_used=rounds_of(on_row),
                     use_count=len(on_row),
                     parts=[
@@ -387,7 +423,7 @@ def count_utility(
                 player_id=key[1],
                 name=names[key],
                 agent=key[2],
-                rounds_without_inventory=on_side(without_inventory[key], side),
+                rounds_without_inventory=counted_over(without_inventory[key], side),
             )
             for key in sorted(names, key=sort_key)
             if team_id in (None, key[0]) and player_id in (None, key[1])

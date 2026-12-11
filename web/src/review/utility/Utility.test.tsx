@@ -31,6 +31,7 @@ const detail: components["schemas"]["GameDetail"] = {
     ended_at: `2030-01-01T${number}:01:30Z`,
     winner_team_id: "a",
     end_reason: null,
+    score_after: [{ team_id: "a", rounds_won: number - 4 }, { team_id: "b", rounds_won: 4 }],
     teams: [],
     missing: {},
   })),

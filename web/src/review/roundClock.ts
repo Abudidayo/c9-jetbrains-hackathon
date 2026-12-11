@@ -19,7 +19,14 @@ export function replayTime(start: string | null, seconds: number) {
   return new Date(millis).toISOString().replace("Z", remainder + "Z");
 }
 
-export function timeLabel(seconds: number) {
+/** Time in the round to the whole second, as the clock shows it ("1:05"). */
+export function clockLabel(seconds: number) {
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/** Time in the round with any fraction of a second kept ("1:05.25"), for the time slider's spoken value. */
+export function exactClockLabel(seconds: number) {
+  const fraction = String(seconds).split(".")[1];
+  return `${clockLabel(seconds)}${fraction ? "." + fraction : ""}`;
 }

@@ -55,6 +55,11 @@ class RoundTeam(Observation):
     loadout_value: int | None = Field(description="Team loadout value at the end of the buy phase was not recorded.")
 
 
+class TeamScore(BaseModel):
+    team_id: str
+    rounds_won: int
+
+
 class Round(Observation):
     number: int
     started_at: datetime | None
@@ -62,6 +67,10 @@ class Round(Observation):
     winner_team_id: str | None
     end_reason: str | None
     teams: list[RoundTeam]
+    score_after: list[TeamScore] | None = Field(
+        description="The score after this round cannot be counted: an earlier round, or the winner of this round or "
+        "an earlier one, was not recorded."
+    )
 
 
 type BuyKind = Literal["pistol", "full buy", "half buy", "eco"]
@@ -94,6 +103,20 @@ class Economy(Observation):
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+class ValidationIssue(BaseModel):
+    """One query value the service could not read."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class RefusedRequest(BaseModel):
+    """A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read."""
+
+    detail: str | list[ValidationIssue]
 
 
 class GameDetail(Observation):
@@ -224,6 +247,119 @@ class DuelStats(BaseModel):
 
 type Side = Literal["attacker", "defender"]
 type PlaceStatus = Literal["named", "elsewhere", "no_position", "no_named_places"]
+type HeatLayerKind = Literal["positions", "kills", "deaths"]
+
+
+class HeatRule(BaseModel):
+    """What a heat count is, and how the map is cut into cells."""
+
+    unit: Literal["moments"]
+    cell_size: int
+    lead_seconds: int
+    summary: str
+
+
+class HeatFilters(BaseModel):
+    """What the counts were limited to. A null filter means no limit."""
+
+    side: Side | None
+    part: RoundPart | None
+    rounds: list[int] | None
+    team_id: str | None
+    player_ids: list[str] | None
+    show: list[HeatLayerKind]
+
+
+class HeatBounds(BaseModel):
+    """Edges of the cells that hold any recorded position of the selected games, in game coordinates.
+
+    They do not change with the filters or the layers asked for. They are only where data exists, not the map's
+    edges."""
+
+    min_x: int
+    max_x: int
+    min_y: int
+    max_y: int
+
+
+class HeatGrid(Observation):
+    """Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size."""
+
+    cell_size: int
+    bounds: HeatBounds | None = Field(description="No position of the selected games could be placed on the map.")
+
+
+class HeatGameScope(BaseModel):
+    game_id: str
+    round_numbers: list[int]
+
+
+class HeatScope(BaseModel):
+    games: list[HeatGameScope]
+    round_count: int
+
+
+class HeatCell(BaseModel):
+    cell_x: int
+    cell_y: int
+    count: int
+
+
+class HeatLayer(Observation):
+    """One layer of counts. `counted_over` is the rounds this layer was counted over, which for positions can be fewer
+    than the rounds of the team or player: a round with no barrier time counts for kills and deaths only."""
+
+    unit: Literal["moments", "kills", "deaths"]
+    total: int | None = Field(description="No round that matched these filters could count this layer.")
+    unplaced: int | None = Field(description="No round that matched these filters could count this layer.")
+    cells: list[HeatCell]
+    counted_over: HeatScope
+
+
+class HeatPlayer(Observation):
+    player_id: str
+    team_id: str
+    name: str | None
+    agent: str | None
+    counted_over: HeatScope
+    positions: HeatLayer | None = Field(description="Positions were not asked for.")
+    kills: HeatLayer | None = Field(description="Kills were not asked for.")
+    deaths: HeatLayer | None = Field(description="Deaths were not asked for.")
+
+
+class HeatTeam(Observation):
+    team_id: str
+    counted_over: HeatScope
+    positions: HeatLayer | None = Field(description="Positions were not asked for.")
+    kills: HeatLayer | None = Field(description="Kills were not asked for.")
+    deaths: HeatLayer | None = Field(description="Deaths were not asked for.")
+    players: list[HeatPlayer]
+
+
+class HeatExcludedRound(BaseModel):
+    game_id: str
+    round_number: int
+    team_id: str | None
+    reason: Literal[
+        "no_timeline",
+        "no_player_records",
+        "no_barrier_time",
+        "no_barrier_time_positions_only",
+        "no_plant",
+        "side_not_recorded",
+    ]
+
+
+class HeatStats(BaseModel):
+    game_ids: list[str]
+    map: str
+    rule: HeatRule
+    filters: HeatFilters
+    grid: HeatGrid
+    counted_over: HeatScope
+    excluded_rounds: list[HeatExcludedRound]
+    unassigned: int
+    teams: list[HeatTeam]
 
 
 class RoundRef(BaseModel):
@@ -333,7 +469,11 @@ class PartUsage(BaseModel):
 class SideUsage(BaseModel):
     side: Side
     rounds_played: list[RoundRef] = Field(
-        description="The rounds this player played on this side. Every count here is over these."
+        description=(
+            "The rounds this player played on this side, narrowed to the rounds that have the part when a `part` "
+            "filter is set. Every count here is over these. An empty list means there is nothing to count over, "
+            "not zero."
+        )
     )
     rounds_used: list[RoundRef]
     use_count: int

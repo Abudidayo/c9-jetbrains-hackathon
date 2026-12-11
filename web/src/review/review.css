@@ -26,7 +26,8 @@
 }
 .review-match-bar { padding: 14px 24px; border-bottom: 1px solid var(--color-border); }
 
-/* When the bar is short of room, the details go first, then the team names shorten. */
+/* The scoreline and the invented-game tag never shorten. When the bar is short of room, the tournament and stage
+   shorten first, with an ellipsis and the full text on hover, then the team names do. */
 .review-scoreline {
   display: flex;
   flex: none;
@@ -54,35 +55,27 @@
   font: 600 17px/1 var(--font-display);
   letter-spacing: .04em;
 }
+.review-match > .review-sample { flex: none; color: var(--color-sample); font-size: 12px; }
 
-/* Details that don't fit wrap onto a hidden second line, so each one shows whole or not at all. */
 .review-metadata {
   display: flex;
-  flex: 1 1 0;
-  flex-wrap: wrap;
-  align-content: flex-start;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 0 8px;
+  gap: 8px;
   min-width: 0;
-  height: 20px;
   margin: 0;
-  overflow: hidden;
 }
 .review-metadata > span {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: 2px;
   padding-left: 10px;
-  border-left: 1px solid var(--color-border-strong);
-}
-.review-metadata > .review-event {
-  flex: 1 1 0;
-  min-width: 8em;
-  max-width: max-content;
   overflow: hidden;
+  border-left: 1px solid var(--color-border-strong);
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.review-metadata > .review-sample { padding-left: 0; border: 0; color: var(--color-sample); font-size: 12px; }
+/* The tournament and stage give up their room long before the map, date and rounds do. */
+.review-metadata > .review-event { flex-shrink: 1000; }
 
 /* Team names: the coach's team teal, the opponent red, with a monogram where the prototype has the team logo. */
 .review-team { gap: 7px; }
@@ -131,7 +124,8 @@
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr) clamp(220px, 31.7vw, 520px);
   grid-template-rows: minmax(0, 1fr);
-  min-height: 420px;
+  /* Low enough that a 1280 x 640 window keeps the round bar on screen without scrolling the page. */
+  min-height: 240px;
 }
 
 .review-tools { min-width: 0; padding: 16px 12px; border-right: 1px solid var(--color-border); }
@@ -186,6 +180,7 @@
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr) 196px;
   grid-template-rows: 45px 38px;
+  grid-template-areas: "legend rounds score" "lead clock result";
   align-content: center;
   gap: 10px 20px;
   min-height: 112px;
@@ -194,28 +189,55 @@
   color: var(--color-muted);
 }
 
+/* Each part of the round bar has its own place, so a part that is not shown leaves its place empty. */
+.review-legend { grid-area: legend; }
+.review-rounds, .review-rounds-missing { grid-area: rounds; }
+.review-round-score { grid-area: score; }
+.review-clock-lead { grid-area: lead; }
+.review-clock { grid-area: clock; }
+.review-round-result { grid-area: result; }
+
 .review-legend { align-self: end; flex-wrap: wrap; gap: 4px 16px; min-height: 26px; font-size: 13px; font-weight: 600; }
 .review-legend .review-team { color: var(--team-colour); }
 
-.review-rounds { display: flex; gap: 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+/*
+ * The chips never overlap. A half is never narrower than its chips at their smallest or than its whole label, so when
+ * the bar is too narrow the rounds scroll sideways inside it. The padding keeps the chosen round's pointer and the
+ * focus ring from being clipped.
+ */
+.review-rounds {
+  --chip-min: 20px;
+  --chip-gap: 3px;
+  display: flex;
+  gap: 18px;
+  min-width: 0;
+  margin: 0 -4px -8px;
+  padding: 0 4px 8px;
+  border: 0;
+  overflow-x: auto;
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
+}
 .review-rounds-missing { align-self: end; font-size: 13px; }
-.review-half { flex: var(--rounds) 1 0; min-width: 0; }
+.review-half {
+  flex: var(--rounds) 1 0;
+  /* The widest of the label (it never wraps or clips) and the chips at their smallest. */
+  min-width: min-content;
+}
 .review-half-label {
   display: block;
   margin-bottom: 5px;
-  overflow: hidden;
   color: var(--color-faint);
   font: 600 12px/14px var(--font-display);
   letter-spacing: .14em;
-  text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
 }
-.review-half-rounds { display: flex; gap: 3px; }
+.review-half-rounds { display: flex; gap: var(--chip-gap); }
 .review-round {
   position: relative;
   flex: 1 1 0;
-  min-width: 20px;
+  min-width: var(--chip-min);
   max-width: 56px;
   color: var(--team-colour, var(--color-muted));
   cursor: pointer;
@@ -235,9 +257,13 @@
   height: 26px;
   background: color-mix(in srgb, currentColor 13%, transparent);
   font: 600 14px/1 var(--font-display);
-  transition: background-color .18s ease-out, color .18s ease-out;
+  transition: background-color .18s ease-out, color .18s ease-out, box-shadow .18s ease-out;
 }
-.review-round:hover span { background: color-mix(in srgb, currentColor 28%, transparent); }
+/* Hover darkens no further than 18%, so the round number keeps 4.5:1 on red; a bar under the chip marks it. */
+.review-round:hover span {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  box-shadow: inset 0 -2px 0 currentColor;
+}
 .review-round input:checked + span { background: var(--team-colour, var(--color-ink)); color: var(--color-canvas); }
 /* The chosen round points down at its clock. */
 .review-round input:checked + span::after {
@@ -325,6 +351,10 @@
   .review-tools, .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-top: 1px solid var(--color-border); }
   .review-draw-tools { contain: none; overflow-y: visible; }
   .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-left: 0; }
-  .review-round-bar { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: none; padding-block: 12px; }
-  .review-rounds { grid-column: 1 / -1; overflow-x: auto; }
+  .review-round-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: none;
+    grid-template-areas: "legend score" "rounds rounds" "lead result" "clock clock";
+    padding-block: 12px;
+  }
 }

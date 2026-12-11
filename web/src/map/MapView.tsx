@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { areaLabels, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
 import { getAgentByName, getMapByName } from "./catalog";
@@ -9,9 +9,14 @@ import type { Side } from "./orientation";
 import { MAP_SIZE, mapProjection } from "./projection";
 import type { MapProjection } from "./projection";
 import { useMapImage } from "./useMapImage";
+import { useScreenUnit } from "./useScreenUnit";
 import "./map.css";
 
 type Player = NonNullable<Timeline["players"]>[number];
+
+// The area names are 15 map units tall, as on the prototype's board. A smaller board keeps them 11 pixels on screen.
+const LABEL_SIZE = 15;
+const LABEL_MIN_PIXELS = 11;
 export type MapLayer = (view: MapProjection) => ReactNode;
 
 export interface MapViewProps {
@@ -84,6 +89,8 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
   const art = useMapImage(mapImageUrl(mapName));
+  const board = useRef<SVGSVGElement>(null);
+  const unit = useScreenUnit(board);
   const labels = useMemo(() => map && view ? areaLabels(map.callouts, view.project) : [], [map, view]);
   const frameAt = useMemo(() => indexRound(timeline), [timeline]);
   const { players, spike } = frameAt(at);
@@ -132,14 +139,14 @@ export function MapView({ mapName, timeline, at, coachTeamId, side = "attacker",
 
   return (
     <figure className="map-view" aria-label={`${map.name} round map`}>
-      <svg className="map-board" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} preserveAspectRatio="xMidYMid meet"
+      <svg ref={board} className="map-board" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} preserveAspectRatio="xMidYMid meet"
         role="group" aria-label={`${map.name} map`}>
         {art.image && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}
-        <g className="map-areas">
-          {labels.map(({ name, site, x, y }) =>
-            <text key={`${name}-${x}-${y}`} x={x} y={y} className={site ? "map-site" : undefined}>{name}</text>)}
+        <g className="map-areas"
+          style={{ "--map-label-size": `${Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit)}px` } as CSSProperties}>
+          {labels.map(({ name, x, y }) => <text key={`${name}-${x}-${y}`} x={x} y={y}>{name}</text>)}
         </g>
         {markers.map(({ player, x, y }) =>
           <Portrait key={player.player_id} player={player} x={x} y={y}

@@ -174,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/stats/heatmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Game Heatmap */
+        get: operations["getGameHeatmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/games/{game_id}/stats/utility": {
         parameters: {
             query?: never;
@@ -268,6 +285,23 @@ export interface paths {
         };
         /** Get Duels */
         get: operations["getDuels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/heatmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Heatmap */
+        get: operations["getHeatmap"];
         put?: never;
         post?: never;
         delete?: never;
@@ -795,6 +829,196 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HeatBounds
+         * @description Edges of the cells that hold any recorded position of the selected games, in game coordinates.
+         *
+         *     They do not change with the filters or the layers asked for. They are only where data exists, not the map's
+         *     edges.
+         */
+        HeatBounds: {
+            /** Max X */
+            max_x: number;
+            /** Max Y */
+            max_y: number;
+            /** Min X */
+            min_x: number;
+            /** Min Y */
+            min_y: number;
+        };
+        /** HeatCell */
+        HeatCell: {
+            /** Cell X */
+            cell_x: number;
+            /** Cell Y */
+            cell_y: number;
+            /** Count */
+            count: number;
+        };
+        /** HeatExcludedRound */
+        HeatExcludedRound: {
+            /** Game Id */
+            game_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_timeline" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
+            /** Round Number */
+            round_number: number;
+            /** Team Id */
+            team_id: string | null;
+        };
+        /**
+         * HeatFilters
+         * @description What the counts were limited to. A null filter means no limit.
+         */
+        HeatFilters: {
+            /** Part */
+            part: ("before_plant" | "after_plant") | null;
+            /** Player Ids */
+            player_ids: string[] | null;
+            /** Rounds */
+            rounds: number[] | null;
+            /** Show */
+            show: components["schemas"]["HeatLayerKind"][];
+            side: components["schemas"]["Side"] | null;
+            /** Team Id */
+            team_id: string | null;
+        };
+        /** HeatGameScope */
+        HeatGameScope: {
+            /** Game Id */
+            game_id: string;
+            /** Round Numbers */
+            round_numbers: number[];
+        };
+        /**
+         * HeatGrid
+         * @description Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size.
+         */
+        HeatGrid: {
+            /** @description No position of the selected games could be placed on the map. */
+            bounds: components["schemas"]["HeatBounds"] | null;
+            /** Cell Size */
+            cell_size: number;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * HeatLayer
+         * @description One layer of counts. `counted_over` is the rounds this layer was counted over, which for positions can be fewer
+         *     than the rounds of the team or player: a round with no barrier time counts for kills and deaths only.
+         */
+        HeatLayer: {
+            /** Cells */
+            cells: components["schemas"]["HeatCell"][];
+            counted_over: components["schemas"]["HeatScope"];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Total
+             * @description No round that matched these filters could count this layer.
+             */
+            total: number | null;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "moments" | "kills" | "deaths";
+            /**
+             * Unplaced
+             * @description No round that matched these filters could count this layer.
+             */
+            unplaced: number | null;
+        };
+        /** @enum {string} */
+        HeatLayerKind: "positions" | "kills" | "deaths";
+        /** HeatPlayer */
+        HeatPlayer: {
+            /** Agent */
+            agent: string | null;
+            counted_over: components["schemas"]["HeatScope"];
+            /** @description Deaths were not asked for. */
+            deaths: components["schemas"]["HeatLayer"] | null;
+            /** @description Kills were not asked for. */
+            kills: components["schemas"]["HeatLayer"] | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /** @description Positions were not asked for. */
+            positions: components["schemas"]["HeatLayer"] | null;
+            /** Team Id */
+            team_id: string;
+        };
+        /**
+         * HeatRule
+         * @description What a heat count is, and how the map is cut into cells.
+         */
+        HeatRule: {
+            /** Cell Size */
+            cell_size: number;
+            /** Lead Seconds */
+            lead_seconds: number;
+            /** Summary */
+            summary: string;
+            /**
+             * Unit
+             * @constant
+             */
+            unit: "moments";
+        };
+        /** HeatScope */
+        HeatScope: {
+            /** Games */
+            games: components["schemas"]["HeatGameScope"][];
+            /** Round Count */
+            round_count: number;
+        };
+        /** HeatStats */
+        HeatStats: {
+            counted_over: components["schemas"]["HeatScope"];
+            /** Excluded Rounds */
+            excluded_rounds: components["schemas"]["HeatExcludedRound"][];
+            filters: components["schemas"]["HeatFilters"];
+            /** Game Ids */
+            game_ids: string[];
+            grid: components["schemas"]["HeatGrid"];
+            /** Map */
+            map: string;
+            rule: components["schemas"]["HeatRule"];
+            /** Teams */
+            teams: components["schemas"]["HeatTeam"][];
+            /** Unassigned */
+            unassigned: number;
+        };
+        /** HeatTeam */
+        HeatTeam: {
+            counted_over: components["schemas"]["HeatScope"];
+            /** @description Deaths were not asked for. */
+            deaths: components["schemas"]["HeatLayer"] | null;
+            /** @description Kills were not asked for. */
+            kills: components["schemas"]["HeatLayer"] | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Players */
+            players: components["schemas"]["HeatPlayer"][];
+            /** @description Positions were not asked for. */
+            positions: components["schemas"]["HeatLayer"] | null;
+            /** Team Id */
+            team_id: string;
+        };
         /** ImportJob */
         ImportJob: {
             /** Game Id */
@@ -938,6 +1162,14 @@ export interface components {
             /** Y */
             y: number;
         };
+        /**
+         * RefusedRequest
+         * @description A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read.
+         */
+        RefusedRequest: {
+            /** Detail */
+            detail: string | components["schemas"]["ValidationIssue"][];
+        };
         /** Round */
         Round: {
             /** End Reason */
@@ -950,6 +1182,11 @@ export interface components {
             };
             /** Number */
             number: number;
+            /**
+             * Score After
+             * @description The score after this round cannot be counted: an earlier round, or the winner of this round or an earlier one, was not recorded.
+             */
+            score_after: components["schemas"]["TeamScore"][] | null;
             /** Started At */
             started_at: string | null;
             /** Teams */
@@ -994,7 +1231,7 @@ export interface components {
             parts: components["schemas"]["PartUsage"][];
             /**
              * Rounds Played
-             * @description The rounds this player played on this side. Every count here is over these.
+             * @description The rounds this player played on this side, narrowed to the rounds that have the part when a `part` filter is set. Every count here is over these. An empty list means there is nothing to count over, not zero.
              */
             rounds_played: components["schemas"]["RoundRef"][];
             /** Rounds Used */
@@ -1075,6 +1312,13 @@ export interface components {
             round_number: number;
             /** Side */
             side: string | null;
+            /** Team Id */
+            team_id: string;
+        };
+        /** TeamScore */
+        TeamScore: {
+            /** Rounds Won */
+            rounds_won: number;
             /** Team Id */
             team_id: string;
         };
@@ -1314,6 +1558,18 @@ export interface components {
             /** Message */
             msg: string;
             /** Error Type */
+            type: string;
+        };
+        /**
+         * ValidationIssue
+         * @description One query value the service could not read.
+         */
+        ValidationIssue: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
             type: string;
         };
         /** WorkDocument */
@@ -1875,6 +2131,77 @@ export interface operations {
             };
         };
     };
+    getGameHeatmap: {
+        parameters: {
+            query?: {
+                /** @description Only this side. A team's side is read for each round. */
+                side?: components["schemas"]["Side"] | null;
+                /** @description Only before or only after the spike is planted. */
+                part?: ("before_plant" | "after_plant") | null;
+                /** @description Only these round numbers. They apply to every game asked for. */
+                round?: number[] | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+                /** @description Only these players. */
+                player_id?: string[] | null;
+                /** @description Which layers to return. All three when empty. */
+                show?: components["schemas"]["HeatLayerKind"][] | null;
+            };
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeatStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Games on different maps, or a filter that could not be read */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusedRequest"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getGameUtility: {
         parameters: {
             query?: {
@@ -2216,6 +2543,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHeatmap: {
+        parameters: {
+            query: {
+                game_id: string[];
+                /** @description Only this side. A team's side is read for each round. */
+                side?: components["schemas"]["Side"] | null;
+                /** @description Only before or only after the spike is planted. */
+                part?: ("before_plant" | "after_plant") | null;
+                /** @description Only these round numbers. They apply to every game asked for. */
+                round?: number[] | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+                /** @description Only these players. */
+                player_id?: string[] | null;
+                /** @description Which layers to return. All three when empty. */
+                show?: components["schemas"]["HeatLayerKind"][] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeatStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Games on different maps, or a filter that could not be read */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusedRequest"];
                 };
             };
             /** @description Service unavailable */
