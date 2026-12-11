@@ -111,16 +111,16 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 | Request | Response |
 |---|---|
 | `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |
-| `GET /teams/{team_id}?source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
-| `GET /teams/{team_id}/games?source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
+| `GET /teams/overview?team_id={team_id}&source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
+| `GET /teams/games?team_id={team_id}&source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
 
 Use the same `source` as the Library display (`local` or `invented`). An old saved team ID can still be requested
 when it has no games. The overview then returns an unnamed team and an empty list. A blank or whitespace-only
 team ID on a game card is treated as absent in My team. It has no team picker entry, and a request for a blank
-team ID matches no games. A team ID can contain any character, a slash included, and is sent encoded in the
-address. The service reads an encoded slash as a slash, so an ID that ends in `/games` reads as the games of
-another team and can't be opened. Hosted mode serves these same read-only routes over the bundled, invented game.
-The browser's hosted team choice lives in tab memory.
+team ID matches no games. A team ID can hold any text, such as a slash or `..`, so both routes take it as the
+`team_id` query parameter. In the path, an encoded slash would be read as a slash and a dot segment would be
+dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's hosted
+team choice lives in tab memory.
 
 - The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
   only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest

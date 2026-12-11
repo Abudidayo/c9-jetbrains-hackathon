@@ -61,9 +61,7 @@ def test_every_route_is_gated_by_default(tmp_path):
                 if method != "HEAD":
                     assert response.json() == {"detail": SIGN_IN_REQUIRED}
                 if entry.path != "/openapi.json":
-                    # The API schema names a path parameter without its converter, as in {team_id} for {team_id:path}.
-                    schema_path = re.sub(r"\{(\w+):\w+\}", r"{\1}", entry.path)
-                    assert "401" in api.app.openapi()["paths"][schema_path][method.lower()]["responses"]
+                    assert "401" in api.app.openapi()["paths"][entry.path][method.lower()]["responses"]
     assert api.get("/auth/session").status_code == 401
 
 

@@ -344,24 +344,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/teams/{team_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Overview */
-        get: operations["getTeamOverview"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/teams/{team_id}/games": {
+    "/teams/games": {
         parameters: {
             query?: never;
             header?: never;
@@ -370,6 +353,23 @@ export interface paths {
         };
         /** List Games */
         get: operations["listTeamGames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["getTeamOverview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3001,15 +3001,19 @@ export interface operations {
             };
         };
     };
-    getTeamOverview: {
+    listTeamGames: {
         parameters: {
             query: {
+                team_id: string;
                 source: "invented" | "local";
+                opponent?: string | null;
+                opponent_name?: string | null;
+                map_name?: string | null;
+                result?: "all" | "win" | "loss" | "draw";
+                order?: "newest" | "oldest";
             };
             header?: never;
-            path: {
-                team_id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -3020,7 +3024,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TeamOverview"];
+                    "application/json": components["schemas"]["TeamGames"];
                 };
             };
             /** @description Sign in to use Team Scouter. */
@@ -3052,20 +3056,14 @@ export interface operations {
             };
         };
     };
-    listTeamGames: {
+    getTeamOverview: {
         parameters: {
             query: {
+                team_id: string;
                 source: "invented" | "local";
-                opponent?: string | null;
-                opponent_name?: string | null;
-                map_name?: string | null;
-                result?: "all" | "win" | "loss" | "draw";
-                order?: "newest" | "oldest";
             };
             header?: never;
-            path: {
-                team_id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -3076,7 +3074,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TeamGames"];
+                    "application/json": components["schemas"]["TeamOverview"];
                 };
             };
             /** @description Sign in to use Team Scouter. */

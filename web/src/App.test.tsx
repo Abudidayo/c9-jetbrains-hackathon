@@ -83,7 +83,7 @@ function respondWithTeams(teams: LibraryTeam[], source = "invented") {
 }
 
 function respondWithTeam(overview: TeamOverview, source = "invented") {
-  respond(`/teams/${overview.team.id}?source=${source}`, overview);
+  respond(`/teams/overview?${new URLSearchParams({ team_id: overview.team.id, source })}`, overview);
 }
 
 const blueGame = { game: inventedGame, outcome: "win", missing: {} } satisfies TeamGames["games"][number];
@@ -178,7 +178,7 @@ it("shows the hosted tab's work while moving between Library and My team without
   expect(await screen.findByText("Done")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(fetchApi.mock.calls.map(([path]) => path)).toEqual([
-    "/api/games", "/api/teams?source=invented", "/api/teams/invented-blue?source=invented",
+    "/api/games", "/api/teams?source=invented", "/api/teams/overview?team_id=invented-blue&source=invented",
   ]);
 });
 
@@ -800,7 +800,7 @@ it("filters by an opponent recorded by name only", async () => {
   overview.opponents = [{ id: "", name: "Invented Nameless", games: 1, missing: {} }, { ...red, games: 1 }];
   overview.game_list.total_games = 2;
   respondWithTeam(overview);
-  respond("/teams/invented-blue/games?source=invented&opponent_name=Invented+Nameless&result=all&order=newest", {
+  respond("/teams/games?team_id=invented-blue&source=invented&opponent_name=Invented+Nameless&result=all&order=newest", {
     games: [blueGame], matching_games: 1, total_games: 2,
   });
 
@@ -820,7 +820,7 @@ it("tells apart a team recorded by name only from a team with an ID and the same
   overview.opponents = [{ id: "", name: red.name, games: 1, missing: {} }, { ...red, games: 1 }];
   overview.game_list.total_games = 2;
   respondWithTeam(overview);
-  respond("/teams/invented-blue/games?source=invented&opponent_name=Practice+Red&result=all&order=newest", {
+  respond("/teams/games?team_id=invented-blue&source=invented&opponent_name=Practice+Red&result=all&order=newest", {
     games: [blueGame], matching_games: 1, total_games: 2,
   });
 
@@ -842,7 +842,7 @@ it("marks the name-only opponent when names differ in spacing and capitals", asy
   overview.opponents = [{ id: "", name, games: 1, missing: {} }, { ...red, games: 1 }];
   overview.game_list.total_games = 2;
   respondWithTeam(overview);
-  respond("/teams/invented-blue/games?source=invented&opponent_name=+practice++RED+&result=all&order=newest", {
+  respond("/teams/games?team_id=invented-blue&source=invented&opponent_name=+practice++RED+&result=all&order=newest", {
     games: [blueGame], matching_games: 1, total_games: 2,
   });
 
@@ -865,7 +865,7 @@ it("numbers opponents that would otherwise read the same", async () => {
   ];
   overview.game_list.total_games = 3;
   respondWithTeam(overview);
-  respond("/teams/invented-blue/games?source=invented&opponent=invented-unnamed-b&result=all&order=newest", {
+  respond("/teams/games?team_id=invented-blue&source=invented&opponent=invented-unnamed-b&result=all&order=newest", {
     games: [blueGame], matching_games: 1, total_games: 3,
   });
 
@@ -899,7 +899,7 @@ it("uses service filters, removes individual tags, resets and opens the shared c
   const havenGame = { game: secondGame, outcome: "loss", missing: {} } satisfies TeamGames["games"][number];
   const overview = teamOverview(blue, [blueGame, havenGame]);
   respondWithTeam(overview);
-  const filterBase = "/teams/invented-blue/games?source=invented";
+  const filterBase = "/teams/games?team_id=invented-blue&source=invented";
   respond(`${filterBase}&opponent=invented-red&result=all&order=newest`, {
     games: [blueGame], matching_games: 1, total_games: 2,
   });
@@ -973,7 +973,7 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);
   respondWithTeam(overview);
-  respond("/teams/invented-blue/games?source=invented&result=draw&order=newest", {
+  respond("/teams/games?team_id=invented-blue&source=invented&result=draw&order=newest", {
     games: [drawGame], matching_games: 1, total_games: 2,
   });
   respond(`/games/${encodeURIComponent(lateGame.id)}`, {

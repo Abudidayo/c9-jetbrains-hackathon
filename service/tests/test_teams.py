@@ -42,7 +42,7 @@ def test_hosted_teams_only_read_the_invented_sample():
     assert [(team["id"], team["name"]) for team in teams] == [("blue", "Cloud9"), ("red", "Team Liquid")]
     assert api.get("/work/my-team").status_code == 404
 
-    team = api.get("/teams/blue", params=SOURCE).json()
+    team = api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()
     assert team["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
     (recent,) = team["recent"]["games"]
     assert (recent["game_id"], recent["outcome"]) == (PRACTICE_ID, "draw")
@@ -53,39 +53,45 @@ def test_hosted_teams_only_read_the_invented_sample():
     assert player["kd"] is None
     assert player["missing"]["kd"]
 
-    other = api.get("/teams/red", params=SOURCE).json()["players"][0]
+    other = api.get("/teams/overview", params={"team_id": "red"} | SOURCE).json()["players"][0]
     assert other["kd"] is None
     assert other["missing"]["kd"]
-    assert api.get("/teams/blue/games", params=SOURCE | {"result": "win"}).json() == {
+    assert api.get("/teams/games", params={"team_id": "blue"} | SOURCE | {"result": "win"}).json() == {
         "games": [],
         "matching_games": 0,
         "total_games": 1,
     }
 
 
-def test_a_team_id_with_a_slash_opens_on_my_team(tmp_path):
-    # Team IDs come from the feed, so one can contain a slash. Its address carries the slash encoded.
+@pytest.mark.parametrize(
+    "team_id",
+    ["academy/blue", "academy/games", "..", "50% & more?"],
+    ids=["slash", "ends-like-a-route", "dot-segment", "query-characters"],
+)
+def test_my_team_opens_a_team_whatever_its_id_holds(tmp_path, team_id):
+    # Team IDs come from the feed, so one can hold any text. It travels as a query parameter, so none of it can
+    # change which route answers.
     games = tmp_path / "games"
     shutil.copytree(SAMPLE, games)
     index = games / "meta/games.csv"
     text = index.read_text()
     assert text.count(",blue,Cloud9,") == 1
-    index.write_text(text.replace(",blue,Cloud9,", ",academy/blue,Cloud9,"))
+    index.write_text(text.replace(",blue,Cloud9,", f",{team_id},Cloud9,"))
     report = games / "val/practice.json"
     text = report.read_text()
     assert text.count('"blue"') == 9
-    report.write_text(text.replace('"blue"', '"academy/blue"'))
+    report.write_text(text.replace('"blue"', json.dumps(team_id)))
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
 
     teams = api.get("/teams", params=local).json()["teams"]
-    assert [team["id"] for team in teams] == ["academy/blue", "red"]
-    overview = api.get("/teams/academy%2Fblue", params=local)
+    assert [team["id"] for team in teams] == [team_id, "red"]
+    overview = api.get("/teams/overview", params={"team_id": team_id} | local)
     assert overview.status_code == 200
     team = overview.json()["team"]
-    assert (team["id"], team["name"]) == ("academy/blue", "Cloud9")
+    assert (team["id"], team["name"]) == (team_id, "Cloud9")
     assert [player["name"] for player in overview.json()["players"]] == ["Kite"]
-    listed = api.get("/teams/academy%2Fblue/games", params=local)
+    listed = api.get("/teams/games", params={"team_id": team_id} | local)
     assert listed.status_code == 200
     assert [game["game"]["id"] for game in listed.json()["games"]] == [PRACTICE_ID]
 
@@ -142,7 +148,7 @@ def test_saved_choice_drives_the_overview_after_restart(tmp_path):
     for selected in ("blue", "red"):
         restarted = signed_in_client(SAMPLE, tmp_path / "work")
         assert restarted.get("/work/my-team").json() == {"team_id": selected}
-        overview = restarted.get(f"/teams/{selected}", params=SOURCE).json()
+        overview = restarted.get("/teams/overview", params={"team_id": selected} | SOURCE).json()
         assert overview["team"]["id"] == selected
         assert overview["game_list"]["games"][0]["game"]["id"] == PRACTICE_ID
         assert restarted.put("/work/my-team", json={"team_id": "red"}).status_code == 204
@@ -150,7 +156,7 @@ def test_saved_choice_drives_the_overview_after_restart(tmp_path):
 
 def test_empty_team_reports_no_matches_or_observations():
     api = signed_in_client(SAMPLE)
-    empty = api.get("/teams/invented-removed-team", params=SOURCE).json()
+    empty = api.get("/teams/overview", params={"team_id": "invented-removed-team"} | SOURCE).json()
     assert empty["team"]["name"] is None
     assert empty["team"]["missing"]["name"]
     assert empty["game_list"] == {"games": [], "matching_games": 0, "total_games": 0}
@@ -329,7 +335,7 @@ def blue_player(tmp_path, records, *, unfinished=False):
         assert text.count(",ascent,1,true,true,") == 1
         index.write_text(text.replace(",ascent,1,true,true,", ",ascent,1,true,false,"))
     api = signed_in_client(games, tmp_path / "work")
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     return player
@@ -750,7 +756,7 @@ def test_map_restart_with_an_unreadable_player_leaves_replay_and_my_team_readabl
         (1, "2026-01-01T12:04:01Z"),
         (2, "2026-01-01T12:04:46Z"),
     ]
-    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
     assert overview["games_with_players"] == 1
     (player,) = overview["players"]
     assert player["id"] == "kite"
@@ -873,7 +879,7 @@ def test_delayed_round_end_cannot_supply_evidence_for_a_new_attempt(
             validate_replay(entry)
     elif view == "kd":
         api = signed_in_client(games, tmp_path / "work")
-        (kite,) = api.get("/teams/blue", params={"source": "local"}).json()["players"]
+        (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
         assert kite["kd"] is None
     else:
         detail, _ = read_game(entry)
@@ -1245,11 +1251,11 @@ def test_my_team_omits_players_only_seen_in_an_earlier_map_attempt(tmp_path):
 
     replay = api.get(f"/games/{PRACTICE_ID}/rounds/2")
     assert replay.status_code == 404
-    blue = api.get("/teams/blue", params=local).json()
+    blue = api.get("/teams/overview", params={"team_id": "blue"} | local).json()
     assert blue["game_list"]["total_games"] == 1
     assert blue["games_with_players"] == 0
     assert blue["players"] is None
-    red = api.get("/teams/red", params=local).json()
+    red = api.get("/teams/overview", params={"team_id": "red"} | local).json()
     assert red["games_with_players"] == 1
     assert [player["id"] for player in red["players"]] == ["fern"]
 
@@ -1379,15 +1385,15 @@ def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
     app = FastAPI()
     app.include_router(teams_router(lambda refresh=False: catalog(games), read_entry, nullcontext()))
     api = TestClient(app)
-    assert api.get("/teams/blue", params={"source": "local"}).status_code == 200
+    assert api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).status_code == 200
     first = list(reads)
     assert PRACTICE_ID in first
-    assert api.get("/teams/blue", params={"source": "local"}).status_code == 200
+    assert api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).status_code == 200
     assert reads == first
 
     records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
     (games / "val/practice.json").write_text(json.dumps(records))
-    (player,) = api.get("/teams/blue", params={"source": "local"}).json()["players"]
+    (player,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
     assert reads == [*first, PRACTICE_ID]
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
 
@@ -1413,11 +1419,11 @@ def test_visiting_a_team_with_more_than_256_games_twice_reads_each_feed_only_onc
         game = practice.game.model_copy(update={"id": f"invented-{number:03}"})
         listing.entries[game.id] = replace(practice, game=game)
 
-    assert api.get("/teams/blue", params=SOURCE).json()["game_list"]["total_games"] == 257
+    assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()["game_list"]["total_games"] == 257
     assert sorted(reads) == sorted(listing.entries)
     reads.clear()
 
-    assert api.get("/teams/blue", params=SOURCE).json()["game_list"]["total_games"] == 257
+    assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()["game_list"]["total_games"] == 257
     assert reads == []
 
 
@@ -1426,12 +1432,12 @@ def test_player_cache_drops_a_game_when_it_leaves_the_library(player_cache_api):
     practice = catalog(SAMPLE).entries[PRACTICE_ID]
     listing.entries[PRACTICE_ID] = practice
 
-    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
     listing.entries.clear()
-    assert api.get("/teams/blue", params=SOURCE).json()["game_list"]["total_games"] == 0
+    assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()["game_list"]["total_games"] == 0
     listing.entries[PRACTICE_ID] = practice
 
-    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
     assert reads == [PRACTICE_ID, PRACTICE_ID]
 
 
@@ -1440,13 +1446,13 @@ def test_player_cache_replaces_the_previous_version_of_a_game(player_cache_api):
     practice = catalog(SAMPLE).entries[PRACTICE_ID]
     listing.entries[PRACTICE_ID] = practice
 
-    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
     updated = practice.game.model_copy(update={"event": "Invented renamed event"})
     listing.entries[PRACTICE_ID] = replace(practice, game=updated)
-    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
     listing.entries[PRACTICE_ID] = practice
 
-    assert api.get("/teams/blue", params=SOURCE).status_code == 200
+    assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
     assert reads == [PRACTICE_ID, PRACTICE_ID, PRACTICE_ID]
 
 
@@ -1460,12 +1466,12 @@ def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
 
-    (player,) = api.get("/teams/blue", params=local).json()["players"]
+    (player,) = api.get("/teams/overview", params={"team_id": "blue"} | local).json()["players"]
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
 
     feed.write_text(json.dumps([*records, game_update(post={"kills": 12, "deaths": 2})]))
     assert api.get("/teams", params=local).status_code == 200
-    (player,) = api.get("/teams/blue", params=local).json()["players"]
+    (player,) = api.get("/teams/overview", params={"team_id": "blue"} | local).json()["players"]
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (12, 2)
 
 
@@ -1500,7 +1506,7 @@ def test_replay_skips_unattributed_observations_but_import_rejects_them(tmp_path
     timeline = api.get(f"/games/{PRACTICE_ID}/rounds/1")
     assert timeline.status_code == 200
     assert {player["player_id"] for player in timeline.json()["players"]} == {"kite", "fern"}
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     assert player["id"] == "kite"
@@ -1555,7 +1561,7 @@ def test_team_overview_includes_players_when_the_supplement_is_missing(tmp_path)
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
-    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
     assert overview["games_with_players"] == 1
     (player,) = overview["players"]
     assert player["name"] == "Kite"
@@ -1579,7 +1585,7 @@ def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_p
     assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
     assert api.get(f"/games/{PRACTICE_ID}/rounds/1").status_code == 200
 
-    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
     (player,) = overview["players"]
     assert player["main_agent"] == "Jett"
     assert player["kd"] is None
@@ -1609,7 +1615,7 @@ def test_a_non_object_event_entity_after_the_last_round_only_makes_kd_unknown(tm
     assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
     assert api.get(f"/games/{PRACTICE_ID}/rounds/1").status_code == 200
 
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     assert (player["id"], player["observed_games"]) == ("kite", 1)
@@ -1711,7 +1717,7 @@ def test_a_round_end_with_an_unreadable_actor_ends_the_round_and_keeps_the_revie
     _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
     assert rounds[2].ended_at is not None
 
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     # The end's unreadable actor leaves K/D unknown until the later full report gives both totals.
@@ -1736,7 +1742,7 @@ def test_a_round_end_reversal_with_an_unreadable_actor_keeps_the_review(tmp_path
     assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
     assert api.get(f"/games/{PRACTICE_ID}/rounds/2").status_code == 200
 
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     assert (player["id"], player["observed_games"], player["kd"]) == ("kite", 1, None)
@@ -1768,7 +1774,7 @@ def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, tar
     review = api.get(f"/games/{PRACTICE_ID}")
     assert review.status_code == 200
     assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     expected = {"ratio": 3.0, **totals, "games": 1, "missing": {}} if keeps_kd else None
@@ -1899,7 +1905,7 @@ def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_pa
     review = api.get(f"/games/{PRACTICE_ID}")
     assert review.status_code == 200
     assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     assert player["kd"]["kills"] == 3
@@ -2060,7 +2066,7 @@ def test_kd_requires_a_restarted_round_to_end_again(tmp_path):
     review = api.get(f"/games/{PRACTICE_ID}")
     assert review.status_code == 200
     assert review.json()["rounds"][1]["ended_at"] is None
-    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
     (kite,) = overview["players"]
     assert kite["kd"] is None
     assert kite["missing"]["kd"] == "No game has complete kill and death totals for this player."
@@ -2166,7 +2172,7 @@ def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
     (games / "val/practice.json").write_text(json.dumps(records))
 
     api = signed_in_client(games, tmp_path / "work")
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     assert player["observed_games"] == 2
@@ -2222,7 +2228,7 @@ def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path
     (games / "val/practice.json").write_text(json.dumps(records))
 
     api = signed_in_client(games, tmp_path / "work")
-    response = api.get("/teams/blue", params={"source": "local"})
+    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
     (player,) = response.json()["players"]
     assert player["observed_games"] == 2
@@ -2389,7 +2395,7 @@ def test_kd_needs_a_game_end_when_the_final_score_is_zero_zero(tmp_path):
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
-    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
     (player,) = overview["players"]
     assert player["main_agent"] == "Jett"
     assert player["kd"] is None
@@ -2425,12 +2431,12 @@ def test_player_reported_on_two_teams_does_not_count_for_either_team(tmp_path, r
     assert any(sample.player_id == "kite" and sample.team_id == "red" for sample in samples) == red_sample
 
     local = {"source": "local"}
-    blue_overview = api.get("/teams/blue", params=local).json()
+    blue_overview = api.get("/teams/overview", params={"team_id": "blue"} | local).json()
     assert blue_overview["game_list"]["total_games"] == 1
     assert blue_overview["games_with_players"] == 0
     assert blue_overview["players"] is None
 
-    red_overview = api.get("/teams/red", params=local).json()
+    red_overview = api.get("/teams/overview", params={"team_id": "red"} | local).json()
     assert red_overview["games_with_players"] == 1
     (player,) = red_overview["players"]
     assert (player["id"], player["main_agent"], player["observed_games"], player["games_with_agent"]) == (
@@ -2474,12 +2480,12 @@ def test_player_reported_on_another_team_outside_rounds_does_not_count(tmp_path,
 
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
-    blue = api.get("/teams/blue", params=local).json()
+    blue = api.get("/teams/overview", params={"team_id": "blue"} | local).json()
     assert blue["game_list"]["total_games"] == 1
     assert blue["games_with_players"] == 0
     assert blue["players"] is None
 
-    red = api.get("/teams/red", params=local).json()
+    red = api.get("/teams/overview", params={"team_id": "red"} | local).json()
     assert red["games_with_players"] == 1
     (fern,) = red["players"]
     assert (fern["id"], fern["observed_games"], fern["games_with_agent"]) == ("fern", 1, 1)
@@ -2544,11 +2550,11 @@ def test_a_player_event_between_rounds_can_report_another_team(tmp_path, role, f
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
-    blue = api.get("/teams/blue", params=local).json()
+    blue = api.get("/teams/overview", params={"team_id": "blue"} | local).json()
     assert blue["games_with_players"] == 0
     assert blue["players"] is None
 
-    red = api.get("/teams/red", params=local).json()
+    red = api.get("/teams/overview", params={"team_id": "red"} | local).json()
     assert [player["id"] for player in red["players"]] == ["fern"]
 
 
@@ -2666,7 +2672,9 @@ def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp
     feed = games / "val/practice.json"
     feed.write_text(feed.read_text().replace('"x": 20', '"x": "not a number"', 1))
 
-    team = signed_in_client(games, tmp_path / "work").get("/teams/blue", params={"source": "local"})
+    team = signed_in_client(games, tmp_path / "work").get(
+        "/teams/overview", params={"team_id": "blue", "source": "local"}
+    )
     assert team.status_code == 200
     overview = team.json()
     assert overview["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
@@ -2699,7 +2707,7 @@ def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_pat
     api = signed_in_client(games, tmp_path / "work")
 
     def overview():
-        response = api.get("/teams/blue", params={"source": "local"})
+        response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
         assert response.status_code == 200
         result = response.json()
         assert result["game_list"]["total_games"] == 1
@@ -2730,13 +2738,13 @@ def test_an_opponent_recorded_without_an_id_keeps_its_name_in_recent_form_and_th
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
 
-    overview = api.get("/teams/blue", params=local).json()
+    overview = api.get("/teams/overview", params={"team_id": "blue"} | local).json()
     (recent,) = overview["recent"]["games"]
     assert recent["opponent"] == {"id": "", "name": "Team Liquid", "missing": {}}
     assert [(team["id"], team["name"], team["games"]) for team in overview["opponents"]] == [("", "Team Liquid", 1)]
 
     def matching(**query):
-        return api.get("/teams/blue/games", params=local | query).json()["matching_games"]
+        return api.get("/teams/games", params={"team_id": "blue"} | local | query).json()["matching_games"]
 
     assert matching(opponent_name="Team Liquid") == 1
     assert matching(opponent_name="Invented other name") == 0
@@ -2758,7 +2766,7 @@ def test_whitespace_opponent_id_is_absent_in_the_picker_and_filters(tmp_path, na
     local = {"source": "local"}
 
     directory = api.get("/teams", params=local).json()
-    overview = api.get("/teams/blue", params=local).json()
+    overview = api.get("/teams/overview", params={"team_id": "blue"} | local).json()
     opponents = [(team["id"], team["name"], team["games"]) for team in overview["opponents"]]
     assert ([team["id"] for team in directory["teams"]], opponents) == (
         ["blue"],
@@ -2770,9 +2778,19 @@ def test_whitespace_opponent_id_is_absent_in_the_picker_and_filters(tmp_path, na
     ascent = next(item["game"] for item in overview["game_list"]["games"] if item["game"]["id"] == PRACTICE_ID)
     assert ascent["teams"][1]["id"] == "  "
 
-    assert api.get("/teams/%20%20", params=local).json()["game_list"]["total_games"] == 0
-    assert api.get("/teams/%20%20/games", params=local).json()["total_games"] == 0
+    assert api.get("/teams/overview", params={"team_id": "  "} | local).json()["game_list"]["total_games"] == 0
+    assert api.get("/teams/games", params={"team_id": "  "} | local).json()["total_games"] == 0
     if name:
-        assert api.get("/teams/blue/games", params=local | {"opponent_name": name}).json()["matching_games"] == 2
+        assert (
+            api.get("/teams/games", params={"team_id": "blue"} | local | {"opponent_name": name}).json()[
+                "matching_games"
+            ]
+            == 2
+        )
     for blank_id in ("", "  "):
-        assert api.get("/teams/blue/games", params=local | {"opponent": blank_id}).json()["matching_games"] == 0
+        assert (
+            api.get("/teams/games", params={"team_id": "blue"} | local | {"opponent": blank_id}).json()[
+                "matching_games"
+            ]
+            == 0
+        )

@@ -1,5 +1,17 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
-import { ApiError, getEconomy, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam } from "./client";
+import {
+  ApiError,
+  getEconomy,
+  getGame,
+  getGameWork,
+  getMyTeam,
+  getRound,
+  getTeamOverview,
+  listGames,
+  listTeamGames,
+  saveGameWork,
+  saveMyTeam,
+} from "./client";
 import { inventedGame, inventedGameList } from "./fixtures";
 import type { components } from "./schema";
 
@@ -49,6 +61,21 @@ it("loads the economy of one game through the encoded game ID", async () => {
 
   await expect(getEconomy(inventedGame.id)).resolves.toEqual(economy);
   expect(fetchMock).toHaveBeenCalledWith("/api/games/invented%3Apractice%23one/stats/economy", { signal: undefined });
+});
+
+it.each(["academy/games", "..", "50% & more?"])("sends the team ID %j whole, as a query parameter", async (teamId) => {
+  fetchMock.mockImplementation(async () => Response.json({}));
+  const sent = new URLSearchParams({ team_id: teamId, source: "local" });
+
+  await getTeamOverview(teamId, "local");
+  await listTeamGames(teamId, { source: "local", result: "win" });
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    `/api/teams/overview?${sent}`,
+    `/api/teams/games?${sent}&result=win`,
+  ]);
+  for (const [url] of fetchMock.mock.calls) {
+    expect(new URL(String(url), "http://127.0.0.1").searchParams.get("team_id")).toBe(teamId);
+  }
 });
 
 it("loads one round and forwards cancellation to fetch", async () => {
