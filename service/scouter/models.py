@@ -247,7 +247,10 @@ class HeatFilters(BaseModel):
 
 
 class HeatBounds(BaseModel):
-    """Edges of the cells that hold a count, in game coordinates (x runs down the map image, y across it)."""
+    """Edges of the cells that hold any recorded position of the selected games, in game coordinates.
+
+    They do not change with the filters or the layers asked for. They are only where data exists, not the map's
+    edges."""
 
     min_x: int
     max_x: int
@@ -259,7 +262,7 @@ class HeatGrid(Observation):
     """Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size."""
 
     cell_size: int
-    bounds: HeatBounds | None = Field(description="No position could be placed on the map.")
+    bounds: HeatBounds | None = Field(description="No position of the selected games could be placed on the map.")
 
 
 class HeatGameScope(BaseModel):
@@ -281,7 +284,7 @@ class HeatCell(BaseModel):
 class HeatLayer(Observation):
     unit: Literal["moments", "kills", "deaths"]
     total: int | None = Field(description="No round matched these filters.")
-    unplaced: int
+    unplaced: int | None = Field(description="No round matched these filters.")
     cells: list[HeatCell]
 
 
@@ -309,11 +312,12 @@ class HeatExcludedRound(BaseModel):
     game_id: str
     round_number: int
     team_id: str | None
-    reason: Literal["no_timeline", "no_barrier_time", "no_plant", "side_not_recorded"]
+    reason: Literal["no_timeline", "no_barrier_time", "no_barrier_time_positions_only", "no_plant", "side_not_recorded"]
 
 
 class HeatStats(BaseModel):
     game_ids: list[str]
+    map: str
     rule: HeatRule
     filters: HeatFilters
     grid: HeatGrid

@@ -49,13 +49,19 @@ RULE = HeatRule(
     summary=(
         "A moment is one recorded position of a player. The feed records a position only when something happened, "
         "so this counts moments, not seconds. A position that repeats the one before it is not a new moment. "
-        f"Moments count from {LEAD_SECONDS} seconds before the barriers drop. A kill or a death is drawn where "
-        "that player was last recorded."
+        f"Moments count from {LEAD_SECONDS} seconds before the barriers drop, and the first position recorded "
+        "after that always counts. Positions recorded while a player is dead are not counted. A kill or a death is "
+        "drawn where that player was last recorded."
     ),
 )
 
 type Cell = tuple[int, int]
 type Point = tuple[float, float]
+type Extent = tuple[int, int, int, int]  # Lowest and highest cell_x, then lowest and highest cell_y.
+
+
+class MapMismatch(ValueError):
+    """The selected games are not all on one known map, so one grid cannot be built from them."""
 
 
 def cell_of(position: Position | None) -> Cell | None:
@@ -72,6 +78,7 @@ class Reading:
     at: float
     point: Point | None
     cell: Cell | None
+    alive: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,9 +93,9 @@ class Strike:
 @dataclass(slots=True)
 class RoundHeat:
     number: int
-    problem: Literal["no_timeline", "no_barrier_time"] | None = None
+    problem: Literal["no_timeline"] | None = None
     plant_at: float | None = None
-    live_from: float | None = None
+    live_from: float | None = None  # None when the barrier drop was not recorded: no counting window for positions.
     sides: dict[str, str | None] = field(default_factory=dict)
     teams: dict[str, str] = field(default_factory=dict)
     readings: dict[str, list[Reading]] = field(default_factory=dict)
@@ -102,6 +109,16 @@ class GameHeat:
     team_ids: list[str]
     rounds: dict[int, RoundHeat]
     roster: dict[tuple[str, str], tuple[str | None, str | None]]
+    map: str | None = None
+    extent: Extent | None = None  # Every cell any reading of this game falls in, whatever the filters.
+
+
+def shared_map(games: Iterable[GameHeat]) -> str:
+    """The one map all the games are on. Games on different maps, or on an unknown map, cannot share a grid."""
+    maps = {game.map for game in games}
+    if len(maps) != 1 or None in maps:
+        raise MapMismatch("Selected games are on different maps")
+    return maps.pop()
 
 
 def last_cell(series: list[Reading] | None, at: float) -> Cell | None:
@@ -115,7 +132,8 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
     game = detail.game
     team_ids = [team.id for team in game.teams]
     sides = {round_.number: {team.team_id: team.side for team in round_.teams} for round_ in detail.rounds or []}
-    evidence = GameHeat(game.id, team_ids, {}, {})
+    evidence = GameHeat(game.id, team_ids, {}, {}, game.map)
+    extent: Extent | None = None
     for number in sorted(rounds):
         data = rounds[number]
         heat = evidence.rounds[number] = RoundHeat(number, sides=sides.get(number, {}))
@@ -129,10 +147,8 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
         if timeline.players is None or timeline.events is None:
             heat.problem = "no_timeline"
             continue
-        if data.barriers_dropped_at is None:
-            heat.problem = "no_barrier_time"
-            continue
-        heat.live_from = datetime.fromisoformat(data.barriers_dropped_at).timestamp() - LEAD_SECONDS
+        if data.barriers_dropped_at is not None:
+            heat.live_from = datetime.fromisoformat(data.barriers_dropped_at).timestamp() - LEAD_SECONDS
         heat.plant_at = next(
             (e.at.timestamp() for e in timeline.events if isinstance(e, Spike) and e.action.lower() == PLANT_ACTION),
             None,
@@ -142,14 +158,28 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
                 continue
             series = heat.readings.setdefault(sample.player_id, [])
             point = (sample.position.x, sample.position.y) if sample.position else None
-            if not series or series[-1].point != point:  # Same place again: carried over, not a new reading.
-                series.append(Reading(sample.at.timestamp(), point, cell_of(sample.position)))
+            at = sample.at.timestamp()
+            cell = cell_of(sample.position)
+            if cell is not None:
+                low_x, high_x, low_y, high_y = extent or (cell[0], cell[0], cell[1], cell[1])
+                extent = (min(low_x, cell[0]), max(high_x, cell[0]), min(low_y, cell[1]), max(high_y, cell[1]))
+            # Same place again is carried over, not a new reading. That is judged inside the counting window only,
+            # so a live reading at the spot of the last buy-phase reading is kept: the first one in the window counts.
+            previous = series[-1] if series else None
+            opens_window = (
+                heat.live_from is not None
+                and at >= heat.live_from
+                and (previous is None or previous.at < heat.live_from)
+            )
+            if previous is None or opens_window or (previous.point, previous.alive) != (point, sample.alive):
+                series.append(Reading(at, point, cell, sample.alive))
         for event in timeline.events:
             if isinstance(event, Kill):
                 at = event.at.timestamp()
                 if event.label == "kill":  # Teamkills and self-kills are deaths but not kills (D-031).
                     heat.kills.append(Strike(at, event.killer_id, last_cell(heat.readings.get(event.killer_id), at)))
                 heat.deaths.append(Strike(at, event.victim_id, last_cell(heat.readings.get(event.victim_id), at)))
+    evidence.extent = extent
     return evidence
 
 
@@ -181,6 +211,10 @@ def unknown_filter(games: Iterable[GameHeat], query: HeatQuery) -> str | None:
     players = {player_id for game in games for _, player_id in game.roster}
     if not players.issuperset(query.player_ids):
         return "Player not found."
+    if query.team_id is not None:
+        members = {player_id for game in games for team_id, player_id in game.roster if team_id == query.team_id}
+        if not members.issuperset(query.player_ids):
+            return "Player not found in this team."
     if not set(query.rounds).issubset({number for game in games for number in game.rounds}):
         return "Round not found."
     return None
@@ -215,11 +249,17 @@ class Tally:
 def layer_result(kind: str, layer: Layer, scope: HeatScope) -> HeatLayer:
     # A layer with no round behind it is missing. A layer with rounds behind it and nothing recorded is a real zero.
     cells = [HeatCell(cell_x=x, cell_y=y, count=n) for (x, y), n in sorted(layer.cells.items())]
-    total = sum(layer.cells.values()) if scope.round_count else None
-    return HeatLayer(unit=UNITS[kind], total=total, unplaced=layer.unplaced, cells=cells)
+    counted = scope.round_count > 0
+    return HeatLayer(
+        unit=UNITS[kind],
+        total=sum(layer.cells.values()) if counted else None,
+        unplaced=layer.unplaced if counted else None,
+        cells=cells,
+    )
 
 
 def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
+    map_name = shared_map(games)
     wanted = set(query.rounds)
     chosen = set(query.player_ids)
     tallies: dict[tuple[str, str], Tally] = {}
@@ -231,11 +271,16 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
             if wanted and number not in wanted:
                 continue
             reason = heat.problem or ("no_plant" if query.part == "after_plant" and heat.plant_at is None else None)
+            if reason is None and heat.live_from is None and "positions" in query.show:
+                # Only positions need the counting window. Kills and deaths of the round still count.
+                reason = "no_barrier_time" if query.show == ("positions",) else "no_barrier_time_positions_only"
             if reason:
                 excluded.append(
                     HeatExcludedRound(game_id=game.game_id, round_number=number, team_id=None, reason=reason)
                 )
-                continue
+                if reason != "no_barrier_time_positions_only":
+                    continue
+            counts_positions = "positions" in query.show and heat.live_from is not None
 
             admitted: dict[str, str] = {}
             skipped_sides: set[str] = set()
@@ -266,11 +311,14 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
             for player_id, team_id in admitted.items():
                 tally = tallies.setdefault((team_id, player_id), Tally())
                 tally.rounds.setdefault(game.game_id, []).append(number)
-                positions = tally.layers["positions"]
-                for reading in heat.readings.get(player_id, ()):
-                    if reading.at >= heat.live_from and in_part(reading.at):
-                        positions.add(reading.cell)
+                if counts_positions:
+                    positions = tally.layers["positions"]
+                    for reading in heat.readings.get(player_id, ()):
+                        if reading.at >= heat.live_from and reading.alive is not False and in_part(reading.at):
+                            positions.add(reading.cell)
             for kind, strikes in (("kills", heat.kills), ("deaths", heat.deaths)):
+                if kind not in query.show:  # Not asked for, so not counted, and not part of `unassigned` either.
+                    continue
                 for strike in strikes:
                     if not in_part(strike.at):
                         continue
@@ -333,9 +381,10 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
 
     return HeatStats(
         game_ids=[game.game_id for game in games],
+        map=map_name,
         rule=RULE,
         filters=query.filters(),
-        grid=grid_of(teams),
+        grid=grid_of(games),
         counted_over=HeatScope(
             games=[HeatGameScope(game_id=g, round_numbers=sorted(n)) for g, n in game_rounds.items()],
             round_count=sum(len(n) for n in game_rounds.values()),
@@ -346,16 +395,15 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
     )
 
 
-def grid_of(teams: list[HeatTeam]) -> HeatGrid:
-    placed = [
-        cell for team in teams for layer in (team.positions, team.kills, team.deaths) if layer for cell in layer.cells
-    ]
+def grid_of(games: list[GameHeat]) -> HeatGrid:
+    """One frame for the selected games: every cell any reading falls in, so it does not move with the filters."""
+    extents = [game.extent for game in games if game.extent is not None]
     bounds = None
-    if placed:
+    if extents:
         bounds = HeatBounds(
-            min_x=min(cell.cell_x for cell in placed) * CELL_SIZE,
-            max_x=(max(cell.cell_x for cell in placed) + 1) * CELL_SIZE,
-            min_y=min(cell.cell_y for cell in placed) * CELL_SIZE,
-            max_y=(max(cell.cell_y for cell in placed) + 1) * CELL_SIZE,
+            min_x=min(e[0] for e in extents) * CELL_SIZE,
+            max_x=(max(e[1] for e in extents) + 1) * CELL_SIZE,
+            min_y=min(e[2] for e in extents) * CELL_SIZE,
+            max_y=(max(e[3] for e in extents) + 1) * CELL_SIZE,
         )
     return HeatGrid(cell_size=CELL_SIZE, bounds=bounds)

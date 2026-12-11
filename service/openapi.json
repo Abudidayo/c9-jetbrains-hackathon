@@ -911,7 +911,7 @@
         "type": "object"
       },
       "HeatBounds": {
-        "description": "Edges of the cells that hold a count, in game coordinates (x runs down the map image, y across it).",
+        "description": "Edges of the cells that hold any recorded position of the selected games, in game coordinates.\n\nThey do not change with the filters or the layers asked for. They are only where data exists, not the map's\nedges.",
         "properties": {
           "max_x": {
             "title": "Max X",
@@ -972,6 +972,7 @@
             "enum": [
               "no_timeline",
               "no_barrier_time",
+              "no_barrier_time_positions_only",
               "no_plant",
               "side_not_recorded"
             ],
@@ -1122,7 +1123,7 @@
                 "type": "null"
               }
             ],
-            "description": "No position could be placed on the map."
+            "description": "No position of the selected games could be placed on the map."
           },
           "cell_size": {
             "title": "Cell Size",
@@ -1184,8 +1185,16 @@
             "type": "string"
           },
           "unplaced": {
-            "title": "Unplaced",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No round matched these filters.",
+            "title": "Unplaced"
           }
         },
         "required": [
@@ -1373,6 +1382,10 @@
           "grid": {
             "$ref": "#/components/schemas/HeatGrid"
           },
+          "map": {
+            "title": "Map",
+            "type": "string"
+          },
           "rule": {
             "$ref": "#/components/schemas/HeatRule"
           },
@@ -1390,6 +1403,7 @@
         },
         "required": [
           "game_ids",
+          "map",
           "rule",
           "filters",
           "grid",

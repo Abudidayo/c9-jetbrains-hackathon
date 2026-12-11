@@ -15,7 +15,7 @@ from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .duels import collect_duel_evidence, count_duels
 from .economy import economy
 from .feed import read_game
-from .heatmap import LAYERS, HeatQuery, collect_heat_evidence, count_heat, unknown_filter
+from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
 from .library import Library, default_library, library_router
 from .models import (
     BuyKind,
@@ -201,6 +201,10 @@ def create_app(
                     raise HTTPException(404, "Game not found.")
                 requested.append(entry)
             games = [heat_evidence(entry) for entry in requested]
+        try:
+            shared_map(games)  # One grid is never built from two maps.
+        except MapMismatch as error:
+            raise HTTPException(422, str(error)) from None
         if (problem := unknown_filter(games, query)) is not None:
             raise HTTPException(404, problem)
         return count_heat(games, query)

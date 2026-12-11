@@ -233,6 +233,11 @@ def test_sample_game_agrees_with_replay():
     fern = who(red, "fern")
     assert fern["positions"]["total"] == 0 and fern["positions"]["cells"] == []
     assert fern["counted_over"]["round_count"] == 2
+    # Round 2: Replay shows Kite at the same spot before the barriers drop and again, dead, at the kill. That second
+    # sample is a live reading at a repeated spot (not dropped as a repeat) but the player is dead, so it is no moment.
+    kite_round_two = [p for p in replay[2]["players"] if p["player_id"] == "kite"]
+    assert [p["alive"] for p in kite_round_two] == [True, False]
+    assert kite_round_two[0]["position"] == kite_round_two[1]["position"]
     # Replay's round 2 kill: Fern killed Kite, each drawn where Replay last showed them.
     (kill,) = replay[2]["events"]
     assert (kill["killer_id"], kill["victim_id"]) == ("fern", "kite")
@@ -264,22 +269,28 @@ def test_team_and_player_moments_on_the_drill(client):
     assert [c for c in blue["positions"]["cells"]] == sorted(
         blue["positions"]["cells"], key=lambda c: (c["cell_x"], c["cell_y"])
     )
-    assert body["grid"]["bounds"] == {"min_x": -3200, "max_x": 6400, "min_y": -3200, "max_y": 4400}
+    # The frame is every recorded position, spawns included: x from -3100 to 6000, y from -3000 to 5000.
+    assert body["grid"]["bounds"] == {"min_x": -3200, "max_x": 6400, "min_y": -3200, "max_y": 5200}
     assert body["excluded_rounds"] == [] and body["unassigned"] == 0
 
 
 def replay_moments(client, rounds_wanted=(1, 2, 3)):
-    """Count Replay's own player samples: from two seconds before the barriers drop, one moment per new place."""
+    """Count Replay's own player samples: from two seconds before the barriers drop, one moment per new place.
+
+    Repeats are judged only among the samples inside that window, the first sample in it always counts, and a dead
+    player's samples are not moments."""
     counts = {}
     for number in rounds_wanted:
         live_from = START + timedelta(seconds=(number - 1) * 100 + 10 - 2)
         last = {}
         for sample in client.get(f"/games/{GAME}/rounds/{number}").json()["players"]:
             point = (sample["position"]["x"], sample["position"]["y"]) if sample["position"] else None
+            if datetime.fromisoformat(sample["at"]) < live_from or sample["alive"] is False:
+                continue
             if last.get(sample["player_id"], "unseen") == point:
                 continue
             last[sample["player_id"]] = point
-            if point and datetime.fromisoformat(sample["at"]) >= live_from:
+            if point:
                 cell = cell_of(Position(x=point[0], y=point[1]))
                 counts.setdefault(sample["player_id"], {}).setdefault(cell, 0)
                 counts[sample["player_id"]][cell] += 1
@@ -334,6 +345,49 @@ def test_a_position_the_feed_reports_as_unknown_is_unplaced_not_zero(drill_root)
     kite = who(team(get(signed_in_client(drill_root)), BLUE), "kite")
     assert kite["positions"]["unplaced"] == 1 and kite["positions"]["total"] == 6
     assert "unplaced" not in kite["positions"]["missing"]
+
+
+def with_wren_moves(*extra):
+    """The drill with extra wren readings placed just after the barriers drop in round 1."""
+    envelopes = drill()
+    at = next(i for i, e in enumerate(envelopes) if e["occurredAt"] == stamp(12))
+    envelopes[at:at] = list(extra)
+    return envelopes
+
+
+def test_a_live_reading_at_the_spot_of_the_last_buy_phase_reading_is_a_moment(drill_root):
+    # Wren's spawn reading is (1100, 1000). Casting an ability reads wren again at the same spot, then once more.
+    write_feed(drill_root, with_wren_moves(cast(11, "wren"), cast(11.2, "wren")))
+    client = signed_in_client(drill_root)
+    wren = who(team(get(client), BLUE), "wren")
+    assert cells(wren["positions"]) == {(2, 2): 1, (10, -8): 1}  # the first live reading counts, the repeat does not
+    assert wren["positions"]["total"] == 2
+    # Moving away and coming back is a new moment each time.
+    write_feed(
+        drill_root,
+        with_wren_moves(cast(11, "wren"), move(11.2, "wren", 900, 400), move(11.4, "wren", 1100, 1000)),
+    )
+    wren = who(team(get(signed_in_client(drill_root)), BLUE), "wren")
+    assert cells(wren["positions"]) == {(2, 2): 2, (2, 1): 1, (10, -8): 1}
+    # A reading before the window starts is not a moment and is not the one the window's first is compared with.
+    assert cells(who(team(get(client), BLUE), "kite")["positions"]).get((2, 2)) is None
+
+
+def test_a_dead_players_readings_are_not_moments(drill_root):
+    envelopes = drill()
+    at = next(i for i, e in enumerate(envelopes) if e["occurredAt"] == stamp(60))
+    envelopes.insert(at, move(55, "wren", -3000, 4000))  # wren was killed at 50 and is still being recorded
+    write_feed(drill_root, envelopes)
+    client = signed_in_client(drill_root)
+    body = get(client)
+    dead = next(
+        s for s in client.get(f"/games/{GAME}/rounds/1").json()["players"] if s["at"] == stamp(55)
+    )  # Replay does show this sample
+    assert (dead["player_id"], dead["alive"]) == ("wren", False)
+    wren = who(team(body, BLUE), "wren")
+    assert cells(wren["positions"]) == {(10, -8): 1}
+    assert cells(wren["deaths"]) == {(10, -8): 1}  # still drawn where wren was last recorded alive at the kill
+    assert "dead" in body["rule"]["summary"]
 
 
 # Filters.
@@ -396,9 +450,42 @@ def test_team_and_player_filters(client):
     assert [[p["player_id"] for p in t["players"]] for t in one["teams"]] == [["kite"], ["moth"]]
     # A team's layer adds up only the players that were asked for.
     assert cells(team(one, BLUE)["positions"]) == cells(who(team(one, BLUE), "kite")["positions"])
-    assert get(client, team_id=BLUE, player_id="moth")["teams"][0]["players"] == []
     assert client.get(PATH, params={"team_id": "green"}).status_code == 404
     assert client.get(PATH, params={"player_id": "ghost"}).status_code == 404
+
+
+def test_a_player_of_the_other_team_is_not_found_in_this_team(client):
+    response = client.get(PATH, params={"team_id": BLUE, "player_id": "moth"})
+    assert response.status_code == 404 and response.json()["detail"] == "Player not found in this team."
+    assert client.get(PATH, params={"team_id": BLUE, "player_id": ["kite", "moth"]}).status_code == 404
+    assert client.get(PATH, params={"team_id": RED, "player_id": "moth"}).status_code == 200
+    assert client.get(PATH, params={"player_id": "ghost"}).json()["detail"] == "Player not found."
+
+
+def test_the_frame_is_the_same_whatever_the_filters_and_layers(client):
+    whole = get(client)["grid"]
+    assert whole["bounds"] == {"min_x": -3200, "max_x": 6400, "min_y": -3200, "max_y": 5200}
+    for params in (
+        {"side": "defender"},
+        {"part": "after_plant"},
+        {"round": [2]},
+        {"team_id": RED},
+        {"player_id": "wren"},
+        {"show": "kills"},
+        {"show": ["deaths", "positions"], "round": [3], "side": "attacker"},
+    ):
+        assert get(client, **params)["grid"] == whole, params
+
+
+def test_the_frame_covers_the_selected_games_only(drill_root):
+    second_game(drill_root, drill())
+    envelopes = drill()
+    envelopes.insert(-1, move(240, "kite", 9000, -9000))  # far off, in the second game only
+    write_feed(drill_root, drill() + envelopes)
+    client = signed_in_client(drill_root)
+    one = get(client)["grid"]["bounds"]
+    both = get(client, MULTI_PATH, game_id=[GAME, SECOND_GAME])["grid"]["bounds"]
+    assert one["max_x"] == 6400 and both["max_x"] == 9200 and both["min_y"] == -9200
 
 
 def test_show_limits_the_layers_and_the_rest_are_missing(client):
@@ -421,8 +508,14 @@ def test_a_player_in_no_counted_round_has_missing_layers_not_zeros(client):
     assert fern["counted_over"] == {"games": [], "round_count": 0}
     assert fern["positions"]["total"] is None and "total" in fern["positions"]["missing"]
     assert fern["kills"]["total"] is None and fern["deaths"]["total"] is None
+    # Nothing was counted, so how many readings had no place is not known either: missing, never zero.
+    for layer in ("positions", "kills", "deaths"):
+        assert fern[layer]["unplaced"] is None and "unplaced" in fern[layer]["missing"]
     assert fern["positions"]["cells"] == []
-    assert body["grid"]["bounds"] is None and "bounds" in body["grid"]["missing"]
+    # The frame does not depend on the filters, so it is still there when nothing was counted.
+    assert body["grid"]["bounds"] == get(client)["grid"]["bounds"] is not None
+    counted = team(get(client), BLUE)["positions"]
+    assert counted["unplaced"] == 0 and "unplaced" not in counted["missing"]
     assert body["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": []}], "round_count": 0}
 
 
@@ -447,17 +540,41 @@ def test_a_round_with_no_recorded_side_is_left_out_of_a_side_filter(drill_root):
     assert rounds(team(get(client), BLUE)) == [1, 2, 3] and get(client)["excluded_rounds"] == []
 
 
-def test_a_round_without_a_barrier_time_cannot_be_counted(drill_root):
+def without_barrier_time_in_round_three():
+    """The drill with a kill added late in round 3 and round 3's barrier drop not recorded."""
     envelopes = [
         e for e in drill() if not (e["events"][0]["type"] == "round-ended-freezetime" and e["occurredAt"] == stamp(210))
     ]
-    write_feed(drill_root, envelopes)
-    body = get(signed_in_client(drill_root))
+    at = next(i for i, e in enumerate(envelopes) if e["occurredAt"] == stamp(250))
+    envelopes.insert(at, kill(240, "fern", "kite"))
+    return envelopes
+
+
+def test_a_round_without_a_barrier_time_keeps_its_kills_and_deaths_but_has_no_positions(drill_root):
+    write_feed(drill_root, without_barrier_time_in_round_three())
+    client = signed_in_client(drill_root)
+    body = get(client)
+    # Kills and deaths do not need the counting window, so round 3 counts for them. Only positions leave it out.
     assert body["excluded_rounds"] == [
+        {"game_id": GAME, "round_number": 3, "team_id": None, "reason": "no_barrier_time_positions_only"}
+    ]
+    assert body["counted_over"]["games"] == [{"game_id": GAME, "round_numbers": [1, 2, 3]}]
+    blue, red = body["teams"]
+    kite = who(blue, "kite")
+    assert rounds(kite) == [1, 2, 3]
+    assert cells(kite["positions"]) == {(10, -8): 1, (15, 5): 2, (-2, 2): 1}  # round 3's moments are not counted
+    assert cells(kite["deaths"]) == {(-2, 2): 1, (15, 5): 1} and kite["deaths"]["total"] == 2
+    # Fern was only recorded at the spawn in round 3, so that is where the kill is drawn.
+    assert red["kills"]["total"] == 3 and cells(who(red, "fern")["kills"]) == {(10, -8): 1, (-8, 12): 1}
+    # The kill in round 3 is after the plant, so the part filter still finds it.
+    assert cells(team(get(client, part="after_plant"), RED)["kills"]) == {(-8, 10): 1, (-8, 12): 1}
+    # Asked for positions only, the round has nothing to give and is left out whole.
+    only_positions = get(client, show="positions")
+    assert only_positions["excluded_rounds"] == [
         {"game_id": GAME, "round_number": 3, "team_id": None, "reason": "no_barrier_time"}
     ]
-    assert body["counted_over"]["games"] == [{"game_id": GAME, "round_numbers": [1, 2]}]
-    assert rounds(who(team(body, BLUE), "kite")) == [1, 2]
+    assert only_positions["counted_over"]["games"] == [{"game_id": GAME, "round_numbers": [1, 2]}]
+    assert get(client, show="kills")["excluded_rounds"] == []
 
 
 def test_a_round_with_no_player_records_is_excluded(drill_root):
@@ -490,19 +607,26 @@ def test_a_kill_by_a_player_with_no_team_in_the_round_is_reported_not_dropped(dr
         },
     )
     write_feed(drill_root, envelopes)
-    body = get(signed_in_client(drill_root))
+    client = signed_in_client(drill_root)
+    body = get(client)
     assert body["unassigned"] == 1
     assert team(body, BLUE)["deaths"]["total"] == 3  # the victim is known, so its death still counts
     assert body["teams"][0]["kills"]["total"] == 0 and team(body, RED)["kills"]["total"] == 2
+    # It is counted only for the layers that are shown, and not split by team or side.
+    assert get(client, show="positions")["unassigned"] == 0
+    assert get(client, show="deaths")["unassigned"] == 0  # the victim has a team, only the killer is unknown
+    assert get(client, show="kills")["unassigned"] == 1
+    assert get(client, team_id=BLUE, side="defender")["unassigned"] == 1  # whatever the team or side asked for
 
 
 # Several games, errors and speed.
 
 
-def second_game(root, envelopes):
+def second_game(root, envelopes, *, map_name="Ascent"):
     index = root / "meta/games.csv"
-    header, game = index.read_text().splitlines()
-    index.write_text(f"{header}\n{game}\n{game.replace('ascent,1,', 'ascent,2,')}\n")
+    header, game, *_ = index.read_text().splitlines()
+    other = game.replace("ascent,1,", "ascent,2,").replace(",true,true,Ascent,", f",true,true,{map_name},")
+    index.write_text(f"{header}\n{game}\n{other}\n")
     write_feed(root, envelopes + envelopes)
 
 
@@ -525,6 +649,30 @@ def test_several_games_add_up_and_repeated_games_count_once(drill_root):
     assert client.get(MULTI_PATH).status_code == 422
     assert client.get(MULTI_PATH, params={"game_id": [GAME, "unknown"]}).status_code == 404
     assert client.get("/games/unknown/stats/heatmap").status_code == 404
+
+
+def test_the_response_names_the_map_and_refuses_games_on_different_maps(drill_root):
+    second_game(drill_root, drill(), map_name="Bind")
+    client = signed_in_client(drill_root)
+    assert get(client)["map"] == "Ascent"
+    assert get(client, f"/games/{SECOND_GAME}/stats/heatmap")["map"] == "Bind"
+    both = client.get(MULTI_PATH, params={"game_id": [GAME, SECOND_GAME]})
+    assert both.status_code == 422 and both.json()["detail"] == "Selected games are on different maps"
+    # Whatever the other filters are, one grid is never built from two maps.
+    assert client.get(MULTI_PATH, params={"game_id": [SECOND_GAME, GAME], "round": [1]}).status_code == 422
+
+
+def test_games_on_one_map_share_it_and_a_game_with_no_map_is_refused(drill_root):
+    second_game(drill_root, drill())
+    client = signed_in_client(drill_root)
+    assert get(client, MULTI_PATH, game_id=[GAME, SECOND_GAME])["map"] == "Ascent"
+    second_game(drill_root, drill(), map_name="")
+    unknown = signed_in_client(drill_root)
+    assert get(unknown)["map"] == "Ascent"
+    for params in ({"game_id": [SECOND_GAME]}, {"game_id": [GAME, SECOND_GAME]}):
+        response = unknown.get(MULTI_PATH, params=params)
+        assert response.status_code == 422 and response.json()["detail"] == "Selected games are on different maps"
+    assert unknown.get(f"/games/{SECOND_GAME}/stats/heatmap").status_code == 422
 
 
 def test_an_unreadable_feed_is_a_503(drill_root):
@@ -563,6 +711,7 @@ def test_counting_a_large_game_is_fast_enough_for_filters_to_feel_instant():
         ["a", "b"],
         rounds_,
         {("a", f"p{i}"): (None, None) for i in range(5)} | {("b", f"p{i}"): (None, None) for i in range(5, 10)},
+        "ascent",
     )
     started = time.perf_counter()
     for query in (HeatQuery(), HeatQuery(side="attacker"), HeatQuery(part="after_plant"), HeatQuery(rounds=(3, 4))):

@@ -733,7 +733,10 @@ export interface components {
         };
         /**
          * HeatBounds
-         * @description Edges of the cells that hold a count, in game coordinates (x runs down the map image, y across it).
+         * @description Edges of the cells that hold any recorded position of the selected games, in game coordinates.
+         *
+         *     They do not change with the filters or the layers asked for. They are only where data exists, not the map's
+         *     edges.
          */
         HeatBounds: {
             /** Max X */
@@ -762,7 +765,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_barrier_time" | "no_plant" | "side_not_recorded";
+            reason: "no_timeline" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
             /** Round Number */
             round_number: number;
             /** Team Id */
@@ -797,7 +800,7 @@ export interface components {
          * @description Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size.
          */
         HeatGrid: {
-            /** @description No position could be placed on the map. */
+            /** @description No position of the selected games could be placed on the map. */
             bounds: components["schemas"]["HeatBounds"] | null;
             /** Cell Size */
             cell_size: number;
@@ -824,8 +827,11 @@ export interface components {
              * @enum {string}
              */
             unit: "moments" | "kills" | "deaths";
-            /** Unplaced */
-            unplaced: number;
+            /**
+             * Unplaced
+             * @description No round matched these filters.
+             */
+            unplaced: number | null;
         };
         /** @enum {string} */
         HeatLayerKind: "positions" | "kills" | "deaths";
@@ -884,6 +890,8 @@ export interface components {
             /** Game Ids */
             game_ids: string[];
             grid: components["schemas"]["HeatGrid"];
+            /** Map */
+            map: string;
             rule: components["schemas"]["HeatRule"];
             /** Teams */
             teams: components["schemas"]["HeatTeam"][];

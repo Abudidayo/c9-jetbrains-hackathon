@@ -145,14 +145,22 @@ over the same game coordinates and the same corrected round replay as the Replay
 Replay shows that player. Repeated games are counted once, in first-requested order, and counts for the same player
 are added across games. The multi-game route needs at least one `game_id`.
 
+The response names the `map` the games were played on. One grid is never built from two maps: when the selected games
+are on different maps, or the map of one of them is not recorded, the request returns 422 with
+`Selected games are on different maps`.
+
 **The unit is a moment, never a second.** The feed records a player's position only when something happened (an
 ability, damage, a spike action). So the service counts moments: one recorded position of one player. `rule.unit` is
-`moments` and `rule.summary` says this in plain words for the screen. Three rules decide what is a moment:
+`moments` and `rule.summary` says this in plain words for the screen. Four rules decide what is a moment:
 
-- A position that repeats the player's previous recorded position is the same reading carried forward, not a new
-  moment. Two different positions in the same cell are two moments.
 - Moments count from 2 seconds before the barriers drop (`rule.lead_seconds`), as the prototype says. Positions
   recorded in the buy phase are not counted.
+- A position that repeats the player's previous recorded position is the same reading carried forward, not a new
+  moment. Repeats are judged only among the readings inside the counting window, and the first reading at or after
+  the window start always counts, even at the spot of the last buy-phase reading. Two different positions in the same
+  cell are two moments. The part of the round (before or after the plant) is applied after this, so the two parts add
+  up to the whole.
+- A reading of a player who is dead is not a moment.
 - A position the feed reports as unknown is not a moment on the map. It adds to `unplaced` and is never counted in a cell.
 
 Kills and deaths are their own layers. A kill and a death are drawn where that player was last recorded at or before
@@ -164,9 +172,13 @@ death counts for every kill, teamkill and self-kill, so deaths can exceed kills 
 Cells are squares of `grid.cell_size` game units (400). Cell `(cell_x, cell_y)` covers game x from
 `cell_x * cell_size` up to the next cell and the same for y. Cells are an exact floor division, so negative positions
 work. The game's x runs down the map image and y across it. The web app draws a cell by passing its corners through
-the same `gameToNormalized` conversion Replay uses. `grid.bounds` gives the outer edges, in game units, of all cells
-that hold a count in the result, so every small map can share one frame. It is `null` with a reason when nothing was
-placed. A layer lists only the cells with a count, ordered by `cell_x` then `cell_y`.
+the same `gameToNormalized` conversion Replay uses. The screen draws on the whole map image, using the map metadata
+for the map named in `map`. `grid.bounds` is not the map's edge. It gives the outer edges, in game units, of every cell
+that holds any recorded position of the selected games, so it is only where data exists. It is computed from all the
+readings of the selected games with no filter applied, so it does not change with `side`, `part`, `round`, `team_id`,
+`player_id` or `show`, and one frame serves every layer, team and player. It is `null` with a reason only when the
+selected games have no position that could be placed. A layer lists only the cells with a count, ordered by `cell_x`
+then `cell_y`.
 
 ### Filters
 
@@ -183,6 +195,8 @@ once. `filters` in the response echoes what was applied.
 | `show` | `positions`, `kills`, `deaths`. All three when empty. A layer that was not asked for is `null` with a reason in `missing`. |
 
 An unknown game, team, player or round returns 404. A round is unknown only when none of the selected games has it.
+A `player_id` who is in none of the selected games returns `Player not found.` A `player_id` of the other team, with
+`team_id` set, returns 404 `Player not found in this team.` Games on different maps, or on an unknown map, return 422.
 An unreadable feed returns 503.
 
 ### The response
@@ -194,12 +208,18 @@ An unreadable feed returns 503.
   `{cell_x, cell_y, count}`. `total` is the sum of `cells` and does not include `unplaced`.
 - **Thin results:** `round_count` on `counted_over` is how many rounds the result is built from, for the whole result,
   each team and each player. Rounds that counted nothing, because the player was not in them, are not in it.
-- **Missing is not zero:** a layer for a team or player with no counted round has `total: null` and a reason. A layer
-  with counted rounds and nothing recorded has `total: 0`, which is a real zero.
+- **Missing is not zero:** a layer for a team or player with no counted round has `total: null`, `unplaced: null`
+  and a reason for each. A layer with counted rounds and nothing recorded has `total: 0` and `unplaced: 0`, which are
+  real zeros.
 - `excluded_rounds` lists rounds left out and why, with `team_id` when only one team was left out:
-  `no_timeline` (no player or event records), `no_barrier_time` (the barrier drop was not recorded, so the counting
-  window is unknown), `no_plant` (only for `part=after_plant`) and `side_not_recorded` (only for `side`).
-- `unassigned` counts kills and deaths left out because the player had no recorded team in that round.
+  `no_timeline` (no player or event records), `no_barrier_time_positions_only` (the barrier drop was not recorded, so
+  there is no counting window for positions. The round is left out of the positions layer only, and its kills and
+  deaths still count, as they do not need the window), `no_barrier_time` (the same, when only `positions` was asked
+  for, so the round counts for nothing), `no_plant` (only for `part=after_plant`) and `side_not_recorded` (only for
+  `side`).
+- `unassigned` counts kills and deaths left out because the player had no recorded team in that round. It is counted
+  only for the `kills` and `deaths` layers that are shown (`0` when neither is), and it is not split by team or side:
+  a player with no team has neither, so `team_id` and `side` do not narrow it. `player_id` does.
 - `counted_over` at the top lists every requested game with the rounds that counted, so a game that contributed
   nothing is visible.
 
@@ -208,6 +228,7 @@ An invented example from the practice game (`side=attacker&player_id=kite`, shor
 ```json
 {
   "game_ids": ["practice.1.ascent"],
+  "map": "Ascent",
   "rule": {"unit": "moments", "cell_size": 400, "lead_seconds": 2, "summary": "A moment is one recorded position…"},
   "filters": {"side": "attacker", "part": null, "rounds": null, "team_id": null, "player_ids": ["kite"],
               "show": ["positions", "kills", "deaths"]},
