@@ -1095,7 +1095,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             observed = None
         if boundary:
             late_end = kind == "game-ended-round" and matched is not None and matched is not current
-            # Rounds are played in order, so an undo can't touch a round once a later round has started.
+            # Rounds are played in order, so an undo can't touch a round once a later round has started and its start
+            # still stands. Undos come latest first, so once that start is undone, an undo for the round before it is
+            # the next step back.
             late_reversal = (
                 kind in {"game-!started-round", "game-!ended-round"}
                 and matched is not None

@@ -1712,6 +1712,37 @@ def test_a_late_undo_of_a_round_boundary_changes_nothing(tmp_path, kind):
     validate_replay(entry)
 
 
+def test_a_rollback_can_reopen_a_round_once_the_later_rounds_start_is_undone(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    second_start = next(
+        index
+        for index, record in enumerate(records)
+        if record["events"][0]["type"] == "game-started-round" and record["events"][0]["target"]["id"] == "drill-2"
+    )
+    # Undos come latest first: round 2's start is undone, then round 1's end. Round 1 ends again, and round 2 starts
+    # again and plays out.
+    start_undo, restart = copy.deepcopy(records[second_start]), copy.deepcopy(records[second_start])
+    start_undo["occurredAt"] = "2026-01-01T12:01:31Z"
+    start_undo["events"][0]["type"] = "game-!started-round"
+    end_undo = end_reversal(records, 1)
+    end_undo["occurredAt"] = "2026-01-01T12:01:32Z"
+    corrected_end = copy.deepcopy(round_end(records, 1))
+    corrected_end["occurredAt"] = "2026-01-01T12:01:33Z"
+    restart["occurredAt"] = "2026-01-01T12:01:34Z"
+    rollback = [start_undo, end_undo, corrected_end, restart]
+    records[second_start + 1 : second_start + 1] = rollback
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    _, rounds = read_game(entry)
+    # Round 1's end undo is not late, since no later round's start stands, so the corrected end is the one shown.
+    assert (rounds[1].ended_at, rounds[1].winner) == ("2026-01-01T12:01:33Z", "blue")
+    assert (rounds[2].started_at, rounds[2].ended_at) == ("2026-01-01T12:01:34Z", "2026-01-01T12:01:46Z")
+    validate_replay(entry)
+
+
 def test_undoing_the_end_of_a_restarted_round_reopens_it(tmp_path):
     games = tmp_path / "games"
     local_copy(games)
