@@ -113,3 +113,22 @@ The thresholds are in that file and in the `rule` object of every economy respon
 - **Never tied to who won:** the economy response carries no round winner and no win rate by kind of round.
 - **Like for like:** little homie finds rounds by this kind and the same definition applies in every game
   (`docs/research/assistant-harness.md`).
+
+## D-033 Parts of a round - Accepted
+
+Decided by Abudi on 2026-12-11 (C9-65). A round has two parts: before the spike is planted and after it. One function,
+`round_part` in `service/scouter/round_parts.py`, names the part of a moment, and nothing else in the service or web
+app may repeat the rule. Utility and Heatmap both use it.
+
+- **Before the plant:** every moment before the spike is planted, and every moment of a round with no plant.
+- **After the plant:** from the moment the plant completes to the end of the round. A moment at the same time as the
+  plant is after it.
+- **The plant time is the one the Replay uses:** the first completed plant in the round's corrected event list
+  (`player-completed-plantBomb`), on the Replay's round clock, which counts seconds from the start of the round. A
+  plant that was reversed does not count.
+- **Counted over the rounds that have the part:** every round has a part before the plant, but only a round with a
+  plant has a part after it. A count of the after-plant part is over the rounds with a completed plant, so "4 of 5"
+  and not "4 of 12". The comparison with the plant time uses the unrounded times.
+- **Not a count of seconds:** the parts are not "first 20 seconds" or "late round". Any such time bands are the
+  screen's reading of the recorded times, not a rule in the service.
+- **Never tied to who won:** a part describes when something happened. It says nothing about why the round was won.

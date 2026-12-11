@@ -5,8 +5,8 @@ from functools import cache, lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query
-from pydantic import AfterValidator
+from fastapi import Depends, FastAPI, HTTPException, Query
+from pydantic import AfterValidator, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import SIGN_IN_REQUIRED, install_auth
@@ -15,9 +15,25 @@ from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .duels import collect_duel_evidence, count_duels
 from .economy import economy
 from .feed import read_game
+from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
 from .library import Library, default_library, library_router
-from .models import BuyKind, DuelStats, Economy, ErrorResponse, GameDetail, GameList, Timeline
+from .models import (
+    BuyKind,
+    DuelStats,
+    Economy,
+    ErrorResponse,
+    GameDetail,
+    GameList,
+    HeatLayerKind,
+    HeatStats,
+    RefusedRequest,
+    Side,
+    Timeline,
+    UtilityStats,
+)
+from .round_parts import RoundPart
 from .store import DEFAULT_STORE, CoachStore, work_router
+from .utility import collect_utility_evidence, count_utility
 
 
 def distinct_player_ids(player_ids: list[str] | None) -> list[str] | None:
@@ -32,6 +48,29 @@ def match_feed_errors():
         yield
     except OSError, EOFError, KeyError, ValueError, ZstdError:
         raise HTTPException(503, "The local match feed could not be read.") from None
+
+
+def heat_query(
+    side: Annotated[Side | None, Query(description="Only this side. A team's side is read for each round.")] = None,
+    part: Annotated[RoundPart | None, Query(description="Only before or only after the spike is planted.")] = None,
+    round: Annotated[
+        list[Annotated[int, Field(ge=1)]] | None,
+        Query(description="Only these round numbers. They apply to every game asked for."),
+    ] = None,
+    team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+    player_id: Annotated[list[str] | None, Query(description="Only these players.")] = None,
+    show: Annotated[
+        list[HeatLayerKind] | None, Query(description="Which layers to return. All three when empty.")
+    ] = None,
+) -> HeatQuery:
+    return HeatQuery(
+        side=side,
+        part=part,
+        rounds=tuple(dict.fromkeys(round or ())),
+        team_id=team_id,
+        player_ids=tuple(dict.fromkeys(player_id or ())),
+        show=tuple(kind for kind in LAYERS if not show or kind in show),
+    )
 
 
 def create_app(
@@ -92,6 +131,18 @@ def create_app(
         with match_feed_errors():
             return collect_duel_evidence(*read_entry(entry))
 
+    @lru_cache(maxsize=32)
+    def heat_evidence(entry: Entry):
+        # Counting a filter never reads the feed again: the readings are kept per game, like the duel evidence.
+        with match_feed_errors():
+            return collect_heat_evidence(*read_entry(entry))
+
+    @lru_cache(maxsize=32)
+    def utility_evidence(entry: Entry):
+        # Entry identity changes when the Library reloads or replaces an added game.
+        with match_feed_errors():
+            return collect_utility_evidence(*read_entry(entry))
+
     def load(game_id: str):
         with read_lock:
             entry = get_catalog().entries.get(game_id)
@@ -148,6 +199,75 @@ def create_app(
         ] = None,
     ) -> DuelStats:
         return duels_for_games(game_id, player_id)
+
+    def heat_for_games(game_ids: list[str], query: HeatQuery) -> HeatStats:
+        with read_lock:
+            entries = get_catalog().entries
+            requested = []
+            for game_id in dict.fromkeys(game_ids):
+                entry = entries.get(game_id)
+                if entry is None:
+                    raise HTTPException(404, "Game not found.")
+                requested.append(entry)
+            games = [heat_evidence(entry) for entry in requested]
+        try:
+            shared_map(games)  # One grid is never built from two maps.
+        except MapMismatch as error:
+            raise HTTPException(422, str(error)) from None
+        if (problem := unknown_filter(games, query)) is not None:
+            raise HTTPException(404, problem)
+        return count_heat(games, query)
+
+    heat_errors = {
+        404: {"model": ErrorResponse},
+        422: {"model": RefusedRequest, "description": "Games on different maps, or a filter that could not be read"},
+    }
+
+    @app.get("/games/{game_id}/stats/heatmap", operation_id="getGameHeatmap", responses=heat_errors)
+    def get_game_heatmap(game_id: str, query: Annotated[HeatQuery, Depends(heat_query)]) -> HeatStats:
+        return heat_for_games([game_id], query)
+
+    @app.get("/stats/heatmap", operation_id="getHeatmap", responses=heat_errors)
+    def get_heatmap(
+        game_id: Annotated[list[str], Query(min_length=1)], query: Annotated[HeatQuery, Depends(heat_query)]
+    ) -> HeatStats:
+        return heat_for_games(game_id, query)
+
+    def utility_for_games(game_ids: list[str], **filters) -> UtilityStats:
+        with read_lock:
+            entries = get_catalog().entries
+            requested = []
+            for game_id in dict.fromkeys(game_ids):
+                entry = entries.get(game_id)
+                if entry is None:
+                    raise HTTPException(404, "Game not found.")
+                requested.append(entry)
+            games = [utility_evidence(entry) for entry in requested]
+        return count_utility(games, **filters)
+
+    utility_errors = {404: {"model": ErrorResponse}}
+
+    @app.get("/games/{game_id}/stats/utility", operation_id="getGameUtility", responses=utility_errors)
+    def get_game_utility(
+        game_id: str,
+        side: Annotated[Side | None, Query(description="Only uses by a team on this side.")] = None,
+        part: Annotated[RoundPart | None, Query(description="Only uses in this part of the round.")] = None,
+        team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+        player_id: Annotated[str | None, Query(description="Only this player.")] = None,
+        ability: Annotated[str | None, Query(description="Only this ability.")] = None,
+    ) -> UtilityStats:
+        return utility_for_games([game_id], side=side, part=part, team_id=team_id, player_id=player_id, ability=ability)
+
+    @app.get("/stats/utility", operation_id="getUtility", responses=utility_errors)
+    def get_utility(
+        game_id: Annotated[list[str], Query(min_length=1)],
+        side: Annotated[Side | None, Query(description="Only uses by a team on this side.")] = None,
+        part: Annotated[RoundPart | None, Query(description="Only uses in this part of the round.")] = None,
+        team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+        player_id: Annotated[str | None, Query(description="Only this player.")] = None,
+        ability: Annotated[str | None, Query(description="Only this ability.")] = None,
+    ) -> UtilityStats:
+        return utility_for_games(game_id, side=side, part=part, team_id=team_id, player_id=player_id, ability=ability)
 
     @app.get("/games/{game_id}/stats/economy", operation_id="getEconomy", responses={404: {"model": ErrorResponse}})
     def game_economy(

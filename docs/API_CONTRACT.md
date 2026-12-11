@@ -34,6 +34,10 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
 | `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team bought in each round of that game, and the kind of round |
+| `GET /games/{game_id}/stats/utility` | `UtilityStats` | Each use of each ability in one game, and counts by side and part of the round |
+| `GET /stats/utility?game_id=…&game_id=…` | `UtilityStats` | The same, across the selected games |
+| `GET /games/{game_id}/stats/heatmap` | `HeatStats` | Where players were in that game, counted over a grid of the map |
+| `GET /stats/heatmap?game_id=…&game_id=…` | `HeatStats` | The same across the selected games |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
@@ -131,6 +135,7 @@ have one unambiguous team for the game. Teamkills, self-kills, reversed kills an
   fields as a fight plus `reason`. `ambiguous_team` means at least one player had conflicting team observations.
   `unknown_team` means at least one player had no known team in the game. A round can still contain usable evidence
   for other pairs. Teamkills and self-kills are not fights and are not listed here, because their teams are known.
+  An observation that lists a player on both teams is a conflicting team observation.
 
 The multi-game route requires at least one `game_id`. Repeated game IDs are counted once, in first-requested order.
 One optional `player_id` selects pairs containing that player. Two distinct IDs always return the pair containing
@@ -139,6 +144,259 @@ rounds, and any kill that could not be assigned stays in `excluded_kills`.
 A duplicate player ID returns 422. Filters apply to `pairs`. Matching player IDs are combined across games, with
 names, teams and agents recorded per game. An unknown game returns 404. An unreadable feed or invalid player
 observation returns 503.
+
+## Utility
+
+Where and when each ability was used. Every use is one cast that the Replay shows (a reversed cast is not a use).
+Uses are grouped per team, player, agent and ability. A player who plays two agents (in different games) is two
+groups, so an ability is counted only over the rounds in which the player had that agent. The routes read the same corrected round replay as the round
+timeline, with the same round clock and the same positions.
+
+```json
+{
+  "rule": {"parts": ["before_plant", "after_plant"], "plant_event": "player-completed-plantBomb", "summary": "..."},
+  "filters": {"side": null, "part": null, "team_id": null, "player_id": null, "ability": null},
+  "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1, 2]}]},
+  "players": [
+    {
+      "team_id": "blue", "player_id": "kite", "name": "Kite", "agent": "Jett",
+      "rounds_without_inventory": [], "missing": {}
+    }
+  ],
+  "abilities": [
+    {
+      "team_id": "blue", "player_id": "kite", "agent": "Jett", "ability_id": "cloudburst",
+      "uses": [
+        {
+          "game_id": "practice.1.ascent", "round_number": 1, "at": "2026-01-01T12:00:14Z", "seconds": 9.0,
+          "seconds_after_buy_phase": 4.0, "team_id": "blue", "player_id": "kite", "agent": "Jett",
+          "ability_id": "cloudburst", "side": "attacker",
+          "part": "before_plant", "cast_position": {"x": 25.0, "y": 46.0}, "position_source": "supplement",
+          "missing": {}
+        }
+      ],
+      "sides": [
+        {
+          "side": "attacker",
+          "rounds_played": [{"game_id": "practice.1.ascent", "round_number": 1}],
+          "rounds_used": [{"game_id": "practice.1.ascent", "round_number": 1}],
+          "use_count": 1,
+          "parts": [
+            {
+              "part": "before_plant", "rounds_played": [{"game_id": "practice.1.ascent", "round_number": 1}],
+              "use_count": 1, "rounds_used": [{"game_id": "practice.1.ascent", "round_number": 1}]
+            },
+            {
+              "part": "after_plant", "rounds_played": [{"game_id": "practice.1.ascent", "round_number": 1}],
+              "use_count": 0, "rounds_used": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "excluded_rounds": [],
+  "excluded_uses": []
+}
+```
+
+- A use has `game_id`, `round_number`, `at`, `seconds`, `seconds_after_buy_phase`, `team_id`, `player_id`, `agent`,
+  `ability_id`, `side`, `part`, `cast_position` and `position_source`. `seconds` is the time since the round started,
+  the clock the Replay uses to open a round, so `at` and `seconds` land on the same frame there. It counts from the
+  round's start record and **includes the buy phase**, so it is not the in-game timer.
+- `seconds_after_buy_phase` is the in-game timer: `seconds` less the time the buy phase ended (the feed's
+  `round-ended-freezetime` event, when the barriers dropped). A negative number is a cast during the buy phase. When the
+  round did not record the end of the buy phase, or it was reversed, it is `null` with a reason in `missing`, never
+  `seconds`. A screen that says "between 0:00 and 0:20" in the game's own time must use this field, not `seconds`.
+  Both are rounded to 3 decimals for the response only: the part of the round is decided on the unrounded times.
+- **The position is where the ability was cast.** `cast_position` is where the player stood when casting, with the
+  same `position_source` as in the round timeline (`supplement` or `feed`). The feed records no landing point, so the
+  response has none and no field may be read as one. A cast with no recorded position has `cast_position: null` and
+  `position_source: null` with a reason in the use's `missing`. It is never `0, 0`.
+- `side` is `attacker` or `defender` for the caster's team in that round. A round that did not record it gives
+  `side: null` with a reason in `missing`. Such a use is listed under `uses` but belongs to no row of `sides`, and
+  the round is named in `excluded_rounds` with the reason `no_side` (below).
+- `part` is `before_plant` or `after_plant`, named by one rule (DECISIONS D-033) that `rule` repeats in every
+  response. A round with no plant is all `before_plant`.
+- Each entry in `sides` counts one side for that player and ability. `rounds_played` lists the rounds the player
+  played on that side, which is the "of N" the counts are over, and `rounds_used` lists the rounds with at least one
+  use, so "used in `len(rounds_used)` of `len(rounds_played)` rounds". `use_count` counts casts, so it can exceed
+  the number of rounds. A side the player never played has no row. An ability the player held but never cast has
+  `uses: []`, `use_count: 0` and the rounds they played: that zero is a real count, because the rounds are listed.
+- `parts` gives the counts by part, each with its own `rounds_played`, the rounds that part is counted over.
+  `before_plant` is every round played on the side. `after_plant` is only the rounds in which the spike was
+  planted (a completed plant, D-033), so "used after the plant in 4 of 5 rounds" is over the 5 rounds with a plant
+  and not the 12 played. Without a `part` filter, the side's own `rounds_played` is every round played on the side. An empty `rounds_played` on a part means
+  there is no round to count over (for example a defence side that never saw a plant), which is not zero.
+- **A missing ability row means unknown, not zero.** An ability has a row for a player and agent only when it was
+  cast or was seen in a recorded inventory. A player whose ability inventory was not recorded in a round has the
+  round in their `players` entry under `rounds_without_inventory`. Only a full state that lists the player's
+  abilities records their inventory. A partial state or a change names only what changed, such as the charges a cast
+  reports, so it is not an inventory, and a round in which the player cast but no full state listed their abilities
+  is still listed there. An ability they held
+  but did not cast in those rounds can have no row, or can have a row whose `rounds_played` includes those rounds,
+  so a screen must read
+  "never used" only for an ability that has a row, and show the rounds without an inventory next to it.
+- `players` has one row per player and agent, with the last recorded `name`, for choosing an agent and then one of
+  their abilities. `rounds_without_inventory` is narrowed by the `side` and `part` filters like `rounds_played`.
+  `abilities` is ordered by team, player, agent, then ability. Uses follow the requested game order, then round and time.
+- `counted_over.games` lists each game and the round numbers that were read. `excluded_rounds` names rounds that are
+  missing from a count: `no_timeline` (the round has no event stream, so it was not read) and `no_side` (the round
+  was read, but a team that played in it has no recorded side, so that team's players have no `rounds_played` row for
+  it and their casts there have `side: null`; the entry has that `team_id`). `excluded_uses` lists casts whose team
+  could not be verified, with the reason `ambiguous_team` (the player was seen on both teams anywhere in the game,
+  including one observation that lists them on both, the same rule as Duels, so every one of their casts in that
+  game is left out) or `unknown_team` (the player has no
+  known team in that game), so a missing use is explained and never dropped. As in Duels, the team is decided per
+  game: a player with one known team in the game played a round when they were observed in it or took an action in
+  it (a cast, a kill, being killed, or a spike action such as a plant or defuse), even with no observation of them
+  there. Such a round has no inventory recorded. When a round's observations do not name a player's agent or name, the one they were seen
+  with in that game is used, if it is the only one.
+- Named map areas are not part of this response. The feed gives points, not area shapes, and the service holds no
+  shapes of the map. A screen that groups uses by area must do it from `cast_position` with the map's own data.
+
+Optional filters: `side` (`attacker` or `defender`), `part` (`before_plant` or `after_plant`), `team_id`,
+`player_id` and `ability`. `filters` repeats what was asked. A filter narrows the uses. `side` also narrows
+`rounds_played` to that side, and `part` narrows it to the rounds that have that part (D-033), so the side's count
+and the part's count are over the same rounds: with `part=after_plant`, a side's `rounds_played` is its rounds with
+a completed plant, and an empty list means there was no such round, not zero. `team_id`, `player_id` and `ability`
+leave `rounds_played` alone. A filter that matches nothing returns empty lists, which means no evidence, not zero. `excluded_uses` follows `player_id` and `ability` only, because a use with
+no known team cannot be placed under a team or a side. `no_side` entries of `excluded_rounds` follow `team_id`. An unknown `side` or `part` returns 422.
+
+The multi-game route requires at least one `game_id`. Repeated game IDs are counted once, in first-requested order.
+Players and abilities with the same IDs and the same agent are combined across games, with `rounds_played` and
+`rounds_used` naming the game of each round. The same player on another agent is a separate entry. An unknown game returns 404. An unreadable feed or invalid player observation returns 503.
+
+## Heatmap
+
+`GET /games/{game_id}/stats/heatmap` and `GET /stats/heatmap?game_id=…&game_id=…` count where players were, drawn
+over the same game coordinates and the same corrected round replay as the Replay map, so a heat cell is a place
+Replay shows that player. Repeated games are counted once, in first-requested order, and counts for the same player
+are added across games. The multi-game route needs at least one `game_id`.
+
+The response names the `map` the games were played on. One grid is never built from two maps: when the selected games
+are on different maps, or the map of one of them is not recorded, the request returns 422 with
+`Selected games are on different maps`. A filter value that cannot be read (such as `round=0`) also returns 422, with
+`detail` as a list of the values that could not be read. Both are declared as one `RefusedRequest`, whose `detail` is
+a sentence or that list.
+
+**The unit is a moment, never a second.** The feed records a player's position only when something happened (an
+ability, damage, a spike action). So the service counts moments: one recorded position of one player. `rule.unit` is
+`moments` and `rule.summary` says this in plain words for the screen. Five rules decide what is a moment:
+
+- Moments count from 2 seconds before the barriers drop (`rule.lead_seconds`), as the prototype says. Positions
+  recorded in the buy phase are not counted as moments of their own.
+- Where each living player is when counting starts is their first moment of the round: the last position recorded at
+  or before the start, which is where Replay shows them then. The feed reports every player at the barrier drop, but
+  Replay keeps no sample for a reading that changes nothing, so a player who stood still since the buy phase has no
+  new reading to count. A player dead at the start has no opening moment. A player with no reading by then starts at
+  their first reading inside the window.
+- Only a change of place is a new moment. A position that repeats the player's last moment is the same place carried
+  forward, even when the player died and came back to life there in between. Repeats are judged only among the
+  moments inside the counting window, starting from the opening moment. Two different positions in the same cell are
+  two moments. The part of the round (before or after the plant) is applied after this, so the two parts add up to the
+  whole. The opening moment is at the start of the window, so it is before the plant.
+- A reading of a player who is dead is not a moment.
+- A position the feed reports as unknown is not a moment on the map. It adds to `unplaced` and is never counted in a cell.
+
+Kills and deaths are their own layers. A kill and a death are drawn where that player was last recorded at or before
+the kill, which can be earlier than the kill. A position the feed records after the kill in the same instant (later in
+the same feed batch) is not used. A kill counts only when the feed labels it a kill between opponents. A
+death counts for every kill, teamkill and self-kill, so deaths can exceed kills (DECISIONS D-031).
+
+### The grid
+
+Cells are squares of `grid.cell_size` game units (400). Cell `(cell_x, cell_y)` covers game x from
+`cell_x * cell_size` up to the next cell and the same for y. Cells are an exact floor division, so negative positions
+work. The game's x runs down the map image and y across it. The web app draws a cell by passing its corners through
+the same `gameToNormalized` conversion Replay uses. The screen draws on the whole map image, using the map metadata
+for the map named in `map`. `grid.bounds` is not the map's edge. It gives the outer edges, in game units, of every cell
+that holds any recorded position of the selected games, so it is only where data exists. It is computed from all the
+readings of the selected games with no filter applied, so it does not change with `side`, `part`, `round`, `team_id`,
+`player_id` or `show`, and one frame serves every layer, team and player. It is `null` with a reason only when the
+selected games have no position that could be placed. A layer lists only the cells with a count, ordered by `cell_x`
+then `cell_y`.
+
+### Filters
+
+All filters are optional query parameters and combine. Repeated `round`, `player_id` and `show` values are counted
+once. `filters` in the response echoes what was applied.
+
+| Parameter | Meaning |
+|---|---|
+| `side` | `attacker` or `defender`. A team's side is read for each round, so one team has both sides across a game. |
+| `part` | `before_plant` or `after_plant`, split at the plant Replay shows (the first `player-completed-plantBomb`). A moment at the plant time is after it. A round with no plant is all before the plant (DECISIONS D-033). |
+| `round` | Round numbers, applied to every game asked for. Must be at least 1. |
+| `team_id` | Only this team. |
+| `player_id` | Only these players. A team's layers add up only the players asked for. |
+| `show` | `positions`, `kills`, `deaths`. All three when empty. A layer that was not asked for is `null` with a reason in `missing`. |
+
+An unknown game, team, player or round returns 404. A round is unknown only when none of the selected games has it.
+A `player_id` who is in none of the selected games returns `Player not found.` A `player_id` of the other team, with
+`team_id` set, returns 404 `Player not found in this team.` Games on different maps, or on an unknown map, return 422.
+An unreadable feed returns 503.
+
+### The response
+
+- `teams` has one entry per team, then `players`. A team lists its whole roster across the selected games, so the
+  player picker stays the same whatever the filter (`player_id` narrows it). Each team and player has `counted_over` (`games` with their
+  `round_numbers`, and `round_count`) and the layers `positions`, `kills` and `deaths`.
+- A layer has `unit` (`moments`, `kills` or `deaths`), `total`, `unplaced` and `cells`, each cell being
+  `{cell_x, cell_y, count}`. `total` is the sum of `cells` and does not include `unplaced`. Each layer also has its
+  own `counted_over`: the rounds that layer was counted over.
+- **Thin results:** `round_count` on `counted_over` is how many rounds the result is built from, for the whole result,
+  each team, each player and each layer. Rounds that counted nothing, because the player was not in them, are not in
+  it. A team's or player's `counted_over` is every round any of its layers was counted over. A layer's can be fewer:
+  a round with no barrier time counts for `kills` and `deaths` but not `positions`, so read a layer's numbers against
+  the layer's own `counted_over`.
+- **Missing is not zero:** a layer for a team or player with no round that could count it has `total: null`,
+  `unplaced: null` and a reason for each. A round with no barrier time counts for kills and deaths but not for
+  positions, so when it is the only round, `positions` is null while `kills` and `deaths` have numbers. A layer with
+  counted rounds and nothing recorded has `total: 0` and `unplaced: 0`, which are real zeros.
+- `excluded_rounds` lists rounds left out and why, with `team_id` when only one team was left out:
+  `no_timeline` (no player or event records), `no_player_records` (the round has events, such as a kill, but no player
+  of the game's teams was recorded in it, so nothing can be placed on a team or the map. Its kills and deaths are
+  counted in `unassigned`), `no_barrier_time_positions_only` (the barrier drop was not recorded, so
+  there is no counting window for positions. The round is left out of the positions layer only, and its kills and
+  deaths still count, as they do not need the window), `no_barrier_time` (the same, when only `positions` was asked
+  for, so the round counts for nothing), `no_plant` (only for `part=after_plant`) and `side_not_recorded` (only for
+  `side`).
+- `unassigned` counts kills and deaths left out because the player had no recorded team in that round, including every
+  kill and death of a `no_player_records` round. It is counted
+  only for the `kills` and `deaths` layers that are shown (`0` when neither is), and it is not split by team or side:
+  a player with no team has neither, so `team_id` and `side` do not narrow it. `player_id` does.
+- `counted_over` at the top lists every requested game with the rounds that counted, so a game that contributed
+  nothing is visible.
+
+An invented example from the practice game (`side=attacker&player_id=kite`, shortened):
+
+```json
+{
+  "game_ids": ["practice.1.ascent"],
+  "map": "Ascent",
+  "rule": {"unit": "moments", "cell_size": 400, "lead_seconds": 2, "summary": "A moment is one recorded position…"},
+  "filters": {"side": "attacker", "part": null, "rounds": null, "team_id": null, "player_ids": ["kite"],
+              "show": ["positions", "kills", "deaths"]},
+  "grid": {"cell_size": 400, "bounds": {"min_x": 0, "max_x": 400, "min_y": 0, "max_y": 400}, "missing": {}},
+  "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1]}], "round_count": 1},
+  "excluded_rounds": [],
+  "unassigned": 0,
+  "teams": [
+    {
+      "team_id": "blue",
+      "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1]}], "round_count": 1},
+      "positions": {"unit": "moments", "total": 2, "unplaced": 0, "cells": [{"cell_x": 0, "cell_y": 0, "count": 2}],
+                    "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1]}], "round_count": 1},
+                    "missing": {}},
+      "kills": {"unit": "kills", "total": 0, "unplaced": 0, "cells": [], "counted_over": {"…": "…"}, "missing": {}},
+      "deaths": {"unit": "deaths", "total": 0, "unplaced": 0, "cells": [], "counted_over": {"…": "…"}, "missing": {}},
+      "players": ["… one entry per player, with the same fields and name and agent …"],
+      "missing": {}
+    },
+    {"team_id": "red", "players": [], "…": "…"}
+  ]
+}
+```
 
 ## Coach work
 
