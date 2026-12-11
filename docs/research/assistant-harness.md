@@ -1,8 +1,9 @@
 # Little homie agent harness - design
 
-Status: **design, revised on 2026-12-10 in C9-79. Both developers still have to read and agree it.** First written
-2026-12-04. Nothing here is built. The prototype board "How the assistant works" shows the same design, with the
-boards "Ask little homie" and "Little homie sprite". The boards, this document and the sub-issues of the big issue
+Status: **design, revised on 2026-12-10 in C9-79 and again on 2026-12-11 with Jessica's answers to the five
+points asked in C9-79. Abdullah still has to read and agree it.** First written 2026-12-04. Nothing here is built.
+The prototype board "How the assistant works" shows the same design, with the boards "Ask little homie" and "Little
+homie sprite". The boards, this document and the sub-issues of the big issue
 "Little homie agent harness" (C9-71) must say the same thing: if one changes, update the others.
 
 One rule shapes the whole design: `docs/DATA_LICENSING.md` rule 4, no hosted LLM features over GRID data. So the model
@@ -16,10 +17,13 @@ map or a block of a panel they highlighted. An AI model decides which lookups to
 lookups on the local match data and hands back small result tables. The model writes the answer from those tables
 only. A checker, which is plain code and not AI, confirms every number and every round against the tables before the
 coach sees anything. The answer then shows itself in the app: it marks the map, opens a panel at the right place,
-jumps Replay to a round, or writes the note on a snapshot the coach took.
+jumps Replay to a round, or writes the note on a snapshot the coach took. An answer that no map or panel can show,
+such as an ability order, a comparison or how other teams play against a setup, appears in the little homie chat.
 
-Not in it: combos, lineups, first kills, a briefing page, and reading other teams' games to see how they play against
-a setup.
+It reads other teams' games in the library when the question needs them, for example "How would Sentinels play
+defense on this part of the map?" (section 7).
+
+Not in it: first kills. Lineups wait on a decision (section 12).
 
 ## 2. Build parts
 
@@ -27,10 +31,10 @@ Each part is built under one sub-issue of C9-71.
 
 | Part | Sections | Sub-issue |
 |---|---|---|
-| The tools and the checker | 5 Find, Count and Reference tools; 6 rules 1 to 6 and 10 to 12, with the checker tests; 8 | C9-39 The tools it uses and the checker |
+| The tools and the checker | 5 Find, Count and Reference tools, except `find_similar_rounds` and `responses_to`; 6 rules 1 to 6 and 10 to 12, with the checker tests; 8 | C9-39 The tools it uses and the checker |
 | The model and the answer flow | 3, 4, 9; 11 example 1 as a test question | C9-46 The model and the answer flow |
-| Showing, drawing and writing notes | 5 Show tools; 6 rules 7 to 9; 10 "The answer" and "Snapshot notes" | C9-56 Real answers in the review, drawing and writing notes |
-| Look beyond the open game | 7; 6 rules 13 to 16; 11 example 2 | C9-53 Look beyond the open game |
+| Showing, drawing and writing notes | 5 Show tools; 6 rules 7 to 9; 10 "The answer", "Answers in the chat" and "Snapshot notes" | C9-56 Real answers in the review, drawing and writing notes |
+| Look beyond the open game | 7, with `find_similar_rounds` and `responses_to`; 6 rules 13 to 16; 11 example 2 | C9-53 Look beyond the open game |
 | The character and the ask panel | 10 "The character" and "The ask panel" | C9-52 The character and the ask panel |
 | Open decisions | 12 | C9-71, under "Decide here" |
 
@@ -55,7 +59,8 @@ Each part is built under one sub-issue of C9-71.
  5. Checker              code, not AI: numbers match, rounds named, sample big enough, no promises
         |
         v
- 6. App                  facts with map crops and rounds, options to try, marks on the map, snapshot notes
+ 6. App                  facts with map crops and rounds, answers in the chat, options to try, marks on the map,
+                         snapshot notes
 ```
 
 The loop between 2 and 3 repeats until the model has enough, up to a fixed number of steps and a fixed time (rule 11).
@@ -73,16 +78,19 @@ Answers are short and plain: one line per fact.
 
 What the model is given each time.
 
-**The game state (taken the moment the coach asks)**
+**The game state (taken the moment the coach asks, or takes a snapshot with the camera)**
 
-The app already has everything on screen loaded, so it hands that over instead of making the model look it up:
+The game state is what was happening in the game at that moment. The app already has it loaded, so it hands that over
+instead of making the model look it up:
 
-- Which game, which round, and how far into the round the replay is (minutes and seconds).
+- The game's details (teams, map, date), which round, and how far into the round the replay is (minutes and
+  seconds).
 - Score, sides, and each team's buy this round.
 - Who is alive, last recorded position of each player, abilities left, who carries the spike.
 - What has happened so far in this round: kills, abilities used, plant.
 
-The game state is match data. It may only be sent to a model running on the coach's machine (section 9).
+The game state is match data. It may only be sent to a model running on the coach's machine (section 9). A snapshot is
+only ever what the coach takes with the camera (section 10); it keeps the game state from the moment it was taken.
 
 **Inside the review (what the coach is looking at)**
 
@@ -94,7 +102,8 @@ The game state is match data. It may only be sent to a model running on the coac
 
 **Outside the review**
 
-- The same team's other games in the library, same map first (section 7).
+- Other games in the library, chosen by the question: the same team's other games, same map first, and other teams'
+  games when the question is about them or about how teams play against a setup (section 7).
 - The agents each of the coach's own players has played in the library's games, for "If we played another agent"
   (section 10).
 - Agent and ability reference: what each ability does. Public game information, not match data.
@@ -123,13 +132,14 @@ every other data shape (D-024).
 | `check_coverage` | Runs first: is there enough data for this question? Returns how many games and rounds exist for this team, map, side and agents, and which kinds of data are filled. |
 | `find_games` | Games in the library on this machine by team, opponent, map, side, date and agents played. Returns a named game set, open game first, with the agent each player played in each game. Never looks outside the library. |
 | `find_rounds` | Rounds inside those games by side, buy level, pistol or not, plant site, who won and how it was won. Returns a named round set the other tools reuse. Buy levels use the one rule the Economy panel uses, so "eco round" means the same thing in every game. |
+| `find_similar_rounds` | Rounds that look like this one, in any team's games in the library. The match is on things the data has: side, which abilities were used in which area in which time window, and how many players were recorded in the area. Returns a named round set, split per team. |
 
 ### Count - the statistics
 
 Every one takes a round set and returns counts, the sample size and round references. When the round set spans
 several games, the result is split per game and per opponent, and every round reference carries its game. Each tool
 uses the same counting code as the panel its facts open in, so a number in an answer and the number on screen always
-agree (`docs/ARCHITECTURE.md`).
+agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the chat (section 10).
 
 | Tool | What it does | Data it reads | Opens in |
 |---|---|---|---|
@@ -140,6 +150,9 @@ agree (`docs/ARCHITECTURE.md`).
 | `economy` | Buy level each round for both teams, by the same rule as the Economy panel. | loadouts, rounds | Economy |
 | `position_heat` | Share of recorded moments per map cell, for a team or one player, by side and time window. | positions, loadouts | Heatmap |
 | `spike` | Plant spots, plant timing, who carries, defuses. | bomb | Replay |
+| `ability_order` | Which abilities a team uses together, and in what order, inside a time window. | abilities, casts | Chat |
+| `responses_to` | For a set of rounds showing one play, what the other side did: abilities used in the area and from where, how many players, and how each round ended. Split per team. | abilities, casts, kills, rounds | Chat |
+| `compare` | The same measure on two round sets, side by side, each with its sample size. | any of the above | Chat |
 
 ### Reference - not match data
 
@@ -157,19 +170,18 @@ agree (`docs/ARCHITECTURE.md`).
 | `jump_to_round` | Moves Replay to a round and time in the open game. |
 | `open_game_at` | A reference that opens another game at a round. It opens only when the coach clicks. The open game keeps its round and time, and one click brings the coach back. |
 | `write_snapshot_note` | Writes the note on a snapshot the coach took, when they click "Let little homie write it" (section 10). |
+| `suggest_briefing_card` | Writes a short briefing card in the chat: the facts that matter for one team or map, each with its rounds. There is no briefing page. |
 
-### Taken out in this revision
+### Not in the tool list
+
+A tool does not stay out just because the map cannot show its answer: that answer goes in the chat.
 
 | Tool | Why |
 |---|---|
-| `ability_order` | Combos are out of the product. |
-| `find_lineups`, `suggest_lineup` | Lineups are out of the product, and the lineup library with them. The research on lineup sites stays in this file's git history. |
-| `suggest_briefing_card` | There is no briefing page. A snapshot note saved to Evaluations takes its place. |
-| `find_similar_rounds`, `responses_to` | They read other teams' games to see how they play against a setup. No screen we are building shows that: the "Ask little homie" board answers from the open game and offers options. |
-| `compare` | Nothing on screen needs it. The model can run the same Count tool on two round sets. |
 | `highlight` | Merged into `open_view`, which opens a panel with the item already picked. |
+| `find_lineups`, `suggest_lineup` | They need a lineup library: the data has no landing spots, only where a player stood and aimed. The library went with the Lineups tab (D-023), so whether it comes back is in section 12. The research on lineup sites is in this file's git history. |
 
-First kills are out of the product too, so `count_kills` no longer splits by first kill.
+First kills are out of the product, so `count_kills` does not split by first kill.
 
 ## 6. Rules
 
@@ -183,9 +195,9 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
    references, no claim.
 3. **Sample size is always shown.** Every count says what it was counted over, for example "5 of 12 rounds", with
    "across k games" when there is more than one game. When a pattern rests on fewer rounds than the minimum (to be
-   decided; the examples use 4 rounds), the answer names each round, says "too few rounds to call it a habit" and uses
-   no habit word such as usually, always or most. Under a second line (to be decided; the examples use 10 rounds) it
-   is called a small sample.
+   decided; the examples use 4 rounds), the answer says it is only a few rounds, for example "2 of 2 eco rounds, only
+   a few rounds", and uses no habit word such as usually, always or most. Under a second line (to be decided; the
+   examples use 10 rounds) it is called a small sample.
 4. **Says when it does not have the data.** `check_coverage` runs first. A question about something on the "does not
    have" list (section 8) gets a plain "this isn't in the data" and a question it can answer instead.
 5. **Options, not predictions.** A claim says what happened in the counted rounds. An option says what an ability can
@@ -219,8 +231,7 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 - A claim with a number that is not in its result is turned down, and so is a claim with a round that is not in its
   result.
 - A claim with no round reference is turned down.
-- A pattern under the minimum that does not name its rounds, leaves out "too few rounds to call it a habit" or uses a
-  habit word is turned down.
+- A pattern under the minimum that does not say it is only a few rounds, or that uses a habit word, is turned down.
 - "Every", "always" or "most" without the count that backs it is turned down.
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down.
@@ -236,15 +247,24 @@ A question about a team's habits needs more than the open game. The words in the
 - "This round", "here", "just now", "like this": the open game only.
 - Unclear: the open game first, plus one line on what a wider look would add.
 
+The question also sets whose games it reads:
+
+- A team in the open game: that team's games.
+- Another team ("How would Sentinels play defense on this part of the map?"): that team's games, even when it is not
+  in the open game.
+- How teams play against a setup ("How do teams get onto B against this?"): every team's rounds that look like this
+  one (`find_similar_rounds`, then `responses_to`), split per team.
+
 A wider look climbs one step at a time and stops as soon as there is enough to say something:
 
-1. The open game.
-2. The same team's other games on the same map.
-3. The same team on other maps. Only when the coach asks, or when step 2 finds nothing. Marked as weaker evidence,
+1. The open game, when the team is in it.
+2. The team's other games on the same map.
+3. The team on other maps. Only when the coach asks, or when step 2 finds nothing. Marked as weaker evidence,
    because habits are map specific.
 
-It only reads games already loaded in the library on this machine, never anything from outside, and only the team the
-question is about: it does not read other teams' games to see how they play against a setup. If no other game
+A look at how teams play against a setup stays on the same map unless the coach asks for others.
+
+It only reads games already loaded in the library on this machine, never anything from outside. If no other game
 matches, it says so and names what to load ("No other Sentinels games on Ascent here. Load one to compare.").
 
 **Cost.** Several games are slower with a local model, so the model never sees their raw rounds. The Count tools add
@@ -386,13 +406,20 @@ provider.
 - Building blocks found: curved, human-like pointer paths (the approach used by the MIT-licensed ghost-cursor) and
   hand-drawn strokes (perfect-freehand, MIT). We draw our own cursor layer; no ready-made product does this for us.
 
+**Answers in the chat**
+
+Some answers have nothing to draw on the map and no panel to open: an ability order, a comparison, how other teams
+played against a setup, a briefing card. They appear in the little homie chat as a few short lines or a small table,
+each count with its sample and round chips that open the round. They go through the checker like every other answer.
+
 **Snapshot notes**
 
-The coach takes a snapshot with the camera: a block of a panel or a box on the map. In the snapshot pop-up they can
-click "Let little homie write it". Little homie is given what the snapshot shows, as our code counted it, may run Count
-tools for more, and writes a short note. The note goes through the checker like an answer, with the snapshot counted
-as a result, so its numbers can be used. The coach can edit the note, then clicks "Save to Evaluations". In the
-evaluation it is marked "Written by little homie". Nothing is saved without that click.
+The coach takes a snapshot with the camera: a block of a panel or a box on the map. The snapshot keeps the game state
+from that moment (section 4): the round and replay time, who is alive and the game's details. In the snapshot pop-up
+they can click "Let little homie write it". Little homie is given what the snapshot shows, as our code counted it, and
+its game state, may run Count tools for more, and writes a short note. The note goes through the checker like an
+answer, with the snapshot counted as a result, so its numbers can be used. The coach can edit the note, then clicks
+"Save to Evaluations". In the evaluation it is marked "Written by little homie". Nothing is saved without that click.
 
 ## 11. Examples
 
@@ -434,13 +461,13 @@ during eco rounds?"
 5. `position_heat(R2)` - rounds with 3 or more Sentinels recorded on B by 0:30, per game and per opponent.
 6. Draft: one claim for this game, one per opponent for the other games, each naming its games and rounds.
 7. Checker: numbers match, every claim names its games, one definition and one side throughout. The 2 rounds in
-   this game are shown as rounds, not as a habit; the 9 rounds are called small.
+   this game are called only a few rounds, not a habit; the 9 rounds are called small.
 8. App:
 
 ```text
 Looked at: This game (14 Nov) | 100 Thieves, 12 Oct x | Paper Rex, 30 Oct x | Paper Rex, 21 Sep x  [This game only]
 Eco round: Sentinels on defense, buy level eco. Stacked B: 3 or more players recorded on B by 0:30.
-In this game            2 of 2 eco rounds, too few rounds to call it a habit R2, R8
+In this game            2 of 2 eco rounds, only a few rounds                  R2, R8
 Other games on Ascent
   Against 100 Thieves   1 of 2 (with this game: 3 of 4 across 2 games)       12 Oct: R3, R9
   Against Paper Rex     1 of 5 across 2 games                                30 Oct: R2, R7, R10 / 21 Sep: R4, R9
@@ -462,3 +489,7 @@ Not looked at: Sentinels on other maps                          [Include - weake
 - How many other games a wider look reads at most, and which come first.
 - Whether a patch or roster change should cut off older games.
 - Whether evidence from other maps is ever shown by default, or only when asked.
+- D-023 lists combos and lineups as out of the product. Little homie now answers about ability order (combos) in the
+  chat, so D-023 should say there is no screen for them rather than nothing at all.
+- Whether the lineup library comes back so little homie can answer about lineups in the chat. The data has no landing
+  spots, so a lineup needs our own entry: where to stand, where it lands and a video link. Who would add the entries.
