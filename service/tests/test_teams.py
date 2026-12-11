@@ -919,6 +919,17 @@ def test_delayed_round_end_cannot_supply_evidence_for_a_new_attempt(
             assert detail.rounds is None
 
 
+def late_buy_phase_end(report):
+    """The end of round 1's buy phase, which names the round drill-1, sent again with a full report after a restart."""
+    buy = copy.deepcopy(
+        next(record for record in practice_records() if record["events"][0]["type"] == "round-ended-freezetime")
+    )
+    buy["occurredAt"] = "2026-01-01T12:03:30Z"
+    assert buy["events"][0]["actor"]["id"] == "drill-1"
+    buy["events"][0].update(includesFullState=True, seriesState=report)
+    return buy
+
+
 @pytest.mark.parametrize(("round_id", "ratio"), [("drill-1", 3.0), ("new-1", 0.5)], ids=["abandoned", "this-attempt"])
 def test_a_late_buy_phase_report_from_an_abandoned_attempt_counts_for_nothing(
     tmp_path, restarted_one_round_map, round_id, ratio
@@ -927,19 +938,53 @@ def test_a_late_buy_phase_report_from_an_abandoned_attempt_counts_for_nothing(
     final = game_update(post={"kills": 3, "deaths": 1})
     final["occurredAt"] = "2026-01-01T12:03:20Z"
     # A later end of a buy phase reports other totals. It names the abandoned attempt's round 1, or this attempt's.
-    buy = copy.deepcopy(
-        next(record for record in practice_records() if record["events"][0]["type"] == "round-ended-freezetime")
-    )
-    buy["occurredAt"] = "2026-01-01T12:03:30Z"
-    assert buy["events"][0]["actor"]["id"] == "drill-1"
+    buy = late_buy_phase_end(player_report({"kills": 1, "deaths": 2}))
     buy["events"][0]["actor"]["id"] = round_id
-    buy["events"][0].update(includesFullState=True, seriesState=player_report({"kills": 1, "deaths": 2}))
     (games / "val/practice.json").write_text(json.dumps([*records, start, end, final, buy]))
     api = signed_in_client(games, tmp_path / "work")
 
     (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
     kills, deaths = (3, 1) if round_id == "drill-1" else (1, 2)
     assert kite["kd"] == {"ratio": ratio, "kills": kills, "deaths": deaths, "games": 1, "missing": {}}
+
+
+@pytest.mark.parametrize("named_by", ["round-start", "buy-phase-only"])
+def test_a_round_id_any_event_of_an_abandoned_attempt_gives_marks_its_late_reports(
+    tmp_path, restarted_one_round_map, named_by
+):
+    games, records, start, end = restarted_one_round_map
+    # The map restarts during the abandoned attempt's round 1, after the end of its buy phase. The round's start names
+    # it drill-1, or gives no ID, so that only the end of its buy phase names it.
+    *played, restart = records
+    assert restart["events"][0]["type"] == "series-started-game"
+    opening = [record for record in played if record["occurredAt"] <= "2026-01-01T12:00:10Z"]
+    first_start = next(record for record in opening if record["events"][0]["type"] == "game-started-round")
+    if named_by == "buy-phase-only":
+        del first_start["events"][0]["target"]["id"]
+    final = game_update(post={"kills": 3, "deaths": 1})
+    final["occurredAt"] = "2026-01-01T12:03:20Z"
+    buy = late_buy_phase_end(player_report({"kills": 1, "deaths": 2}))
+    (games / "val/practice.json").write_text(json.dumps([*opening, restart, start, end, final, buy]))
+    api = signed_in_client(games, tmp_path / "work")
+
+    (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
+    assert kite["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+
+@pytest.mark.parametrize("players", ["readable", "unreadable"])
+def test_adding_a_game_checks_the_teams_of_a_late_report_from_an_abandoned_attempt(
+    tmp_path, restarted_one_round_map, players
+):
+    games, records, start, end = restarted_one_round_map
+    report = player_report({"kills": 1, "deaths": 2})
+    if players == "unreadable":
+        report["games"][0]["teams"][0]["players"].append(None)
+    # The late end of the abandoned attempt's buy phase counts for nothing, but adding the game still checks its teams.
+    (games / "val/practice.json").write_text(json.dumps([*records, start, end, late_buy_phase_end(report)]))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    with pytest.raises(PickError, match="unreadable player") if players == "unreadable" else nullcontext():
+        validate_replay(entry)
 
 
 @pytest.mark.parametrize("view", ["replay", "kd", "import"])

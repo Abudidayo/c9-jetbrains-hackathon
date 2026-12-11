@@ -87,19 +87,20 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   leave the earlier ones in place; within a list, an entry Replay can't read gives that round no result.
   An event that names a round of the abandoned attempt and none of the new one, such as a round end, a reversal or the
   end of that round's buy phase, is a late report from the abandoned attempt, so nothing it reports counts, not even
-  its teams. The start itself is outside a round. Replay skips player observations while no round is open, and after a
-  game end that stands, even when the last round never had an end of its own; the game end's own report still counts
-  for that round, as a round end's does, and so do round events. A round start opens the round and clears its earlier
-  end. Undoing a start removes the round from Replay, and undoing an end reopens it, unless a later round has started
-  since. Rounds are played in order, so such a late undo is ignored along with its results and team and player
-  reports, and its round stays as it was. A start, an undone start and a reopened round also lose the round's result,
-  including one reported with them, and a later report can give it again. A round being played has no result yet, so a
-  report made during it gives it none, such as a result left over from an abandoned attempt; only the report with its
-  end, or the game end's own report, can give it one. Once the game has ended, no round is being played. A game end
-  that a later reversal undoes counts as never having happened: the round it left open was still being played, so the
-  game end's own report and later ones made during that round can't give it a result, and the events after it count as
-  part of that round. A round still open at the end of the feed never ended, so it has no result unless the game end
-  stands. Adding a game still checks that such a result can be read, but doesn't use it.
+  its teams. A round ID that any event of an attempt gives names a round of that attempt, even when only the end of
+  the round's buy phase gives it. The start itself is outside a round. Replay skips player observations while no round
+  is open, and after a game end that stands, even when the last round never had an end of its own; the game end's own
+  report still counts for that round, as a round end's does, and so do round events. A round start opens the round and
+  clears its earlier end. Undoing a start removes the round from Replay, and undoing an end reopens it, unless a later
+  round has started since. Rounds are played in order, so such a late undo is ignored along with its results and team
+  and player reports, and its round stays as it was. A start, an undone start and a reopened round also lose the
+  round's result, including one reported with them, and a later report can give it again. A round being played has no
+  result yet, so a report made during it gives it none, such as a result left over from an abandoned attempt; only the
+  report with its end, or the game end's own report, can give it one. Once the game has ended, no round is being
+  played. A game end that a later reversal undoes counts as never having happened: the round it left open was still
+  being played, so the game end's own report and later ones made during that round can't give it a result, and the
+  events after it count as part of that round. A round still open at the end of the feed never ended, so it has no
+  result unless the game end stands. Adding a game still checks that such a result can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
@@ -705,7 +706,8 @@ event that opens or reopens a round, an actor or target that is given must be an
 one, even if another round is still open. Every report and change sent with the game's events must be an object,
 with its list of maps a list of objects that each have a nonblank text map ID; Replay skips one that isn't. The
 check also rejects null team or player observations and team observations with missing, null or blank IDs in
-reports and changes, including outside a round.
+reports and changes, including outside a round and in a late report from an abandoned attempt, which the service
+otherwise ignores.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. The web app accepts a progress reply only
 when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also

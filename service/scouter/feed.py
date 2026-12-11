@@ -980,17 +980,22 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             for role in ("actor", "target")
             if isinstance(entity := event.get(role), dict) and entity.get("type") == "round"
         ]
+        named_ids = {named_id for entity in named_rounds if (named_id := nonblank_text(entity.get("id"))) is not None}
         if not boundary and any(
-            isinstance(entity.get("id"), str)
-            and entity["id"] in abandoned_ids
-            and all(round_.round_id != entity["id"] for round_ in rounds.values())
-            for entity in named_rounds
+            named_id in abandoned_ids and all(round_.round_id != named_id for round_ in rounds.values())
+            for named_id in named_ids
         ):
             # Any other event that names a round of an abandoned attempt, and none of this one, such as the late end of
-            # that round's buy phase, is a late report from that attempt too, so nothing it reports counts here.
+            # that round's buy phase, is a late report from that attempt too, so nothing it reports counts here. Adding
+            # a game still checks its teams.
+            if check_rounds:
+                replay_teams(game, check_rounds=True)
+                replay_teams(delta, check_rounds=True)
             continue
+        # Any other event that names a round, such as the end of its buy phase, also shows that round, and an ID it
+        # gives names a round of this attempt, so a late report naming it after a restart can be told apart.
+        attempt_ids |= named_ids
         for entity in named_rounds:
-            # Any other event that names a round, such as the end of its buy phase, also shows that round.
             if (named := round_number(entity)) is not None:
                 shown_rounds.add(named)
         # A player reported on more than one team anywhere in the attempt counts for neither, so the teams in every
