@@ -583,7 +583,7 @@ it("pauses on leaving Replay and when the browser tab is hidden, keeping the rou
   fireEvent.click(screen.getByRole("tab", { name: "Stats" }));
   await frame(1000);
   expect(playbackButton("Play")).toBeDisabled();
-  fireEvent.keyDown(screen.getByRole("tabpanel"), { key: "[" });
+  fireEvent.keyDown(screen.getByRole("tabpanel", { name: "Stats" }), { key: "[" });
   fireEvent.click(screen.getByRole("tab", { name: "Replay" }));
   expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
   expect(scrubber()).toHaveValue("1");

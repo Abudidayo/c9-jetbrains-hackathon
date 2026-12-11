@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
@@ -13,6 +13,8 @@ import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
 import { RoundRoster } from "./RoundRoster";
+import { StatsPanel } from "./stats/StatsPanel";
+import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
 import { useRoundPlayback } from "./useRoundPlayback";
@@ -78,6 +80,25 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
     setTab(next);
   }, [pause]);
   const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
+  const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
+  const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
+  // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
+  const stats = useStatsState(detail.game.id, tab === "Stats");
+  const focusReplayTab = useRef(false);
+
+  // Open the Replay at a moment in a round, never past the recorded end of that round.
+  function watch(roundNumber: number, seconds: number) {
+    playback.jumpTo(detail.rounds?.findIndex((item) => item.number === roundNumber) ?? -1, seconds);
+    focusReplayTab.current = true;
+    setTab("Replay");
+  }
+
+  // The button that was pressed is gone. Land on the Replay tab, so the next Tab key reaches the map.
+  useEffect(() => {
+    if (tab !== "Replay" || !focusReplayTab.current) return;
+    focusReplayTab.current = false;
+    document.getElementById("tab-Replay")?.focus();
+  }, [tab]);
 
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
@@ -113,7 +134,10 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
             ? <StableDrawingTools editor={editor} returnToMap={returnToMap} />
             : <h2>Tools</h2>}
         </aside>
-        {active ? (
+        {tab === "Stats" ? (
+          <StatsPanel gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
+            opponentTeam={opponentTeam} watch={watch} state={stats} />
+        ) : active ? (
           <section className="review-map" aria-label="Replay map">
             <ReplayMap game={detail.game} round={round} frame={frame} hasStart={Number.isFinite(start)}
               request={request} blueTeamId={blueTeamId} glide={playback.playing && !playback.scrubbing}>

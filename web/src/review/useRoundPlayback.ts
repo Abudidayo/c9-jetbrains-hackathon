@@ -65,6 +65,14 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
     setPosition(current => ({ ...current, seconds: Math.max(0, Math.min(duration, next)) }));
   }
 
+  // Open a round at a moment, paused, never past that round's recorded end.
+  function jumpTo(next: number, at: number) {
+    const clock = clocks[next];
+    if (!clock || !Number.isFinite(at)) return;
+    setScrubbing(false);
+    setPosition({ index: next, seconds: Math.max(0, clock.duration === null ? at : Math.min(clock.duration, at)), playing: false });
+  }
+
   useEffect(() => {
     const onVisibilityChange = () => { if (document.hidden) pause(); };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -113,7 +121,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
 
   return {
     index, round, start, duration, seconds, playing, speed, scrubbing, frame, request,
-    pause, toggle, selectRound, seek, setScrubbing,
+    pause, toggle, selectRound, seek, jumpTo, setScrubbing,
     cycleSpeed: () => setSpeed(current => speeds[(speeds.indexOf(current) + 1) % speeds.length]),
   };
 }
