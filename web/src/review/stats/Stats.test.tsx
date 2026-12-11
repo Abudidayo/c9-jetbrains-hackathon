@@ -467,6 +467,20 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   expect(economyRequests()).toBe(1);
 });
 
+it("rewinds when the coach picks the current Economy column again", async () => {
+  const { user } = await openStatsTab();
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
+  const chosen = within(chart).getByRole("button", { name: /^Round 12\./ });
+  const slider = screen.getByRole("slider", { name: "Time in round" });
+  fireEvent.change(slider, { target: { value: 15 } });
+  expect(slider).toHaveValue("15");
+  expect(chosen).toHaveAttribute("aria-pressed", "true");
+  await user.click(chosen);
+  expect(chosen).toHaveAttribute("aria-pressed", "true");
+  expect(slider).toHaveValue("0");
+});
+
 it("keeps the round's winner and the score out of the Economy view, and shows them on the other views", async () => {
   const { user } = await openStatsTab();
   const roundBar = within(screen.getByRole("region", { name: "Round selection" }));

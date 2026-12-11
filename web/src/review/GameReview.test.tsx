@@ -922,6 +922,22 @@ it("shows a recorded defuse on the end mark in Replay and hides it in Economy", 
   expect(screen.getByTitle("1:30 Round over")).toHaveAttribute("data-kind", "end");
 });
 
+it("paints a team-coloured last kill above the taller end tick at the same moment", async () => {
+  const [round] = detail.rounds;
+  openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    players: [{ player_id: "lark", team_id: "a", name: "Lark", agent: "Sage", alive: true,
+      at: round.started_at, previous_event_at: null, position: null, abilities: [], missing: {} }],
+    events: [{ kind: "kill", at: round.ended_at, killer_id: "lark", victim_id: "wren" }],
+  } satisfies components["schemas"]["Timeline"]));
+  const kill = await screen.findByTitle("1:30 Lark killed Unknown player");
+  const end = screen.getByTitle("1:30 Round over, how it ended unavailable");
+  expect(kill).toHaveAttribute("data-team", "coach");
+  expect(kill).toHaveStyle({ left: "100%" });
+  expect(end).toHaveStyle({ left: "100%" });
+  expect(end.compareDocumentPosition(kill)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
 it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {
   const [round] = detail.rounds;
   openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({

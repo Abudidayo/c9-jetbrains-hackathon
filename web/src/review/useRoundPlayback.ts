@@ -55,9 +55,9 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
   const selectRound = useCallback((next: number) => {
     if (!clocks[next]) return;
     setScrubbing(false);
-    setPosition(current => next === current.index ? current : {
+    setPosition(current => ({
       index: next, seconds: 0, playing: current.playing && Boolean(clocks[next].duration),
-    });
+    }));
   }, [clocks]);
 
   function seek(next: number) {

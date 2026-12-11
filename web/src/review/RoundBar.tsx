@@ -57,7 +57,12 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
 }
 
 const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) {
-  return marks.map(({ kind, percent, label, team }, index) => (
+  // Paint a kill at the end over the taller plain end tick. Keep the original order for hover labels.
+  const finalKill = (mark: Mark) => mark.kind === "kill" && mark.percent === 100;
+  const paintOrder = marks.at(-1)?.kind === "end"
+    ? [...marks.filter(mark => !finalKill(mark)), ...marks.filter(finalKill)]
+    : marks;
+  return paintOrder.map(({ kind, percent, label, team }, index) => (
     <span key={index} className="review-mark" data-kind={kind} data-team={team} style={{ left: `${percent}%` }} title={label}>
       {kind === "planted" && <SpikeIcon />}
       {kind === "defused" && <svg viewBox="0 0 16 16" fill="none">

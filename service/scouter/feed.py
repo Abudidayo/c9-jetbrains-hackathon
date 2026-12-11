@@ -517,7 +517,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     final_segments = []
     ended = set()
     latest_at, latest_time = None, None
+    clock_before_round = {}
     for at, event, game, delta in game_events(records(entry.feed), entry):
+        before_event = latest_at, latest_time
         # Preserve feed order when a timestamp goes backwards.
         event_time = parse_event_time(at)
         if event_time is not None:
@@ -535,6 +537,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         if kind == "game-!started-round":
             number = round_number(target)
             rounds.pop(number, None)
+            # A replacement attempt follows the last event before the cancelled start.
+            if number in clock_before_round:
+                latest_at, latest_time = clock_before_round.pop(number)
             if current and current.number == number:
                 current = None
             continue
@@ -547,6 +552,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
             current = RoundData(number, started_at=parse_event_time(at)) if number is not None else None
             if current:
                 rounds[number] = current
+                clock_before_round[number] = before_event
         if current is None:
             continue
         teams = game.get("teams") or []

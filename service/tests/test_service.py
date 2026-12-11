@@ -247,6 +247,29 @@ def test_replay_groups_equivalent_event_timestamps():
     ]
 
 
+def test_cancelled_round_attempt_restores_the_clock_before_its_start(starter):
+    root, envelopes = starter
+    start = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-started-round")
+    end = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "game-ended-round")
+    # A pre-round observation sets a floor of :05. The cancelled attempt advances to :20.
+    floor = "2026-01-01T12:00:05Z"
+    before = observation(floor, "player-updated-player", state={"alive": True})
+    abandoned = deepcopy(envelopes[start])
+    abandoned["occurredAt"] = "2026-01-01T12:00:10Z"
+    reversal = deepcopy(abandoned)
+    reversal["events"][0]["type"] = "game-!started-round"
+    reversal["occurredAt"] = "2026-01-01T12:00:21Z"
+    # The replacement starts behind the surviving floor and finishes ahead of it.
+    envelopes[start]["occurredAt"] = "2026-01-01T12:00:04Z"
+    envelopes[end]["occurredAt"] = "2026-01-01T12:00:15Z"
+    update = observation("2026-01-01T12:00:20Z", "player-updated-player", state={"alive": False})
+    write_feed(root, envelopes[:start] + [before, abandoned, update, reversal, envelopes[start]] + envelopes[end:])
+    response = signed_in_client(root).get(GAME)
+    assert response.status_code == 200
+    first = response.json()["rounds"][0]
+    assert (first["started_at"], first["ended_at"]) == (floor, envelopes[end]["occurredAt"])
+
+
 def test_replay_keeps_out_of_order_times_in_feed_order(starter):
     # Invented round with a late stationary observation before the player moves.
     root, envelopes = starter

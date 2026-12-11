@@ -53,6 +53,16 @@ it.each([
   expect(roundResult({ ...round, end_reason }, []).label).toBe(`Winner unknown, ${how}`);
 });
 
+it("recognises time up, time over and out of time only as whole words", () => {
+  for (const reason of ["TIME_UPDATED", "RUNTIME_UP", "TIME_OVERFLOW", "OUT_OF_TIMEOUT", "WITHOUT_OF_TIME"]) {
+    expect(roundResult({ ...round, end_reason: reason }, teams).how, reason).toBe("how it ended unavailable");
+  }
+  for (const reason of ["time up", "TIMEUP", "TIME_UP", "time over", "TIME_OVER", "TIMEOVER",
+    "out of time", "OUT_OF_TIME", "OUTOFTIME", "RoundTimeUp"]) {
+    expect(roundResult({ ...round, end_reason: reason }, teams).how, reason).toBe("time ran out");
+  }
+});
+
 it("says Team unknown won when the recorded winner has a blank name", () => {
   const unnamed = [{ ...teams[0], name: "   " }, teams[1]];
   expect(roundResult({ ...round, end_reason: "explosion" }, unnamed).label).toBe("Team unknown won, spike exploded");
