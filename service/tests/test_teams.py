@@ -351,6 +351,41 @@ def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
 
 
+def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):
+    # Invented practice feed with two versions of the final player totals.
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    feed = games / "val/practice.json"
+    records = practice_records()
+    feed.write_text(json.dumps([*records, game_update(post={"kills": 3, "deaths": 1})]))
+    api = signed_in_client(games, tmp_path / "work")
+    local = {"source": "local"}
+
+    (player,) = api.get("/teams/blue", params=local).json()["players"]
+    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+
+    feed.write_text(json.dumps([*records, game_update(post={"kills": 12, "deaths": 2})]))
+    assert api.get("/teams", params=local).status_code == 200
+    (player,) = api.get("/teams/blue", params=local).json()["players"]
+    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (12, 2)
+
+
+def test_team_overview_includes_players_when_the_supplement_is_missing(tmp_path):
+    # Invented practice feed whose index still points to the deleted supplement.
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    (games / "val/casts.json").unlink()
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    api = signed_in_client(games, tmp_path / "work")
+
+    overview = api.get("/teams/blue", params={"source": "local"}).json()
+    assert overview["games_with_players"] == 1
+    (player,) = overview["players"]
+    assert player["name"] == "Kite"
+    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+
+
 def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
     records = practice_records()
     first_round_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")

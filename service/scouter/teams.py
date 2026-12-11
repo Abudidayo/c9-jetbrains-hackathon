@@ -314,7 +314,11 @@ def entry_version(entry: Entry) -> EntryVersion:
         if path is None:
             files.append(None)
             continue
-        status = path.stat()
+        try:
+            status = path.stat()
+        except FileNotFoundError, NotADirectoryError:
+            files.append(None)
+            continue
         files.append((str(path), status.st_size, status.st_mtime_ns, status.st_ino))
     return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, tuple(files), entry)
 

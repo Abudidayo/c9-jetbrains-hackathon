@@ -543,6 +543,31 @@ it("numbers teams that would otherwise read the same in the team picker and Othe
   expect(await screen.findByRole("heading", { level: 1, name: "Unknown team (1)" })).toBeVisible();
 });
 
+it("numbers team names that display the same after spaces collapse", async () => {
+  // Invented team names that display identically despite the extra space.
+  const doubleSpace = { ...red, id: "invented-double-space", name: "Practice  Red" };
+  respondWithTeams([blue, red, doubleSpace]);
+  respondWithTeam(teamOverview(blue, [blueGame]));
+  const fallback = fetchApi.getMockImplementation();
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path === "/api/work/my-team" && options?.method === "PUT") {
+      respond("/work/my-team", { team_id: blue.id });
+      return new Response(null, { status: 204 });
+    }
+    return fallback!(path, options);
+  });
+
+  const user = await openApp("/", true);
+  expect(await screen.findByRole("button", { name: /^Practice Red\s*\(1\)$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Practice Red\s*\(2\)$/ })).toHaveTextContent("Practice  Red", {
+    normalizeWhitespace: false,
+  });
+  await user.click(screen.getByRole("button", { name: blue.name! }));
+  await user.click(await screen.findByRole("button", { name: "Other teams" }));
+  expect(screen.getByRole("button", { name: /^Practice Red\s*\(1\)$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Practice Red\s*\(2\)$/ })).toBeVisible();
+});
+
 it("shows kills with no deaths without a ratio, and says when K/D is unavailable", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);
