@@ -21,3 +21,8 @@ export function agentPortraitUrl(agent: string | null): string | undefined {
   const id = getAgentByName(agent)?.id;
   return id ? installedImage(`portrait/${id}.png`) : undefined;
 }
+
+/** An ability's icon, installed by `npm run fetch:assets` under the agent's ID and the ability's slot. */
+export function abilityIconUrl(agentId: string, slot: string): string | undefined {
+  return installedImage(`ability/${agentId}-${slot.toLowerCase()}.png`);
+}

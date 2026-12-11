@@ -17,6 +17,9 @@ import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
+import { UtilityMap } from "./utility/UtilityMap";
+import { UtilityPanel } from "./utility/UtilityPanel";
+import { useUtilityState } from "./utility/useUtilityState";
 import "./review.css";
 
 type GameDetail = components["schemas"]["GameDetail"];
@@ -76,12 +79,13 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   const drawingSurface = useRef<SVGRectElement>(null);
   const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
   const duration = roundDuration(round?.started_at, round?.ended_at);
-  // Replay and Stats both show the map with the coach's drawings. Stats shows its numbers in the side panel.
-  const mapTab = tab === "Replay" || tab === "Stats";
+  // Replay, Utility and Stats show the map with the coach's drawings. Utility and Stats use the side panel.
+  const mapTab = tab === "Replay" || tab === "Utility" || tab === "Stats";
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
   const stats = useStatsState(detail.game.id, tab === "Stats");
+  const utility = useUtilityState(detail.game.id, tab === "Utility");
   const focusReplayTab = useRef(false);
   const statsPanel = useRef<HTMLElement>(null);
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
@@ -127,12 +131,21 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
         </aside>
         {mapTab ? (
           <section className="review-map" aria-label={`${tab} map`}>
-            <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId}>
-              {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
-            </ReplayMap>
+            {tab === "Utility" ? (
+              <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
+                watch={watch}>
+                {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
+              </UtilityMap>
+            ) : (
+              <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId}>
+                {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
+              </ReplayMap>
+            )}
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
-        {tab === "Stats" ? (
+        {tab === "Utility" ? (
+          <UtilityPanel coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} />
+        ) : tab === "Stats" ? (
           <StatsPanel ref={statsPanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
             opponentTeam={opponentTeam} selectedRound={position.roundNumber} selectRound={selectRound}
             watch={watch} state={stats} />
