@@ -3661,6 +3661,65 @@ def test_a_round_id_keeps_naming_its_round_when_the_round_starts_again_without_o
     assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
 
 
+@pytest.mark.parametrize("given_by", ["end-undo", "start-undo", "repeated-end"])
+def test_an_id_that_a_round_end_or_undo_gives_a_round_without_one_names_it_for_a_later_end(tmp_path, given_by):
+    # Invented practice feed: round 2 starts, its buy phase ends and it ends, all with only its number. Then an undo of
+    # its end, an undo of its start or a repeated end names round 2 by its number and by round-alpha. Round 2 then ends
+    # again, after starting again when its start was undone, and later events name it only by round-alpha. A full
+    # report after the last end gives Kite's totals.
+    records = practice_records()
+    start = next(
+        record
+        for record in records
+        if record["events"][0]["type"] == "game-started-round" and record["events"][0]["target"]["id"] == "drill-2"
+    )
+    buy_end = next(
+        record
+        for record in records
+        if record["events"][0]["type"] == "round-ended-freezetime" and record["events"][0]["actor"]["id"] == "drill-2"
+    )
+    end = round_end(records, 2)
+    del start["events"][0]["target"]["id"]
+    del buy_end["events"][0]["actor"]["id"]
+    del end["events"][0]["target"]["id"]
+
+    def named(record, at, kind, *, with_number):
+        """A copy of the record at the given time and of the given type, naming round 2 by round-alpha."""
+        copied = copy.deepcopy(record)
+        copied["occurredAt"] = at
+        copied["events"][0]["type"] = kind
+        copied["events"][0]["target"]["id"] = "round-alpha"
+        if not with_number:
+            del copied["events"][0]["target"]["state"]
+        return copied
+
+    if given_by == "end-undo":
+        chain = [named(end, "2026-01-01T12:01:47Z", "game-!ended-round", with_number=True)]
+    elif given_by == "start-undo":
+        restart = copy.deepcopy(start)
+        restart["occurredAt"] = "2026-01-01T12:01:48Z"
+        chain = [named(start, "2026-01-01T12:01:47Z", "game-!started-round", with_number=True), restart]
+    else:
+        chain = [
+            named(end, "2026-01-01T12:01:47Z", "game-ended-round", with_number=True),
+            named(end, "2026-01-01T12:01:48Z", "game-!ended-round", with_number=False),
+        ]
+    last_end = named(end, "2026-01-01T12:01:49Z", "game-ended-round", with_number=False)
+    assert round_number(last_end["events"][0]["target"]) is None
+    report = game_update(post={"kills": 3, "deaths": 1})
+    report["occurredAt"] = "2026-01-01T12:01:50Z"
+    records += [*chain, last_end, report]
+
+    games = tmp_path / "replay"
+    local_copy(games)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+    # round-alpha names round 2, so the last end is round 2's, and it gives round 2's result.
+    assert (rounds[2].ended_at, rounds[2].winner) == ("2026-01-01T12:01:49Z", "red")
+    # Both rounds of the 1-1 final score have ended, so the game counts for K/D.
+    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+
+
 @pytest.mark.parametrize("then", ["nothing-more", "a-full-report"])
 def test_totals_after_an_event_that_names_only_rounds_replay_cannot_place_wait_for_a_full_report(tmp_path, then):
     # Invented practice feed: after the last report of Kite's totals, the end of a buy phase names a round only by an

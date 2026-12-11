@@ -937,9 +937,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     end_results: set[int] = set()
     unmatched_ends = set()
     round_ids: dict[str, int] = {}
-    # The round number each ID was last given to in this attempt, by the round's start or end or, along with the
-    # number, by another event, so a later report that names the round only by that ID still finds it, even after the
-    # round starts again without one.
+    # The round number each ID was last given to in this attempt: by the round's start, or by any other event that
+    # names the round with an ID while it has none of its own. A later report that names the round only by that ID
+    # still finds it, even after the round starts again without one.
     round_id_numbers: dict[str, int] = {}
     attempt_ids: set[str] = set()
     abandoned_ids: set[str] = set()
@@ -999,6 +999,10 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 if kind != "game-started-round"
                 else None
             )
+            # An end or undo that names a round with no ID of its own gives it the ID it names it with, as another
+            # event does, even when it is ignored below.
+            if matched is not None and matched.round_id is None and round_id is not None:
+                round_id_numbers[round_id] = matched.number
             reported_play = True
             if round_id is not None:
                 attempt_ids.add(round_id)
@@ -1257,9 +1261,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             current.ended_at = at
             # A round keeps the ID from its start, or the first one an end gives it when its start gave none, so a
             # later reversal can name it.
-            if current.round_id is None and round_id is not None:
+            if current.round_id is None:
                 current.round_id = round_id
-                round_id_numbers[round_id] = current.number
             current = None
 
     # Adding a game has already checked every results list as it came, so Replay skips what it can't read.

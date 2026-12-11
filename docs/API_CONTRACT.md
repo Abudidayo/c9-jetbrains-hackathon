@@ -70,14 +70,15 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   reason in `missing.rounds`, including when the list still has rounds. A round
   start needs a readable round number. One without it is ignored along with its results and team and player
   reports, and the round in progress stays open. A round keeps the ID from its start, or the first ID an end gives
-  it when its start gave none. An ID that another event gives along with the number of a round started without one
-  also names that round. Each of these IDs keeps naming the round it was last given to for the rest of the attempt,
-  even when that round starts again, as long as the round has no other ID. An end or reversal matches by ID when both
-  give one, or by number when either ID is missing, unless its own ID named a round before a map restart. An ID that
-  more than one round has names the latest of them. A round ID that is given must be text. An end or reversal whose
-  sequence number is given but can't be read matches no round. An end or reversal with no matching round is ignored
-  along with its results and team and player reports. So is an end for a round that is not open, which may repeat an
-  earlier report, but that round counts as ended.
+  it when its start gave none. An ID that any other event, such as an undo or the end of a buy phase, gives along with
+  the number of a round that has no ID of its own also names that round, even when the event is otherwise ignored.
+  Each of these IDs keeps naming the round it was last given to for the rest of the attempt, even when that round
+  starts again, as long as the round has no other ID. An end or reversal matches by ID when both give one, or by
+  number when either ID is missing, unless its own ID named a round before a map restart. An ID that more than one
+  round has names the latest of them. A round ID that is given must be text. An end or reversal whose sequence number
+  is given but can't be read matches no round. An end or reversal with no matching round is ignored along with its
+  results and team and player reports. So is an end for a round that is not open, which may repeat an earlier report,
+  but that round counts as ended.
   A game start that names its own map begins a new attempt and switches to that map, unless it is late. An event that
   names no map belongs to the map in progress. Only a game start or a round start with a readable number changes the
   map in progress, and never back to a map that was in progress earlier, since maps are played one after another; such
