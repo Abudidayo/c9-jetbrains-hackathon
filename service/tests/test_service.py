@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
 from scouter.feed import RoundData, read_game, supplement_casts
+from scouter.library import validate_replay
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -475,6 +476,39 @@ def test_undone_end_restores_the_preceding_clock(starter, corrected, expected):
         (31, first["ended_at"]),
         (32, first["ended_at"]),
     ]
+
+
+@pytest.mark.parametrize("undone", ["round-1", "no-round"])
+def test_an_end_undo_that_cannot_reopen_its_round_changes_nothing(starter, undone):
+    root, envelopes = starter
+
+    def readings():
+        write_feed(root, envelopes)
+        entry = catalog(root).entries["practice.1.ascent"]
+        detail, rounds = read_game(entry)
+        return entry, detail, {number: round_.timeline(entry.game.id) for number, round_ in rounds.items()}
+
+    _, *without_undo = readings()
+    end = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-ended-round")
+    # Round 1's end, or the end of a round that never started, is undone after round 2 has started.
+    target = (
+        end["target"] if undone == "round-1" else {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}}
+    )
+    undo = {
+        "occurredAt": "2026-01-01T12:01:31Z",
+        "events": [{"type": "game-!ended-round", "actor": end["actor"], "target": target}],
+    }
+    second_start = next(
+        index
+        for index, env in enumerate(envelopes)
+        if env["events"][0]["type"] == "game-started-round" and env["events"][0]["target"]["id"] == "drill-2"
+    )
+    envelopes.insert(second_start + 1, undo)
+    entry, *with_undo = readings()
+
+    # Round 2 keeps its events and its own end, and round 1 keeps its end.
+    assert with_undo == without_undo
+    validate_replay(entry)
 
 
 @pytest.mark.parametrize("kind", ["player-killed-player", "player-updated-player"])
@@ -1022,10 +1056,34 @@ def test_an_actor_or_target_that_cannot_be_read_counts_as_missing(source, value)
             # Replay shows the corrected history, without the undone gain.
             [0, None],
         ),
+        # Undoing a cast replays its round without it, so its own count of 0 would be -1 without it.
+        (
+            [
+                (ability_event("player-used-ability", state=0), True, [], []),
+                (ability_event("player-!used-ability", stateDelta=-1), True, [], []),
+            ],
+            [None],
+        ),
+        # A count the feed reports after that sets the balance again.
+        (
+            [
+                (UPDATE, True, kite_charges(0), []),
+                (
+                    {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}},
+                    True,
+                    [],
+                    kite_charges(1),
+                ),
+                (UPDATE, True, [], kite_charges(-1)),
+                (UPDATE, True, kite_charges(2), []),
+                ({"type": "player-!gained-charge", "actor": KITE}, True, [], []),
+            ],
+            [0, None, 2],
+        ),
     ],
-    ids=["player-change", "cast-and-player-change", "replayed-after-an-undo"],
+    ids=["player-change", "cast-and-player-change", "replayed-after-an-undo", "undone-cast", "count-after-an-undo"],
 )
-def test_a_balance_worked_out_below_zero_is_unknown(steps, expected):
+def test_a_balance_worked_out_below_zero_is_unknown_until_a_new_count(steps, expected):
     assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == expected
 
 

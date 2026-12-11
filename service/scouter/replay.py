@@ -21,9 +21,12 @@ class Edit:
     value: object
     operation: Literal["set", "add", "remove"] = "set"
     owner: Literal["observation", "action", "cast"] = "observation"
+    # For a change worked out from a count the feed reported, that count.
+    reading: int | None = None
 
     def apply(self, state, reversed_action, cast_increment):
-        value = self.value
+        value, reading = self.value, self.reading
+        worked_out = self.operation == "add"
         if reversed_action:
             if self.owner == "action":
                 return
@@ -32,6 +35,8 @@ class Edit:
                     return
                 # Remove just the cast's signed change from this recorded total.
                 value = value - cast_increment if value is not None and cast_increment is not None else None
+                reading = reading - cast_increment if reading is not None and cast_increment is not None else None
+                worked_out = True
         target = state
         key = self.field
         if self.key is not None:
@@ -40,16 +45,16 @@ class Edit:
             key = self.key
         if self.operation == "remove":
             target.pop(key, None)
-        elif self.operation == "add":
+            return
+        if self.operation == "add":
             before = target.get(key)
-            total = None if before is None or value is None else before + value
-            # A balance worked out below 0 can't be right, so it is unknown.
-            target[key] = total if total is None or total >= 0 else None
-        else:
-            target[key] = value
+            # A count the feed reported sets a balance that the changes before it can't give.
+            value = reading if before is None else None if value is None else before + value
+        # A count worked out below 0 can't be right, so it is unknown.
+        target[key] = None if worked_out and value is not None and value < 0 else value
 
 
-def edits_for_player(before, after, increments, effect_fields, effect_charges, cast_id):
+def edits_for_player(before, after, increments, effect_fields, effect_charges, cast_id, reported=frozenset()):
     for field, value in after.items():
         previous = before.get(field, MISSING)
         owner = "action" if field in effect_fields else "observation"
@@ -78,7 +83,7 @@ def edits_for_player(before, after, increments, effect_fields, effect_charges, c
                 if movement is not MISSING:
                     # A zero net change may still include a cast and an independent gain.
                     if movement != 0 or prior is MISSING or source == "cast":
-                        yield Edit(field, key, movement, "add", source)
+                        yield Edit(field, key, movement, "add", source, reading if key in reported else None)
                     continue
             if reading != prior or source == "cast":
                 yield Edit(field, key, reading, owner=source)

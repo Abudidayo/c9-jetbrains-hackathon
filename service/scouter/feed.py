@@ -600,8 +600,10 @@ class RoundData:
             state["team_id"] = team_id
             fields, charges = (set(), set()) if skipped is not None else event_effects(event, player_id, delta)
             cast_id = player_cast.ability_id if player_cast else None
+            # The abilities whose count the player's report gives, not only a change.
+            reported = {ability["id"] for ability in post.get("abilities") or [] if "charges" in ability}
             edits_by_player.setdefault(player_id, []).extend(
-                edits_for_player(old, state, increments, fields, charges, cast_id)
+                edits_for_player(old, state, increments, fields, charges, cast_id, reported)
             )
         players = [PlayerUpdate(pid, tuple(edits)) for pid, edits in edits_by_player.items() if edits]
         for update in players:
@@ -799,7 +801,12 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 current = None
             continue
         if kind == "game-!ended-round":
-            current = rounds.get(round_number(target))
+            reopened = rounds.get(round_number(target))
+            # Rounds are played in order, so an undo can reopen only the latest round. One for an earlier round, or
+            # for no round, changes nothing, and the round in progress keeps its events and its own end.
+            if reopened is None or reopened is not next(reversed(rounds.values())):
+                continue
+            current = reopened
             if current:
                 current.ended_at = None
                 if current.pending_end:
@@ -816,6 +823,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
             number = round_number(target)
             current = RoundData(number, started_at=boundary_time) if number is not None else None
             if current:
+                # A start makes its round the latest one, even when it reuses a round number.
+                rounds.pop(number, None)
                 rounds[number] = current
                 clock_before_round[number] = before_event
         if current is None:
