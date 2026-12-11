@@ -1196,6 +1196,87 @@ def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(clien
     assert check(client, pick)["library_records_missing"] is None
 
 
+@pytest.fixture
+def reversed_cast_copy(client, pick, tmp_path):
+    # Add an undo for the invented cast, which has a known charge count before and after it.
+    source = pick / "val/practice.json"
+    envelopes = json.loads(source.read_text())
+    cast_index = next(
+        i for i, envelope in enumerate(envelopes) if envelope["events"][0]["type"] == "player-used-ability"
+    )
+    (cast,) = envelopes[cast_index]["events"]
+    envelopes.insert(
+        cast_index + 1,
+        {
+            "occurredAt": "2026-01-01T12:00:16Z",
+            "events": [
+                {
+                    "type": "player-!used-ability",
+                    "actor": {"id": cast["actor"]["id"]},
+                    "target": {"id": cast["target"]["id"]},
+                }
+            ],
+        },
+    )
+    source.write_text(json.dumps(envelopes))
+    assert start(client, pick)["status"] == "done"
+    return tmp_path / "added-games" / folder_name(ADDED)
+
+
+@pytest.mark.parametrize("finished", [True, False], ids=["finished", "unfinished"])
+@pytest.mark.parametrize("first", ["find-games", "round-route"])
+def test_saved_copy_recovers_from_an_ability_record_that_breaks_the_timeline(
+    client, pick, reversed_cast_copy, finished, first
+):
+    ability = reversed_cast_copy / "val/casts.json"
+    records = json.loads(ability.read_text())
+    records[0]["charges_consumed"] = 0.5
+    ability.write_text(json.dumps(records))
+    if not finished:
+        index = reversed_cast_copy / "meta/games.csv"
+        index.write_text(index.read_text().replace(",true,true,", ",true,false,"))
+
+    reason = library.ABILITIES_UNREADABLE if finished else library.UNFINISHED
+
+    def check_game():
+        result = check(client, pick)
+        assert result["already_in_library"]
+        assert result["library_copy_problem"] is None
+        assert result["library_records_missing"] == reason
+
+    def check_round():
+        response = client.get(f"/games/{ADDED}/rounds/1")
+        assert response.status_code == 200
+        replay = response.json()
+        assert all(event["kind"] != "cast" for event in replay["events"])
+        assert {
+            ability["charges"]
+            for sample in replay["players"]
+            if sample["player_id"] == "kite"
+            for ability in sample["abilities"] or []
+        } == {2}
+
+    checks = (check_game, check_round) if first == "find-games" else (check_round, check_game)
+    for verify in checks:
+        verify()
+    detail = client.get("/games/" + ADDED).json()
+    assert detail["missing"]["rounds"] == reason
+
+
+def test_saved_copy_with_a_broken_round_timeline_cannot_be_opened(client, pick, reversed_cast_copy):
+    path = reversed_cast_copy / "val/feed.json"
+    envelopes = json.loads(path.read_text())
+    started = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-started-round")
+    started["seriesState"]["games"][0]["teams"][0]["players"][0]["abilities"][0]["charges"] = 1.5
+    path.write_text(json.dumps(envelopes))
+
+    result = check(client, pick)
+    assert result["already_in_library"]
+    assert result["library_copy_problem"] == library.ROUNDS_UNREADABLE
+    assert result["library_records_missing"] is None
+    assert client.get(f"/games/{ADDED}/rounds/1").status_code == 503
+
+
 def test_check_and_detail_report_a_saved_copy_marked_unfinished(client, pick, tmp_path):
     assert start(client, pick)["status"] == "done"
     assert check(client, pick)["library_copy_problem"] is None

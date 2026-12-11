@@ -205,12 +205,18 @@ def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
     for record in rounds.values():
         if not (record.ended_at or record.winner):
             raise PickError("The file is missing a round result.", can_retry=False)
+
+
+def read_playable_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
+    detail, rounds = read_game(entry, check_rounds=check_rounds)
+    for record in rounds.values():
         record.timeline(entry.game.id)
+    return detail, rounds
 
 
 def validate_replay(entry: Entry):
     try:
-        _, rounds = read_game(entry, check_rounds=True)
+        _, rounds = read_playable_game(entry, check_rounds=True)
         validate_rounds(entry, rounds)
     except InvalidRounds as exc:
         raise PickError(str(exc), can_retry=False) from None
@@ -230,7 +236,7 @@ def unreadable_records(entry: Entry, exc: Exception) -> tuple[str, bool]:
         return ROUNDS_UNREADABLE, can_retry
     try:
         rounds_only = replace(entry, supplement=None)
-        _, rounds = read_game(rounds_only, check_rounds=True)
+        _, rounds = read_playable_game(rounds_only, check_rounds=True)
         validate_rounds(rounds_only, rounds)
     except (PickError, *READ_ERRORS) as rounds_error:
         return ROUNDS_UNREADABLE, can_retry or isinstance(rounds_error, OSError)
@@ -356,36 +362,33 @@ def read_version(version: CopyVersion):
     if version.supplement is None and entry.supplement is not None:
         entry = replace(entry, supplement=None)
 
+    if not entry.game.added:
+        return read_game(entry)
+
     problem = version.supplement_problem
     retry_read = problem is not None
-    if entry.game.added and not entry.finished:
+    if not entry.finished:
         problem = problem or UNFINISHED
-    # Apply the import checks to saved copies while retaining any rounds Review can still show.
-    check_rounds = entry.game.added and problem is None
+    # A saved copy can miss the add checks and still be playable. Check its timelines either way.
+    check_rounds = problem is None
     try:
-        detail, rounds = read_game(entry, check_rounds=check_rounds)
-    except InvalidRounds as exc:
-        problem = str(exc)
-        detail, rounds = read_game(entry)
-    except READ_ERRORS as exc:
-        if not entry.game.added or entry.supplement is None:
-            raise
-        if isinstance(exc, OSError) and not ability_file_failed(entry, exc):
-            # The I/O error came from the round records.
-            raise
-        # Review can still open the round records alone.
-        retry_read = retry_read or isinstance(exc, OSError)
-        problem = problem or ABILITIES_UNREADABLE
-        detail, rounds = read_game(replace(entry, supplement=None))
-    else:
-        if check_rounds:
-            try:
+        try:
+            detail, rounds = read_playable_game(entry, check_rounds=check_rounds)
+            if check_rounds:
                 validate_rounds(entry, rounds)
-            except PickError as exc:
-                problem = str(exc)
-            except READ_ERRORS as exc:
-                retry_read = retry_read or isinstance(exc, OSError)
-                problem = ROUNDS_UNREADABLE
+        except InvalidRounds as exc:
+            problem = str(exc)
+            detail, rounds = read_playable_game(entry)
+        except PickError as exc:
+            problem = str(exc)
+    except READ_ERRORS as exc:
+        if entry.supplement is None or (isinstance(exc, OSError) and not ability_file_failed(entry, exc)):
+            raise
+        # Give Review the same playable rounds the picker checked, with the unusable ability records left out.
+        detail, rounds = read_playable_game(replace(entry, supplement=None))
+        retry_read = retry_read or isinstance(exc, OSError)
+        # An unfinished copy keeps that reason: adding the game again fixes both.
+        problem = problem or ABILITIES_UNREADABLE
 
     if problem:
         detail = detail.with_rounds_problem(problem)

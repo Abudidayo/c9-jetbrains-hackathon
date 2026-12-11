@@ -527,6 +527,18 @@ it.each([
   { kind: "a string in place of the rounds", body: { ...importedDetail, rounds: "unreadable" } },
   { kind: "an invalid missing-rounds reason", body: { ...importedDetail, missing: { rounds: { problem: "missing" } } } },
   { kind: "no list of what is missing", body: { ...importedDetail, missing: undefined } },
+  { kind: "a null round", body: { ...importedDetail, rounds: [null] } },
+  { kind: "a text round number", body: { ...importedDetail, rounds: [{ ...importedDetail.rounds[0], number: "1" }] } },
+  { kind: "a team with invalid credits", body: {
+    ...importedDetail, rounds: [{ ...importedDetail.rounds[0], teams: [
+      { team_id: "a", credits: "400", loadout_value: null, side: null, missing: {} },
+    ] }],
+  } },
+  { kind: "an invalid round score", body: {
+    ...importedDetail, rounds: [{ ...importedDetail.rounds[0], score_after: [{ team_id: "a", rounds_won: "1" }] }],
+  } },
+  { kind: "an invalid entry in the missing map", body: { ...importedDetail, missing: { unrelated: 7 } } },
+  { kind: "a game without a source", body: { ...importedDetail, game: { ...importedDetail.game, source: undefined } } },
 ])("checks progress again when saved details contain $kind", async ({ body }) => {
   respond(jobPath, job("done"));
   respond(reviewPath, body);

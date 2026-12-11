@@ -138,6 +138,37 @@ function isGameCard(game: unknown) {
       && (team.rounds_won === null || (typeof team.rounds_won === "number" && Number.isFinite(team.rounds_won))));
 }
 
+function isMissingMap(value: unknown) {
+  return isRecord(value) && Object.values(value).every((reason) => typeof reason === "string");
+}
+
+function nullableInteger(value: unknown) {
+  return value === null || Number.isInteger(value);
+}
+
+function isGame(game: unknown) {
+  return isRecord(game) && isGameCard(game) && typeof game.added === "boolean"
+    && (game.source === "local" || game.source === "invented") && game.score_scope === "all rounds in this game"
+    && isMissingMap(game.missing) && Array.isArray(game.teams) && game.teams.every((team: unknown) =>
+      isRecord(team) && nullableInteger(team.rounds_won) && isMissingMap(team.missing));
+}
+
+function isRoundTeam(team: unknown) {
+  return isRecord(team) && typeof team.team_id === "string" && nullableText(team.side)
+    && nullableInteger(team.credits) && nullableInteger(team.loadout_value) && isMissingMap(team.missing);
+}
+
+function isTeamScore(score: unknown) {
+  return isRecord(score) && typeof score.team_id === "string" && Number.isInteger(score.rounds_won);
+}
+
+function isRound(round: unknown) {
+  return isRecord(round) && Number.isInteger(round.number) && nullableText(round.started_at)
+    && nullableText(round.ended_at) && nullableText(round.winner_team_id) && nullableText(round.end_reason)
+    && Array.isArray(round.teams) && round.teams.every(isRoundTeam) && isMissingMap(round.missing)
+    && (round.score_after === null || (Array.isArray(round.score_after) && round.score_after.every(isTeamScore)));
+}
+
 function isLibraryAvailability(value: Record<string, unknown>) {
   return typeof value.already_in_library === "boolean"
     && optionalText(value.library_copy_problem) && optionalText(value.library_records_missing);
@@ -201,13 +232,11 @@ export async function getLibraryImport(jobId: string, gameId: string, signal?: A
   return job;
 }
 
-// Every page that opens a game gets details about that game, with its card, its round list or null, and the map of
-// what is missing, so Add a game only links to details the review can show.
+// Add a game and Review use the same validation for complete game details.
 export async function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
   const detail = await request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
-  if (!isRecord(detail) || !isGameCard(detail.game) || detail.game.id !== gameId
-    || (detail.rounds !== null && !Array.isArray(detail.rounds))
-    || !isRecord(detail.missing) || !optionalText(detail.missing.rounds)) {
+  if (!isRecord(detail) || !isGame(detail.game) || detail.game.id !== gameId || !isMissingMap(detail.missing)
+    || (detail.rounds !== null && (!Array.isArray(detail.rounds) || !detail.rounds.every(isRound)))) {
     throw new ApiError(unreadableResponse, 200);
   }
   return detail;

@@ -96,6 +96,26 @@ it("says the reply can't be read when the game details have no list of what is m
   expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
 });
 
+it.each([
+  { kind: "a null round", body: { ...detail, rounds: [null] } },
+  { kind: "a text round number", body: { ...detail, rounds: [{ ...detail.rounds[0], number: "1" }] } },
+  { kind: "a team with invalid credits", body: {
+    ...detail, rounds: [{ ...detail.rounds[0], teams: [
+      { team_id: "a", credits: "400", loadout_value: null, side: null, missing: {} },
+    ] }],
+  } },
+  { kind: "an invalid round score", body: {
+    ...detail, rounds: [{ ...detail.rounds[0], score_after: [{ team_id: "a", rounds_won: "1" }] }],
+  } },
+  { kind: "an invalid entry in the missing map", body: { ...detail, missing: { unrelated: 7 } } },
+  { kind: "a game without a source", body: { ...detail, game: { ...detail.game, source: undefined } } },
+])("rejects game details with $kind before showing Review", async ({ body }) => {
+  openReview(Response.json(body));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
+});
+
 it("says the round count is what was recorded, not the length of the match", async () => {
   // A game that ended 13 - 11 has 24 rounds. One round summary is missing, so 23 are recorded.
   const rounds = Array.from({ length: 23 }, (_, index) => ({ ...detail.rounds[0], number: index + 1 }));
