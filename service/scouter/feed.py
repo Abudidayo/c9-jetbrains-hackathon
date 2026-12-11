@@ -689,10 +689,11 @@ class PlayerTotals:
 
 
 class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
-    """A `(detail, rounds)` pair with each player's totals and reported teams for the game."""
+    """A `(detail, rounds)` pair with player evidence from the latest map attempt."""
 
     player_totals: dict[str, PlayerTotals]
     reported_teams: dict[str, set[str]]
+    latest_attempt_rounds: set[int]
 
     def __new__(
         cls,
@@ -700,10 +701,12 @@ class GameReplay(tuple[GameDetail, dict[int, RoundData]]):
         rounds: dict[int, RoundData],
         player_totals: dict[str, PlayerTotals],
         reported_teams: dict[str, set[str]],
+        latest_attempt_rounds: set[int],
     ):
         replay = super().__new__(cls, (detail, rounds))
         replay.player_totals = player_totals
         replay.reported_teams = reported_teams
+        replay.latest_attempt_rounds = latest_attempt_rounds
         return replay
 
 
@@ -716,18 +719,21 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     game_ended = False
     player_totals: dict[str, PlayerTotals] | None = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
+    latest_attempt_rounds: set[int] = set()
     for at, event, game, delta in game_events(records(entry.feed), entry):
+        kind = event["type"]
+        if kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id:
+            game_ended = False
+            ended.clear()
+            latest_attempt_rounds.clear()
+            reported_teams.clear()
+            for totals in player_totals.values():
+                totals.observe({}, False)
         for report in (game, delta):
             for player_id, team_id in team_memberships(report):
                 reported_teams[player_id].add(team_id)
         for player_id, team_id in event_team_memberships(event):
             reported_teams[player_id].add(team_id)
-        kind = event["type"]
-        if kind == "series-started-game" and map_id(event.get("target")) == entry.grid_id:
-            game_ended = False
-            ended.clear()
-            for totals in player_totals.values():
-                totals.observe({}, False)
         full = event.get("includesFullState", False)
         if full and "segments" in game:
             final_segments = game["segments"] or []
@@ -762,6 +768,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if kind == "game-!started-round":
                 ended.discard(number)
                 rounds.pop(number, None)
+                latest_attempt_rounds.discard(number)
                 if current and current.number == number:
                     current = None
                 continue
@@ -773,6 +780,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             elif kind == "game-started-round":
                 ended.discard(number)
                 current = rounds[number] = RoundData(number, started_at=at)
+                latest_attempt_rounds.add(number)
             else:
                 ended.add(number)
         if current is None:
@@ -858,4 +866,4 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     if not game_ended and not (scored_rounds > 0 and all(number in ended for number in range(1, scored_rounds + 1))):
         player_totals = None
     detail = GameDetail(game=entry.game, rounds=summaries or None)
-    return GameReplay(detail, rounds, player_totals or {}, reported_teams)
+    return GameReplay(detail, rounds, player_totals or {}, reported_teams, latest_attempt_rounds)

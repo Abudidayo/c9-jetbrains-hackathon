@@ -110,11 +110,13 @@ browser's hosted team choice lives in tab memory.
   only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
   shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
   `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
-- Player IDs, names and agents come from the observed round timelines. Agent counts are distinct games in which an
+- My team uses only the latest map attempt for player observations and team reports. A round counts if its most
+  recent start follows the latest map start. Replay keeps rounds from earlier attempts.
+  Player IDs, names and agents come from the observed round timelines. Agent counts are distinct games in which an
   agent was seen for that player. An agent recorded by Riot's agent ID and the same agent recorded by name count as
   one agent, under its name. The main agent has the largest such count, with ties broken alphabetically.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
-  the feed records more than one. If the feed reports a player on more than one team anywhere in the game,
+  the feed records more than one. If the feed reports a player on more than one team anywhere in that attempt,
   including reports outside rounds, no team counts that player's agents, K/D or appearances for that game. A
   team ID in a player's own event state or change counts at the top level and in its series, game and round
   parts. Blank or whitespace-only team IDs count as absent.

@@ -60,6 +60,10 @@ function TeamLabel({ team, coachTeamId }: { team?: Team; coachTeamId: string | n
 
 const outcomeLabels = { win: "Win", loss: "Loss", draw: "Draw" };
 
+function cardMapName(name: string | null): string | null {
+  return name?.trim() || null;
+}
+
 export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) {
   const [first, second] = game.teams;
   const firstScore = first?.rounds_won ?? null;
@@ -68,7 +72,8 @@ export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) 
   const date = game.started_at ? apiDate(game.started_at) : null;
   const recordedStage = game.stage?.trim() || null;
   const stage = stageLabel(recordedStage);
-  const picture = mapImageUrl(game.map, "card");
+  const mapName = cardMapName(game.map);
+  const picture = mapImageUrl(mapName, "card");
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
   const cardTeamId = game.teams.some((team) => team.id === coachTeamId) ? coachTeamId : null;
 
@@ -81,7 +86,7 @@ export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) 
             {outcome ? outcomeLabels[outcome] : "Result unavailable"}
           </span>
         )}
-        <span className="game-map-name">{game.map || "Unknown map"}</span>
+        <span className="game-map-name">{mapName ?? "Unknown map"}</span>
         <span className="game-meta">
           {date && Number.isFinite(date.getTime()) ? (
             <time className="game-chip" dateTime={game.started_at ?? undefined}>{formatDate.format(date)}</time>

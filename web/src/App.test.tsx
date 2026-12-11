@@ -319,6 +319,31 @@ it("uses the installed card artwork and falls back when the picture fails", asyn
   expect(card.querySelector("img")).toBeNull();
 });
 
+it("labels a whitespace-only card map as unknown", async () => {
+  respondWithGames([{ ...inventedGame, map: "  " }]);
+  await openApp("/library", true);
+
+  const card = await screen.findByRole("link", { name: /Long Practice Team/ });
+  expect(within(card).getByText("Unknown map")).toBeVisible();
+  expect(mapImageUrl).toHaveBeenCalledWith(null, "card");
+});
+
+it("uses the same card label and picture for plain and padded map names", async () => {
+  const path = "/assets/invented-ascent-card.png";
+  vi.mocked(mapImageUrl).mockImplementation((name, kind) =>
+    name === "Ascent" && kind === "card" ? path : undefined,
+  );
+  respondWithGames([inventedGame, { ...inventedGame, id: "invented-padded-map", map: " Ascent " }]);
+  await openApp("/library", true);
+
+  const cards = await screen.findAllByRole("link", { name: /Long Practice Team/ });
+  expect(cards).toHaveLength(2);
+  expect(cards.map((card) => card.querySelector(".game-map-name")?.textContent)).toEqual(["Ascent", "Ascent"]);
+  for (const card of cards) {
+    expect(within(card).getByRole("presentation")).toHaveAttribute("src", path);
+  }
+});
+
 it("shows readable cards alongside a disclosure of the unreadable games", async () => {
   respondWithGames([{ ...inventedGame, source: "local" }], [
     ...inventedGameList.unreadable,

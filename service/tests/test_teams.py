@@ -695,11 +695,80 @@ def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
     assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
 
 
-def test_kd_keeps_the_invented_samples_first_map_attempt(tmp_path):
+def first_round_of_restarted_map():
+    record = next(record for record in practice_records() if record["events"][0]["type"] == "game-started-round")
+    record["occurredAt"] = "2026-01-01T12:03:02Z"
+    return record
+
+
+def restarted_map_records(*, kite_returns):
+    records = practice_records()
+    if kite_returns:
+        report = game_update()
+        report["events"][0]["actor"] = {"id": "kite", "state": {"teamId": "red"}}
+        records.append(report)
+
+    restart = game_update(kind="series-started-game")
+    restart["occurredAt"] = "2026-01-01T12:03:00Z"
+    restart["events"][0]["target"] = {"id": "ascent"}
+    records.append(restart)
+    for second, record in enumerate(practice_records(), start=1):
+        event = record["events"][0]
+        if event["type"] not in {"game-started-round", "game-ended-round"} or round_number(event.get("target")) != 1:
+            continue
+        for team in event["seriesState"]["games"][0].get("teams", []):
+            if team["id"] == "blue":
+                if kite_returns:
+                    for player in team["players"]:
+                        if player["id"] == "kite":
+                            player["character"] = {"name": "Omen"}
+                else:
+                    team["players"] = [player for player in team["players"] if player["id"] != "kite"]
+        record["occurredAt"] = f"2026-01-01T12:03:{second:02}Z"
+        records.append(record)
+    end = game_end()
+    end["occurredAt"] = "2026-01-01T12:04:00Z"
+    return [*records, end]
+
+
+def test_my_team_omits_players_only_seen_in_an_earlier_map_attempt(tmp_path):
+    games = tmp_path / "games"
+    shutil.copytree(SAMPLE, games)
+    (games / "val/practice.json").write_text(json.dumps(restarted_map_records(kite_returns=False)))
+    api = signed_in_client(games, tmp_path / "work")
+    local = {"source": "local"}
+
+    replay = api.get(f"/games/{PRACTICE_ID}/rounds/2")
+    assert replay.status_code == 200
+    assert any(player["player_id"] == "kite" for player in replay.json()["players"])
+    blue = api.get("/teams/blue", params=local).json()
+    assert blue["game_list"]["total_games"] == 1
+    assert blue["games_with_players"] == 0
+    assert blue["players"] is None
+    red = api.get("/teams/red", params=local).json()
+    assert red["games_with_players"] == 1
+    assert [player["id"] for player in red["players"]] == ["fern"]
+
+
+def test_my_team_ignores_other_team_reports_from_an_earlier_map_attempt(tmp_path):
+    records = restarted_map_records(kite_returns=True)
+    totals = {"kills": 4, "deaths": 2}
+    report = game_update(post=totals)
+    report["occurredAt"] = "2026-01-01T12:04:01Z"
+
+    player = blue_player(tmp_path, [*records, report])
+    assert (player["id"], player["observed_games"], player["games_with_agent"]) == ("kite", 1, 1)
+    assert player["agents"] == [{"agent": "Omen", "games": 1}]
+    assert player["kd"] == {"ratio": 2.0, **totals, "games": 1, "missing": {}}
+
+
+def test_my_team_keeps_the_invented_samples_first_map_attempt(tmp_path):
     records = practice_records()
     assert any(record["events"][0]["type"] == "series-started-game" for record in records)
     totals = {"kills": 4, "deaths": 2}
     player = blue_player(tmp_path, [*records, game_update(post=totals)])
+    assert (player["id"], player["observed_games"], player["games_with_agent"]) == ("kite", 1, 1)
+    assert player["agents"] == [{"agent": "Jett", "games": 1}]
     assert player["kd"] == {"ratio": 2.0, **totals, "games": 1, "missing": {}}
 
 
@@ -720,6 +789,7 @@ def test_kd_requires_the_current_map_attempt_to_finish(tmp_path, has_final_score
         report["occurredAt"] = "2026-01-01T12:03:01Z"
         records.append(report)
 
+    records.append(first_round_of_restarted_map())
     unfinished = not has_final_score
     player = blue_player(tmp_path / "open-attempt", records, unfinished=unfinished)
     assert player["kd"] is None
@@ -733,9 +803,9 @@ def test_kd_requires_the_current_map_attempt_to_finish(tmp_path, has_final_score
         ]
         second_attempt = [
             {"occurredAt": f"2026-01-01T12:03:{i:02}Z", "events": [event]}
-            for i, event in enumerate(boundaries, start=2)
+            for i, event in enumerate(boundaries[1:], start=3)
         ]
-        assert blue_player(tmp_path / "one-round-ended", [*records, *second_attempt[:2]])["kd"] is None
+        assert blue_player(tmp_path / "one-round-ended", [*records, second_attempt[0]])["kd"] is None
         records.extend(second_attempt)
     else:
         end = game_end()
@@ -752,7 +822,14 @@ def test_kd_cannot_use_totals_from_an_earlier_map_attempt(tmp_path):
     start["events"][0]["target"] = {"id": "ascent"}
     end = game_end()
     end["occurredAt"] = "2026-01-01T12:03:10Z"
-    records = [*practice_records(), game_update(post={"kills": 9, "deaths": 1}), game_end(), start, end]
+    records = [
+        *practice_records(),
+        game_update(post={"kills": 9, "deaths": 1}),
+        game_end(),
+        start,
+        first_round_of_restarted_map(),
+        end,
+    ]
 
     player = blue_player(tmp_path, records, unfinished=True)
     assert player["kd"] is None
@@ -818,7 +895,7 @@ def player_cache_api():
 
     def read_entry(entry):
         reads.append(entry.game.id)
-        return GameReplay(GameDetail(game=entry.game, rounds=None), {}, {}, {})
+        return GameReplay(GameDetail(game=entry.game, rounds=None), {}, {}, {}, set())
 
     app = FastAPI()
     app.include_router(teams_router(lambda refresh=False: listing, read_entry, nullcontext()))
