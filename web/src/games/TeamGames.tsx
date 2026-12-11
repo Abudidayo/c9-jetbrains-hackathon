@@ -134,6 +134,28 @@ export function FilterChoices<Value extends string>({ label, choices, selected, 
   );
 }
 
+// The globe on the "All" row and the tick on the chosen row follow the prototype's Sort and filter panel.
+function AllTeamsIcon() {
+  return (
+    <span className="my-team-all-icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"
+        strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="10" cy="10" r="7" />
+        <path d="M3 10h14M10 3c2.2 2.2 3 4.5 3 7s-.8 4.8-3 7c-2.2-2.2-3-4.5-3-7s.8-4.8 3-7z" />
+      </svg>
+    </span>
+  );
+}
+
+function ChosenTick() {
+  return (
+    <svg className="my-team-tick" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 7.4l3 3 6-6.4" />
+    </svg>
+  );
+}
+
 export function GameFilterPanel({
   teamLabel, allTeamsLabel, teams, selectedTeam, onTeam, totalGames, maps, map, onMap,
   children, reset, close, toggleSelected = false,
@@ -160,7 +182,10 @@ export function GameFilterPanel({
         <legend className="my-team-label">{teamLabel}</legend>
         <div className="my-team-opponent-list">
           <button type="button" aria-pressed={!selectedTeam} onClick={() => onTeam(undefined)}>
-            <span>{allTeamsLabel}</span><span>{totalGames}<span className="sr-only"> games</span></span>
+            <AllTeamsIcon />
+            <span>{allTeamsLabel}</span>
+            <span className="my-team-option-count">{totalGames}<span className="sr-only"> games</span></span>
+            {!selectedTeam && <ChosenTick />}
           </button>
           {teams.map((team) => {
             const key = teamKey(team);
@@ -172,7 +197,10 @@ export function GameFilterPanel({
               >
                 <TeamInitials team={team} />
                 <span><TeamName label={label} /></span>
-                <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
+                <span className="my-team-option-count">
+                  {team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span>
+                </span>
+                {key === selectedTeam && <ChosenTick />}
               </button>
             );
           })}

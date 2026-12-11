@@ -512,12 +512,18 @@ it("applies each Library search and filter on the service and clears them from t
   const map = within(screen.getByRole("group", { name: "Map" }));
   const evaluation = within(screen.getByRole("group", { name: "Evaluation" }));
   const order = within(screen.getByRole("group", { name: "Order" }));
-  expect(team.getByRole("button", { name: /All teams.*5\s*games/ })).toHaveAttribute("aria-pressed", "true");
+  const allTeams = team.getByRole("button", { name: /All teams.*5\s*games/ });
+  expect(allTeams).toHaveAttribute("aria-pressed", "true");
+  // As in the prototype, "All" has a globe and the chosen row has a tick.
+  expect(allTeams.querySelector(".my-team-all-icon")).not.toBeNull();
+  expect(allTeams.querySelector(".my-team-tick")).not.toBeNull();
   returnGames([inventedGame, havenGame, otherAscentGame], 1);
   await user.click(team.getByRole("button", { name: /Practice Red.*4\s*games/ }));
   expect(await screen.findByText("3 of 5 games")).toBeVisible();
   expectLibraryQuery({ ...query, team_id: red.id });
   expect(sort()).toHaveAccessibleName("Sort and filter, 1 active filter");
+  expect(team.getByRole("button", { name: /Practice Red.*4\s*games/ }).querySelector(".my-team-tick")).not.toBeNull();
+  expect(allTeams.querySelector(".my-team-tick")).toBeNull();
 
   returnGames([inventedGame, otherAscentGame], 2);
   await user.click(map.getByRole("button", { name: "Ascent" }));
@@ -824,6 +830,10 @@ it("filters by an opponent recorded by name only", async () => {
   expect(await screen.findByText("1 of 2 games")).toBeVisible();
   expect(screen.getByRole("button", { name: /Invented Nameless\s*1\s*game/ })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("button", { name: /Practice Red\s*1\s*game/ })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: /Invented Nameless\s*1\s*game/ }).querySelector(".my-team-tick"))
+    .not.toBeNull();
+  expect(screen.getByRole("button", { name: /All opponents/ }).querySelector(".my-team-tick")).toBeNull();
+  expect(screen.getByRole("button", { name: /All opponents/ }).querySelector(".my-team-all-icon")).not.toBeNull();
   expect(screen.getByRole("button", { name: "Remove Invented Nameless" })).toBeVisible();
 });
 
