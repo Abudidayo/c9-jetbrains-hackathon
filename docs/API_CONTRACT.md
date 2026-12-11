@@ -153,15 +153,20 @@ a sentence or that list.
 
 **The unit is a moment, never a second.** The feed records a player's position only when something happened (an
 ability, damage, a spike action). So the service counts moments: one recorded position of one player. `rule.unit` is
-`moments` and `rule.summary` says this in plain words for the screen. Four rules decide what is a moment:
+`moments` and `rule.summary` says this in plain words for the screen. Five rules decide what is a moment:
 
 - Moments count from 2 seconds before the barriers drop (`rule.lead_seconds`), as the prototype says. Positions
-  recorded in the buy phase are not counted.
+  recorded in the buy phase are not counted as moments of their own.
+- Where each living player is when counting starts is their first moment of the round: the last position recorded at
+  or before the start, which is where Replay shows them then. The feed reports every player at the barrier drop, but
+  Replay keeps no sample for a reading that changes nothing, so a player who stood still since the buy phase has no
+  new reading to count. A player dead at the start has no opening moment. A player with no reading by then starts at
+  their first reading inside the window.
 - Only a change of place is a new moment. A position that repeats the player's last moment is the same place carried
   forward, even when the player died and came back to life there in between. Repeats are judged only among the
-  moments inside the counting window, and the first live reading at or after the window start always counts, even at
-  the spot of the last buy-phase reading. Two different positions in the same cell are two moments. The part of the round (before or after the plant) is applied after this, so the two parts add
-  up to the whole.
+  moments inside the counting window, starting from the opening moment. Two different positions in the same cell are
+  two moments. The part of the round (before or after the plant) is applied after this, so the two parts add up to the
+  whole. The opening moment is at the start of the window, so it is before the plant.
 - A reading of a player who is dead is not a moment.
 - A position the feed reports as unknown is not a moment on the map. It adds to `unplaced` and is never counted in a cell.
 
@@ -208,20 +213,27 @@ An unreadable feed returns 503.
   player picker stays the same whatever the filter (`player_id` narrows it). Each team and player has `counted_over` (`games` with their
   `round_numbers`, and `round_count`) and the layers `positions`, `kills` and `deaths`.
 - A layer has `unit` (`moments`, `kills` or `deaths`), `total`, `unplaced` and `cells`, each cell being
-  `{cell_x, cell_y, count}`. `total` is the sum of `cells` and does not include `unplaced`.
+  `{cell_x, cell_y, count}`. `total` is the sum of `cells` and does not include `unplaced`. Each layer also has its
+  own `counted_over`: the rounds that layer was counted over.
 - **Thin results:** `round_count` on `counted_over` is how many rounds the result is built from, for the whole result,
-  each team and each player. Rounds that counted nothing, because the player was not in them, are not in it.
+  each team, each player and each layer. Rounds that counted nothing, because the player was not in them, are not in
+  it. A team's or player's `counted_over` is every round any of its layers was counted over. A layer's can be fewer:
+  a round with no barrier time counts for `kills` and `deaths` but not `positions`, so read a layer's numbers against
+  the layer's own `counted_over`.
 - **Missing is not zero:** a layer for a team or player with no round that could count it has `total: null`,
   `unplaced: null` and a reason for each. A round with no barrier time counts for kills and deaths but not for
   positions, so when it is the only round, `positions` is null while `kills` and `deaths` have numbers. A layer with
   counted rounds and nothing recorded has `total: 0` and `unplaced: 0`, which are real zeros.
 - `excluded_rounds` lists rounds left out and why, with `team_id` when only one team was left out:
-  `no_timeline` (no player or event records), `no_barrier_time_positions_only` (the barrier drop was not recorded, so
+  `no_timeline` (no player or event records), `no_player_records` (the round has events, such as a kill, but no player
+  of the game's teams was recorded in it, so nothing can be placed on a team or the map. Its kills and deaths are
+  counted in `unassigned`), `no_barrier_time_positions_only` (the barrier drop was not recorded, so
   there is no counting window for positions. The round is left out of the positions layer only, and its kills and
   deaths still count, as they do not need the window), `no_barrier_time` (the same, when only `positions` was asked
   for, so the round counts for nothing), `no_plant` (only for `part=after_plant`) and `side_not_recorded` (only for
   `side`).
-- `unassigned` counts kills and deaths left out because the player had no recorded team in that round. It is counted
+- `unassigned` counts kills and deaths left out because the player had no recorded team in that round, including every
+  kill and death of a `no_player_records` round. It is counted
   only for the `kills` and `deaths` layers that are shown (`0` when neither is), and it is not split by team or side:
   a player with no team has neither, so `team_id` and `side` do not narrow it. `player_id` does.
 - `counted_over` at the top lists every requested game with the rounds that counted, so a game that contributed
@@ -244,9 +256,11 @@ An invented example from the practice game (`side=attacker&player_id=kite`, shor
     {
       "team_id": "blue",
       "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1]}], "round_count": 1},
-      "positions": {"unit": "moments", "total": 1, "unplaced": 0, "cells": [{"cell_x": 0, "cell_y": 0, "count": 1}], "missing": {}},
-      "kills": {"unit": "kills", "total": 0, "unplaced": 0, "cells": [], "missing": {}},
-      "deaths": {"unit": "deaths", "total": 0, "unplaced": 0, "cells": [], "missing": {}},
+      "positions": {"unit": "moments", "total": 2, "unplaced": 0, "cells": [{"cell_x": 0, "cell_y": 0, "count": 2}],
+                    "counted_over": {"games": [{"game_id": "practice.1.ascent", "round_numbers": [1]}], "round_count": 1},
+                    "missing": {}},
+      "kills": {"unit": "kills", "total": 0, "unplaced": 0, "cells": [], "counted_over": {"…": "…"}, "missing": {}},
+      "deaths": {"unit": "deaths", "total": 0, "unplaced": 0, "cells": [], "counted_over": {"…": "…"}, "missing": {}},
       "players": ["… one entry per player, with the same fields and name and agent …"],
       "missing": {}
     },

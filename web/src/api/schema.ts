@@ -765,7 +765,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
+            reason: "no_timeline" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
             /** Round Number */
             round_number: number;
             /** Team Id */
@@ -809,10 +809,15 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** HeatLayer */
+        /**
+         * HeatLayer
+         * @description One layer of counts. `counted_over` is the rounds this layer was counted over, which for positions can be fewer
+         *     than the rounds of the team or player: a round with no barrier time counts for kills and deaths only.
+         */
         HeatLayer: {
             /** Cells */
             cells: components["schemas"]["HeatCell"][];
+            counted_over: components["schemas"]["HeatScope"];
             /** Missing */
             readonly missing: {
                 [key: string]: string;

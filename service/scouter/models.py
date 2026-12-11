@@ -296,10 +296,14 @@ class HeatCell(BaseModel):
 
 
 class HeatLayer(Observation):
+    """One layer of counts. `counted_over` is the rounds this layer was counted over, which for positions can be fewer
+    than the rounds of the team or player: a round with no barrier time counts for kills and deaths only."""
+
     unit: Literal["moments", "kills", "deaths"]
     total: int | None = Field(description="No round that matched these filters could count this layer.")
     unplaced: int | None = Field(description="No round that matched these filters could count this layer.")
     cells: list[HeatCell]
+    counted_over: HeatScope
 
 
 class HeatPlayer(Observation):
@@ -326,7 +330,14 @@ class HeatExcludedRound(BaseModel):
     game_id: str
     round_number: int
     team_id: str | None
-    reason: Literal["no_timeline", "no_barrier_time", "no_barrier_time_positions_only", "no_plant", "side_not_recorded"]
+    reason: Literal[
+        "no_timeline",
+        "no_player_records",
+        "no_barrier_time",
+        "no_barrier_time_positions_only",
+        "no_plant",
+        "side_not_recorded",
+    ]
 
 
 class HeatStats(BaseModel):

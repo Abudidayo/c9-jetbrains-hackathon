@@ -13,7 +13,17 @@ from test_service import write_feed
 from scouter import app as scouter_app
 from scouter import models as scouter_models
 from scouter.catalog import SAMPLE
-from scouter.heatmap import CELL_SIZE, GameHeat, HeatQuery, Reading, RoundHeat, cell_of, count_heat
+from scouter.heatmap import (
+    CELL_SIZE,
+    GameHeat,
+    HeatQuery,
+    Reading,
+    RoundHeat,
+    Sighting,
+    cell_of,
+    count_heat,
+    window_moments,
+)
 from scouter.models import Position
 from scouter.round_parts import round_part
 
@@ -221,22 +231,27 @@ def test_sample_game_agrees_with_replay():
     blue, red = body["teams"]
     assert (blue["team_id"], red["team_id"]) == ("blue", "red")
     replay = {n: client.get(f"/games/{GAME}/rounds/{n}").json() for n in (1, 2)}
-    # Kite's only live reading in round 1 is the one Replay shows at the ability cast. The spawn readings come before
-    # the barriers drop and Replay's later samples of the same spot are not new readings.
-    cast_sample = next(p for p in replay[1]["players"] if p["player_id"] == "kite" and p["at"].endswith("12:00:14Z"))
-    point = cast_sample["position"]
+
+    # Each round, Replay shows every player at the spawn when counting starts: one moment each. In round 1 Replay then
+    # shows Kite somewhere new at the ability cast. All of these places are in cell (0, 0).
+    def shown(number, name):
+        return [p for p in replay[number]["players"] if p["player_id"] == name]
+
+    assert [p["at"][-9:] for p in shown(1, "kite")] == ["12:00:05Z", "12:00:14Z"]
+    assert shown(1, "kite")[0]["position"] != shown(1, "kite")[1]["position"]
     kite = who(blue, "kite")
-    assert cells(kite["positions"]) == {(int(point["x"] // CELL_SIZE), int(point["y"] // CELL_SIZE)): 1}
-    assert kite["positions"]["total"] == 1 and kite["counted_over"]["games"] == [
+    assert cells(kite["positions"]) == {(0, 0): 3}
+    assert kite["positions"]["total"] == 3 and kite["counted_over"]["games"] == [
         {"game_id": GAME, "round_numbers": [1, 2]}
     ]
-    # Fern was only recorded at the spawn, before the barriers dropped: counted rounds, no moments (a real zero).
+    # Fern was only recorded at the spawn, so Fern has the spawn moment of each round and nothing more.
     fern = who(red, "fern")
-    assert fern["positions"]["total"] == 0 and fern["positions"]["cells"] == []
+    assert [len(shown(n, "fern")) for n in (1, 2)] == [1, 1]
+    assert cells(fern["positions"]) == {(0, 0): 2}
     assert fern["counted_over"]["round_count"] == 2
-    # Round 2: Replay shows Kite at the same spot before the barriers drop and again, dead, at the kill. The first is
-    # before the counting window and the player is dead at the second, so neither is a moment.
-    kite_round_two = [p for p in replay[2]["players"] if p["player_id"] == "kite"]
+    # Round 2: Replay shows Kite at the spawn and again, dead, at the same spot at the kill. The first is the moment
+    # counting starts at, and the player is dead at the second, so it adds nothing.
+    kite_round_two = shown(2, "kite")
     assert [p["alive"] for p in kite_round_two] == [True, False]
     assert kite_round_two[0]["position"] == kite_round_two[1]["position"]
     # Replay's round 2 kill: Fern killed Kite, each drawn where Replay last showed them.
@@ -258,13 +273,15 @@ def test_team_and_player_moments_on_the_drill(client):
     blue, red = body["teams"]
     kite, wren = blue["players"]
     assert (kite["player_id"], kite["name"], kite["agent"], kite["team_id"]) == ("kite", "Kite", None, BLUE)
-    assert cells(kite["positions"]) == {(10, -8): 2, (15, 5): 3, (-2, 2): 1}
-    assert cells(wren["positions"]) == {(10, -8): 1}
-    assert cells(blue["positions"]) == {(10, -8): 3, (15, 5): 3, (-2, 2): 1}
-    assert blue["positions"]["total"] == 7 and blue["positions"]["unplaced"] == 0
+    # Every player starts each of the three rounds at the spawn: (1000, 1000) and (1100, 1000) are cell (2, 2),
+    # (-3000, 5000) and (-3100, 5000) are cell (-8, 12).
+    assert cells(kite["positions"]) == {(2, 2): 3, (10, -8): 2, (15, 5): 3, (-2, 2): 1}
+    assert cells(wren["positions"]) == {(2, 2): 3, (10, -8): 1}
+    assert cells(blue["positions"]) == {(2, 2): 6, (10, -8): 3, (15, 5): 3, (-2, 2): 1}
+    assert blue["positions"]["total"] == 13 and blue["positions"]["unplaced"] == 0
     fern, moth = red["players"]
-    assert cells(fern["positions"]) == {(-2, 2): 1, (10, -8): 1}
-    assert cells(moth["positions"]) == {(-8, 10): 1}
+    assert cells(fern["positions"]) == {(-8, 12): 3, (-2, 2): 1, (10, -8): 1}
+    assert cells(moth["positions"]) == {(-8, 12): 3, (-8, 10): 1}
     assert body["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [1, 2, 3]}], "round_count": 3}
     assert rounds(blue) == [1, 2, 3]
     assert [c for c in blue["positions"]["cells"]] == sorted(
@@ -278,23 +295,36 @@ def test_team_and_player_moments_on_the_drill(client):
 def replay_moments(client, rounds_wanted=(1, 2, 3)):
     """Count Replay's own player samples: from two seconds before the barriers drop, one moment per new place.
 
-    Repeats are judged only among the samples inside that window, the first sample in it always counts, and a dead
-    player's samples are not moments."""
+    Where Replay shows each living player when the window opens is the first moment. After that a sample at the
+    player's last moment is not a new one, and a dead player's samples are not moments."""
     counts = {}
+
+    def count(player_id, point):
+        if point:
+            cell = cell_of(Position(x=point[0], y=point[1]))
+            counts.setdefault(player_id, {}).setdefault(cell, 0)
+            counts[player_id][cell] += 1
+
     for number in rounds_wanted:
         live_from = START + timedelta(seconds=(number - 1) * 100 + 10 - 2)
+        samples = client.get(f"/games/{GAME}/rounds/{number}").json()["players"]
+        shown = {}  # Where Replay shows each player when the window opens.
+        for sample in samples:
+            if datetime.fromisoformat(sample["at"]) <= live_from:
+                shown[sample["player_id"]] = sample
         last = {}
-        for sample in client.get(f"/games/{GAME}/rounds/{number}").json()["players"]:
+        for player_id, sample in shown.items():
+            if sample["alive"] is not False:
+                last[player_id] = (sample["position"]["x"], sample["position"]["y"]) if sample["position"] else None
+                count(player_id, last[player_id])
+        for sample in samples:
             point = (sample["position"]["x"], sample["position"]["y"]) if sample["position"] else None
-            if datetime.fromisoformat(sample["at"]) < live_from or sample["alive"] is False:
+            if datetime.fromisoformat(sample["at"]) <= live_from or sample["alive"] is False:
                 continue
             if last.get(sample["player_id"], "unseen") == point:
                 continue
             last[sample["player_id"]] = point
-            if point:
-                cell = cell_of(Position(x=point[0], y=point[1]))
-                counts.setdefault(sample["player_id"], {}).setdefault(cell, 0)
-                counts[sample["player_id"]][cell] += 1
+            count(sample["player_id"], point)
     return counts
 
 
@@ -303,8 +333,8 @@ def test_heat_agrees_with_the_places_replay_shows_the_same_players(client):
     body = get(client)
     drawn = {p["player_id"]: cells(p["positions"]) for t in body["teams"] for p in t["players"]}
     assert drawn == expected
-    # The spawn (1000, 1000) is shown by Replay before the barriers drop, so it is not a moment.
-    assert (2, 2) not in drawn["kite"]
+    # Replay shows kite at the spawn (1000, 1000) when counting starts in each round, and at no other time inside it.
+    assert drawn["kite"][2, 2] == 3
     # In round 1 Replay samples kite again at its ability cast, at the place it was already shown.
     cast = [s for s in client.get(f"/games/{GAME}/rounds/1").json()["players"] if s["at"] == stamp(30)]
     assert [(s["player_id"], s["position"]["x"], s["position"]["y"]) for s in cast] == [("kite", 4100.0, -3000.0)]
@@ -344,7 +374,7 @@ def test_a_position_the_feed_reports_as_unknown_is_unplaced_not_zero(drill_root)
     envelopes.insert(at, frame(45, "player-updated-player", patches=[("kite", {"position": None})]))
     write_feed(drill_root, envelopes)
     kite = who(team(get(signed_in_client(drill_root)), BLUE), "kite")
-    assert kite["positions"]["unplaced"] == 1 and kite["positions"]["total"] == 6
+    assert kite["positions"]["unplaced"] == 1 and kite["positions"]["total"] == 9
     assert "unplaced" not in kite["positions"]["missing"]
 
 
@@ -356,22 +386,75 @@ def with_wren_moves(*extra):
     return envelopes
 
 
-def test_a_live_reading_at_the_spot_of_the_last_buy_phase_reading_is_a_moment(drill_root):
-    # Wren's spawn reading is (1100, 1000). Casting an ability reads wren again at the same spot, then once more.
+def test_the_place_a_player_starts_the_window_at_is_a_moment_even_when_the_feed_does_not_repeat_it(client):
+    # The barrier drop reports every player at the spawn again. Replay keeps no sample for a reading that changes
+    # nothing, so the heat cannot wait for one: the place each living player is at when the window opens is a moment.
+    replay_round_one = client.get(f"/games/{GAME}/rounds/1").json()["players"]
+    assert [s for s in replay_round_one if s["at"] == stamp(10)] == []
+    kite = who(team(get(client, round=[1]), BLUE), "kite")
+    assert cells(kite["positions"]) == {(2, 2): 1, (10, -8): 1, (15, 5): 2}
+    assert kite["positions"]["total"] == 4
+    assert "start" in get(client)["rule"]["summary"]
+
+
+def test_a_reading_at_the_place_the_player_started_the_window_at_is_not_a_new_moment(drill_root):
+    # Wren starts the window at the spawn, (1100, 1000). Casting an ability reads wren again there, then once more.
     write_feed(drill_root, with_wren_moves(cast(11, "wren"), cast(11.2, "wren")))
-    client = signed_in_client(drill_root)
-    wren = who(team(get(client), BLUE), "wren")
-    assert cells(wren["positions"]) == {(2, 2): 1, (10, -8): 1}  # the first live reading counts, the repeat does not
+    wren = who(team(get(signed_in_client(drill_root), round=[1]), BLUE), "wren")
+    assert cells(wren["positions"]) == {(2, 2): 1, (10, -8): 1}
     assert wren["positions"]["total"] == 2
     # Moving away and coming back is a new moment each time.
     write_feed(
         drill_root,
         with_wren_moves(cast(11, "wren"), move(11.2, "wren", 900, 400), move(11.4, "wren", 1100, 1000)),
     )
-    wren = who(team(get(signed_in_client(drill_root)), BLUE), "wren")
+    wren = who(team(get(signed_in_client(drill_root), round=[1]), BLUE), "wren")
     assert cells(wren["positions"]) == {(2, 2): 2, (2, 1): 1, (10, -8): 1}
-    # A reading before the window starts is not a moment and is not the one the window's first is compared with.
-    assert cells(who(team(get(client), BLUE), "kite")["positions"]).get((2, 2)) is None
+
+
+def test_the_window_opens_where_the_player_last_was_not_where_the_buy_phase_began(drill_root):
+    # Wren moves in the buy phase, before counting starts. The barrier drop then reports wren back at the spawn.
+    envelopes = drill()
+    drop = next(i for i, e in enumerate(envelopes) if e["occurredAt"] == stamp(10))
+    envelopes.insert(drop, move(7, "wren", 900, 400))
+    write_feed(drill_root, envelopes)
+    client = signed_in_client(drill_root)
+    at_drop = [s for s in client.get(f"/games/{GAME}/rounds/1").json()["players"] if s["at"] == stamp(10)]
+    assert [(s["player_id"], s["position"]) for s in at_drop] == [("wren", {"x": 1100.0, "y": 1000.0})]
+    wren = who(team(get(client, round=[1]), BLUE), "wren")
+    # Where wren was when counting started, then the spawn at the barrier drop, then the first move.
+    assert cells(wren["positions"]) == {(2, 1): 1, (2, 2): 1, (10, -8): 1}
+    assert {p["player_id"]: cells(p["positions"]) for t in get(client)["teams"] for p in t["players"]} == (
+        replay_moments(client)
+    )
+
+
+def test_the_window_opening_counts_living_players_once_and_unknown_places_as_unplaced():
+    def seen(player_id, at, point, alive=True):
+        cell = cell_of(Position(x=point[0], y=point[1])) if point else None
+        return Sighting(player_id, Reading(at, cell), point, alive)
+
+    moments = window_moments(
+        8.0,
+        [
+            seen("kite", 0.0, (1000, 1000)),
+            seen("kite", 5.0, (1200, 1000)),  # the last reading by the start is the one that counts
+            seen("wren", 0.0, (1100, 1000)),
+            seen("wren", 6.0, (1100, 1000), alive=False),  # dead when counting starts
+            seen("fern", 8.0, None),  # at the start itself, with no known place
+            seen("kite", 9.0, (1200, 1000)),  # the place kite started at, not a new moment
+            seen("wren", 12.0, (1100, 1000)),  # alive again: the first moment in the window
+            seen("fern", 12.0, (-500, 900)),
+        ],
+    )
+    assert moments == {
+        "kite": [Reading(8.0, (3, 2))],
+        "fern": [Reading(8.0, None), Reading(12.0, (-2, 2))],
+        "wren": [Reading(12.0, (2, 2))],
+    }
+    # A player first seen inside the window starts at that reading. With no reading at all, there is no moment.
+    assert window_moments(8.0, [seen("moth", 20.0, (0, 0))]) == {"moth": [Reading(20.0, (0, 0))]}
+    assert window_moments(8.0, []) == {}
 
 
 def test_a_dead_players_readings_are_not_moments(drill_root):
@@ -386,7 +469,7 @@ def test_a_dead_players_readings_are_not_moments(drill_root):
     )  # Replay does show this sample
     assert (dead["player_id"], dead["alive"]) == ("wren", False)
     wren = who(team(body, BLUE), "wren")
-    assert cells(wren["positions"]) == {(10, -8): 1}
+    assert cells(wren["positions"]) == {(2, 2): 3, (10, -8): 1}  # (-8, 10), where wren was read dead, is not there
     assert cells(wren["deaths"]) == {(10, -8): 1}  # still drawn where wren was last recorded alive at the kill
     assert "dead" in body["rule"]["summary"]
 
@@ -411,7 +494,7 @@ def test_coming_back_to_life_at_the_same_spot_is_not_a_new_moment(drill_root):
     write_feed(drill_root, envelopes)
     client = signed_in_client(drill_root)
     wren = who(team(get(client), BLUE), "wren")
-    assert cells(wren["positions"]) == {(10, -8): 1}
+    assert cells(wren["positions"]) == {(2, 2): 3, (10, -8): 1}
     assert {p["player_id"]: cells(p["positions"]) for t in get(client)["teams"] for p in t["players"]} == (
         replay_moments(client)
     )
@@ -424,13 +507,13 @@ def test_side_filter_uses_each_teams_side_in_that_round(client):
     attack = get(client, side="attacker")
     blue, red = attack["teams"]
     assert (rounds(blue), rounds(red)) == ([1, 3], [2])
-    assert cells(who(blue, "kite")["positions"]) == {(10, -8): 2, (15, 5): 3}
-    assert cells(who(red, "fern")["positions"]) == {(10, -8): 1}
+    assert cells(who(blue, "kite")["positions"]) == {(2, 2): 2, (10, -8): 2, (15, 5): 3}
+    assert cells(who(red, "fern")["positions"]) == {(-8, 12): 1, (10, -8): 1}
     defence = get(client, side="defender")
     assert (rounds(defence["teams"][0]), rounds(defence["teams"][1])) == ([2], [1, 3])
-    assert cells(who(defence["teams"][0], "kite")["positions"]) == {(-2, 2): 1}
+    assert cells(who(defence["teams"][0], "kite")["positions"]) == {(2, 2): 1, (-2, 2): 1}
     assert defence["filters"]["side"] == "defender"
-    assert cells(who(defence["teams"][1], "fern")["positions"]) == {(-2, 2): 1}
+    assert cells(who(defence["teams"][1], "fern")["positions"]) == {(-8, 12): 2, (-2, 2): 1}
 
 
 def test_part_filter_splits_at_the_plant(client):
@@ -438,7 +521,7 @@ def test_part_filter_splits_at_the_plant(client):
     after = get(client, part="after_plant")
     kite_before = who(team(before, BLUE), "kite")
     kite_after = who(team(after, BLUE), "kite")
-    assert cells(kite_before["positions"]) == {(10, -8): 2, (15, 5): 1, (-2, 2): 1}
+    assert cells(kite_before["positions"]) == {(2, 2): 3, (10, -8): 2, (15, 5): 1, (-2, 2): 1}
     assert cells(kite_after["positions"]) == {(15, 5): 2}
     # The planted round counts in both parts, the round with no plant is all before the plant.
     assert rounds(kite_before) == [1, 2, 3] and rounds(kite_after) == [1, 3]
@@ -464,7 +547,7 @@ def test_round_filter_and_unknown_round(client):
     body = get(client, round=[2, 3, 3])
     assert body["filters"]["rounds"] == [2, 3]
     assert body["counted_over"]["round_count"] == 2
-    assert cells(who(team(body, BLUE), "kite")["positions"]) == {(-2, 2): 1, (10, -8): 1, (15, 5): 1}
+    assert cells(who(team(body, BLUE), "kite")["positions"]) == {(2, 2): 2, (-2, 2): 1, (10, -8): 1, (15, 5): 1}
     assert client.get(PATH, params={"round": [9]}).status_code == 404
     assert client.get(PATH, params={"round": [0]}).status_code == 422
     assert client.get(PATH, params={"round": ["one"]}).status_code == 422
@@ -589,7 +672,7 @@ def test_a_round_without_a_barrier_time_keeps_its_kills_and_deaths_but_has_no_po
     blue, red = body["teams"]
     kite = who(blue, "kite")
     assert rounds(kite) == [1, 2, 3]
-    assert cells(kite["positions"]) == {(10, -8): 1, (15, 5): 2, (-2, 2): 1}  # round 3's moments are not counted
+    assert cells(kite["positions"]) == {(2, 2): 2, (10, -8): 1, (15, 5): 2, (-2, 2): 1}  # none from round 3
     assert cells(kite["deaths"]) == {(-2, 2): 1, (15, 5): 1} and kite["deaths"]["total"] == 2
     # Fern was only recorded at the spawn in round 3, so that is where the kill is drawn.
     assert red["kills"]["total"] == 3 and cells(who(red, "fern")["kills"]) == {(10, -8): 1, (-8, 12): 1}
@@ -619,7 +702,24 @@ def test_a_round_with_no_barrier_time_alone_has_missing_positions_not_zero(drill
     assert who(blue, "kite")["deaths"]["total"] == 1 and blue["kills"]["total"] == 0
 
 
-def test_a_round_with_no_player_records_is_excluded(drill_root):
+def test_each_layer_says_which_rounds_it_was_counted_over(drill_root):
+    write_feed(drill_root, without_barrier_time_in_round_three())
+    client = signed_in_client(drill_root)
+    body = get(client, round=[2, 3])
+    blue = team(body, BLUE)
+    two = {"games": [{"game_id": GAME, "round_numbers": [2]}], "round_count": 1}
+    both = {"games": [{"game_id": GAME, "round_numbers": [2, 3]}], "round_count": 2}
+    for entity in (blue, who(blue, "kite")):
+        assert entity["counted_over"] == both  # every round the entity counted anything over
+        assert entity["positions"]["counted_over"] == two  # round 3 has no counting window
+        assert entity["kills"]["counted_over"] == both and entity["deaths"]["counted_over"] == both
+    # A layer with no round behind it was counted over nothing.
+    alone = team(get(client, round=[3]), BLUE)
+    assert alone["positions"]["counted_over"] == {"games": [], "round_count": 0}
+    assert alone["positions"]["total"] is None
+
+
+def test_a_round_with_no_records_at_all_is_excluded(drill_root):
     envelopes = drill()
     target = {"type": "round", "id": "drill-4", "state": {"sequenceNumber": 4}}
     envelopes += [
@@ -629,6 +729,40 @@ def test_a_round_with_no_player_records_is_excluded(drill_root):
     write_feed(drill_root, envelopes)
     body = get(signed_in_client(drill_root))
     assert body["excluded_rounds"] == [{"game_id": GAME, "round_number": 4, "team_id": None, "reason": "no_timeline"}]
+
+
+def test_a_kill_in_a_round_with_no_player_records_is_unassigned_not_dropped(drill_root):
+    envelopes = drill()
+    target = {"type": "round", "id": "drill-4", "state": {"sequenceNumber": 4}}
+    lone_kill = {
+        "occurredAt": stamp(305),
+        "events": [
+            {
+                "id": "invented-lone-kill",
+                "type": "player-killed-player",
+                "actor": {"type": "player", "id": "fern", "state": {}},
+                "target": {"type": "player", "id": "kite", "state": {}},
+            }
+        ],
+    }
+    envelopes += [
+        frame(300, "game-started-round", actor={"type": "game", "id": "ascent"}, target=target, full=True),
+        lone_kill,
+        close_round(310, target),
+    ]
+    write_feed(drill_root, envelopes)
+    client = signed_in_client(drill_root)
+    assert client.get(f"/games/{GAME}/rounds/4").json()["events"]  # Replay shows the kill
+    body = get(client)
+    # The round has a kill, so it has a timeline. No player was recorded in it, so the kill has no team to go on.
+    assert body["excluded_rounds"] == [
+        {"game_id": GAME, "round_number": 4, "team_id": None, "reason": "no_player_records"}
+    ]
+    assert body["unassigned"] == 2  # one kill and one death
+    assert get(client, show="kills")["unassigned"] == 1 and get(client, show="deaths")["unassigned"] == 1
+    assert get(client, show="positions")["unassigned"] == 0
+    assert get(client, player_id="moth")["unassigned"] == 0  # neither player of the kill was asked for
+    assert body["counted_over"]["games"] == [{"game_id": GAME, "round_numbers": [1, 2, 3]}]
 
 
 def test_a_kill_by_a_player_with_no_team_in_the_round_is_reported_not_dropped(drill_root):
