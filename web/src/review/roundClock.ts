@@ -18,3 +18,8 @@ export function replayTime(start: string | null, seconds: number) {
   const remainder = String(instant - millis * 1000).padStart(3, "0");
   return new Date(millis).toISOString().replace("Z", remainder + "Z");
 }
+
+export function timeLabel(seconds: number) {
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}

@@ -236,7 +236,9 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   expect(first).toBeChecked();
   await waitFor(() => expect(first.parentElement).toHaveAttribute("data-team", "coach"));
   expect(next.parentElement).toHaveAttribute("data-team", "coach");
-  expect(next.parentElement).toHaveAttribute("data-after-half", "true");
+  // Round 12 ends the first half and round 13 starts the second. Each half names the side the coach's team played.
+  expect(screen.getByRole("group", { name: "North on attack" })).toContainElement(first);
+  expect(screen.getByRole("group", { name: "North on defense" })).toContainElement(next);
   const clock = screen.getByRole("slider", { name: "Time in round" });
   fireEvent.change(clock, { target: { value: 10 } });
 
@@ -251,8 +253,9 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   for (const name of ["Utility", "Stats", "Heatmap", "Evaluations", "Replay"]) {
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name, selected: true })).toHaveFocus();
+    // Stats shows its numbers in the side panel, so only the other views head it with the round.
     const panel = screen.getByRole("tabpanel", { name });
-    expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
+    if (name !== "Stats") expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
     expect(next).toBeChecked();
     expect(clock).toHaveValue("42");
   }
