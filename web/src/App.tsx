@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
+import { AddGamePage } from "./games/AddGamePage";
 import { LibraryPage, MyTeamPage } from "./games/GamePages";
 import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
@@ -57,18 +58,17 @@ function Page({ title, description, children }: PageProps) {
 }
 
 export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
+  const canAddGames = !hosted && !sampleDataLoaded;
   const routes = (
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} hosted={hosted} />}>
         <Route index element={<Navigate to={hosted ? "/library" : "/my-team"} replace />} />
         <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} />} />
         <Route path="library">
-          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} hosted={hosted} />} />
+          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
           <Route
             path="add"
-            element={hosted
-              ? <Navigate to="/library" replace />
-              : <Page title="Add a game" description="Game selection is coming soon." />}
+            element={canAddGames ? <AddGamePage /> : <Navigate to="/library" replace />}
           />
           <Route path="games/:gameId" element={<GameReview />} />
         </Route>

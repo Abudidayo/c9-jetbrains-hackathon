@@ -23,7 +23,7 @@
   background: var(--color-header);
 }
 
-.game-card:hover {
+a.game-card:hover {
   border-color: var(--color-accent);
 }
 

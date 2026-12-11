@@ -80,6 +80,45 @@ it("shows the teams in game order around their labelled score, with the map and 
   expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
 });
 
+it("shows the missing-records reason alongside selectable rounds", async () => {
+  const reason = "A file listed for this game is missing from its folder.";
+  openReview(Response.json({ ...detail, missing: { rounds: reason } }));
+
+  const bar = within(await screen.findByRole("region", { name: "Round selection" }));
+  expect(bar.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(bar.getByText(`Problem with the saved copy: ${reason}`)).toBeVisible();
+});
+
+it("says the reply can't be read when the game details have no list of what is missing", async () => {
+  openReview(Response.json({ ...detail, missing: undefined }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
+});
+
+it.each([
+  { kind: "a null round", body: { ...detail, rounds: [null] } },
+  { kind: "a text round number", body: { ...detail, rounds: [{ ...detail.rounds[0], number: "1" }] } },
+  { kind: "a team with invalid credits", body: {
+    ...detail, rounds: [{ ...detail.rounds[0], teams: [
+      { team_id: "a", credits: "400", loadout_value: null, side: null, missing: {} },
+    ] }],
+  } },
+  { kind: "an invalid round score", body: {
+    ...detail, rounds: [{ ...detail.rounds[0], score_after: [{ team_id: "a", rounds_won: "1" }] }],
+  } },
+  { kind: "an invalid entry in the missing map", body: { ...detail, missing: { unrelated: 7 } } },
+  { kind: "an invalid game date", body: { ...detail, game: { ...detail.game, started_at: "unknown" } } },
+  { kind: "an invalid round start date", body: { ...detail, rounds: [{ ...detail.rounds[0], started_at: "unknown" }] } },
+  { kind: "an invalid round end date", body: { ...detail, rounds: [{ ...detail.rounds[0], ended_at: "unknown" }] } },
+  { kind: "a game without a source", body: { ...detail, game: { ...detail.game, source: undefined } } },
+])("rejects game details with $kind before showing Review", async ({ body }) => {
+  openReview(Response.json(body));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
+});
+
 it("says the round count is what was recorded, not the length of the match", async () => {
   // A game that ended 13 - 11 has 24 rounds. One round summary is missing, so 23 are recorded.
   const rounds = Array.from({ length: 23 }, (_, index) => ({ ...detail.rounds[0], number: index + 1 }));
@@ -1395,7 +1434,7 @@ it.each([
     message: "Could not load drawings. Storage unavailable." },
   // A 404 without the service's own answer does not show that nothing is saved.
   { kind: "a plain 404 answers instead of the service", failure: () => new Response("Not Found", { status: 404 }),
-    message: "Could not load drawings. The match service request failed (HTTP 404)." },
+    message: "Could not load drawings. The local match service could not answer. Check that it is running, then try again." },
   // Nor does the service's answer for a path it doesn't know, such as from an older service.
   { kind: "the service does not know the path", failure: () => Response.json({ detail: "Not Found" }, { status: 404 }),
     message: "Could not load drawings. Not Found" },

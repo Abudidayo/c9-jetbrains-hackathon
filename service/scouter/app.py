@@ -1,5 +1,4 @@
 import os
-from compression.zstd import ZstdError
 from contextlib import contextmanager, nullcontext
 from functools import cache, lru_cache
 from pathlib import Path
@@ -14,9 +13,20 @@ from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .duels import collect_duel_evidence, count_duels
 from .economy import economy
-from .feed import read_game
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
-from .library import Library, default_library, library_router
+from .library import (
+    READ_ERRORS,
+    CopyVersion,
+    Library,
+    PickError,
+    ReplayReadFallback,
+    copy_version,
+    default_library,
+    library_router,
+    read_version,
+    validate_timeline,
+    validate_timelines,
+)
 from .models import (
     BuyKind,
     DuelStats,
@@ -46,7 +56,17 @@ def distinct_player_ids(player_ids: list[str] | None) -> list[str] | None:
 def match_feed_errors():
     try:
         yield
-    except OSError, EOFError, KeyError, ValueError, ZstdError:
+    except READ_ERRORS:  # The same failures Find games reports as records that could not be read.
+        raise HTTPException(503, "The local match feed could not be read.") from None
+
+
+@contextmanager
+def match_read_errors():
+    try:
+        yield
+    except PickError as exc:
+        raise HTTPException(503, str(exc)) from None
+    except READ_ERRORS:
         raise HTTPException(503, "The local match feed could not be read.") from None
 
 
@@ -120,32 +140,45 @@ def create_app(
             return sample_catalog()
         return library.catalog(refresh=refresh)
 
-    @lru_cache(maxsize=1)
     def read_entry(entry: Entry):
-        with match_feed_errors():
-            return read_game(entry)
+        # The replay cache is keyed by each copy's file versions, so a replaced added game is read again.
+        with match_read_errors():
+            try:
+                return read_version(copy_version(entry))
+            except ReplayReadFallback as fallback:
+                return fallback.replay
 
-    @lru_cache(maxsize=32)
-    def duel_evidence(entry: Entry):
-        # Entry identity changes when the Library reloads or replaces an added game.
-        with match_feed_errors():
-            return collect_duel_evidence(*read_entry(entry))
+    def cache_evidence(collect):
+        # Each game's evidence is kept per file version, like the replay: changing a filter never reads the
+        # feed again, and a replaced game file is read and counted again.
+        @lru_cache(maxsize=32)
+        def collect_version(version: CopyVersion):
+            with match_read_errors():
+                detail, rounds = read_version(version)
+            with match_feed_errors():
+                # Added copies already passed the timeline checks in read_version.
+                if not version.entry.game.added:
+                    validate_timelines(version.entry, rounds)
+                return collect(detail, rounds)
 
-    @lru_cache(maxsize=32)
-    def heat_evidence(entry: Entry):
-        # Counting a filter never reads the feed again: the readings are kept per game, like the duel evidence.
-        with match_feed_errors():
-            return collect_heat_evidence(*read_entry(entry))
+        def evidence_for(entry: Entry):
+            with match_read_errors():
+                version = copy_version(entry)
+            try:
+                return collect_version(version)
+            except ReplayReadFallback as fallback:
+                with match_feed_errors():
+                    return collect(*fallback.replay)
 
-    @lru_cache(maxsize=32)
-    def utility_evidence(entry: Entry):
-        # Entry identity changes when the Library reloads or replaces an added game.
-        with match_feed_errors():
-            return collect_utility_evidence(*read_entry(entry))
+        return evidence_for
+
+    duel_evidence = cache_evidence(collect_duel_evidence)
+    heat_evidence = cache_evidence(collect_heat_evidence)
+    utility_evidence = cache_evidence(collect_utility_evidence)
 
     def load(game_id: str):
         with read_lock:
-            entry = get_catalog().entries.get(game_id)
+            entry = get_catalog(refresh=True).entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
             return read_entry(entry)
@@ -169,11 +202,11 @@ def create_app(
         if round_number not in rounds:
             raise HTTPException(404, "Round not found.")
         with match_feed_errors():
-            return rounds[round_number].timeline(game_id)
+            return validate_timeline(rounds[round_number], game_id)
 
     def duels_for_games(game_ids: list[str], player_ids: list[str] | None = None) -> DuelStats:
         with read_lock:
-            entries = get_catalog().entries
+            entries = get_catalog(refresh=True).entries
             requested = []
             for game_id in dict.fromkeys(game_ids):
                 entry = entries.get(game_id)
@@ -202,7 +235,7 @@ def create_app(
 
     def heat_for_games(game_ids: list[str], query: HeatQuery) -> HeatStats:
         with read_lock:
-            entries = get_catalog().entries
+            entries = get_catalog(refresh=True).entries
             requested = []
             for game_id in dict.fromkeys(game_ids):
                 entry = entries.get(game_id)
@@ -235,7 +268,7 @@ def create_app(
 
     def utility_for_games(game_ids: list[str], **filters) -> UtilityStats:
         with read_lock:
-            entries = get_catalog().entries
+            entries = get_catalog(refresh=True).entries
             requested = []
             for game_id in dict.fromkeys(game_ids):
                 entry = entries.get(game_id)

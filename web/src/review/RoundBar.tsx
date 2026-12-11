@@ -38,6 +38,9 @@ export function RoundBar({ detail, colours, round, seconds, showResult = true, s
       </ul>
       <RoundChoices detail={detail} colours={colours} selected={round?.number} showScore={showResult && !pick}
         selectRound={selectRound} pick={pick} />
+      {!!detail.rounds?.length && detail.missing.rounds && (
+        <p className="review-round-problem">Problem with the saved copy: {detail.missing.rounds}</p>
+      )}
       {round && (
         <>
           <p className="review-clock-lead">
