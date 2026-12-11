@@ -469,6 +469,20 @@ it("uses Replay shortcuts when nothing has focus", async () => {
   expect(scrubber()).toHaveValue("1");
 });
 
+it("uses drawing and playback shortcuts from the body", async () => {
+  const user = openReview(Response.json(detail));
+  await waitForTimeline();
+  const pen = screen.getByRole("button", { name: "Pen" });
+  await waitFor(() => expect(pen).toBeEnabled());
+
+  expect(document.body).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(scrubber()).toHaveValue("1");
+  expect(pen).toHaveAttribute("aria-pressed", "false");
+  await user.keyboard("p");
+  expect(pen).toHaveAttribute("aria-pressed", "true");
+});
+
 it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own steps", async () => {
   const user = openReview(Response.json(detail));
   const panel = await screen.findByRole("tabpanel");

@@ -137,13 +137,13 @@ function ReviewFrame({ detail, team, editor }: ReviewProps & { editor: DrawingEd
     event.preventDefault();
   }
 
-  function onKeyDown(event: KeyboardEvent) {
+  function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
     editor.onKeyDown(event);
     onPlaybackKeyDown(event);
   }
 
   const onBodyKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (event.target === document.body) onPlaybackKeyDown(event);
+    if (event.target === document.body) onKeyDown(event);
   });
   useEffect(() => {
     if (!active) return;

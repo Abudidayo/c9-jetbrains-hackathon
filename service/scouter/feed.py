@@ -299,15 +299,19 @@ class RoundData:
                     update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
 
     def observe_event(self, event, at, teams, delta_teams, supplement):
-        moment = parse_event_time(at)
-        if moment is None:
-            return  # An event without a readable time is left out, as if the feed hadn't sent it.
-        if moment != self.event_at:
-            # Events reported together share the same previous event time.
-            self.previous_event_at, self.event_at = self.event_at, moment
         kind = event["type"]
         key = (kind.replace("-!", "-"), (event.get("actor") or {}).get("id"), (event.get("target") or {}).get("id"))
         reverse = "-!" in kind
+        moment = parse_event_time(at)
+        if moment is None:
+            # An event without a readable time is left out of the replay, as if the feed hadn't sent it. A later
+            # reversal of it still pairs with it, so it can't undo an earlier event instead.
+            if not reverse:
+                self.reversals.setdefault(key, []).append(None)
+            return
+        if moment != self.event_at:
+            # Events reported together share the same previous event time.
+            self.previous_event_at, self.event_at = self.event_at, moment
         feed_states = self.states
         if reverse and self.reversals.get(key):
             matched = self.reversals[key].pop()

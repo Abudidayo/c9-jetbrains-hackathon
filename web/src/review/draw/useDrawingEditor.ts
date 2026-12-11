@@ -261,8 +261,9 @@ export function useDrawingEditor(gameId: string, available: boolean) {
     setTextPoint(null);
   }
 
-  function onKeyDown(event: KeyboardEvent) {
-    if (!enabled || event.defaultPrevented || event.nativeEvent.isComposing
+  function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (!enabled || event.defaultPrevented || nativeEvent.isComposing
       || (event.target instanceof Element && event.target.closest(typingFields))) return;
 
     const key = event.key.toLowerCase();

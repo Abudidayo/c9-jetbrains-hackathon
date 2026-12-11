@@ -594,6 +594,38 @@ def test_reversed_cast_keeps_other_observations_in_the_same_frame(starter):
     assert newer["wren"]["abilities"][0]["charges"] == 1
 
 
+def test_reversal_of_untimed_cast_keeps_the_previous_cast(starter):
+    _, envelopes = starter
+    first = next(env for env in envelopes if env["events"][0]["type"] == "player-used-ability")
+    actor, target = (first["events"][0][key] for key in ("actor", "target"))
+    second = observation(
+        "unreadable",
+        "player-used-ability",
+        actor=actor,
+        target={**target, "state": {"charges": 0}},
+        state={"abilities": [{"id": "cloudburst", "charges": 0}]},
+    )
+    second["events"][0]["id"] = "invented-untimed-cast"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            second,
+            observation(
+                "2026-01-01T12:00:16Z",
+                "player-!used-ability",
+                actor=actor,
+                target=target,
+                state={"abilities": [{"id": "cloudburst", "charges": 1}]},
+                delta={"abilities": [{"id": "cloudburst", "charges": 1}]},
+            ),
+        ],
+    )
+    assert [event["at"] for event in replay["events"] if event["kind"] == "cast"] == [first["occurredAt"]]
+    charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges == [2, 1]
+
+
 def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
     _, envelopes = starter
     cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")
