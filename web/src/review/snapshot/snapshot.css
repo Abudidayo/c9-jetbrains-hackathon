@@ -232,7 +232,12 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
   color: var(--color-muted);
   font-size: 13px;
 }
-.snapshot-note-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.snapshot-note-problem.is-failed { display: block; color: var(--color-ink); }
+.snapshot-note-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+/* Little room beside the pick: the picture is left out, as the pick shows through beside the note. */
+.snapshot-note[data-cramped] .snapshot-preview { display: none; }
+.snapshot-note[data-cramped] .snapshot-note-body { padding: 12px; }
+.snapshot-note[data-cramped] .snapshot-note-title { font-size: 16px; overflow-wrap: anywhere; }
 .snapshot-note-grow { flex: 1; }
 .snapshot-button {
   display: inline-flex;
@@ -311,6 +316,21 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
   color: var(--color-sample);
   font-size: 11.5px;
 }
+/* Something the map leaves out, said under the map so it never covers a mark. */
+.snapshot-map-caption {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border-strong);
+  background: rgba(12, 20, 28, .88);
+  color: #b7c1c8;
+  font-size: 11.5px;
+}
+.snapshot-counted { margin: 4px 0 0; color: var(--color-muted); font-size: 12.5px; }
 .snapshot-missing { margin: 0; padding: 18px 4px; color: var(--color-muted); font-size: 13.5px; text-align: center; }
 .snapshot-heat-player { position: relative; width: min(100%, 300px); margin: 0 auto; border: 0; background: none; padding: 0; }
 .snapshot-heat-player .heat-mini-art svg { background: #0e1821; }

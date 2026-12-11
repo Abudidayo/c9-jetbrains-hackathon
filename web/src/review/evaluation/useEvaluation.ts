@@ -18,6 +18,15 @@ export interface Evaluation {
   status: EvaluationStatus;
 }
 
+/**
+ * How saving a snapshot went. It joins the evaluation only once it is saved, so one the service refuses never holds
+ * up later saves. `words` are the service's own plain words, when it sent some.
+ */
+export type SnapshotSave =
+  | { saved: true }
+  | { saved: false; reason: "failed"; words: string | null }
+  | { saved: false; reason: "refused" | "too_long" | "full" };
+
 /** A removed block and where it stood, so Undo can put it back. */
 export interface RemovedBlock {
   block: EvaluationBlock;
@@ -243,12 +252,61 @@ export function useEvaluation(gameId: string, active: boolean) {
     return block.id;
   }, [change]);
 
-  /** Adds a snapshot at the end of the evaluation, as the camera saves it. Returns its id. */
-  const addSnapshot = useCallback((snapshot: { view: SnapshotView; title: string; note: string }) => {
+  /**
+   * Saves a snapshot at the end of the evaluation, as the camera takes it, after any save on its way. The snapshot
+   * joins the evaluation only once the service has it, so the camera's note can stay open with its text when it is
+   * not saved, and a snapshot the service refuses never holds up later saves.
+   */
+  const addSnapshot = useCallback(async (snapshot: { view: SnapshotView; title: string; note: string }): Promise<SnapshotSave> => {
     const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
-    change(current => ({ ...current, blocks: [...current.blocks, block] }));
-    return block.id;
-  }, [change]);
+    // What is waiting for the typing pause goes first, then one save after another.
+    if (timer.current !== undefined) flush();
+    while (running.current) await running.current;
+    const base = latest.current;
+    if (base.blocks.length >= blockLimit) return { saved: false, reason: "full" };
+    let draft: Evaluation = { ...base, blocks: [...base.blocks, block] };
+    if (!statusSettled.current && draft.status === "Not started") draft = { ...draft, status: "In progress" };
+    if (tooLong(draft)) return { saved: false, reason: "too_long" };
+    let outcome: SnapshotSave = { saved: true };
+    const run = (async () => {
+      setSave({ state: "saving", message: null });
+      try {
+        await saveGameWork(gameId, "evaluation", {
+          schema_version: schemaVersion,
+          updated_at: new Date().toISOString(),
+          content: { title: draft.title, blocks: draft.blocks },
+          status: draft.status,
+        });
+      } catch (error) {
+        outcome = error instanceof ApiError && error.status === 422
+          ? { saved: false, reason: "refused" }
+          : { saved: false, reason: "failed", words: plainMessage(error, "") || null };
+        // The evaluation is as it was. Changes that could not be saved before are still waiting.
+        const kept = unsaved.get(gameId);
+        setSave(kept ? { state: kept.state, message: kept.message } : { state: "idle", message: null });
+        return;
+      }
+      statusSettled.current = true;
+      // Anything changed while the snapshot was on its way is kept, with the snapshot added after it.
+      const current = latest.current;
+      const status = current.status === base.status ? draft.status : current.status;
+      const next = current === base ? draft : { ...current, blocks: [...current.blocks, block], status };
+      latest.current = next;
+      setEvaluation(next);
+      if (current === base) {
+        dirty.current = false;
+        forgetUnsaved(gameId);
+        setSave({ state: "saved", message: null });
+      } else {
+        dirty.current = true;
+      }
+    })().finally(() => { running.current = null; });
+    running.current = run;
+    trackEvaluationSave(run);
+    await run;
+    if (dirty.current && latest.current !== base) flush();
+    return outcome;
+  }, [flush, gameId]);
 
   const moveTo = useCallback((from: number, to: number) => change(current => {
     if (from === to || from < 0 || to < 0 || from >= current.blocks.length || to >= current.blocks.length) return current;

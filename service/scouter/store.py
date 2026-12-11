@@ -116,20 +116,36 @@ class HeatChoice(ViewModel):
     other_games: Annotated[list[ViewId], Field(max_length=50)] = Field(description="Games added to this one.")
 
 
+type Seconds = Annotated[float, Field(ge=0, le=36_000)]
+
+
+class RoundMoment(ViewModel):
+    """The round and moment the round bar was on, so Open in review goes back to them."""
+
+    round_number: RoundNumber
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
 class ReplayMapView(MapPart):
     kind: Literal["replay_map"]
     round_number: RoundNumber
-    seconds: Annotated[float, Field(ge=0, le=36_000)] = Field(description="Seconds from the start of the round.")
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
+# The tabs that show the round bar without drawing a moment of it keep where the bar was.
+MOMENT_DESCRIPTION = "The round and moment the round bar was on, or null when the game has no rounds."
 
 
 class UtilityMapView(MapPart):
     kind: Literal["utility_map"]
     utility: UtilityChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
 
 
 class HeatMapView(MapPart):
     kind: Literal["heat_map"]
     heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
 
 
 class HeatPlayerView(ViewModel):
@@ -137,6 +153,7 @@ class HeatPlayerView(ViewModel):
 
     kind: Literal["heat_player"]
     heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
 
     @model_validator(mode="after")
     def names_a_player(self) -> Self:
@@ -151,6 +168,7 @@ class DuelView(ViewModel):
     kind: Literal["duel"]
     row_player_id: ViewId
     col_player_id: ViewId
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
 
 
 class EconomyTeamView(ViewModel):

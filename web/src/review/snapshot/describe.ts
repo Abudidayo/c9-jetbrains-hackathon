@@ -7,7 +7,8 @@ import { clockLabel } from "../roundClock";
 import type { UtilityState } from "../utility/useUtilityState";
 import { utilityView } from "../utility/utilityView";
 import {
-  drawingsIn, placeName, regionOf, type HeatChoice, type PartTarget, type SnapshotView, type Taken, type UtilityChoice,
+  drawingsIn, placeName, regionOf, type HeatChoice, type PartTarget, type RoundMoment, type SnapshotView, type Taken,
+  type UtilityChoice,
 } from "./snapshotView";
 
 /** The map on screen when the camera is used: which map, the coach's drawings, and what the map shows. */
@@ -25,6 +26,8 @@ export interface ReviewNow {
   map: MapNow | null;
   /** The Heatmap tab's filters, for a player's small map. */
   heatmap: HeatChoice;
+  /** Where the round bar is, so Open in review goes back to it. Null when the game has no rounds. */
+  moment: RoundMoment | null;
 }
 
 /** The Heatmap tab's filters as a snapshot keeps them. */
@@ -81,11 +84,14 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | null {
   switch (target.part) {
     case "heat_player": {
       const heatmap = { ...now.heatmap, player_id: target.playerId };
-      const view: SnapshotView = { kind: "heat_player", heatmap };
+      const view: SnapshotView = { kind: "heat_player", heatmap, moment: now.moment };
       return { view, title: `Heatmap - ${target.name}, ${kindWords[heatmap.kind]} on ${sideWords[heatmap.side]}` };
     }
     case "duel":
-      return { view: { kind: "duel", row_player_id: target.row, col_player_id: target.col }, title: `Duels - ${target.name}` };
+      return {
+        view: { kind: "duel", row_player_id: target.row, col_player_id: target.col, moment: now.moment },
+        title: `Duels - ${target.name}`,
+      };
     case "economy_team":
       return {
         view: { kind: "economy_team", team_id: target.teamId, round_number: target.round },
@@ -102,6 +108,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | null {
       const place = box ? placeName(info, box, projection) ?? "Part of the map" : info.name;
       const shows = map.shows;
       const base = { region, drawings };
+      const moment = now.moment;
       switch (shows.kind) {
         case "replay_map":
           return {
@@ -109,9 +116,13 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | null {
             title: `Map - ${place}, round ${shows.round_number}, ${clockLabel(shows.seconds)}`,
           };
         case "utility_map":
-          return { view: { kind: "utility_map", utility: shows.utility, ...base }, title: `Map - ${place}, ${shows.words}` };
+          return {
+            view: { kind: "utility_map", utility: shows.utility, moment, ...base }, title: `Map - ${place}, ${shows.words}`,
+          };
         case "heat_map":
-          return { view: { kind: "heat_map", heatmap: shows.heatmap, ...base }, title: `Map - ${place}, ${shows.words}` };
+          return {
+            view: { kind: "heat_map", heatmap: shows.heatmap, moment, ...base }, title: `Map - ${place}, ${shows.words}`,
+          };
       }
     }
   }

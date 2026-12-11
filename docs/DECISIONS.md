@@ -199,7 +199,8 @@ Proposed on 2026-12-11 (C9-54), for Abudi to confirm.
   keeps no picture and no number. Each time the evaluation opens, the picture is drawn again from the service's match
   data, the same way the review draws it. So the evaluation still holds no match data (D-036), and it stays small.
 - **Box in game units:** a box on the map is kept in the map's own coordinates, as the drawings are, so it is the same
-  place whichever way the map is turned. The coach's drawings in the box are copied into the snapshot as they were.
+  place whichever way the map is turned. The coach's drawings in the box are copied into the snapshot as they were. Each
+  side of a box is at least an eighth of the map, so a straight or short drag still takes a box whose picture reads.
 - **One shape, owned by the service:** the view is a `SnapshotView` with a `kind` for each place a snapshot comes
   from. The service refuses an unknown kind, a missing or extra field and a box with no area.
 - **Missing shows as missing:** when the data a snapshot needs is not there (the map picture is not installed, the
@@ -208,8 +209,13 @@ Proposed on 2026-12-11 (C9-54), for Abudi to confirm.
 - **Titles in the screen's words, without counts:** "Map - B Lobby, round 12, 0:32", "Duels - Ana vs Cy", "Economy -
   North bought, round 12". The prototype puts scores in some titles; they are left out so the saved text holds no
   number counted from the match.
-- **Open in review** goes back to the tab, round, moment and filters. A box goes back to the whole map, which the
+- **Open in review** goes back to the tab, round, moment and filters. The tabs that show the round bar without
+  drawing a moment (Utility, Heatmap, Duels) keep where the bar was too. A box goes back to the whole map, which the
   review always shows.
+- **Saved before it says so:** a snapshot joins the evaluation only once the service has it. Until then the note stays
+  open; if it was not saved, the note keeps its text and says why in plain words. A snapshot the service refuses is
+  left out, so it never holds up later saves.
 - The cost: a snapshot shows what the data says now. A game whose record changes (a re-import) changes its
-  snapshots. A bitmap would keep the old look, but it would be match data kept in the evaluation.
+  snapshots. A bitmap would keep the old look, but it would be match data kept in the evaluation. The data behind
+  the pictures is asked for once per visit to the review, so a re-import shows on the next visit.
 

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { MAP_SIZE } from "../../map/projection";
 import { CameraIcon } from "./PartCamera";
 import { mapSquare, partOf, type Square } from "./snapshotParts";
-import { SMALLEST_BOX, type PartTarget, type Rect } from "./snapshotView";
+import type { BoardBox } from "../../map";
+import { dragBox, type PartTarget, type Rect } from "./snapshotView";
 
 interface SnapshotPickerProps {
   /** The map section of the review. A click there takes the map, a drag a box on it. */
@@ -37,10 +38,9 @@ function boxBetween(a: Point, b: Point) {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
 }
 
-function screenBox(drag: Drag): Rect {
-  const box = boxBetween(drag.from, drag.to);
-  const start = toScreen(drag.square, { x: box.x, y: box.y });
-  const end = toScreen(drag.square, { x: box.x + box.width, y: box.y + box.height });
+function screenBox(square: Square, box: BoardBox): Rect {
+  const start = toScreen(square, { x: box.x, y: box.y });
+  const end = toScreen(square, { x: box.x + box.width, y: box.y + box.height });
   return { left: start.x, top: start.y, right: end.x, bottom: end.y };
 }
 
@@ -116,12 +116,9 @@ export function SnapshotPicker({ mapArea, take, cancel }: SnapshotPickerProps) {
       if (!active) return;
       setDrag(null);
       swallowNextClick();
-      const box = boxBetween(active.from, active.to);
-      if (box.width < SMALLEST_BOX && box.height < SMALLEST_BOX) {
-        latest.current.take({ part: "map" }, active.square, null);
-      } else {
-        latest.current.take({ part: "map", box }, screenBox(active), null);
-      }
+      const box = dragBox(active.from, active.to);
+      if (box) latest.current.take({ part: "map", box }, screenBox(active.square, box), null);
+      else latest.current.take({ part: "map" }, active.square, null);
     }
 
     function press(event: Event) {
@@ -166,7 +163,7 @@ export function SnapshotPicker({ mapArea, take, cancel }: SnapshotPickerProps) {
   }, []);
 
   const hole = shown?.rect ?? drag?.square;
-  const box = drag && screenBox(drag);
+  const box = drag && screenBox(drag.square, boxBetween(drag.from, drag.to));
   const label = drag ? MAP_LABEL : shown?.label;
 
   return (

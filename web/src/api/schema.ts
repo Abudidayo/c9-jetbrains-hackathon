@@ -711,6 +711,8 @@ export interface components {
              * @enum {string}
              */
             kind: "duel";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
             row_player_id: components["schemas"]["ViewId"];
         };
         /** Economy */
@@ -1026,6 +1028,8 @@ export interface components {
              * @enum {string}
              */
             kind: "heat_map";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
             /** @description Null when the coach took the whole map. */
             region: components["schemas"]["MapRegion"] | null;
         };
@@ -1062,6 +1066,8 @@ export interface components {
              * @enum {string}
              */
             kind: "heat_player";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
         };
         /**
          * HeatRule
@@ -1328,11 +1334,8 @@ export interface components {
             /** @description Null when the coach took the whole map. */
             region: components["schemas"]["MapRegion"] | null;
             round_number: components["schemas"]["RoundNumber"];
-            /**
-             * Seconds
-             * @description Seconds from the start of the round.
-             */
-            seconds: number;
+            /** @description Seconds from the start of the round. */
+            seconds: components["schemas"]["Seconds"];
         };
         /** Round */
         Round: {
@@ -1359,6 +1362,15 @@ export interface components {
             winner_team_id: string | null;
         };
         RoundEvent: components["schemas"]["Cast"] | components["schemas"]["Kill"] | components["schemas"]["Spike"];
+        /**
+         * RoundMoment
+         * @description The round and moment the round bar was on, so Open in review goes back to them.
+         */
+        RoundMoment: {
+            round_number: components["schemas"]["RoundNumber"];
+            /** @description Seconds from the start of the round. */
+            seconds: components["schemas"]["Seconds"];
+        };
         RoundNumber: number;
         /** RoundRef */
         RoundRef: {
@@ -1388,6 +1400,7 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        Seconds: number;
         /** @enum {string} */
         Side: "attacker" | "defender";
         /** SideUsage */
@@ -1732,6 +1745,8 @@ export interface components {
              * @enum {string}
              */
             kind: "utility_map";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
             /** @description Null when the coach took the whole map. */
             region: components["schemas"]["MapRegion"] | null;
             utility: components["schemas"]["UtilityChoice"];

@@ -1,5 +1,7 @@
 import type { components } from "../../api/schema";
-import { brightness, heatStyle, PEAK, spotOpacity, spotsOf, THIN_PEAK, thinPicture, type HeatKind } from "./heatDrawing";
+import {
+  brightness, heatStyle, PEAK, placeNotRecorded, plural, spotOpacity, spotsOf, THIN_PEAK, thinPicture, unitWord, type HeatKind,
+} from "./heatDrawing";
 import type { DrawnSpot } from "./HeatSpots";
 import type { HeatmapState } from "./useHeatmapState";
 
@@ -101,4 +103,21 @@ export function miniFacts(layer: HeatLayer | null | undefined, unsure: boolean) 
   const missing = total === null || total === undefined;
   const placeless = total === 0 && (layer?.unplaced ?? 0) > 0;
   return { layer: layer ?? null, total: missing ? null : total, missing, placeless, unsure: total === 0 && !placeless && unsure };
+}
+
+/**
+ * What a player's small map shows, with what it was counted over: "9 moments over 2 rounds". The numbers are the
+ * service's, as it counted them.
+ */
+export function miniSummary({ player, kind, thin, stale, unsure }: {
+  player: HeatPlayer; kind: HeatKind; thin: boolean; stale: boolean; unsure: boolean;
+}, noTeamText: string | null) {
+  const facts = miniFacts(player[kind], unsure);
+  const { layer } = facts;
+  const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
+  return stale ? "updating"
+    : facts.missing ? "not recorded"
+      : facts.placeless ? `${unitWord(layer!.unplaced!, layer!.unit)} over ${rounds}, ${placeNotRecorded(layer!.unplaced!)}`
+        : facts.unsure ? `no ${layer!.unit} placed over ${rounds}. ${noTeamText ?? "Rounds left out may hold some"}`
+          : `${unitWord(facts.total!, layer!.unit)} over ${rounds}${thin ? ", too few to read much into" : ""}`;
 }

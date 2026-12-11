@@ -3,7 +3,10 @@ import { getMapByName } from "../../map";
 import { mapProjection } from "../../map/projection";
 import type { Drawing } from "../draw/drawings";
 import { heatWords, snapshotOf, type ReviewNow } from "./describe";
-import { boxOf, drawingsIn, NOTE_WIDTH, overlaps, placeNote, regionOf, type Rect } from "./snapshotView";
+import { MAP_SIZE } from "../../map/projection";
+import {
+  boxOf, dragBox, drawingsIn, NOTE_WIDTH, overlaps, placeNote, regionOf, SMALLEST_SIDE, type Rect,
+} from "./snapshotView";
 
 const ascent = getMapByName("Ascent")!;
 const projection = mapProjection(ascent, "attacker");
@@ -21,7 +24,7 @@ describe("placeNote", () => {
   ])("never covers %s", (_, pick, prefer) => {
     const place = placeNote(pick, 420, screen, prefer);
     const note = { left: place.left, top: place.top, right: place.left + place.width, bottom: place.top + Math.min(420, place.maxHeight) };
-    expect(place.clear).toBe(true);
+    expect(place.cramped).toBe(false);
     expect(overlaps(note, pick)).toBe(false);
     expect(note.left).toBeGreaterThanOrEqual(screen.left);
     expect(note.right).toBeLessThanOrEqual(screen.right);
@@ -41,9 +44,69 @@ describe("placeNote", () => {
     expect(place.width).toBe(420 - 16 - 12);
   });
 
-  it("says so when no side has room, rather than pretending to be clear", () => {
-    const small: Rect = { left: 0, top: 0, right: 700, bottom: 500 };
-    expect(placeNote(rect(20, 20, 660, 460), 400, small, "right").clear).toBe(false);
+  // A review 700 by 500 pixels, with the whole map picked: no side has the usual room.
+  const small: Rect = { left: 0, top: 0, right: 700, bottom: 500 };
+  it.each([
+    ["fills most of it", rect(20, 20, 660, 460)],
+    ["leaves a strip on the right", rect(20, 20, 520, 460)],
+    ["leaves a strip on the left", rect(160, 20, 520, 460)],
+    ["leaves a strip below", rect(20, 20, 660, 380)],
+    ["leaves a strip above", rect(20, 110, 660, 380)],
+    ["is a square in the middle", rect(110, 20, 480, 460)],
+  ])("never covers a pick that %s of a small review, and takes the most room left", (_, pick) => {
+    for (const prefer of ["left", "right"] as const) {
+      for (const height of [200, 420, 900]) {
+        const place = placeNote(pick, height, small, prefer);
+        const shown = Math.min(height, place.maxHeight);
+        const note = { left: place.left, top: place.top, right: place.left + place.width, bottom: place.top + shown };
+        expect(place.cramped).toBe(true);
+        expect(overlaps(note, pick)).toBe(false);
+        expect(note.left).toBeGreaterThanOrEqual(small.left);
+        expect(note.right).toBeLessThanOrEqual(small.right);
+        expect(note.top).toBeGreaterThanOrEqual(small.top);
+        expect(note.bottom).toBeLessThanOrEqual(small.bottom);
+      }
+    }
+  });
+
+  it("puts a cramped note in the biggest room left", () => {
+    // 148 pixels are left on the right and 0 below: the note goes on the right, as tall as the review.
+    const place = placeNote(rect(20, 20, 520, 460), 420, small, "left");
+    expect(place).toMatchObject({ left: 556, width: 700 - 12 - 556, top: 20, maxHeight: 476 });
+  });
+});
+
+describe("dragBox", () => {
+  const side = SMALLEST_SIDE;
+
+  it("is a click when the drag is short both ways", () => {
+    expect(dragBox({ x: 100, y: 100 }, { x: 110, y: 90 })).toBeNull();
+  });
+
+  it("gives a straight drag a height, around the line, so the box always has an area", () => {
+    expect(dragBox({ x: 100, y: 300 }, { x: 500, y: 300 })).toEqual({ x: 100, y: 300 - side / 2, width: 400, height: side });
+    expect(dragBox({ x: 200, y: 700 }, { x: 200, y: 100 })).toEqual({ x: 200 - side / 2, y: 100, width: side, height: 600 });
+  });
+
+  it("makes a short side long enough for its picture to be read", () => {
+    expect(dragBox({ x: 300, y: 300 }, { x: 340, y: 330 }))
+      .toEqual({ x: 320 - side / 2, y: 315 - side / 2, width: side, height: side });
+  });
+
+  it("keeps a widened box on the board", () => {
+    expect(dragBox({ x: 0, y: 0 }, { x: 400, y: 0 })).toEqual({ x: 0, y: 0, width: 400, height: side });
+    expect(dragBox({ x: 400, y: MAP_SIZE }, { x: 0, y: MAP_SIZE }))
+      .toEqual({ x: 0, y: MAP_SIZE - side, width: 400, height: side });
+  });
+
+  it("keeps a box dragged both ways as it is", () => {
+    expect(dragBox({ x: 500, y: 400 }, { x: 100, y: 100 })).toEqual({ x: 100, y: 100, width: 400, height: 300 });
+  });
+
+  it("always makes a region the service takes: a width and a height in game units", () => {
+    const region = regionOf(dragBox({ x: 100, y: 300 }, { x: 500, y: 300 })!, projection);
+    expect(region.x_max).toBeGreaterThan(region.x_min);
+    expect(region.y_max).toBeGreaterThan(region.y_min);
   });
 });
 
@@ -71,6 +134,7 @@ describe("titles", () => {
   const heatmap = { team_id: "a", player_id: null, side: "attacker" as const, part: null, kind: "positions" as const, rounds: null, other_games: [] };
   const now: ReviewNow = {
     heatmap,
+    moment: { round_number: 7, seconds: 32.6 },
     map: { mapName: "Ascent", drawings: [], shows: { kind: "replay_map", round_number: 7, seconds: 32.6 } },
   };
 
@@ -85,7 +149,7 @@ describe("titles", () => {
     expect(heatWords({ ...heatmap, player_id: "ana", kind: "kills", side: "defender" }, "Ana")).toBe("Ana's kills on defense");
     expect(snapshotOf({ part: "heat_player", playerId: "ana", name: "Ana" }, now)).toEqual({
       title: "Heatmap - Ana, positions on attack",
-      view: { kind: "heat_player", heatmap: { ...heatmap, player_id: "ana" } },
+      view: { kind: "heat_player", heatmap: { ...heatmap, player_id: "ana" }, moment: { round_number: 7, seconds: 32.6 } },
     });
   });
 

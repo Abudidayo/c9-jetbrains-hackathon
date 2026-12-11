@@ -44,7 +44,7 @@ const everyKind: EvaluationBlock[] = [
   { id: "b-text", kind: "text", text: "Invented body text." },
   {
     id: "b-snapshot", kind: "snapshot", title: "Invented snapshot", note: "Invented note.", note_by_little_homie: true,
-    view: { kind: "duel", row_player_id: "p-north-1", col_player_id: "p-south-1" },
+    view: { kind: "duel", row_player_id: "p-north-1", col_player_id: "p-south-1", moment: null },
   },
   { id: "b-homie", kind: "little_homie", text: "Invented words from little homie." },
 ];

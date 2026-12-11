@@ -1,10 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ApiResult } from "../../api/useApi";
 
-// Each answer is asked for once per visit, however many snapshots draw from it. A failed answer is asked for again.
-const kept = new Map<string, Promise<unknown>>();
+/**
+ * The answers snapshot pictures are drawn from, kept for one visit to a game's review. Each answer is asked for once
+ * per visit, however many snapshots draw from it, and a failed answer is asked for again. A new visit starts a new
+ * cache, so a game read again (a re-import under the same ID) is never drawn from an older answer.
+ */
+export type PictureCache = Map<string, Promise<unknown>>;
 
-function keptAnswer<T>(key: string, load: () => Promise<T>): Promise<T> {
+export const newPictureCache = (): PictureCache => new Map();
+
+function keptAnswer<T>(kept: PictureCache, key: string, load: () => Promise<T>): Promise<T> {
   let answer = kept.get(key) as Promise<T> | undefined;
   if (!answer) {
     answer = load();
@@ -14,18 +20,13 @@ function keptAnswer<T>(key: string, load: () => Promise<T>): Promise<T> {
   return answer;
 }
 
-/** Forgets every answer kept for snapshots. For tests. */
-export function forgetPictureData() {
-  kept.clear();
-}
-
 const waiting = { loading: true, error: null, data: null } as const;
 
 /**
- * The match data a snapshot is drawn from, asked for by `key`. The answers are kept for the visit, so the same data
- * drawn in the note and again in the evaluation is asked for once.
+ * The match data a snapshot is drawn from, asked for by `key`. The answers are kept in the visit's cache, so the same
+ * data drawn in the note and again in the evaluation is asked for once.
  */
-export function usePictureData<T>(key: string, load: () => Promise<T>): ApiResult<T> {
+export function usePictureData<T>(cache: PictureCache, key: string, load: () => Promise<T>): ApiResult<T> {
   const [settled, setSettled] = useState<{ key: string; result: ApiResult<T> }>();
   const loader = useRef(load);
   useLayoutEffect(() => {
@@ -34,7 +35,7 @@ export function usePictureData<T>(key: string, load: () => Promise<T>): ApiResul
 
   useEffect(() => {
     let live = true;
-    keptAnswer(key, () => loader.current()).then(
+    keptAnswer(cache, key, () => loader.current()).then(
       (data) => live && setSettled({ key, result: { loading: false, error: null, data } }),
       (cause) => live && setSettled({
         key,
@@ -44,7 +45,7 @@ export function usePictureData<T>(key: string, load: () => Promise<T>): ApiResul
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [cache, key]);
 
   return settled?.key === key ? settled.result : waiting;
 }

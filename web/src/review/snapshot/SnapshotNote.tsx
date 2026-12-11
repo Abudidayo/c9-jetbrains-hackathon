@@ -15,6 +15,10 @@ interface SnapshotNoteProps {
   canSave: boolean;
   /** The evaluation could not be read, so nothing can be saved to it yet. */
   problem: { message: string; retry: () => void } | null;
+  /** The snapshot is on its way to the evaluation. */
+  saving: boolean;
+  /** Why the last try to save did not work, in plain words. The note stays open with its text. */
+  failure: string | null;
   save: (note: string) => void;
   cancel: () => void;
 }
@@ -34,7 +38,9 @@ function CloseIcon() {
  * The note for a snapshot: its title, its picture, a note, and Cancel, Let little homie write it, and Save to
  * Evaluations, in that order. It opens beside what was picked. Escape cancels; Ctrl or Cmd with Enter saves.
  */
-export function SnapshotNote({ title, picture, pick, prefer, bounds, canSave, problem, save, cancel }: SnapshotNoteProps) {
+export function SnapshotNote({
+  title, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel,
+}: SnapshotNoteProps) {
   const [note, setNote] = useState("");
   const [place, setPlace] = useState<NotePlace | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -55,7 +61,8 @@ export function SnapshotNote({ title, picture, pick, prefer, bounds, canSave, pr
       const height = Math.max(element.scrollHeight, element.offsetHeight);
       const next = placeNote(pick, height, bounds(), prefer);
       setPlace((current) => current && current.left === next.left && current.top === next.top
-        && current.width === next.width && current.maxHeight === next.maxHeight ? current : next);
+        && current.width === next.width && current.maxHeight === next.maxHeight && current.cramped === next.cramped
+        ? current : next);
     };
     fit();
     const content = element.firstElementChild;
@@ -92,8 +99,10 @@ export function SnapshotNote({ title, picture, pick, prefer, bounds, canSave, pr
     element.style.height = `${element.scrollHeight + 2}px`;
   }, [note]);
 
+  const ready = canSave && !saving;
+
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && canSave) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && ready) {
       event.preventDefault();
       save(note);
     }
@@ -105,7 +114,7 @@ export function SnapshotNote({ title, picture, pick, prefer, bounds, canSave, pr
 
   return (
     <div ref={box} className="snapshot-note" role="dialog" aria-labelledby={titleId} data-snapshot-ui style={style}
-      data-clear={place ? place.clear : undefined}>
+      data-cramped={place?.cramped || undefined}>
       <div className="snapshot-note-body">
         <div className="snapshot-note-head">
           <div>
@@ -116,6 +125,7 @@ export function SnapshotNote({ title, picture, pick, prefer, bounds, canSave, pr
             <CloseIcon />
           </button>
         </div>
+        {/* With little room the picture is left out: what was picked shows through beside the note. */}
         <div className="snapshot-preview">{picture}</div>
         <textarea ref={text} className="snapshot-note-text" value={note} placeholder="Add a note (optional)"
           aria-label="Note" rows={3} onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
@@ -125,6 +135,7 @@ export function SnapshotNote({ title, picture, pick, prefer, bounds, canSave, pr
             <button type="button" className="snapshot-button" onClick={problem.retry}>Try again</button>
           </p>
         )}
+        {failure && <p className="snapshot-note-problem is-failed" role="alert">{failure}</p>}
         <div className="snapshot-note-foot">
           <span className="snapshot-note-grow" />
           <button type="button" className="snapshot-button" onClick={cancel}>Cancel</button>
@@ -134,10 +145,10 @@ export function SnapshotNote({ title, picture, pick, prefer, bounds, canSave, pr
             </button>
             <span id={reasonId} role="tooltip" className="snapshot-tip">{LITTLE_HOMIE_LATER}</span>
           </span>
-          <button type="button" className="snapshot-button is-primary" aria-disabled={!canSave || undefined}
-            title={canSave ? "Ctrl or Cmd + Enter" : problem ? undefined : "Opening your evaluation..."}
-            onClick={() => canSave && save(note)}>
-            Save to Evaluations
+          <button type="button" className="snapshot-button is-primary" aria-disabled={!ready || undefined}
+            title={ready ? "Ctrl or Cmd + Enter" : saving ? undefined : problem ? undefined : "Opening your evaluation..."}
+            onClick={() => ready && save(note)}>
+            {saving ? "Saving..." : "Save to Evaluations"}
           </button>
         </div>
       </div>

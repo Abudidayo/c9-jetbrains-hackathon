@@ -7,10 +7,10 @@ import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import type { TeamColours } from "../useCoachTeam";
 import { GamesPicker } from "./GamesPicker";
-import { leftOutMayHold, noTeamNote, placeNotRecorded, unitWord, plural, type HeatKind } from "./heatDrawing";
+import { leftOutMayHold, noTeamNote, plural, type HeatKind } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
 import type { DrawnSpot } from "./HeatSpots";
-import { kindNames, miniFacts, miniPictures, pictureKey, playerName, shownOf } from "./shown";
+import { kindNames, miniFacts, miniPictures, miniSummary, pictureKey, playerName, shownOf } from "./shown";
 import type { HeatmapState, HeatPart, HeatSide } from "./useHeatmapState";
 import "./heatmap.css";
 
@@ -157,18 +157,14 @@ export interface HeatMiniProps {
   layerKey: string;
 }
 
+type MiniFacts = Pick<HeatMiniProps, "player" | "kind" | "thin" | "stale" | "unsure">;
+
 /** What the small map of a player says about it, for its label and its hover text. */
-function miniWords({ player, kind, thin, stale, unsure }: Pick<HeatMiniProps, "player" | "kind" | "thin" | "stale" | "unsure">,
-  noTeamText: string | null) {
-  const facts = miniFacts(player[kind], unsure);
-  const { layer } = facts;
+function miniWords(mini: MiniFacts, noTeamText: string | null) {
+  const { layer, missing } = miniFacts(mini.player[mini.kind], mini.unsure);
   const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
-  const label = `${playerName(player)}, ${stale ? "updating"
-    : facts.missing ? "not recorded"
-      : facts.placeless ? `${unitWord(layer!.unplaced!, layer!.unit)} over ${rounds}, ${placeNotRecorded(layer!.unplaced!)}`
-        : facts.unsure ? `no ${layer!.unit} placed over ${rounds}. ${noTeamText ?? "Rounds left out may hold some"}`
-          : `${unitWord(facts.total!, layer!.unit)} over ${rounds}${thin ? ", too few to read much into" : ""}`}`;
-  const title = facts.missing ? layer?.missing.total : stale ? undefined : `Over ${rounds}`;
+  const label = `${playerName(mini.player)}, ${miniSummary(mini, noTeamText)}`;
+  const title = missing ? layer?.missing.total : mini.stale ? undefined : `Over ${rounds}`;
   return { label, title };
 }
 

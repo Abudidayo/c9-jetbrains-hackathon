@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
@@ -9,7 +9,7 @@ import { getMapByName } from "../map";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
-import { useEvaluation } from "./evaluation/useEvaluation";
+import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
 import { useDrawingEditor } from "./draw/useDrawingEditor";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
@@ -23,6 +23,7 @@ import { SnapshotCamera, SnapshotToast } from "./snapshot/SnapshotCamera";
 import { SnapshotNote } from "./snapshot/SnapshotNote";
 import { SnapshotPicker } from "./snapshot/SnapshotPicker";
 import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
+import { newPictureCache } from "./snapshot/pictureData";
 import { SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
 import type { PartTarget, Rect, SnapshotView, Taken } from "./snapshot/snapshotView";
 import "./snapshot/snapshot.css";
@@ -55,11 +56,33 @@ function matchTitle({ game }: GameDetail) {
   return where ? `${teams} - ${where}` : teams;
 }
 
-/** Where the camera is: off, picking a part, or writing the note for what was picked. */
+/**
+ * Where the camera is: off, picking a part, or writing the note for what was picked. The note is saving while the
+ * snapshot is on its way, and keeps why it was not saved until the coach tries again.
+ */
 type SnapshotStep =
   | { step: "idle" }
   | { step: "picking" }
-  | { step: "note"; taken: Taken; pick: Rect; prefer: "left" | "right"; from: HTMLElement | null };
+  | {
+    step: "note"; taken: Taken; pick: Rect; prefer: "left" | "right"; from: HTMLElement | null;
+    saving: boolean; failure: string | null;
+  };
+
+const characterCount = new Intl.NumberFormat("en-GB").format(textLimit);
+
+/** Why a snapshot was not saved, in plain words. The note stays open with its text, so the coach can try again. */
+function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
+  switch (result.reason) {
+    case "failed":
+      return `Not saved. ${result.words ?? "The snapshot could not be saved."} Your note is kept here, so you can try again.`;
+    case "refused":
+      return "Not saved. The local match service would not take this snapshot, so it was left out of your evaluation.";
+    case "too_long":
+      return `Not saved. A text is over ${characterCount} characters. Shorten it, then save again.`;
+    case "full":
+      return `Not saved. Your evaluation already has ${blockLimit} blocks. Remove one, then save again.`;
+  }
+}
 
 /** The part of the window the review takes, so the note stays in it. */
 function onScreen(element: HTMLElement | null): Rect {
@@ -120,6 +143,11 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   const [tab, setTab] = useState<ReviewTab>("Replay");
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
+  // The camera's step as last drawn, for a save that comes back after the coach may have moved on.
+  const snapshotNow = useRef(snapshot);
+  useLayoutEffect(() => {
+    snapshotNow.current = snapshot;
+  });
   // Each save shows "Saved to Evaluations" afresh. Zero: nothing to say.
   const [savedCount, setSavedCount] = useState(0);
   // The evaluation is read as soon as the camera is used, so the snapshot can be saved to it.
@@ -130,6 +158,9 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   const evaluationButton = useRef<HTMLButtonElement>(null);
   const closingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
+  // The match data behind snapshot pictures, asked for once per visit to the review. A game read again (a re-import)
+  // is asked for afresh on the next visit.
+  const [pictureCache] = useState(newPictureCache);
   const round = detail.rounds?.find((item) => item.number === position.roundNumber);
   const drawingSurface = useRef<SVGRectElement>(null);
   const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
@@ -151,11 +182,18 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
   const showWinner = !(tab === "Stats" && stats.view === "Economy");
 
-  // Open the Replay at a moment in a round, never past the recorded end of that round.
-  function watch(roundNumber: number, seconds: number) {
+  // Puts the round bar on a moment in a round, never past the recorded end of that round. A round not in the record
+  // leaves the bar where it is.
+  function goTo(roundNumber: number, seconds: number) {
     const target = detail.rounds?.find((item) => item.number === roundNumber);
-    const duration = roundDuration(target?.started_at, target?.ended_at);
+    if (!target) return;
+    const duration = roundDuration(target.started_at, target.ended_at);
     setPosition({ roundNumber, seconds: duration === null ? seconds : Math.min(seconds, duration) });
+  }
+
+  // Open the Replay at a moment in a round.
+  function watch(roundNumber: number, seconds: number) {
+    goTo(roundNumber, seconds);
     focusTab.current = "Replay";
     setTab("Replay");
   }
@@ -221,12 +259,15 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   }
 
   function takeSnapshot(target: PartTarget, pick: Rect, from: HTMLElement | null) {
-    const taken = snapshotOf(target, { map: mapNow(), heatmap: heatChoiceOf(heat) });
+    const moment = position.roundNumber === undefined ? null : { round_number: position.roundNumber, seconds: position.seconds };
+    const taken = snapshotOf(target, { map: mapNow(), heatmap: heatChoiceOf(heat), moment });
     if (!taken) {
       setSnapshot({ step: "idle" });
       return;
     }
-    setSnapshot({ step: "note", taken, pick, prefer: target.part === "map" ? "right" : "left", from });
+    setSnapshot({
+      step: "note", taken, pick, prefer: target.part === "map" ? "right" : "left", from, saving: false, failure: null,
+    });
   }
 
   function startPicking() {
@@ -241,24 +282,32 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
     (from?.isConnected ? from : camera.current)?.focus({ preventScroll: true });
   }
 
-  function saveSnapshot(note: string) {
-    if (snapshot.step !== "note") return;
-    evaluation.addSnapshot({ view: snapshot.taken.view, title: snapshot.taken.title, note });
-    setSavedCount((count) => count + 1);
-    stopSnapshot(snapshot.from);
+  // "Saved to Evaluations" shows only once the snapshot is saved. Until then the note stays open; if it was not saved,
+  // the note keeps its text and says why.
+  async function saveSnapshot(note: string) {
+    if (snapshot.step !== "note" || snapshot.saving) return;
+    const open = snapshot;
+    setSnapshot({ ...open, saving: true, failure: null });
+    const result = await evaluation.addSnapshot({ view: open.taken.view, title: open.taken.title, note });
+    // The coach may have closed the note while it was saving: a saved snapshot still says so.
+    const current = snapshotNow.current;
+    const stillOpen = current.step === "note" && current.taken === open.taken;
+    if (result.saved) {
+      setSavedCount((count) => count + 1);
+      if (stillOpen) stopSnapshot(open.from);
+      return;
+    }
+    if (stillOpen) setSnapshot({ ...open, saving: false, failure: notSavedWords(result) });
   }
 
   // Back to where a snapshot came from: its tab, round and moment, and its filters, as far as the review has them.
   function openSnapshot(view: SnapshotView) {
     let next: ReviewTab;
     switch (view.kind) {
-      case "replay_map": {
-        const target = detail.rounds?.find((item) => item.number === view.round_number);
-        const duration = roundDuration(target?.started_at, target?.ended_at);
-        if (target) setPosition({ roundNumber: target.number, seconds: duration === null ? view.seconds : Math.min(view.seconds, duration) });
+      case "replay_map":
+        goTo(view.round_number, view.seconds);
         next = "Replay";
         break;
-      }
       case "utility_map":
         utility.restore(view.utility);
         next = "Utility";
@@ -279,6 +328,8 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
         next = "Stats";
         break;
     }
+    // The round bar goes back to where it was too, on the tabs that keep it.
+    if ("moment" in view && view.moment) goTo(view.moment.round_number, view.moment.seconds);
     focusTab.current = next;
     setTab(next);
     closeEvaluation(false);
@@ -292,7 +343,8 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
       takeSnapshot(target, box ?? onScreen(reviewBody.current), from);
     },
   };
-  const pictureGame: PictureGame = useMemo(() => ({ detail, coachTeamId: blueTeamId, colours }), [detail, blueTeamId, colours]);
+  const pictureGame: PictureGame = useMemo(() => ({ detail, coachTeamId: blueTeamId, colours, cache: pictureCache }),
+    [detail, blueTeamId, colours, pictureCache]);
   const cameraButton = (
     <SnapshotCamera ref={camera} on={snapshot.step === "picking"}
       toggle={() => snapshot.step === "picking" ? stopSnapshot() : startPicking()} />
@@ -377,7 +429,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
         <SnapshotNote key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}
           bounds={() => onScreen(reviewBody.current)}
           picture={<SnapshotPicture view={snapshot.taken.view} game={pictureGame} />}
-          canSave={evaluation.load.state === "ready"}
+          canSave={evaluation.load.state === "ready"} saving={snapshot.saving} failure={snapshot.failure}
           problem={evaluation.load.state === "failed" ? { message: evaluation.load.message, retry: evaluation.retryLoad } : null}
           save={saveSnapshot} cancel={() => stopSnapshot(snapshot.from)} />
       )}

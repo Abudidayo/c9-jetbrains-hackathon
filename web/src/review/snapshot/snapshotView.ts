@@ -9,6 +9,7 @@ export type SnapshotView = components["schemas"]["SnapshotView"];
 export type MapRegion = components["schemas"]["MapRegion"];
 export type HeatChoice = components["schemas"]["HeatChoice"];
 export type UtilityChoice = components["schemas"]["UtilityChoice"];
+export type RoundMoment = components["schemas"]["RoundMoment"];
 export type MapSnapshotView = Extract<SnapshotView, { kind: "replay_map" | "utility_map" | "heat_map" }>;
 
 /**
@@ -30,8 +31,30 @@ export interface Taken {
   title: string;
 }
 
-/** A box dragged smaller than this, in board units, is a click, and a click takes the whole map. */
+/** A drag shorter than this both ways, in board units, is a click, and a click takes the whole map. */
 export const SMALLEST_BOX = 24;
+/** The shortest side a box can have, in board units: an eighth of the map, so its picture can be read. */
+export const SMALLEST_SIDE = MAP_SIZE / 8;
+
+/** The span of a drag one way: as dragged, or SMALLEST_SIDE around its middle, kept on the board. */
+function span(a: number, b: number) {
+  const size = Math.abs(a - b);
+  if (size >= SMALLEST_SIDE) return { start: Math.min(a, b), size };
+  const start = Math.max(0, Math.min((a + b) / 2 - SMALLEST_SIDE / 2, MAP_SIZE - SMALLEST_SIDE));
+  return { start, size: SMALLEST_SIDE };
+}
+
+/**
+ * The box a drag on the board takes, or null when the drag was a click. A box always has a width and a height of at
+ * least SMALLEST_SIDE: a straight or short drag is made that size around its middle, so the service never sees a box
+ * with no area and the picture is never a sliver.
+ */
+export function dragBox(from: { x: number; y: number }, to: { x: number; y: number }): BoardBox | null {
+  if (Math.abs(from.x - to.x) < SMALLEST_BOX && Math.abs(from.y - to.y) < SMALLEST_BOX) return null;
+  const across = span(from.x, to.x);
+  const down = span(from.y, to.y);
+  return { x: across.start, y: down.start, width: across.size, height: down.size };
+}
 
 export function isMapView(view: SnapshotView): view is MapSnapshotView {
   return view.kind === "replay_map" || view.kind === "utility_map" || view.kind === "heat_map";
@@ -103,8 +126,8 @@ export interface NotePlace {
   width: number;
   /** The most the note may take, so it scrolls inside instead of reaching over what was picked. */
   maxHeight: number;
-  /** False only when no side of the pick had room, so the note had to reach over the pick. */
-  clear: boolean;
+  /** True when no side had the usual room, so the note is smaller than usual and leaves its picture out. */
+  cramped: boolean;
 }
 
 export const NOTE_WIDTH = 520;
@@ -115,42 +138,49 @@ const MARGIN = 12;
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, Math.max(low, high)));
 
+type Way = "left" | "right" | "below" | "above";
+
 /**
  * Where the note goes: beside what was picked and never over it. A part of the side panel prefers its left and a box
  * on the map its right, as on the prototype, then the other side, then below and above. A side is used when the note
  * fits there at 360 pixels wide or more; it is narrowed to the room there, and it scrolls inside when it is taller than
- * the room. Only when no side has room does it reach over the pick, from the side with the most room.
+ * the room. When no side has that much room, the note takes the biggest room there is, at that room's size, still
+ * never over the pick.
  */
 export function placeNote(pick: Rect, height: number, bounds: Rect, prefer: "left" | "right"): NotePlace {
   const fullHeight = bounds.bottom - bounds.top - 2 * MARGIN;
-  const room = {
+  const fullWidth = bounds.right - bounds.left - 2 * MARGIN;
+  const room: Record<Way, number> = {
     right: bounds.right - MARGIN - (pick.right + GAP),
     left: pick.left - GAP - (bounds.left + MARGIN),
     below: bounds.bottom - MARGIN - (pick.bottom + GAP),
     above: pick.top - GAP - (bounds.top + MARGIN),
   };
-  const order = prefer === "left" ? (["left", "right"] as const) : (["right", "left"] as const);
-  const across = (way: "left" | "right", width: number) => {
+  const sides = prefer === "left" ? (["left", "right"] as const) : (["right", "left"] as const);
+  const across = (way: "left" | "right", width: number, cramped: boolean): NotePlace => {
     const left = way === "right" ? pick.right + GAP : pick.left - GAP - width;
     const top = clamp(pick.top, bounds.top + MARGIN, bounds.bottom - MARGIN - Math.min(height, fullHeight));
-    return { left, top, width, maxHeight: fullHeight };
+    return { left, top, width, maxHeight: Math.max(0, fullHeight), cramped };
   };
-  for (const way of order) {
-    if (room[way] >= NARROWEST) return { ...across(way, Math.min(NOTE_WIDTH, room[way])), clear: true };
-  }
-  const width = Math.min(NOTE_WIDTH, bounds.right - bounds.left - 2 * MARGIN);
-  const centred = clamp((pick.left + pick.right) / 2 - width / 2, bounds.left + MARGIN, bounds.right - MARGIN - width);
-  for (const way of ["below", "above"] as const) {
-    if (room[way] < LOWEST) continue;
+  const along = (way: "below" | "above", cramped: boolean): NotePlace => {
+    const width = Math.min(NOTE_WIDTH, fullWidth);
+    const left = clamp((pick.left + pick.right) / 2 - width / 2, bounds.left + MARGIN, bounds.right - MARGIN - width);
     const shown = Math.min(height, room[way]);
     const top = way === "below" ? pick.bottom + GAP : pick.top - GAP - shown;
-    return { left: centred, top, width, maxHeight: room[way], clear: true };
+    return { left, top, width, maxHeight: room[way], cramped };
+  };
+  for (const way of sides) {
+    if (room[way] >= NARROWEST) return across(way, Math.min(NOTE_WIDTH, room[way]), false);
   }
-  // Nowhere clear: the side with the most room, as narrow as the note can be.
-  const way = room.left > room.right ? "left" : "right";
-  const placed = across(way, NARROWEST);
-  const left = clamp(placed.left, bounds.left + MARGIN, bounds.right - MARGIN - NARROWEST);
-  return { ...placed, left, clear: false };
+  for (const way of ["below", "above"] as const) {
+    if (room[way] >= LOWEST) return along(way, false);
+  }
+  // No side has the usual room: the one with the most, the preferred side first on a tie. The note is as wide or as
+  // tall as that room, so it never reaches over the pick.
+  const area = (way: Way) => Math.max(0, room[way]) * (way === "left" || way === "right" ? fullHeight : fullWidth);
+  const best = ([...sides, "below", "above"] as const).reduce((most, way) => area(way) > area(most) ? way : most);
+  if (best === "below" || best === "above") return along(best, true);
+  return across(best, Math.max(0, room[best]), true);
 }
 
 export function overlaps(a: Rect, b: Rect) {

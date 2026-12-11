@@ -710,6 +710,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
           "row_player_id": {
             "$ref": "#/components/schemas/ViewId"
           }
@@ -717,7 +728,8 @@
         "required": [
           "kind",
           "row_player_id",
-          "col_player_id"
+          "col_player_id",
+          "moment"
         ],
         "title": "DuelView",
         "type": "object"
@@ -1598,6 +1610,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
           "region": {
             "anyOf": [
               {
@@ -1614,7 +1637,8 @@
           "region",
           "drawings",
           "kind",
-          "heatmap"
+          "heatmap",
+          "moment"
         ],
         "title": "HeatMapView",
         "type": "object"
@@ -1721,11 +1745,23 @@
             "const": "heat_player",
             "title": "Kind",
             "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
           }
         },
         "required": [
           "kind",
-          "heatmap"
+          "heatmap",
+          "moment"
         ],
         "title": "HeatPlayerView",
         "type": "object"
@@ -2416,11 +2452,8 @@
             "$ref": "#/components/schemas/RoundNumber"
           },
           "seconds": {
-            "description": "Seconds from the start of the round.",
-            "maximum": 36000.0,
-            "minimum": 0.0,
-            "title": "Seconds",
-            "type": "number"
+            "$ref": "#/components/schemas/Seconds",
+            "description": "Seconds from the start of the round."
           }
         },
         "required": [
@@ -2550,6 +2583,25 @@
           }
         ]
       },
+      "RoundMoment": {
+        "additionalProperties": false,
+        "description": "The round and moment the round bar was on, so Open in review goes back to them.",
+        "properties": {
+          "round_number": {
+            "$ref": "#/components/schemas/RoundNumber"
+          },
+          "seconds": {
+            "$ref": "#/components/schemas/Seconds",
+            "description": "Seconds from the start of the round."
+          }
+        },
+        "required": [
+          "round_number",
+          "seconds"
+        ],
+        "title": "RoundMoment",
+        "type": "object"
+      },
       "RoundNumber": {
         "minimum": 1.0,
         "type": "integer"
@@ -2631,6 +2683,11 @@
         ],
         "title": "RoundTeam",
         "type": "object"
+      },
+      "Seconds": {
+        "maximum": 36000.0,
+        "minimum": 0.0,
+        "type": "number"
       },
       "Side": {
         "enum": [
@@ -3546,6 +3603,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
           "region": {
             "anyOf": [
               {
@@ -3565,7 +3633,8 @@
           "region",
           "drawings",
           "kind",
-          "utility"
+          "utility",
+          "moment"
         ],
         "title": "UtilityMapView",
         "type": "object"
