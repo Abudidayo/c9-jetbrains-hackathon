@@ -13,11 +13,11 @@ type Game = components["schemas"]["Game"];
 type ImportJob = components["schemas"]["ImportJob"];
 type AddState =
   | { phase: "checking" | "copying" }
-  | { phase: "existing"; copyProblem: string | null; game?: Game }
+  | { phase: "existing"; copyProblem: string | null; missingRecords?: string | null; game?: Game }
   | { phase: "added"; gameId: string | null; game?: Game }
-  | { phase: "failed"; message: string }
+  | { phase: "failed"; message: string; canRetry?: boolean }
   | { phase: "retry-start"; message: string }
-  | { phase: "retry-progress"; message: string; job: ImportJob | null };
+  | { phase: "retry-progress"; message: string; job: ImportJob | null; done: boolean };
 
 type Step =
   | { kind: "pick"; error?: string }
@@ -55,7 +55,10 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
     <div className="add-game-card-actions">
       <div role="status">
         {state?.phase === "existing" && (
-          <p>{state.copyProblem ? `In your Library, but its copy can't be opened. ${state.copyProblem}` : "In your Library"}</p>
+          <>
+            <p>{state.copyProblem ? `In your Library, but its copy can't be opened. ${state.copyProblem}` : "In your Library"}</p>
+            {state.missingRecords && <p>{state.missingRecords}</p>}
+          </>
         )}
         {phase === "checking" && <Progress message="Checking the game..." />}
         {phase === "copying" && <Progress message="Copying it into your Library..." />}
@@ -73,7 +76,7 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
           <Link className="add-game-text-link" to="/library">Go to Library</Link>
         </div>
       )}
-      {(phase === undefined || phase === "failed" || retry) && (
+      {(phase === undefined || (state?.phase === "failed" && state.canRetry !== false) || retry) && (
         <button className="add-game-button" type="button" disabled={busy} onClick={onAdd}>
           {retry ? "Check progress again" : phase === "failed" ? "Try again" : "Add to Library"}
         </button>
@@ -107,18 +110,30 @@ function useReviewStatuses(version: number) {
   return latest.loading ? shown : latest;
 }
 
-function failedAdd(reason: string): AddState {
-  return { phase: "failed", message: `Could not add this game. ${reason} Your Library has not changed.` };
+function failedAdd(reason: string, canRetry = true): AddState {
+  return { phase: "failed", message: `Could not add this game. ${reason} Your Library has not changed.`, canRetry };
+}
+
+function existingCopy(result: Pick<Choice, "library_copy_problem" | "library_records_missing">, game?: Game): AddState {
+  return {
+    phase: "existing",
+    copyProblem: result.library_copy_problem ?? null,
+    missingRecords: result.library_records_missing,
+    game,
+  };
 }
 
 async function savedGameDetail(gameId: string, signal: AbortSignal): Promise<AddState> {
   const saved = await getGame(gameId, signal);
-  if (saved.missing?.rounds || !saved.rounds?.length) {
+  if (!saved.rounds?.length) {
     return {
       phase: "existing",
       game: saved.game,
       copyProblem: saved.missing?.rounds ?? "The game's round records could not be read.",
     };
+  }
+  if (saved.missing?.rounds) {
+    return { phase: "existing", game: saved.game, copyProblem: null, missingRecords: saved.missing.rounds };
   }
   return { phase: "added", gameId, game: saved.game };
 }
@@ -143,7 +158,7 @@ async function findSavedGame(gameId: string, signal: AbortSignal): Promise<AddSt
 
 // `done` is true when the service reported the add finished, so the game was saved.
 async function recoverAdd(pick: { path: string; game_id: string }, signal: AbortSignal, done = false): Promise<AddState> {
-  const stopped = "The add stopped because the local match service restarted. Your Library has not changed.";
+  const missingJob = "The add request could not be found. Your Library has not changed.";
   try {
     const saved = await findSavedGame(pick.game_id, signal);
     if (saved) return saved;
@@ -151,8 +166,8 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
     const result = await checkLibraryGame(pick, signal);
     if (result.game_id === pick.game_id && result.already_in_library) {
       const game = result.game ?? undefined;
-      return result.library_copy_problem
-        ? { phase: "existing", copyProblem: result.library_copy_problem, game }
+      return result.library_copy_problem || result.library_records_missing
+        ? existingCopy(result, game)
         : { phase: "added", gameId: pick.game_id, game };
     }
     // A finished add is in the Library even when its copy can't be found or read now, such as when its folder
@@ -160,13 +175,13 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
     if (done) return { phase: "existing", copyProblem: "The Library can't find or read it now." };
     return {
       phase: "failed",
-      message: result.readable ? stopped : `${stopped} The original file or folder can't be reached now.`,
+      message: result.readable ? missingJob : `${missingJob} The original file or folder can't be reached now.`,
     };
   } catch (error) {
     const reason = error instanceof ApiError ? error.message : "Something went wrong.";
     const message = `Could not check progress. ${reason}`;
-    if (savedCopyUnknown(error)) {
-      return { phase: "retry-progress", job: null, message };
+    if (done || savedCopyUnknown(error)) {
+      return { phase: "retry-progress", job: null, done, message };
     }
     return { phase: "failed", message };
   }
@@ -216,6 +231,7 @@ export function AddGamePage() {
             game: result.game,
             already_in_library: result.already_in_library,
             library_copy_problem: result.library_copy_problem,
+            library_records_missing: result.library_records_missing,
           }]
         : listed;
       if (!choices.length) {
@@ -225,7 +241,7 @@ export function AddGamePage() {
 
       const initial = new Map<string, AddState>();
       if (result.game && !result.readable && !result.already_in_library) {
-        initial.set(result.game.id, failedAdd(result.message));
+        initial.set(result.game.id, failedAdd(result.message, result.can_retry));
       }
       setAdds(initial);
       setStep({ kind: "results", path: picked, choices, multiple: listed.length > 0 });
@@ -258,7 +274,7 @@ export function AddGamePage() {
     update({ phase: job?.status === "copying" ? "copying" : "checking" });
     try {
       if (previous?.phase === "retry-progress" && !job) {
-        update(await recoverAdd(pick, signal));
+        update(await recoverAdd(pick, signal, previous.done));
         return;
       }
       if (previous?.phase === "retry-start") {
@@ -272,14 +288,14 @@ export function AddGamePage() {
         const result = await checkLibraryGame(pick, signal);
         signal.throwIfAborted();
         if (result.already_in_library) {
-          update({ phase: "existing", copyProblem: result.library_copy_problem ?? null, game: result.game ?? undefined });
+          update(existingCopy(result, result.game ?? undefined));
           return;
         }
         if (!result.readable) {
           // Another tab may have added this game before its original file or folder went missing.
           const saved = await findSavedGame(gameId, signal);
           signal.throwIfAborted();
-          update(saved ?? failedAdd(result.message));
+          update(saved ?? failedAdd(result.message, result.can_retry));
           return;
         }
       }
@@ -295,7 +311,7 @@ export function AddGamePage() {
         job = await getLibraryImport(job.job_id, signal);
       }
       if (job.status === "failed") {
-        update(failedAdd(job.message));
+        update(failedAdd(job.message, job.can_retry));
       } else if (job.status === "done") {
         // Show the saved copy's details, which differ from what Find games read if the original changed since.
         update(await recoverAdd(pick, signal, true));
@@ -306,7 +322,7 @@ export function AddGamePage() {
       if (job && error instanceof ApiError && error.status === 404) {
         update(await recoverAdd(pick, signal));
       } else if (job) {
-        update({ phase: "retry-progress", job, message: `Could not check progress. ${reason}` });
+        update({ phase: "retry-progress", job, done: job.status === "done", message: `Could not check progress. ${reason}` });
       } else if (previous?.phase === "retry-start" && !startingJob) {
         update({ phase: savedCopyUnknown(error) ? "retry-start" : "failed", message: `Could not check progress. ${reason}` });
       } else if (startingJob && outcomeUnknown(error)) {
@@ -344,7 +360,7 @@ export function AddGamePage() {
             {step.choices.map((choice) => {
               const { game, already_in_library: existing } = choice;
               const state: AddState | undefined = existing
-                ? { phase: "existing", copyProblem: choice.library_copy_problem ?? null }
+                ? existingCopy(choice)
                 : adds.get(game.id);
               const canOpen = state?.phase === "added" || (state?.phase === "existing" && !state.copyProblem);
               return (

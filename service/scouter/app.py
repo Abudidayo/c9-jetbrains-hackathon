@@ -1,7 +1,6 @@
 import os
 from contextlib import nullcontext
-from dataclasses import replace
-from functools import cache, lru_cache
+from functools import cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -9,9 +8,17 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
-from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
-from .feed import read_game
-from .library import READ_ERRORS, ROUNDS_UNREADABLE, Library, copy_problem, default_library, library_router
+from .catalog import DEFAULT_DATA, SAMPLE, catalog
+from .library import (
+    READ_ERRORS,
+    ROUNDS_UNREADABLE,
+    Library,
+    PickError,
+    copy_version,
+    default_library,
+    library_router,
+    read_version,
+)
 from .models import ErrorResponse, GameDetail, GameList, Timeline
 from .store import DEFAULT_STORE, CoachStore, work_router
 
@@ -63,27 +70,17 @@ def create_app(
             return sample_catalog()
         return library.catalog(refresh=refresh)
 
-    @lru_cache(maxsize=1)
-    def read_entry(entry: Entry):
-        try:
-            return read_game(entry)
-        except READ_ERRORS:
-            raise HTTPException(503, ROUNDS_UNREADABLE) from None
-
-    def load(game_id: str, *, check_saved_copy: bool = False):
+    def load(game_id: str, *, refresh: bool = False):
         with read_lock:
-            entry = get_catalog(refresh=check_saved_copy).entries.get(game_id)
+            entry = get_catalog(refresh=refresh).entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
-            problem = copy_problem(entry, added=True) if check_saved_copy and entry.game.added else None
             try:
-                detail, rounds = read_entry(entry)
-            except HTTPException:
-                if problem is None or entry.supplement is None:
-                    raise
-                # The feed may still have readable rounds when the ability file is damaged.
-                detail, rounds = read_entry(replace(entry, supplement=None))
-            return (detail.with_rounds_problem(problem) if problem is not None else detail), rounds
+                return read_version(copy_version(entry))
+            except PickError as exc:
+                raise HTTPException(503, str(exc)) from None
+            except READ_ERRORS:
+                raise HTTPException(503, ROUNDS_UNREADABLE) from None
 
     @app.get("/games", operation_id="listGames")
     def list_games() -> GameList:
@@ -92,7 +89,7 @@ def create_app(
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
-        return load(game_id, check_saved_copy=True)[0]
+        return load(game_id, refresh=True)[0]
 
     @app.get(
         "/games/{game_id}/rounds/{round_number}",

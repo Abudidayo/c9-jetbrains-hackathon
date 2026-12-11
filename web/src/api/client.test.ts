@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
-import { ApiError, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam } from "./client";
+import { ApiError, checkLibraryGame, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam } from "./client";
 import { inventedGame, inventedGameList } from "./fixtures";
 import type { components } from "./schema";
 
@@ -72,6 +72,18 @@ it.each([
   fetchMock.mockImplementation(async () => answer());
 
   await expect(listGames()).rejects.toMatchObject({ name: "ApiError", fromService });
+});
+
+it("explains a 422 validation answer for an invalid game path", async () => {
+  fetchMock.mockResolvedValue(Response.json({
+    detail: [{ type: "string_too_short", loc: ["body", "path"], msg: "String should have at least 1 character", input: "" }],
+  }, { status: 422 }));
+
+  await expect(checkLibraryGame({ path: "" })).rejects.toMatchObject({
+    message: "Enter the full path to a game file or folder.",
+    status: 422,
+    fromService: true,
+  });
 });
 
 it("gives a readable fallback for a non-JSON HTTP error", async () => {

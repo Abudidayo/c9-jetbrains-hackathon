@@ -44,6 +44,7 @@ value. Counts belong to the enclosing game, round, team or player as described b
 `reason`, an `added` flag and the game `id` when known. An unusable ID is `null` with an explanation in `missing.id`.
 A malformed row can appear alongside readable cards. If all eligible rows are unreadable, the request still
 returns 200 with an empty `games` array and the reasons. A failure to read an original collection index file returns 503.
+`GET /games` and `GET /games/{game_id}` return 503 with a reason when the added-games folder cannot be listed.
 Listing games refreshes the added copies. An unreadable added copy with a known ID can be removed by that ID.
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
@@ -158,16 +159,19 @@ The service skips unreadable index rows when finding choices. A malformed row fo
 checking or importing the selected game. When the selection covers several games, each item in `choices` contains
 a game card and its `already_in_library` flag. The top-level result and each choice include
 `library_copy_problem`, the reason an existing Library copy cannot be opened. This field is `null` when the
-copy opens or the game is absent. Repeat the check with the chosen card's ID. A complete game
-has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
-with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
+copy opens or the game is absent. If the copy opens with some records missing, `library_records_missing` contains
+the same reason as `missing.rounds` in game detail. Repeat the check with the chosen card's ID.
+A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
+A complete game has a finished index entry, the listed feed and any listed ability file, and readable rounds
+numbered from one with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
 checks apply even when both scores are blank.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
 use the returned `game_id` to open the game. Adding a game whose ID is already in the Library also returns
-`done`, even if the selected path is gone. On `failed`, show the `message`. Job IDs last until the local service
-restarts. An unknown job returns 404. Recheck the selected path and game ID to see whether the copy was saved.
+`done`, even if the selected path is gone. On `failed`, show the `message`. The service keeps active jobs and the
+128 most recently finished jobs until it restarts. Unknown or expired jobs return 404. Recheck the selected path
+and game ID to see whether the copy was saved.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
 replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application

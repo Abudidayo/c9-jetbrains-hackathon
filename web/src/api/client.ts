@@ -78,11 +78,17 @@ async function requestResponse(path: string, options: RequestInit) {
   if (!response.ok) {
     signal?.throwIfAborted();
     if (response.status === 401) window.dispatchEvent(new Event(signedOutEvent));
-    const error: components["schemas"]["ErrorResponse"] | null = await response.json().catch(() => null);
+    const error: { detail?: unknown } | null = await response.json().catch(() => null);
     signal?.throwIfAborted();
-    const message = typeof error?.detail === "string" && error.detail.trim()
-      ? error.detail
-      : "The local match service could not answer. Check that it is running, then try again.";
+    const detail = error?.detail;
+    let message = "The local match service could not answer. Check that it is running, then try again.";
+    if (typeof detail === "string" && detail.trim()) {
+      message = detail;
+    } else if (response.status === 422 && Array.isArray(detail)) {
+      message = detail.some((issue) => issue?.loc?.[0] === "body" && issue.loc[1] === "path")
+        ? "Enter the full path to a game file or folder."
+        : "Some information was missing or invalid. Check the details and try again.";
+    }
     const fromService = typeof error === "object" && error !== null && "detail" in error;
     throw new ApiError(message, response.status, fromService);
   }

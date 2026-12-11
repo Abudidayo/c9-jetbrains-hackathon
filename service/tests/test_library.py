@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from auth_helpers import signed_in_client
 
-from scouter import library
+from scouter import feed, library
 from scouter.catalog import SAMPLE
 from scouter.library import Candidate, default_library, folder_name
 
@@ -275,6 +275,8 @@ def test_a_place_without_games_says_so(client, pick, tmp_path):
             "readable": False,
             "already_in_library": False,
             "library_copy_problem": None,
+            "library_records_missing": None,
+            "can_retry": True,
             "game_id": None,
             "game": None,
             "choices": [],
@@ -422,6 +424,46 @@ def test_repeat_start_reuses_only_the_running_job_for_the_selected_game(client, 
     assert fresh["status"] == "done"
 
 
+def test_add_jobs_retain_recent_completions_and_keep_running_jobs(client, pick, monkeypatch):
+    monkeypatch.setattr(library, "FINISHED_JOB_LIMIT", 2, raising=False)
+    entered, release = Event(), Event()
+    check_pick = library.Library.check
+
+    def pause_selected_game(instance, selection, *, read_replay):
+        if selection.path == str(pick):
+            entered.set()
+            assert release.wait(5)
+        return check_pick(instance, selection, read_replay=read_replay)
+
+    monkeypatch.setattr(library.Library, "check", pause_selected_game)
+    with ThreadPoolExecutor() as pool:
+        pending = pool.submit(start, client, pick, game_id=ADDED)
+        try:
+            assert entered.wait(5)
+            finished = [start(client, pick / "missing") for _ in range(3)]
+            assert [job["status"] for job in finished] == ["failed"] * 3
+            running = client.post("/library/imports", json={"path": str(pick), "game_id": ADDED}).json()
+            assert client.get(f"/library/imports/{running['job_id']}").json()["status"] == "checking"
+            assert client.get(f"/library/imports/{finished[0]['job_id']}").status_code == 404
+            for job in finished[1:]:
+                assert client.get(f"/library/imports/{job['job_id']}").json() == job
+        finally:
+            release.set()
+        assert pending.result()["job_id"] == running["job_id"]
+
+
+def test_unfinished_game_check_and_job_report_that_retrying_cannot_help(client, pick):
+    index = pick / "meta/games.csv"
+    index.write_text(index.read_text().replace(",true,Ascent,", ",false,Ascent,"))
+    result = check(client, pick)
+    assert result["game"]["id"] == ADDED
+    assert result["message"] == "This game is marked as unfinished."
+    assert result.get("can_retry") is False
+    job = start(client, pick)
+    assert job["status"] == "failed"
+    assert job.get("can_retry") is False
+
+
 def test_truncated_game_with_readable_rounds(client, pick):
     feed = pick / "val/practice.json"
     events = json.loads(feed.read_bytes())
@@ -564,7 +606,7 @@ def test_list_reports_games_without_a_usable_id(pick, tmp_path):
     ("damaged_file", "status", "reason"),
     [
         ("meta/games.csv", 404, "The stored game details could not be read."),
-        ("val/feed.json", 503, "The game's round records could not be read."),
+        ("val/feed.json", 503, "A file listed for this game is missing from its folder."),
     ],
 )
 def test_check_reports_unreadable_library_copy(client, pick, tmp_path, damaged_file, status, reason):
@@ -576,7 +618,10 @@ def test_check_reports_unreadable_library_copy(client, pick, tmp_path, damaged_f
     result = check(client, pick)
     assert result["readable"] and result["already_in_library"]
     assert result["library_copy_problem"] == reason
-    assert client.get("/games/" + ADDED).status_code == status
+    detail = client.get("/games/" + ADDED)
+    assert detail.status_code == status
+    if status == 503:
+        assert detail.json()["detail"] == reason
     assert start(client, pick)["status"] == "done"
     assert len(list(library.iterdir())) == 1
 
@@ -598,6 +643,75 @@ def test_check_reports_corrupt_library_round_records(client, pick, tmp_path):
     assert result["readable"] and result["already_in_library"]
     assert result["library_copy_problem"] == "The game's round records could not be read."
     assert client.get("/games/" + ADDED).status_code == 503
+
+
+def test_game_detail_and_round_reuse_unchanged_feed_and_read_a_changed_version(client, pick, tmp_path, monkeypatch):
+    assert start(client, pick)["status"] == "done"
+    saved_feed = tmp_path / "added-games" / folder_name(ADDED) / "val/feed.json"
+    read_records = feed.records
+    reads = []
+
+    def track_records(path):
+        if path == saved_feed:
+            reads.append(path)
+        yield from read_records(path)
+
+    monkeypatch.setattr(feed, "records", track_records)
+    url = f"/games/{ADDED}"
+    first = client.get(url)
+    assert first.status_code == 200
+    assert client.get(url).json() == first.json()
+    assert client.get(f"{url}/rounds/1").status_code == 200
+    assert reads == [saved_feed]
+
+    events = json.loads(saved_feed.read_bytes())
+    first_end = next(i for i, event in enumerate(events) if event["events"][0]["type"] == "game-ended-round")
+    saved_feed.write_text(json.dumps(events[: first_end + 1]))
+    assert [round_["number"] for round_ in client.get(url).json()["rounds"]] == [1]
+    assert client.get(f"{url}/rounds/2").status_code == 404
+    assert reads == [saved_feed, saved_feed]
+
+
+def test_find_games_reuses_readability_results_for_more_than_256_original_games(pick, monkeypatch, tmp_path):
+    size = 257
+    source_feed = (pick / "val/practice.json").read_bytes()
+    game_index = pick / "meta/games.csv"
+    series_index = pick / "val/series.csv"
+    game_header, game_row = game_index.read_text().splitlines()
+    series_header, series_row = series_index.read_text().splitlines()
+    game_rows = [game_header]
+    series_rows = [series_header]
+    feed_paths = []
+    for i in range(size):
+        series = f"invented-drill-{i}"
+        relative_feed = f"val/{series}.json"
+        path = pick / relative_feed
+        path.write_bytes(source_feed)
+        feed_paths.append(path)
+        game_rows.append(game_row.replace("another-drill,", f"{series},"))
+        series_rows.append(
+            series_row.replace("another-drill,", f"{series},").replace("val/practice.json", relative_feed)
+        )
+    game_index.write_text("\n".join(game_rows) + "\n")
+    series_index.write_text("\n".join(series_rows) + "\n")
+
+    read_records = feed.records
+    reads = []
+    watched_feeds = set(feed_paths)
+
+    def track_records(path):
+        if path in watched_feeds:
+            reads.append(path)
+        yield from read_records(path)
+
+    monkeypatch.setattr(feed, "records", track_records)
+    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
+    first = check(client, pick)
+    assert len(first["choices"]) == size
+    assert all(choice["already_in_library"] and choice["library_copy_problem"] is None for choice in first["choices"])
+    assert reads == feed_paths
+    assert check(client, pick) == first
+    assert reads == feed_paths
 
 
 def test_check_does_not_read_an_unchanged_library_copy_twice(client, pick, monkeypatch):
@@ -682,15 +796,19 @@ def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(clien
             problem = "The game's round records could not be read."
         result = check(client, pick)
         assert result["already_in_library"] and result["readable"]
-        assert result["library_copy_problem"] == problem
+        assert result["library_copy_problem"] is None
+        assert result.get("library_records_missing") == problem
         detail = client.get("/games/" + ADDED)
         assert detail.status_code == 200
         assert detail.json()["missing"]["rounds"] == problem
         assert len(detail.json()["rounds"]) == 2
 
+        assert client.get(f"/games/{ADDED}/rounds/1").status_code == 200
+        assert ADDED in {game["id"] for game in client.get("/games").json()["games"]}
+
     if damage == "missing":
         moved.rename(saved_ability)
-    assert check(client, pick)["library_copy_problem"] is None
+    assert check(client, pick)["library_records_missing"] is None
 
 
 def test_check_and_detail_report_a_saved_copy_marked_unfinished(client, pick, tmp_path):
@@ -706,12 +824,13 @@ def test_check_and_detail_report_a_saved_copy_marked_unfinished(client, pick, tm
 
     problem = "This game is marked as unfinished."
     result = check(client, pick)
-    assert result["already_in_library"] and result["library_copy_problem"] == problem
+    assert result["already_in_library"] and result["library_copy_problem"] is None
+    assert result["library_records_missing"] == problem
     detail = client.get("/games/" + ADDED)
     assert detail.status_code == 200 and detail.json()["missing"]["rounds"] == problem
 
     index.write_text(original)
-    assert check(client, pick)["library_copy_problem"] is None
+    assert check(client, pick)["library_records_missing"] is None
 
 
 def test_check_reads_changed_library_round_records_again(client, pick, tmp_path):
@@ -736,7 +855,8 @@ def test_check_validates_the_added_copy_again_when_its_recorded_score_changes(cl
     result = check(client, pick)
     assert result["readable"] and result["already_in_library"]
     assert result["game"]["teams"][0]["rounds_won"] == 2
-    assert result["library_copy_problem"] == "The file is missing rounds from the recorded game score."
+    assert result["library_copy_problem"] is None
+    assert result["library_records_missing"] == "The file is missing rounds from the recorded game score."
 
 
 @pytest.mark.parametrize("damage", ["score", "legacy-score", "missing-index"])

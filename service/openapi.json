@@ -332,6 +332,11 @@
             "title": "Already In Library",
             "type": "boolean"
           },
+          "can_retry": {
+            "default": true,
+            "title": "Can Retry",
+            "type": "boolean"
+          },
           "choices": {
             "items": {
               "$ref": "#/components/schemas/LibraryChoice"
@@ -370,6 +375,17 @@
               }
             ],
             "title": "Library Copy Problem"
+          },
+          "library_records_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Records Missing"
           },
           "message": {
             "title": "Message",
@@ -489,6 +505,11 @@
       },
       "ImportJob": {
         "properties": {
+          "can_retry": {
+            "default": true,
+            "title": "Can Retry",
+            "type": "boolean"
+          },
           "game_id": {
             "anyOf": [
               {
@@ -577,6 +598,17 @@
               }
             ],
             "title": "Library Copy Problem"
+          },
+          "library_records_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Records Missing"
           }
         },
         "required": [

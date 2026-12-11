@@ -1,9 +1,12 @@
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App";
+
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 
@@ -48,12 +51,13 @@ function checked(overrides: Partial<components["schemas"]["GameCheck"]> = {}) {
     game_id: game.id,
     game,
     message: "This game is ready to add.",
+    can_retry: true,
     ...overrides,
   } satisfies components["schemas"]["GameCheck"]);
 }
 
 function job(status: components["schemas"]["ImportJob"]["status"], message = "") {
-  return { job_id: "practice-job", game_id: game.id, status, message } satisfies components["schemas"]["ImportJob"];
+  return { job_id: "practice-job", game_id: game.id, status, message, can_retry: true } satisfies components["schemas"]["ImportJob"];
 }
 
 function requestsFor(path: string) {
@@ -118,6 +122,7 @@ it("shows the cards for a folder, marks an existing game and rechecks the chosen
       { game: { ...game, id: "invented:third", map: "Lotus" }, already_in_library: false },
     ],
     message: "Choose one game from this selection.",
+    can_retry: true,
   } satisfies components["schemas"]["GameCheck"];
   respond("/library/check", listed);
   // Spaces around a pasted path are dropped.
@@ -186,6 +191,62 @@ it("keeps an unreadable game's card and shows its service reason", async () => {
   expect(screen.getByText(`Could not add this game. ${reason} Your Library has not changed.`)).toBeVisible();
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   expect(requestsFor("/library/imports")).toHaveLength(0);
+});
+
+it("keeps a lasting check failure visible without offering to retry the same game", async () => {
+  const message = "This game is marked as unfinished.";
+  checked({ readable: false, message, can_retry: false });
+  await findGames();
+  expect(await screen.findByText(new RegExp(message))).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Pick another file or folder" })).toBeEnabled();
+});
+
+it("keeps a lasting job failure visible without offering to run the same add again", async () => {
+  const message = "This game is marked as unfinished.";
+  respond(jobPath, { ...job("failed", message), can_retry: false });
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+  expect(await screen.findByText(new RegExp(message))).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+it("only applies the accent hover border to game cards that link to Review", async () => {
+  checked({
+    game: null,
+    choices: [{ game, already_in_library: false }, { game: existingGame, already_in_library: true }],
+  });
+  await findGames();
+  const list = await screen.findByRole("list", { name: "Games found" });
+  const style = document.createElement("style");
+  style.textContent = readFileSync(resolve(import.meta.dirname, "games.css"), "utf8");
+  document.head.append(style);
+  try {
+    const [unlinked, linked] = list.querySelectorAll(".game-card");
+    const accentHover = Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule =>
+      rule instanceof CSSStyleRule && rule.selectorText.endsWith(":hover")
+      && rule.style.getPropertyValue("border-color") === "var(--color-accent)",
+    );
+    const gainsBorder = (card: Element) => accentHover.some((rule) => card.matches(rule.selectorText.replace(/:hover$/, "")));
+    expect(gainsBorder(linked)).toBe(true);
+    expect(gainsBorder(unlinked)).toBe(false);
+  } finally {
+    style.remove();
+  }
+});
+
+it.each(["single pick", "folder"])("links to a saved copy with missing records from a %s", async (kind) => {
+  const warning = "A file listed for this game is missing from its folder.";
+  const saved = { game: importedGame, already_in_library: true, library_records_missing: warning };
+  if (kind === "single pick") checked(saved);
+  else checked({ game: null, choices: [saved, { game: existingGame, already_in_library: false }] });
+
+  await findGames();
+  const list = await screen.findByRole("list", { name: "Games found" });
+  const card = within(within(list).getAllByRole("listitem")[0]);
+  expect(card.getByText("In your Library")).toBeVisible();
+  expect(card.getByText(warning)).toBeVisible();
+  expect(card.getByRole("link")).toHaveAttribute("href", `/library${reviewPath}`);
 });
 
 it("shows what to do when Find games receives a plain-text error", async () => {
@@ -424,7 +485,7 @@ it("offers to retry the add when the job and Library copy are both missing", asy
   const user = await findGames();
   await user.click(await screen.findByRole("button", { name: "Add to Library" }));
   expect(await screen.findByText(
-    "The add stopped because the local match service restarted. Your Library has not changed.",
+    "The add request could not be found. Your Library has not changed.",
   )).toBeVisible();
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   expect(requestsFor("/library/check")).toHaveLength(2);
@@ -472,7 +533,7 @@ it("explains when neither the saved copy nor the original path can be found afte
   await user.click(add);
 
   expect(await screen.findByText(
-    "The add stopped because the local match service restarted. Your Library has not changed. The original file or folder can't be reached now.",
+    "The add request could not be found. Your Library has not changed. The original file or folder can't be reached now.",
   )).toBeVisible();
   expect(screen.getByRole("button", { name: "Pick another file or folder" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Check progress again" })).toBeNull();
@@ -575,7 +636,7 @@ it("reads the review statuses for Find games after the game check, so both see a
     finishCheck = () => {
       respond("/work/evaluation-statuses", { [game.id]: "Done" });
       resolve(Response.json({
-        readable: true, already_in_library: true, game_id: game.id, game, message: "This game is ready to add.",
+        readable: true, already_in_library: true, game_id: game.id, game, message: "This game is ready to add.", can_retry: true,
       } satisfies components["schemas"]["GameCheck"]));
     };
   }));
@@ -606,6 +667,23 @@ it("keeps a finished add in the Library when its saved copy can't be found or re
   expect(within(card).queryByText(/restarted/)).toBeNull();
   expect(within(card).queryByRole("button", { name: "Try again" })).toBeNull();
   expect(within(card).getByRole("button", { name: "Added" })).toBeDisabled();
+});
+
+it("remembers a finished add when a Library outage clears but the saved folder is still unreadable", async () => {
+  respond(jobPath, job("done"));
+  libraryUnreadable();
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  respond("/games", { games: [], unreadable: [{ id: null, added: true, reason: "The stored game details could not be read." }] });
+  await user.click(retry);
+
+  expect(await screen.findByText("In your Library, but its copy can't be opened. The Library can't find or read it now.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+  expect(requestsFor(jobPath)).toHaveLength(1);
 });
 
 it("shows the saved review status of a game added again", async () => {
@@ -647,7 +725,6 @@ it.each([
 it.each([
   { kind: "null", rounds: null, missing: { rounds: "No round records were available for this game." } },
   { kind: "empty", rounds: [], missing: {} },
-  { kind: "partial", rounds: importedDetail.rounds, missing: { rounds: reason } },
 ])("keeps the saved game with $kind rounds closed after a progress retry", async ({ rounds, missing }) => {
   respond(jobPath, null, 502);
   const user = await findGames();
@@ -661,6 +738,23 @@ it.each([
   const problem = missing.rounds ?? "The game's round records could not be read.";
   expect(await screen.findByText(`In your Library, but its copy can't be opened. ${problem}`)).toBeVisible();
   expect(within(screen.getByRole("list", { name: "Games found" })).queryByRole("link")).toBeNull();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+});
+
+it("opens the surviving rounds of a saved copy after a progress retry and shows the missing-records reason", async () => {
+  respond(jobPath, null, 502);
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+
+  respond(jobPath, job("done"));
+  respond(reviewPath, { ...importedDetail, missing: { rounds: reason } });
+  await user.click(retry);
+
+  expect(await screen.findByText("In your Library")).toBeVisible();
+  expect(screen.getByText(reason)).toBeVisible();
+  const list = screen.getByRole("list", { name: "Games found" });
+  expect(within(list).getByRole("link")).toHaveAttribute("href", `/library${reviewPath}`);
   expect(requestsFor("/library/imports")).toHaveLength(1);
 });
 

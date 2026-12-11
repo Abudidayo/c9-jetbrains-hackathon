@@ -78,6 +78,15 @@ it("shows the teams in game order around their labelled score, with the map and 
   expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
 });
 
+it("shows the missing-records reason alongside selectable rounds", async () => {
+  const reason = "A file listed for this game is missing from its folder.";
+  openReview(Response.json({ ...detail, missing: { rounds: reason } }));
+
+  const bar = within(await screen.findByRole("region", { name: "Round selection" }));
+  expect(bar.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(bar.getByText(reason)).toBeVisible();
+});
+
 it("shows the full recorded stage, tournament and team names in the review header", async () => {
   const event = "Invented Winter Invitational";
   const stage = "Upper Bracket Quarter-finals";

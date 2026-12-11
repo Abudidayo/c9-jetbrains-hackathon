@@ -6,9 +6,9 @@ import os
 import re
 import shutil
 import sys
-from collections import Counter
+from collections import Counter, deque
 from compression.zstd import ZstdError
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
@@ -21,7 +21,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
 from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games
-from .feed import InvalidRounds, read_game
+from .feed import InvalidRounds, RoundData, read_game
 from .models import ErrorResponse, Game, UnreadableGame
 
 
@@ -61,16 +61,19 @@ class LibraryChoice(BaseModel):
     game: Game
     already_in_library: bool
     library_copy_problem: str | None = None
+    library_records_missing: str | None = None
 
 
 class GameCheck(BaseModel):
     readable: bool
     already_in_library: bool
     library_copy_problem: str | None = None
+    library_records_missing: str | None = None
     game_id: str | None = None
     game: Game | None = None
     choices: list[LibraryChoice] = Field(default_factory=list)
     message: str
+    can_retry: bool = True
 
 
 class ImportJob(BaseModel):
@@ -78,10 +81,15 @@ class ImportJob(BaseModel):
     status: Literal["checking", "copying", "done", "failed"]
     game_id: str | None = None
     message: str
+    can_retry: bool = True
 
 
 class PickError(Exception):
     """Safe to show the coach."""
+
+    def __init__(self, message: str, *, can_retry: bool = True):
+        super().__init__(message)
+        self.can_retry = can_retry
 
 
 NO_GAMES = "No games found here. Check the path and try again."
@@ -93,6 +101,7 @@ INVENTED_SAMPLE = (
 )
 ALREADY_IN_LIBRARY = "This game is already in the Library."
 UNFINISHED = "This game is marked as unfinished."
+FINISHED_JOB_LIMIT = 128
 
 
 def path_mode(path: Path) -> int:
@@ -120,11 +129,11 @@ class Candidate:
 
     def check_files(self):
         if self.row["finished"].lower() != "true":
-            raise PickError(UNFINISHED)
+            raise PickError(UNFINISHED, can_retry=False)
         self.entry.feed = local_file(self.root, self.entry.feed)
         if self.entry.supplement:
             self.entry.supplement = local_file(self.root, self.entry.supplement)
-            ability_file_version(self.entry.supplement)
+            listed_file_version(self.entry.supplement)
 
     def stage(self, directory: Path):
         (directory / "val").mkdir()
@@ -180,26 +189,30 @@ def candidates(pick: GamePick) -> list[Candidate]:
     return matches
 
 
+def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
+    if not rounds:
+        raise PickError("The file contains no rounds for this game.", can_retry=False)
+    if min(rounds) != 1 or max(rounds) != len(rounds):
+        raise PickError("Round numbers must start at one and have no gaps.", can_retry=False)
+    scores = [team.rounds_won for team in entry.game.teams]
+    if all(score is not None for score in scores) and len(rounds) != sum(scores):
+        raise PickError("The file is missing rounds from the recorded game score.", can_retry=False)
+    wins = Counter(record.winner for record in rounds.values())
+    for team in entry.game.teams:
+        if team.rounds_won is not None and wins[team.id] != team.rounds_won:
+            raise PickError("The round winners do not match the recorded team scores.", can_retry=False)
+    for record in rounds.values():
+        if not (record.ended_at or record.winner):
+            raise PickError("The file is missing a round result.", can_retry=False)
+        record.timeline(entry.game.id)
+
+
 def validate_replay(entry: Entry):
     try:
         _, rounds = read_game(entry, check_rounds=True)
-        if not rounds:
-            raise PickError("The file contains no rounds for this game.")
-        if min(rounds) != 1 or max(rounds) != len(rounds):
-            raise PickError("Round numbers must start at one and have no gaps.")
-        scores = [team.rounds_won for team in entry.game.teams]
-        if all(score is not None for score in scores) and len(rounds) != sum(scores):
-            raise PickError("The file is missing rounds from the recorded game score.")
-        wins = Counter(record.winner for record in rounds.values())
-        for team in entry.game.teams:
-            if team.rounds_won is not None and wins[team.id] != team.rounds_won:
-                raise PickError("The round winners do not match the recorded team scores.")
-        for record in rounds.values():
-            if not (record.ended_at or record.winner):
-                raise PickError("The file is missing a round result.")
-            record.timeline(entry.game.id)
+        validate_rounds(entry, rounds)
     except InvalidRounds as exc:
-        raise PickError(str(exc)) from None
+        raise PickError(str(exc), can_retry=False) from None
     except READ_ERRORS:
         raise PickError(ROUNDS_UNREADABLE) from None
 
@@ -233,26 +246,26 @@ def read_added_game(folder: Path) -> Entry | UnreadableGame:
     return UnreadableGame(id=None, added=True, reason=reason)
 
 
-FileVersion = tuple[Path, Path, int, int, int]
+FileVersion = tuple[Path, Path, int, int, int, int, int]
 
 
 def file_version(path: Path) -> FileVersion:
     resolved = path.resolve()
-    info = resolved.stat()
-    if not S_ISREG(info.st_mode):
+    if not S_ISREG(resolved.stat().st_mode):
         raise FileNotFoundError("Expected a regular file")
     # Access can change without changing the file's timestamps.
-    with resolved.open("rb"):
+    with resolved.open("rb") as stream:
+        info = os.fstat(stream.fileno())
         # The reader chooses how to parse the file from the original path's suffix.
-        return path, resolved, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+        return path, resolved, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def ability_file_version(path: Path) -> FileVersion:
+def listed_file_version(path: Path) -> FileVersion:
     try:
         return file_version(path)
     except FileNotFoundError, NotADirectoryError:
         raise PickError(FILE_MISSING) from None
-    except OSError, RuntimeError:
+    except OSError, RuntimeError, ValueError:
         raise PickError(ROUNDS_UNREADABLE) from None
 
 
@@ -264,56 +277,89 @@ class CopyVersion:
     session: int
     feed: FileVersion
     supplement: FileVersion | None
+    supplement_problem: str | None
     finished: bool
     entry: Entry = field(compare=False)
 
 
-@lru_cache(maxsize=256)
-def saved_copy_problem(version: CopyVersion, added: bool) -> str | None:
+def copy_version(entry: Entry) -> CopyVersion:
+    feed = listed_file_version(entry.feed)
+    supplement = None
+    problem = None
+    if entry.supplement:
+        if entry.game.added:
+            try:
+                supplement = listed_file_version(entry.supplement)
+            except PickError as exc:
+                problem = str(exc)
+        elif entry.supplement.is_file():
+            supplement = listed_file_version(entry.supplement)
+    return CopyVersion(
+        entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, problem, entry.finished, entry
+    )
+
+
+@lru_cache(maxsize=1)
+def read_version(version: CopyVersion):
+    entry = version.entry
+    if version.supplement is None and entry.supplement is not None:
+        entry = replace(entry, supplement=None)
+
+    problem = version.supplement_problem
+    if entry.game.added and not entry.finished:
+        problem = problem or UNFINISHED
+    # Apply the import checks to saved copies while retaining any rounds Review can still show.
+    check_rounds = entry.game.added and problem is None
     try:
-        if added:
-            # An added game's copy must still pass the checks it passed when it was added, so a copy
-            # that still parses but has lost its rounds, or is now marked unfinished, is not offered for review.
-            if not version.finished:
-                return UNFINISHED
-            validate_replay(version.entry)
-        else:
-            read_game(version.entry)
-    except PickError as exc:
-        return str(exc)
+        detail, rounds = read_game(entry, check_rounds=check_rounds)
+    except InvalidRounds as exc:
+        problem = str(exc)
+        detail, rounds = read_game(entry)
     except READ_ERRORS:
-        return ROUNDS_UNREADABLE
-    return None
+        if not entry.game.added or entry.supplement is None:
+            raise
+        # Review can still open the round records when the ability file cannot be parsed.
+        problem = problem or ROUNDS_UNREADABLE
+        detail, rounds = read_game(replace(entry, supplement=None))
+    else:
+        if check_rounds:
+            try:
+                validate_rounds(entry, rounds)
+            except PickError as exc:
+                problem = str(exc)
+            except READ_ERRORS:
+                problem = ROUNDS_UNREADABLE
+
+    return (detail.with_rounds_problem(problem) if problem else detail), rounds
 
 
-def copy_problem(entry: Entry, *, added: bool) -> str | None:
+@lru_cache(maxsize=4096)
+def saved_copy_health(version: CopyVersion) -> tuple[str | None, str | None]:
+    # Keep only the findings for the folder picker. Full replays have their own one-game cache.
     try:
-        feed = file_version(entry.feed)
-        supplement = None
-        if entry.supplement:
-            if added:
-                supplement = ability_file_version(entry.supplement)
-            elif entry.supplement.is_file():
-                supplement = file_version(entry.supplement)
-        version = CopyVersion(
-            entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, entry.finished, entry
-        )
-        return saved_copy_problem(version, added)
-    except PickError as exc:
-        return str(exc)
-    except OSError, RuntimeError:
-        return ROUNDS_UNREADABLE
+        detail, rounds = read_version(version)
+    except READ_ERRORS:
+        return ROUNDS_UNREADABLE, None
+    reason = detail.missing.get("rounds")
+    return (None, reason) if rounds else (reason or ROUNDS_UNREADABLE, None)
 
 
-def library_choice(listing: Catalog, game: Game, originals: Catalog) -> LibraryChoice:
+def library_choice(listing: Catalog, game: Game) -> LibraryChoice:
     entry = listing.entries.get(game.id)
+    warning = None
     if entry is None:
         problem = next((item.reason for item in listing.unreadable if item.id == game.id), None)
     else:
         game = entry.game
-        problem = copy_problem(entry, added=not originals.contains(game.id))
+        try:
+            problem, warning = saved_copy_health(copy_version(entry))
+        except PickError as exc:
+            problem = str(exc)
     return LibraryChoice(
-        game=game, already_in_library=entry is not None or problem is not None, library_copy_problem=problem
+        game=game,
+        already_in_library=entry is not None or problem is not None,
+        library_copy_problem=problem,
+        library_records_missing=warning,
     )
 
 
@@ -376,6 +422,8 @@ class Library:
         game = None
         duplicate = False
         copy_problem = None
+        warning = None
+        can_retry = True
         try:
             matches = candidates(pick)
             listing = self.catalog(refresh=read_replay)
@@ -383,15 +431,16 @@ class Library:
                 return GameCheck(
                     readable=False,
                     already_in_library=False,
-                    choices=[library_choice(listing, match.entry.game, self.originals) for match in matches],
+                    choices=[library_choice(listing, match.entry.game) for match in matches],
                     message="Choose one game from this selection.",
                 ), None
             candidate = matches[0]
             game = candidate.entry.game
-            choice = library_choice(listing, game, self.originals)
+            choice = library_choice(listing, game)
             game = choice.game
             duplicate = choice.already_in_library
             copy_problem = choice.library_copy_problem
+            warning = choice.library_records_missing
             candidate.check_files()
             if read_replay or duplicate:
                 validate_replay(candidate.entry)
@@ -399,12 +448,14 @@ class Library:
                 readable=True,
                 already_in_library=duplicate,
                 library_copy_problem=copy_problem,
+                library_records_missing=warning,
                 game_id=game.id,
                 game=game,
                 message=ALREADY_IN_LIBRARY if duplicate else "This game is ready to add.",
             ), candidate
         except PickError as exc:
             reason = str(exc)
+            can_retry = exc.can_retry
         except PermissionError:
             reason = FOLDER_UNREADABLE
         except READ_ERRORS:
@@ -416,9 +467,11 @@ class Library:
             readable=False,
             already_in_library=duplicate,
             library_copy_problem=copy_problem,
+            library_records_missing=warning,
             game_id=game.id if game else None,
             game=game,
             message=reason,
+            can_retry=can_retry,
         ), None
 
     def copy(self, candidate: Candidate):
@@ -462,6 +515,7 @@ class Library:
 def library_router(library: Library) -> APIRouter:
     router = APIRouter(prefix="/library", tags=["Library"])
     jobs: dict[str, ImportJob] = {}
+    finished_jobs: deque[str] = deque()
     jobs_lock = Lock()
 
     @router.post("/check", operation_id="checkLibraryGame")
@@ -469,9 +523,15 @@ def library_router(library: Library) -> APIRouter:
         return library.check(pick, read_replay=True)[0]
 
     def add(job_id: str, pick: GamePick):
-        def update(status, message, game_id=None):
+        def update(status, message, game_id=None, *, can_retry=True):
             with jobs_lock:
-                jobs[job_id] = ImportJob(job_id=job_id, status=status, game_id=game_id, message=message)
+                jobs[job_id] = ImportJob(
+                    job_id=job_id, status=status, game_id=game_id, message=message, can_retry=can_retry
+                )
+                if status in ("done", "failed"):
+                    finished_jobs.append(job_id)
+                    if len(finished_jobs) > FINISHED_JOB_LIMIT:
+                        del jobs[finished_jobs.popleft()]
 
         try:
             if pick.game_id is not None:
@@ -484,7 +544,7 @@ def library_router(library: Library) -> APIRouter:
                     return
             check, candidate = library.check(pick, read_replay=False)
             if candidate is None:
-                update("failed", check.message, check.game_id)
+                update("failed", check.message, check.game_id, can_retry=check.can_retry)
                 return
             if check.already_in_library:
                 update("done", check.message, check.game_id)
@@ -493,7 +553,7 @@ def library_router(library: Library) -> APIRouter:
             copied = library.copy(candidate)
             update("done", "Game added." if copied else ALREADY_IN_LIBRARY, check.game_id)
         except PickError as exc:
-            update("failed", str(exc))
+            update("failed", str(exc), can_retry=exc.can_retry)
         except HTTPException as exc:
             update("failed", exc.detail)
         except READ_ERRORS:
