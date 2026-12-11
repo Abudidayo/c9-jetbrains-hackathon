@@ -36,7 +36,8 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 // The page slides away before it is gone, unless the coach asked for less motion.
 const closeTime = 180;
 
-// A new evaluation is titled with the match, as "North vs South - Ascent, 1 Jan 2030".
+// The match, as "North vs South - Ascent, 1 Jan 2030". It stands in place of an evaluation's title until the coach
+// writes one, and is never saved as theirs (D-036).
 function matchTitle({ game }: GameDetail) {
   const [first, second] = game.teams;
   const teams = `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
@@ -92,7 +93,7 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
   const { colours, blueTeamId, error: teamError } = team;
   const [tab, setTab] = useState<ReviewTab>("Replay");
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
-  const evaluation = useEvaluation(detail.game.id, matchTitle(detail), evaluationView !== "closed");
+  const evaluation = useEvaluation(detail.game.id, evaluationView !== "closed");
   const evaluationButton = useRef<HTMLButtonElement>(null);
   const closingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
@@ -228,7 +229,8 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
         seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
       </div>
       {evaluationView !== "closed" && (
-        <EvaluationPage editor={evaluation} closing={evaluationView === "closing"} close={() => closeEvaluation()} />
+        <EvaluationPage editor={evaluation} matchTitle={matchTitle(detail)} closing={evaluationView === "closing"}
+          close={() => closeEvaluation()} />
       )}
       </div>
     </div>

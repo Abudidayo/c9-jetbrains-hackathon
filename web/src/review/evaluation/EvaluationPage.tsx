@@ -1,11 +1,12 @@
 import {
-  useEffect, useLayoutEffect, useRef, useState,
+  useEffect, useId, useLayoutEffect, useRef, useState,
   type KeyboardEvent, type PointerEvent as ReactPointerEvent, type TextareaHTMLAttributes,
 } from "react";
 import { keepsWorkInTab } from "../../api/client";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
-  evaluationStatuses, type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock,
+  blockLimit, characters, evaluationStatuses, textLimit,
+  type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock,
 } from "./useEvaluation";
 import "./evaluation.css";
 
@@ -47,6 +48,25 @@ function GrowingText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { valu
   return <textarea ref={ref} rows={1} {...props} />;
 }
 
+const number = new Intl.NumberFormat("en-GB");
+
+/** A text box that says when its text is too long to save, and by how much. */
+function LimitedText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+  const id = useId();
+  const over = characters(props.value) - textLimit;
+  return (
+    <>
+      <GrowingText {...props} aria-invalid={over > 0 || undefined} aria-describedby={over > 0 ? id : undefined} />
+      {over > 0 && (
+        <p id={id} className="evaluation-limit">
+          Too long to save: {number.format(over)} {over === 1 ? "character" : "characters"} over
+          the {number.format(textLimit)} a text can hold. Shorten it to save your evaluation.
+        </p>
+      )}
+    </>
+  );
+}
+
 function PlusIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
@@ -55,11 +75,13 @@ function PlusIcon() {
   );
 }
 
-function AddButtons({ add }: { add: (kind: NewBlockKind) => void }) {
+function AddButtons({ add, full }: { add: (kind: NewBlockKind) => void; full: boolean }) {
   return (
     <>
-      <button type="button" className="evaluation-add" onClick={() => add("heading")}><PlusIcon />Heading</button>
-      <button type="button" className="evaluation-add" onClick={() => add("text")}><PlusIcon />Body text</button>
+      <button type="button" className="evaluation-add" aria-disabled={full || undefined}
+        onClick={() => !full && add("heading")}><PlusIcon />Heading</button>
+      <button type="button" className="evaluation-add" aria-disabled={full || undefined}
+        onClick={() => !full && add("text")}><PlusIcon />Body text</button>
     </>
   );
 }
@@ -99,11 +121,12 @@ function StatusControl({ editor }: { editor: EvaluationEditor }) {
 function SaveNote({ editor }: { editor: EvaluationEditor }) {
   const { state, message } = editor.save;
   if (editor.load.state !== "ready") return <span className="evaluation-saved" />;
-  if (state === "failed") {
+  if (state === "failed" || state === "refused") {
     return (
       <span className="evaluation-saved is-failed" role="alert">
         <span title={message ?? undefined}>Not saved. {message}</span>
-        <button type="button" onClick={editor.flush}>Try again</button>
+        {/* What was refused would be refused again, so only a change of the coach's tries again. */}
+        {state === "failed" && <button type="button" onClick={editor.flush}>Try again</button>}
       </span>
     );
   }
@@ -139,8 +162,9 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
 
   const name = blockNames[block.kind];
   const text = block.kind === "snapshot" ? block.note : block.text;
+  const full = count >= blockLimit;
   const textBox = (
-    <GrowingText className={`evaluation-text is-${block.kind}`} value={text} placeholder={placeholders[block.kind]}
+    <LimitedText className={`evaluation-text is-${block.kind}`} value={text} placeholder={placeholders[block.kind]}
       aria-label={block.kind === "snapshot" ? "Note" : name} data-block-text={block.id}
       onChange={event => editor.setText(block.id, event.target.value)} />
   );
@@ -150,7 +174,7 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
       data-id={block.id} role="group" aria-label={`${name}, block ${index + 1} of ${count}`} onKeyDown={keys}>
       {!first && (
         <div className="evaluation-insert">
-          <AddButtons add={kind => addAt(kind, index)} />
+          <AddButtons add={kind => addAt(kind, index)} full={full} />
         </div>
       )}
       <div className="evaluation-block-body">
@@ -187,7 +211,8 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
         {block.kind === "little_homie" && <p className="evaluation-homie-head"><LittleHomieMark /></p>}
         {block.kind === "snapshot" ? (
           <div className="evaluation-snapshot">
-            <b className="evaluation-snapshot-title">{block.title || "Snapshot"}</b>
+            <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
+              aria-label="Snapshot title" onChange={event => editor.setSnapshotTitle(block.id, event.target.value)} />
             {textBox}
             {block.note_by_little_homie && <div className="evaluation-snapshot-foot"><LittleHomieMark /></div>}
           </div>
@@ -199,12 +224,14 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
 
 interface EvaluationPageProps {
   editor: EvaluationEditor;
+  /** The match, shown in place of a title until the coach writes one. It is never saved for them. */
+  matchTitle: string;
   closing: boolean;
   close: () => void;
 }
 
 /** The coach's write-up of the game: a page that slides in under the review tabs, over the review. */
-export function EvaluationPage({ editor, closing, close }: EvaluationPageProps) {
+export function EvaluationPage({ editor, matchTitle, closing, close }: EvaluationPageProps) {
   const { evaluation, load } = editor;
   const { blocks } = evaluation;
   const page = useRef<HTMLElement>(null);
@@ -221,6 +248,20 @@ export function EvaluationPage({ editor, closing, close }: EvaluationPageProps) 
 
   useEffect(() => {
     page.current?.focus({ preventScroll: true });
+  }, []);
+
+  // Esc closes the page wherever the focus is while it is open, such as on the Evaluations button. A control that
+  // uses Esc itself marks the key as handled, and the page stays.
+  const closeLatest = useRef(close);
+  useLayoutEffect(() => { closeLatest.current = close; });
+  useEffect(() => {
+    const keys = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      closeLatest.current();
+    };
+    document.addEventListener("keydown", keys);
+    return () => document.removeEventListener("keydown", keys);
   }, []);
 
   // Undo stays offered for a while, and for as long as the pointer or the keyboard is on it.
@@ -270,7 +311,8 @@ export function EvaluationPage({ editor, closing, close }: EvaluationPageProps) 
 
   function addAt(kind: NewBlockKind, index: number) {
     rememberPositions();
-    focusAfter.current = { id: editor.add(kind, index) };
+    const id = editor.add(kind, index);
+    focusAfter.current = id === null ? null : { id };
   }
 
   function move(id: string, step: -1 | 1, focused: HTMLElement | null) {
@@ -373,19 +415,14 @@ export function EvaluationPage({ editor, closing, close }: EvaluationPageProps) 
     document.addEventListener("pointercancel", drop);
   }
 
-  function keys(event: KeyboardEvent<HTMLElement>) {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    close();
-  }
-
-  const count = `${blocks.length} ${blocks.length === 1 ? "block" : "blocks"}`;
+  const blockCount = `${blocks.length} ${blocks.length === 1 ? "block" : "blocks"}`;
+  const full = blocks.length >= blockLimit;
 
   return (
     <>
       <div className={`evaluation-scrim${closing ? " is-closing" : ""}`} onClick={close} aria-hidden="true" />
       <section ref={page} className={`evaluation-page${closing ? " is-closing" : ""}`} role="dialog"
-        aria-label="Evaluations" tabIndex={-1} onKeyDown={keys}>
+        aria-label="Evaluations" tabIndex={-1}>
         <div className="evaluation-top">
           <SaveNote editor={editor} />
           {load.state === "ready" && <StatusControl editor={editor} />}
@@ -408,9 +445,9 @@ export function EvaluationPage({ editor, closing, close }: EvaluationPageProps) 
             )}
             {load.state === "ready" && (
               <>
-                <span className="evaluation-eyebrow">Evaluation - {count}</span>
-                <GrowingText className="evaluation-text is-title" value={evaluation.title} aria-label="Title"
-                  placeholder="Title" onChange={event => editor.setTitle(event.target.value)} />
+                <span className="evaluation-eyebrow">Evaluation - {blockCount}</span>
+                <LimitedText className="evaluation-text is-title" value={evaluation.title} aria-label="Title"
+                  placeholder={matchTitle} onChange={event => editor.setTitle(event.target.value)} />
                 {blocks.length === 0 && (
                   <div className="evaluation-empty">
                     <b>Nothing here yet</b>
@@ -425,7 +462,12 @@ export function EvaluationPage({ editor, closing, close }: EvaluationPageProps) 
                   <div ref={dropLine} className="evaluation-drop" />
                 </div>
                 <div className="evaluation-end">
-                  <AddButtons add={kind => addAt(kind, blocks.length)} />
+                  <AddButtons add={kind => addAt(kind, blocks.length)} full={full} />
+                  {full && (
+                    <p className="evaluation-full">
+                      An evaluation holds up to {number.format(blockLimit)} blocks. Remove one to add another.
+                    </p>
+                  )}
                 </div>
               </>
             )}

@@ -1,16 +1,18 @@
 """Coach work scenarios with invented games and invented edits only."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from threading import Barrier
 
 import pytest
 from auth_helpers import signed_in_client
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from scouter.app import create_app
 from scouter.catalog import SAMPLE
-from scouter.store import CoachStore
+from scouter.store import CoachStore, work_router
 
 GAME_ID = "practice.1.ascent"
 WORK = f"/work/games/{GAME_ID}"
@@ -166,10 +168,11 @@ def test_corrupt_evaluation_is_reported_and_can_be_removed(tmp_path, broken):
     assert api.put(path, json=document(EMPTY, status="Done")).status_code == 204
     on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
     on_disk.write_bytes(broken)
-    for route in (path, STATUS):
-        response = api.get(route)
-        assert response.status_code == 503
-        assert response.json() == {"detail": "The saved work could not be read."}
+    response = api.get(path)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "The saved work could not be read."}
+    # Only this game's status is unavailable; the list itself still answers.
+    assert api.get(STATUS).json() == {GAME_ID: None}
     assert on_disk.read_bytes() == broken
     assert api.get("/games").status_code == 200
     assert api.delete(WORK).status_code == 204
@@ -272,3 +275,53 @@ def test_evaluation_refuses_blocks_it_cannot_show(tmp_path, content):
     assert api.put(path, json=saved).status_code == 204
     assert api.put(path, json=saved | {"content": content}).status_code == 422
     assert api.get(path).json() == saved
+
+
+# An evaluation as the API took it before D-036: `content` was a list the web app chose, as in the old example.
+EARLIER = document(
+    [{"heading": "Invented practice review"}, {"text": "Invented notes."}, "Invented line", {"colour": "red"}, None],
+    status="Done",
+)
+
+
+def test_an_evaluation_saved_in_the_earlier_shape_is_read_as_blocks(tmp_path):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    on_disk.write_text(json.dumps(EARLIER))
+
+    assert api.get(STATUS).json() == {GAME_ID: "Done"}
+    read = api.get(path)
+    assert read.status_code == 200
+    assert read.json() == EARLIER | {
+        "content": {
+            # The earlier shape had no title, and the service never makes one up from the match.
+            "title": "",
+            "blocks": [
+                {"id": "earlier-1", "kind": "heading", "text": "Invented practice review"},
+                {"id": "earlier-2", "kind": "text", "text": "Invented notes."},
+                {"id": "earlier-3", "kind": "text", "text": "Invented line"},
+                {"id": "earlier-4", "kind": "text", "text": '{"colour": "red"}'},
+            ],
+        }
+    }
+    # The next save writes the new shape, and it reads back as saved.
+    assert api.put(path, json=read.json()).status_code == 204
+    assert api.get(path).json() == read.json()
+
+
+def test_one_unreadable_evaluation_leaves_the_other_statuses(tmp_path):
+    store = CoachStore(tmp_path)
+    games = ["invented-a", "invented-b", "invented-c"]
+    app = FastAPI()
+    app.include_router(work_router(store, lambda: games))
+    api = TestClient(app)
+    assert api.put("/work/games/invented-a/evaluation", json=document(EMPTY, status="Done")).status_code == 204
+    broken = store.game_dir("invented-b") / "evaluation.json"
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b'{"content": {"title": "Invented", "blocks": "not blocks"}}')
+
+    assert api.get(STATUS).json() == {"invented-a": "Done", "invented-b": None, "invented-c": "Not started"}
+    assert api.get("/work/games/invented-b/evaluation").status_code == 503
+    assert api.get("/work/games/invented-a/evaluation").status_code == 200

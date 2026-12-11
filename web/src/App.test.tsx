@@ -366,6 +366,18 @@ it("keeps the Library card when the status request fails", async () => {
   expect(within(card).queryByText("Not started")).not.toBeInTheDocument();
 });
 
+it("shows only the card whose saved evaluation can't be read as unavailable", async () => {
+  const anotherGame: Game = { ...inventedGame, id: "invented-other", source: "local" };
+  respondWithGames([{ ...inventedGame, source: "local" }, anotherGame]);
+  respond("/work/evaluation-statuses", { [inventedGame.id]: null, [anotherGame.id]: "Done" });
+  await openApp("/library");
+
+  const [unreadable, readable] = await screen.findAllByRole("link", { name: /Long Practice Team/ });
+  expect(within(unreadable).getByText("Status unavailable")).toBeVisible();
+  expect(within(unreadable).queryByText("Not started")).not.toBeInTheDocument();
+  expect(within(readable).getByText("Done")).toBeVisible();
+});
+
 it("opens Add a game from Library and keeps Library selected", async () => {
   const user = await openApp("/library");
 
