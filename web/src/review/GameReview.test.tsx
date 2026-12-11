@@ -417,9 +417,8 @@ function lastSave(work: { mock: { calls: [options?: RequestInit][] } }) {
   return write ? JSON.parse(String(write[0]?.body)) as WorkDocument : undefined;
 }
 
-// Redo has no button, only the keyboard, as in the prototype.
-async function redo(editor: Pick<Awaited<ReturnType<typeof openEditor>>, "user" | "surface">) {
-  editor.surface.focus();
+// Redo has no button, only the keyboard, as in the prototype. It presses the keys wherever focus is.
+async function redo(editor: Pick<Awaited<ReturnType<typeof openEditor>>, "user">) {
   await editor.user.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
 }
 
@@ -471,13 +470,45 @@ it("moves a mark, erases with a mouse swipe, and supports Undo, keyboard Redo an
   expect(layer.querySelector('[data-drawing="Arrow"]')).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(layer.querySelector('[data-drawing="Arrow"]')).toHaveAttribute("points", moved);
-  await redo({ user, surface });
+  await redo({ user });
   expect(layer.querySelector('[data-drawing="Arrow"]')).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await user.click(screen.getByRole("button", { name: "Clear" }));
   expect(layer.querySelector('[data-drawing="Arrow"]')).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(layer.querySelector('[data-drawing="Arrow"]')).toHaveAttribute("points", moved);
+});
+
+it("keeps focus in the review when Undo or Clear disables itself, so the keyboard can still undo and redo", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  const mark = () => layer.querySelector('[data-drawing="Pen"]');
+  await choose("Pen");
+  drag(surface, [100, 100], [180, 150], [130, 130]);
+  expect(mark()).toBeInTheDocument();
+
+  // Undo is the only way to focus here and it has nothing left to undo afterwards. Redo has no button.
+  const undo = screen.getByRole("button", { name: "Undo" });
+  await user.click(undo);
+  expect(undo).toBeDisabled();
+  expect(mark()).not.toBeInTheDocument();
+  expect(surface).toHaveFocus();
+  await redo({ user });
+  expect(mark()).toBeInTheDocument();
+
+  // Clear disables itself too. The keyboard still undoes it.
+  const clear = screen.getByRole("button", { name: "Clear" });
+  await user.click(clear);
+  expect(clear).toBeDisabled();
+  expect(mark()).not.toBeInTheDocument();
+  expect(surface).toHaveFocus();
+  await user.keyboard("{Control>}z{/Control}");
+  expect(mark()).toBeInTheDocument();
+
+  // Undo that stays enabled keeps focus, so pressing it again with the keyboard works.
+  drag(surface, [200, 100], [260, 150]);
+  await user.click(undo);
+  expect(undo).toBeEnabled();
+  expect(undo).toHaveFocus();
 });
 
 it("erases the line, not a marker, when the click is only near the marker's label", async () => {
@@ -958,7 +989,7 @@ it("rebases Undo and Redo when focus reloads another tab's drawing", async () =>
 
   act(() => { window.dispatchEvent(new Event("focus")); });
   await waitFor(() => expect(layer.querySelector('[data-drawing="Pen"]')).toBeInTheDocument());
-  await redo({ user, surface });
+  await redo({ user });
   await waitFor(() => expect(savedKinds()).toEqual(["Arrow", "Pen"]));
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(savedKinds()).toEqual(["Pen"]));
@@ -983,7 +1014,7 @@ it("does not bring back a moved Star erased in another tab when undoing or redoi
 
   for (const action of ["Undo", "Redo", "Redo"]) {
     if (action === "Undo") await user.click(screen.getByRole("button", { name: action }));
-    else await redo({ user, surface });
+    else await redo({ user });
     expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
     await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
   }
@@ -1007,7 +1038,7 @@ it("keeps a Star erased in another tab erased when Undo runs before this tab rel
   await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
   await waitFor(() => expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument());
 
-  await redo({ user, surface });
+  await redo({ user });
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
