@@ -23,10 +23,18 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
   const round = rounds?.find((item) => item.number === selected);
 
-  // A narrow bar scrolls its rounds. A round chosen elsewhere (the Economy chart) is brought into view.
+  // A narrow bar scrolls its rounds sideways. A round chosen elsewhere (the Economy chart) is brought into view by
+  // moving the list alone: scrollIntoView would also scroll the page, and any scrolling ancestor, toward the bar.
   useEffect(() => {
-    const chosen = list.current?.querySelector("input:checked")?.parentElement;
-    chosen?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const bar = list.current;
+    const chosen = bar?.querySelector("input:checked")?.parentElement;
+    if (!bar || !chosen) return;
+    const within = bar.getBoundingClientRect();
+    const chip = chosen.getBoundingClientRect();
+    // The bar's padding keeps the chosen round's pointer and focus ring clear of the edge.
+    const margin = 4;
+    if (chip.left < within.left + margin) bar.scrollLeft += chip.left - within.left - margin;
+    else if (chip.right > within.right - margin) bar.scrollLeft += chip.right - within.right + margin;
   }, [selected]);
 
   return (

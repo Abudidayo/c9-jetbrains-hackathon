@@ -1559,3 +1559,31 @@ it("keeps an unrecognized drawing document protected from edits", async () => {
   expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();
   expect(work).toHaveBeenCalledTimes(1);
 });
+
+it("brings a round chosen elsewhere into view by scrolling the round list sideways, never the page", async () => {
+  const scrollIntoView = vi.fn();
+  const scrollPage = vi.fn();
+  vi.stubGlobal("scrollTo", scrollPage);
+  Element.prototype.scrollIntoView = scrollIntoView;
+  // A 100px wide list whose chosen round sits 150px to the right of its left edge.
+  const box = (left: number, right: number) => ({ left, right, top: 0, bottom: 26, width: right - left, height: 26 }) as DOMRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.matches("fieldset.review-rounds")) return box(0, 100);
+    if (this.matches("label.review-round") && this.querySelector("input:checked")) return box(150, 170);
+    return box(0, 0);
+  });
+  let scrolledTo = 0;
+  vi.spyOn(HTMLFieldSetElement.prototype, "scrollLeft", "set").mockImplementation((value) => { scrolledTo = value; });
+  try {
+    openReview(Response.json(detail));
+    await screen.findByRole("radio", { name: "Round 12, North" });
+    await waitFor(() => expect(scrolledTo).toBeGreaterThan(0));
+    // The list moves only far enough to show the chip and its margin: 170 - 100 + 4.
+    expect(scrolledTo).toBe(74);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollPage).not.toHaveBeenCalled();
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    vi.restoreAllMocks();
+  }
+});

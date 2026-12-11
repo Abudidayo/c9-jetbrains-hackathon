@@ -201,8 +201,9 @@
 .review-legend .review-team { color: var(--team-colour); }
 
 /*
- * The chips never overlap. A half is never narrower than its chips at their smallest, so when the bar is too narrow the
- * rounds scroll sideways inside it. The padding keeps the chosen round's pointer and the focus ring from being clipped.
+ * The chips never overlap. A half is never narrower than its chips at their smallest or than its whole label, so when
+ * the bar is too narrow the rounds scroll sideways inside it. The padding keeps the chosen round's pointer and the
+ * focus ring from being clipped.
  */
 .review-rounds {
   --chip-min: 20px;
@@ -220,16 +221,15 @@
 .review-rounds-missing { align-self: end; font-size: 13px; }
 .review-half {
   flex: var(--rounds) 1 0;
-  min-width: calc(var(--rounds) * var(--chip-min) + (var(--rounds) - 1) * var(--chip-gap));
+  /* The widest of the label (it never wraps or clips) and the chips at their smallest. */
+  min-width: min-content;
 }
 .review-half-label {
   display: block;
   margin-bottom: 5px;
-  overflow: hidden;
   color: var(--color-faint);
   font: 600 12px/14px var(--font-display);
   letter-spacing: .14em;
-  text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
 }
