@@ -425,6 +425,38 @@ it("goes to the start of the previous or next round and disables the control at 
   expect(previous).toBeDisabled();
 });
 
+it("keeps Replay shortcuts when the focused slider is removed", async () => {
+  // Invented second round with no recorded end.
+  const [first, second] = detail.rounds;
+  const user = openReview(Response.json({ ...detail, rounds: [first, { ...second, ended_at: null }] }));
+  const panel = await screen.findByRole("tabpanel", { name: "Replay" });
+  const slider = scrubber();
+  slider.focus();
+  expect(slider).toHaveFocus();
+
+  await user.keyboard("]");
+  expect(screen.getByText("Round time unavailable")).toBeVisible();
+  expect(panel).toHaveFocus();
+  await user.keyboard("[[");
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  await waitForTimeline();
+});
+
+it("keeps Replay shortcuts when the focused Next round button becomes disabled", async () => {
+  const user = openReview(Response.json(detail));
+  const next = await screen.findByRole("button", { name: "Next round" });
+  const panel = screen.getByRole("tabpanel", { name: "Replay" });
+  next.focus();
+  expect(next).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  expect(next).toBeDisabled();
+  expect(panel).toHaveFocus();
+  await user.keyboard("[[");
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  await waitForTimeline();
+});
+
 it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own steps", async () => {
   const user = openReview(Response.json(detail));
   const panel = await screen.findByRole("tabpanel");
@@ -754,6 +786,28 @@ it("groups nearby marks with the defuse and round end in one time-ordered tip", 
   expect([...tip.children].map(line => line.textContent)).toEqual([
     "1:29 Unknown player killed Unknown player", "1:30 Spike defused", "1:30 Round over, how it ended unavailable",
   ]);
+});
+
+it("clears the round-end tooltip when switching to Stats Economy by keyboard", async () => {
+  const user = openReview(Response.json(detail));
+  const label = "1:30 Round over, how it ended unavailable";
+  const track = (await screen.findByTitle(label)).parentElement!;
+  await waitForTimeline();
+  vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 0, 300, 10));
+  fireEvent.pointerMove(track.parentElement!, { clientX: 320, pointerType: "mouse" });
+  expect(screen.getByText(label)).toBeVisible();
+
+  screen.getByRole("tab", { name: "Replay" }).focus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  screen.getByRole("tab", { name: "Duels", selected: true }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Economy", selected: true })).toHaveFocus();
+  expect(screen.queryByText(label)).not.toBeInTheDocument();
+
+  screen.getByRole("tab", { name: "Stats" }).focus();
+  await user.keyboard("{ArrowLeft}{ArrowLeft}");
+  expect(screen.getByRole("tab", { name: "Replay", selected: true })).toHaveFocus();
+  expect(screen.queryByText(label)).not.toBeInTheDocument();
 });
 
 it.each([

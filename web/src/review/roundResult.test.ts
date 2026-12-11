@@ -19,6 +19,8 @@ it.each([
   ["SpikeDetonated", "spike exploded"],
   ["timeExpired", "time ran out"],
   ["Round timer expired", "time ran out"],
+  ["TIME_LIMIT_EXPIRED", "time ran out"],
+  ["TIME_LIMIT_REACHED", "time ran out"],
   ["TIME_LIMIT_EXTENDED", "how it ended unavailable"],
   ["time", "how it ended unavailable"],
   ["bombDEFUSED", "spike defused"],

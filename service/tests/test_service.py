@@ -229,6 +229,24 @@ def test_replay_keeps_previous_event_time_when_no_player_state_changes():
     assert (later["at"], later["previous_event_at"]) == (moved, unchanged)
 
 
+def test_replay_groups_equivalent_event_timestamps():
+    # Invented round with an ability update and a move recorded at the same instant.
+    start = "2030-01-01T12:00:00Z"
+    unchanged = "2030-01-01T12:00:10Z"
+    ability = "2030-01-01T12:00:20Z"
+    moved = "2030-01-01T12:00:20.000000Z"
+    round_data = RoundData(1, started_at=start)
+    for at, x, charges in [(start, 10, 2), (unchanged, 10, 2), (ability, 10, 1), (moved, 30, 1)]:
+        player = {"id": "wren", "position": {"x": x, "y": 20}, "abilities": [{"id": "dash", "charges": charges}]}
+        round_data.observe_event({"type": "player-updated-player"}, at, [{"id": "north", "players": [player]}], [], {})
+
+    samples = round_data.timeline("invented-test").model_dump(mode="json")["players"]
+    assert [(sample["at"], sample["previous_event_at"]) for sample in samples[1:]] == [
+        (ability, unchanged),
+        (ability, unchanged),
+    ]
+
+
 def test_delta_only_and_partial_post_state_share_one_player_sample(starter):
     first = "2026-01-01T12:00:16Z"
     second = "2026-01-01T12:00:17Z"

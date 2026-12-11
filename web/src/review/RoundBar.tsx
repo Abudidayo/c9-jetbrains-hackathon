@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import type { components } from "../api/schema";
 import { spikeChange } from "../map/frame";
@@ -89,7 +89,16 @@ function RoundScrubber({ playback, duration, marks, disabled, describedBy }: {
   playback: RoundPlayback; duration: number; marks: Mark[]; disabled: boolean; describedBy?: string;
 }) {
   const { seconds, seek, setScrubbing, scrubbing } = playback;
+  const slider = useRef<HTMLInputElement>(null);
   const [hovered, setHovered] = useState<[Mark, ...Mark[]]>();
+  if (disabled && hovered) setHovered(undefined);
+
+  useLayoutEffect(() => {
+    const input = slider.current;
+    return () => {
+      if (input && document.activeElement === input) document.getElementById("review-panel")?.focus();
+    };
+  }, []);
   const label = `${timeLabel(seconds)} of ${timeLabel(duration)}`;
   const progress = duration > 0 ? seconds / duration * 100 : 0;
 
@@ -146,11 +155,11 @@ function RoundScrubber({ playback, duration, marks, disabled, describedBy }: {
         <div className="review-scrubber-fill" style={{ transform: `scaleX(${progress / 100})` }} />
         <ScrubberMarks marks={marks} />
       </div>
-      <input id="review-time" type="range" aria-label="Time in round" aria-valuetext={label} aria-describedby={describedBy}
-        min={0} max={duration} step="any" value={seconds} disabled={disabled || duration === 0}
+      <input ref={slider} id="review-time" type="range" aria-label="Time in round" aria-valuetext={label} aria-describedby={describedBy}
+        min={0} max={duration} step="any" value={seconds} disabled={disabled}
         onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={onKeyDown}
         onPointerDown={event => { if (event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
-      {!scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
+      {!disabled && !scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
         style={{ "--mark-position": `${hovered[0].percent}%` } as CSSProperties}>
         {[...hovered].sort((a, b) => a.percent - b.percent).map((mark, index) =>
           <span className="block" key={index}>{mark.label}</span>)}
@@ -176,9 +185,17 @@ export function RoundBar({ detail, colours, playback, active, showResult = true 
     [timeline, start, duration, result?.how, colours]);
   const playLabel = playing ? "Pause" : "Play";
   const eventsUnavailable = timeline?.events === null;
+  const strip = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (active && focused?.matches(":disabled") && strip.current?.contains(focused)) {
+      document.getElementById("review-panel")?.focus();
+    }
+  }, [active, duration, index, request.error, rounds]);
 
   return (
-    <section className="review-round-bar" aria-label="Round selection">
+    <section ref={strip} className="review-round-bar" aria-label="Round selection">
       <RoundChoices detail={detail} colours={colours} selected={index} selectRound={selectRound} showResult={showResult} />
       {round && <div className="review-clock">
         <div className="review-playback-lead">
@@ -201,7 +218,7 @@ export function RoundBar({ detail, colours, playback, active, showResult = true 
         </div>
         <div className="review-clock-scrubber">
           {duration !== null
-            ? <RoundScrubber playback={playback} duration={duration} marks={marks} disabled={!active}
+            ? <RoundScrubber playback={playback} duration={duration} marks={marks} disabled={!active || duration === 0}
                 describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
             : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
           {eventsUnavailable && <p id="review-events-unavailable" className="review-events-unavailable" title={timeline.missing.events}>
