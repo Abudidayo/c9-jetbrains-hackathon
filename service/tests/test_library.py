@@ -326,6 +326,27 @@ def test_find_games_names_the_file_that_stops_an_original_from_opening(tmp_path,
     assert result["library_records_missing"] is None
 
 
+@pytest.mark.parametrize("failing", ["named-abilities", "unnamed-abilities", "rounds"])
+def test_find_games_puts_an_originals_disk_error_on_the_file_that_failed(tmp_path, pick, monkeypatch, failing):
+    original = shutil.copytree(pick, tmp_path / "original")
+    source = original / ("val/practice.json" if failing == "rounds" else "val/casts.json")
+    client = signed_in_client(original, library_dir=tmp_path / "added-games")
+    read_bytes = Path.read_bytes
+
+    def read(path):
+        if path == source:
+            if failing == "unnamed-abilities":
+                raise OSError("simulated read failure")
+            raise OSError(errno.EIO, "simulated read failure", str(path))
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    result = check(client, pick)
+    assert result["already_in_library"] and not result["game"]["added"]
+    reason = library.ROUNDS_UNREADABLE if failing == "rounds" else library.ABILITIES_UNREADABLE
+    assert result["library_copy_problem"] == reason
+
+
 @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
 def test_an_original_opens_without_an_ability_file_in_a_folder_that_cannot_be_searched(tmp_path, pick):
     # Review reads an original game as on main, which leaves out an ability file it can't look up.

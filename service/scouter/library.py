@@ -452,8 +452,10 @@ def library_choice(listing: Catalog, game: Game) -> LibraryChoice:
             problem, warning = saved_copy_health(copy_version(entry))
         except ReplayReadFallback as fallback:
             problem, warning = replay_health(*fallback.replay)
-        except OSError:
-            problem = ROUNDS_UNREADABLE
+        except OSError as exc:
+            # A failed read from disk is put on the file that failed, as when checking a picked game.
+            failed = entry.supplement is not None and ability_file_failed(entry, exc)
+            problem = ABILITIES_UNREADABLE if failed else ROUNDS_UNREADABLE
         except PickError as exc:
             problem = str(exc)
     return LibraryChoice(
