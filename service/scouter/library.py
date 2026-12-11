@@ -213,15 +213,21 @@ def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
 def validate_timeline(record: RoundData, game_id: str) -> Timeline:
     timeline = record.timeline(game_id)
     # The tabs compare these times with one another, so they must all give a time zone or all leave it out.
-    moments = [
+    bounds = [
         datetime.fromisoformat(moment)
-        for moment in (record.started_at, record.ended_at, record.barriers_dropped_at)
+        for moment in (record.started_at, record.barriers_dropped_at, record.ended_at)
         if moment is not None
     ]
-    moments += [sample.at for sample in timeline.players or ()]
-    moments += [event.at for event in timeline.events or ()]
+    moments = [
+        *bounds,
+        *(sample.at for sample in timeline.players or ()),
+        *(event.at for event in timeline.events or ()),
+    ]
     if len({moment.tzinfo is None for moment in moments}) > 1:
         raise ValueError("A round gives some times with a time zone and some without.")
+    # The tabs measure a round from its start, barrier drop and end, so those must come in that order.
+    if bounds != sorted(bounds):
+        raise ValueError("A round's start, barrier drop and end are out of order.")
     return timeline
 
 
@@ -606,11 +612,13 @@ class Library:
             can_retry = exc.can_retry
         except PermissionError:
             reason = FOLDER_UNREADABLE
-        except READ_ERRORS:
+        except READ_ERRORS as exc:
             reason = (
                 "The game files could not be read. "
                 "Pick the folder the game came in, as it came, or the game file inside it."
             )
+            # As for the round records, reading the same files again can help only after an error reading the disk.
+            can_retry = isinstance(exc, OSError)
         return GameCheck(
             readable=False,
             already_in_library=duplicate,

@@ -294,6 +294,9 @@ TAB_TIMES = [
     pytest.param("game-started-round", "1767268805", id="round-start-number-text"),
     pytest.param("round-ended-freezetime", "2026-01-01T12:00:10", id="barrier-drop-without-time-zone"),
     pytest.param("game-ended-round", "2026-01-01T12:01:01", id="round-end-without-time-zone"),
+    pytest.param("round-ended-freezetime", "2026-01-01T12:00:04Z", id="barrier-drop-before-round-start"),
+    pytest.param("round-ended-freezetime", "2026-01-01T12:01:02Z", id="barrier-drop-after-round-end"),
+    pytest.param("game-ended-round", "2026-01-01T12:00:04Z", id="round-end-before-start"),
 ]
 
 
@@ -760,6 +763,11 @@ def test_unfinished_game_check_and_job_report_that_retrying_cannot_help(client, 
     assert job.get("can_retry") is False
 
 
+FILES_UNREADABLE = (
+    "The game files could not be read. Pick the folder the game came in, as it came, or the game file inside it."
+)
+
+
 @pytest.mark.parametrize(
     ("index", "old", "new", "selection", "message"),
     [
@@ -784,8 +792,10 @@ def test_unfinished_game_check_and_job_report_that_retrying_cannot_help(client, 
             {"game_id": ADDED},
             "The game details could not be read from its files.",
         ),
+        ("val/series.csv", "series_id,event,", "series,event,", {"game_id": ADDED}, FILES_UNREADABLE),
+        ("meta/games.csv", "title,series_id,", "kind,series_id,", {"game_id": ADDED}, FILES_UNREADABLE),
     ],
-    ids=["final-score", "game-id", "series-row"],
+    ids=["final-score", "game-id", "series-row", "series-header", "games-header"],
 )
 def test_index_problems_report_that_retrying_cannot_help(client, pick, index, old, new, selection, message):
     path = pick / index

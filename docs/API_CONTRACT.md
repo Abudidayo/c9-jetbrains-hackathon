@@ -112,11 +112,11 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503 with "The local match feed could not be read.", on every game route and for every failure that Find
 games reports as records that could not be read. That includes a time that can't be read, a round whose times don't
-all give a time zone or all leave it out, and a player position that isn't a finite number (such as `"NaN"`), which
-counts as unreadable like a position given as text. The round timeline checks the times of the round it returns, and
-the Heatmap, Utility and Duels routes check every round they read, including when counting across games, for an
-original game as for an added copy. An original game's details and Economy still open when its round summaries can
-be read, as on `main`. After changing the contract, update this document, export the schema and regenerate existing
+all give a time zone or all leave it out, a round whose start, barrier drop and end are out of order, and a player
+position that isn't a finite number (such as `"NaN"`), which counts as unreadable like a position given as text. The
+round timeline checks the times of the round it returns, and the Heatmap, Utility and Duels routes check every round
+they read, including when counting across games, for an original game as for an added copy. An original game's
+details and Economy still open when its round summaries can be read, as on `main`. After changing the contract, update this document, export the schema and regenerate existing
 web types in the same pull request.
 
 ## Duels
@@ -542,14 +542,16 @@ can't be found or looked up. When an original game can't be opened, `library_cop
 file the same way: only if the rounds and their timelines read without it. After a failed read from disk, it names the file
 that failed, as for a picked game. Repeat the check with the chosen card's ID.
 A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
-That includes a picked game whose index row can't give a usable ID, a readable final score or its details.
+That includes a picked game whose index row can't give a usable ID, a readable final score or its details, and
+an index whose columns can't be read. When the game files can't be read, `can_retry` stays true only after an
+error reading the disk.
 A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
 "The game's ability records could not be read.", or "This game is marked as unfinished." for a copy marked unfinished.
 The service builds every saved round's timeline before Find games can link to Review, including in unfinished copies.
 It also reads each round's start and the moment its barriers dropped as times, as the Heatmap and Utility do, so a
 round whose times those tabs can't read counts as unreadable round records, for an original game too. A round's
 times must all give a time zone or all leave it out, since the review compares them with one another, for example
-its end with its start for the round's length.
+its end with its start for the round's length. Its start, barrier drop and end must come in that order.
 If the rounds and their timelines work without the listed ability file, Review opens those rounds without it. If the
 round records still can't be read or replayed, Find games reports the problem and hides the review link. After a
 failed read from disk, the service puts it on the file the error names. If the error names no file, it tries the
