@@ -110,9 +110,13 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   action. A missing stream is null.
 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
-feed returns 503, on every game route and for every failure that Find games reports as records that could not be
-read, such as a round whose updates give times both with and without a time zone, or a player position that isn't a
-finite number (such as `"NaN"`), which counts as unreadable like a position given as text. After changing the contract, update this document, export the schema and regenerate existing
+feed returns 503 with "The local match feed could not be read.", on every game route and for every failure that Find
+games reports as records that could not be read. That includes a time that can't be read, a round whose times don't
+all give a time zone or all leave it out, and a player position that isn't a finite number (such as `"NaN"`), which
+counts as unreadable like a position given as text. The round timeline checks the times of the round it returns, and
+the Heatmap, Utility and Duels routes check every round they read, including when counting across games, for an
+original game as for an added copy. An original game's details and Economy still open when its round summaries can
+be read, as on `main`. After changing the contract, update this document, export the schema and regenerate existing
 web types in the same pull request.
 
 ## Duels
@@ -566,7 +570,8 @@ unreadable reply, so Add a game only links to details Review can show.
 On `done`, find the saved copy by the chosen game ID. Adding a game whose ID is already in the Library also
 returns `done`, even if the selected path is gone. On `failed`, show the `message`.
 The service keeps active jobs and the 128 most recently finished jobs until it restarts. Unknown or expired jobs
-return 404. Recheck the selected path and game ID to see whether the copy was saved.
+return 404. Recheck the selected path and game ID to see whether the copy was saved. If the recheck finds the game
+but says it can't be added, show its message and use `can_retry` to decide whether to offer Try again.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
 replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application

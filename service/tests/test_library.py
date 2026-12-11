@@ -319,6 +319,48 @@ def test_find_games_names_round_times_the_tabs_cannot_read_in_an_original(tmp_pa
     assert result["library_records_missing"] == library.ROUNDS_UNREADABLE
 
 
+@pytest.mark.parametrize(("kind", "value"), TAB_TIMES)
+def test_review_routes_refuse_original_round_times_the_tabs_cannot_read(tmp_path, pick, kind, value):
+    set_event_time(pick / "val/practice.json", kind, value)
+    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
+    healthy = copy_local_game(tmp_path / "healthy", series="healthy-drill")
+    assert start(client, healthy)["status"] == "done"
+    url = f"/games/{ADDED}"
+    assert client.get(url).status_code == 200
+    assert client.get(f"{url}/stats/economy").status_code == 200
+    assert client.get(f"{url}/rounds/2").status_code == 200
+
+    routes = [f"{url}/rounds/1"]
+    for stat in ("heatmap", "utility", "duels"):
+        routes.extend([f"{url}/stats/{stat}", f"/stats/{stat}?game_id=healthy-drill.1.ascent&game_id={ADDED}"])
+    errors = {}
+    for route in routes:
+        response = client.get(route)
+        if (response.status_code, response.json().get("detail")) != (503, "The local match feed could not be read."):
+            errors[route] = response.status_code
+    assert errors == {}
+
+
+def test_original_heatmap_checks_each_round_once_per_cached_version(tmp_path, pick, monkeypatch):
+    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
+    timeline = library.RoundData.timeline
+    checked_rounds = []
+
+    def track_round(round_, game_id):
+        checked_rounds.append(round_.number)
+        return timeline(round_, game_id)
+
+    monkeypatch.setattr(library.RoundData, "timeline", track_round)
+    url = f"/games/{ADDED}"
+    assert client.get(f"{url}/rounds/2").status_code == 200
+    assert checked_rounds == [2]
+
+    heatmap = f"{url}/stats/heatmap"
+    assert client.get(heatmap).status_code == 200
+    assert client.get(heatmap, params={"round": 2}).status_code == 200
+    assert checked_rounds == [2, 1, 2]
+
+
 def test_check_names_unreadable_ability_records(client, pick, monkeypatch):
     # Simulate read denial on the invented game's ability file.
     ability = pick / "val/casts.json"

@@ -24,6 +24,8 @@ from .library import (
     default_library,
     library_router,
     read_version,
+    validate_timeline,
+    validate_timelines,
 )
 from .models import (
     BuyKind,
@@ -154,6 +156,9 @@ def create_app(
             with match_read_errors():
                 detail, rounds = read_version(version)
             with match_feed_errors():
+                # Added copies already passed the timeline checks in read_version.
+                if not version.entry.game.added:
+                    validate_timelines(version.entry, rounds)
                 return collect(detail, rounds)
 
         def evidence_for(entry: Entry):
@@ -197,7 +202,7 @@ def create_app(
         if round_number not in rounds:
             raise HTTPException(404, "Round not found.")
         with match_feed_errors():
-            return rounds[round_number].timeline(game_id)
+            return validate_timeline(rounds[round_number], game_id)
 
     def duels_for_games(game_ids: list[str], player_ids: list[str] | None = None) -> DuelStats:
         with read_lock:

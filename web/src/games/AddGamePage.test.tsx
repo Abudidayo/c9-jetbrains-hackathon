@@ -742,6 +742,24 @@ it("shows a copy problem when the saved game is listed but still can't be opened
   expect(requestsFor("/library/check")).toHaveLength(1);
 });
 
+it.each([
+  { message: "This game is marked as unfinished.", canRetry: false },
+  { message: "The game's round records could not be read.", canRetry: true },
+])("shows the service's recheck reason after a lost add when can_retry is $canRetry", async ({ message, canRetry }) => {
+  respond(jobPath, { detail: "This add request could not be found." }, 404);
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  const user = await findGames();
+  const add = await screen.findByRole("button", { name: "Add to Library" });
+  checked({ readable: false, message, can_retry: canRetry });
+  await user.click(add);
+
+  expect(await screen.findByText(`Could not add this game. ${message} Your Library has not changed.`)).toBeVisible();
+  const retry = screen.queryByRole("button", { name: "Try again" });
+  if (canRetry) expect(retry).toBeEnabled();
+  else expect(retry).toBeNull();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+});
+
 it("explains when neither the saved copy nor the original path can be found after a restart", async () => {
   respond(jobPath, { detail: "This add request could not be found." }, 404);
   respond(reviewPath, { detail: "Game not found." }, 404);

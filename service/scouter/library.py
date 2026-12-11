@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games
 from .feed import InvalidRounds, RoundData, read_game, supplement_casts
-from .models import ErrorResponse, Game, GameDetail, UnreadableGame
+from .models import ErrorResponse, Game, GameDetail, Timeline, UnreadableGame
 
 
 def default_library() -> Path:
@@ -208,20 +208,24 @@ def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
             raise PickError("The file is missing a round result.", can_retry=False)
 
 
+def validate_timeline(record: RoundData, game_id: str) -> Timeline:
+    timeline = record.timeline(game_id)
+    # The tabs compare these times with one another, so they must all give a time zone or all leave it out.
+    moments = [
+        datetime.fromisoformat(moment)
+        for moment in (record.started_at, record.ended_at, record.barriers_dropped_at)
+        if moment is not None
+    ]
+    moments += [sample.at for sample in timeline.players or ()]
+    moments += [event.at for event in timeline.events or ()]
+    if len({moment.tzinfo is None for moment in moments}) > 1:
+        raise ValueError("A round gives some times with a time zone and some without.")
+    return timeline
+
+
 def validate_timelines(entry: Entry, rounds: dict[int, RoundData]):
     for record in rounds.values():
-        timeline = record.timeline(entry.game.id)
-        # The Heatmap and Utility read a round's start and the moment its barriers dropped as times themselves, and
-        # the review compares a round's times with one another, so they must all give a time zone or all leave it out.
-        moments = [
-            datetime.fromisoformat(moment)
-            for moment in (record.started_at, record.ended_at, record.barriers_dropped_at)
-            if moment is not None
-        ]
-        moments += [sample.at for sample in timeline.players or ()]
-        moments += [event.at for event in timeline.events or ()]
-        if len({moment.tzinfo is None for moment in moments}) > 1:
-            raise ValueError("A round gives some times with a time zone and some without.")
+        validate_timeline(record, entry.game.id)
 
 
 def read_playable_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
