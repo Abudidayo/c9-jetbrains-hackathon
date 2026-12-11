@@ -1,5 +1,4 @@
 import os
-from compression.zstd import ZstdError
 from contextlib import contextmanager, nullcontext
 from functools import cache, lru_cache
 from pathlib import Path
@@ -55,7 +54,7 @@ def distinct_player_ids(player_ids: list[str] | None) -> list[str] | None:
 def match_feed_errors():
     try:
         yield
-    except OSError, EOFError, KeyError, ValueError, ZstdError:
+    except READ_ERRORS:  # The same failures Find games reports as records that could not be read.
         raise HTTPException(503, "The local match feed could not be read.") from None
 
 

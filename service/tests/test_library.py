@@ -1343,12 +1343,19 @@ def test_saved_copy_with_a_broken_round_timeline_cannot_be_opened(client, pick, 
     assert client.get(f"/games/{ADDED}/rounds/1").status_code == 503
 
 
-@pytest.mark.parametrize("broken_file", ["rounds", "abilities"])
+@pytest.mark.parametrize("broken_file", ["rounds", "round-times", "abilities"])
 def test_find_games_keeps_an_originals_link_and_names_the_broken_records(tmp_path, pick, broken_file):
     original = shutil.copytree(pick, tmp_path / "original")
     source = original / "val/practice.json"
     if broken_file == "rounds":
         damage_opening_charge(source)
+        reason = library.ROUNDS_UNREADABLE
+    elif broken_file == "round-times":
+        # One update in round 1 gives its time without a time zone, so it can't be put in order with the others.
+        envelopes = json.loads(source.read_text())
+        cast = next(env for env in envelopes if env["events"][0]["type"] == "player-used-ability")
+        cast["occurredAt"] = cast["occurredAt"].removesuffix("Z")
+        source.write_text(json.dumps(envelopes))
         reason = library.ROUNDS_UNREADABLE
     else:
         reverse_sample_cast(source)
