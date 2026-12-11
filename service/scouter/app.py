@@ -16,8 +16,10 @@ from .duels import collect_duel_evidence, count_duels
 from .economy import economy
 from .feed import read_game
 from .library import Library, default_library, library_router
-from .models import BuyKind, DuelStats, Economy, ErrorResponse, GameDetail, GameList, Timeline
+from .models import BuyKind, DuelStats, Economy, ErrorResponse, GameDetail, GameList, Side, Timeline, UtilityStats
+from .round_parts import RoundPart
 from .store import DEFAULT_STORE, CoachStore, work_router
+from .utility import collect_utility_evidence, count_utility
 
 
 def distinct_player_ids(player_ids: list[str] | None) -> list[str] | None:
@@ -92,6 +94,12 @@ def create_app(
         with match_feed_errors():
             return collect_duel_evidence(*read_entry(entry))
 
+    @lru_cache(maxsize=32)
+    def utility_evidence(entry: Entry):
+        # Entry identity changes when the Library reloads or replaces an added game.
+        with match_feed_errors():
+            return collect_utility_evidence(*read_entry(entry))
+
     def load(game_id: str):
         with read_lock:
             entry = get_catalog().entries.get(game_id)
@@ -148,6 +156,42 @@ def create_app(
         ] = None,
     ) -> DuelStats:
         return duels_for_games(game_id, player_id)
+
+    def utility_for_games(game_ids: list[str], **filters) -> UtilityStats:
+        with read_lock:
+            entries = get_catalog().entries
+            requested = []
+            for game_id in dict.fromkeys(game_ids):
+                entry = entries.get(game_id)
+                if entry is None:
+                    raise HTTPException(404, "Game not found.")
+                requested.append(entry)
+            games = [utility_evidence(entry) for entry in requested]
+        return count_utility(games, **filters)
+
+    utility_errors = {404: {"model": ErrorResponse}}
+
+    @app.get("/games/{game_id}/stats/utility", operation_id="getGameUtility", responses=utility_errors)
+    def get_game_utility(
+        game_id: str,
+        side: Annotated[Side | None, Query(description="Only uses by a team on this side.")] = None,
+        part: Annotated[RoundPart | None, Query(description="Only uses in this part of the round.")] = None,
+        team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+        player_id: Annotated[str | None, Query(description="Only this player.")] = None,
+        ability: Annotated[str | None, Query(description="Only this ability.")] = None,
+    ) -> UtilityStats:
+        return utility_for_games([game_id], side=side, part=part, team_id=team_id, player_id=player_id, ability=ability)
+
+    @app.get("/stats/utility", operation_id="getUtility", responses=utility_errors)
+    def get_utility(
+        game_id: Annotated[list[str], Query(min_length=1)],
+        side: Annotated[Side | None, Query(description="Only uses by a team on this side.")] = None,
+        part: Annotated[RoundPart | None, Query(description="Only uses in this part of the round.")] = None,
+        team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+        player_id: Annotated[str | None, Query(description="Only this player.")] = None,
+        ability: Annotated[str | None, Query(description="Only this ability.")] = None,
+    ) -> UtilityStats:
+        return utility_for_games(game_id, side=side, part=part, team_id=team_id, player_id=player_id, ability=ability)
 
     @app.get("/games/{game_id}/stats/economy", operation_id="getEconomy", responses={404: {"model": ErrorResponse}})
     def game_economy(

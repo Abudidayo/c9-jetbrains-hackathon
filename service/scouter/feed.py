@@ -241,10 +241,17 @@ class RoundData:
     reason: str | None = None
     sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
+    barriers_dropped_at: str | None = None
     states: dict = field(default_factory=dict)
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
     history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
+    # Players whose whole ability inventory a full state reported. A partial state or a delta names only what
+    # changed, such as a cast's remaining charges, so it is not an inventory.
+    reported_inventory: set[str] = field(default_factory=set)
+    # Every team each player was reported on. A replayed state keeps one team per player, even when a single
+    # observation lists the player on two teams.
+    reported_teams: dict[str, set[str]] = field(default_factory=dict)
 
     def resolve_cast_refund(self, frame, event, teams, delta_teams):
         """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
@@ -289,6 +296,13 @@ class RoundData:
                 self.reverse_frame(matched)
 
         full = event.get("includesFullState", False)
+        for player_id, (team_id, report) in team_players(teams):
+            self.reported_teams.setdefault(player_id, set()).add(team_id)
+            if full and report.get("abilities") is not None:
+                self.reported_inventory.add(player_id)
+        if not full:
+            for player_id, (team_id, _) in team_players(delta_teams):
+                self.reported_teams.setdefault(player_id, set()).add(team_id)
         action = None if reverse else reported_event(event, at, supplement)
         cast = action if isinstance(action, Cast) else None
         caster_team, cost, measured = None, None, False
@@ -483,8 +497,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         teams = game.get("teams") or []
         if kind == "round-!ended-freezetime":
             current.economy.clear()
-        elif kind == "round-ended-freezetime" and full:
-            current.economy = {t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams}
+            current.barriers_dropped_at = None
+        elif kind == "round-ended-freezetime":
+            current.barriers_dropped_at = at
+            if full:
+                current.economy = {
+                    t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
+                }
         for team in teams:
             if team.get("side"):
                 current.sides[team["id"]] = team["side"]

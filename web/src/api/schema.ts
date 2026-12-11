@@ -174,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/stats/utility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Game Utility */
+        get: operations["getGameUtility"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/check": {
         parameters: {
             query?: never;
@@ -251,6 +268,23 @@ export interface paths {
         };
         /** Get Duels */
         get: operations["getDuels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/utility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Utility */
+        get: operations["getUtility"];
         put?: never;
         post?: never;
         delete?: never;
@@ -379,6 +413,63 @@ export interface components {
             readonly missing: {
                 [key: string]: string;
             };
+        };
+        /**
+         * AbilityUse
+         * @description One cast. The position is where the player stood when casting, never where the ability landed.
+         *
+         *     `seconds_after_buy_phase` is `seconds` less the time the buy phase ended (the barriers dropped), the in-game timer.
+         *     A negative number is a cast during the buy phase.
+         */
+        AbilityUse: {
+            /** Ability Id */
+            ability_id: string;
+            /**
+             * Agent
+             * @description The round did not record which agent this player had.
+             */
+            agent: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** @description No caster position was recorded for this cast. */
+            cast_position: components["schemas"]["Position"] | null;
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "before_plant" | "after_plant";
+            /** Player Id */
+            player_id: string;
+            /**
+             * Position Source
+             * @description No caster position was recorded for this cast.
+             */
+            position_source: ("supplement" | "feed") | null;
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds
+             * @description Seconds since the round started, the same clock as the Replay. It includes the buy phase.
+             */
+            seconds: number;
+            /**
+             * Seconds After Buy Phase
+             * @description The round did not record when the buy phase ended.
+             */
+            seconds_after_buy_phase: number | null;
+            /** @description The round did not record this team's side as attacker or defender. */
+            side: components["schemas"]["Side"] | null;
+            /** Team Id */
+            team_id: string;
         };
         /** @enum {string} */
         BuyKind: "pistol" | "full buy" | "half buy" | "eco";
@@ -745,6 +836,35 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * PartRule
+         * @description The one rule that names the part of a round (DECISIONS D-033).
+         */
+        PartRule: {
+            /** Parts */
+            parts: ("before_plant" | "after_plant")[];
+            /** Plant Event */
+            plant_event: string;
+            /** Summary */
+            summary: string;
+        };
+        /** PartUsage */
+        PartUsage: {
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "before_plant" | "after_plant";
+            /**
+             * Rounds Played
+             * @description The rounds this part is counted over. Before the plant it is every round played on this side. After the plant it is only the rounds in which the spike was planted. An empty list means there is nothing to count over, not zero.
+             */
+            rounds_played: components["schemas"]["RoundRef"][];
+            /** Rounds Used */
+            rounds_used: components["schemas"]["RoundRef"][];
+            /** Use Count */
+            use_count: number;
+        };
         /** PlayerSample */
         PlayerSample: {
             /**
@@ -800,6 +920,13 @@ export interface components {
             winner_team_id: string | null;
         };
         RoundEvent: components["schemas"]["Cast"] | components["schemas"]["Kill"] | components["schemas"]["Spike"];
+        /** RoundRef */
+        RoundRef: {
+            /** Game Id */
+            game_id: string;
+            /** Round Number */
+            round_number: number;
+        };
         /** RoundTeam */
         RoundTeam: {
             /**
@@ -820,6 +947,23 @@ export interface components {
             side: string | null;
             /** Team Id */
             team_id: string;
+        };
+        /** @enum {string} */
+        Side: "attacker" | "defender";
+        /** SideUsage */
+        SideUsage: {
+            /** Parts */
+            parts: components["schemas"]["PartUsage"][];
+            /**
+             * Rounds Played
+             * @description The rounds this player played on this side, narrowed to the rounds that have the part when a `part` filter is set. Every count here is over these. An empty list means there is nothing to count over, not zero.
+             */
+            rounds_played: components["schemas"]["RoundRef"][];
+            /** Rounds Used */
+            rounds_used: components["schemas"]["RoundRef"][];
+            side: components["schemas"]["Side"];
+            /** Use Count */
+            use_count: number;
         };
         /** SignIn */
         SignIn: {
@@ -935,6 +1079,123 @@ export interface components {
             };
             /** Reason */
             reason: string;
+        };
+        /** UtilityAbility */
+        UtilityAbility: {
+            /** Ability Id */
+            ability_id: string;
+            /**
+             * Agent
+             * @description The agent the player had. Counts are over the rounds on this agent.
+             */
+            agent: string | null;
+            /** Player Id */
+            player_id: string;
+            /** Sides */
+            sides: components["schemas"]["SideUsage"][];
+            /** Team Id */
+            team_id: string;
+            /** Uses */
+            uses: components["schemas"]["AbilityUse"][];
+        };
+        /** UtilityExcludedRound */
+        UtilityExcludedRound: {
+            /** Game Id */
+            game_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_timeline" | "no_side";
+            /** Round Number */
+            round_number: number;
+            /**
+             * Team Id
+             * @description Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.
+             */
+            team_id?: string | null;
+        };
+        /** UtilityExcludedUse */
+        UtilityExcludedUse: {
+            /** Ability Id */
+            ability_id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Game Id */
+            game_id: string;
+            /** Player Id */
+            player_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "ambiguous_team" | "unknown_team";
+            /** Round Number */
+            round_number: number;
+        };
+        /** UtilityFilters */
+        UtilityFilters: {
+            /** Ability */
+            ability: string | null;
+            /** Part */
+            part: ("before_plant" | "after_plant") | null;
+            /** Player Id */
+            player_id: string | null;
+            side: components["schemas"]["Side"] | null;
+            /** Team Id */
+            team_id: string | null;
+        };
+        /** UtilityGameScope */
+        UtilityGameScope: {
+            /** Game Id */
+            game_id: string;
+            /** Round Numbers */
+            round_numbers: number[];
+        };
+        /**
+         * UtilityPlayer
+         * @description One player on one agent. A player who changed agent between games has one row for each agent.
+         */
+        UtilityPlayer: {
+            /** Agent */
+            agent: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /**
+             * Rounds Without Inventory
+             * @description Rounds this player played on this agent where their ability inventory was not recorded. An ability they did not cast in those rounds is unknown, not zero, and may have no row at all.
+             */
+            rounds_without_inventory: components["schemas"]["RoundRef"][];
+            /** Team Id */
+            team_id: string;
+        };
+        /** UtilityScope */
+        UtilityScope: {
+            /** Games */
+            games: components["schemas"]["UtilityGameScope"][];
+        };
+        /** UtilityStats */
+        UtilityStats: {
+            /** Abilities */
+            abilities: components["schemas"]["UtilityAbility"][];
+            counted_over: components["schemas"]["UtilityScope"];
+            /** Excluded Rounds */
+            excluded_rounds: components["schemas"]["UtilityExcludedRound"][];
+            /** Excluded Uses */
+            excluded_uses: components["schemas"]["UtilityExcludedUse"][];
+            filters: components["schemas"]["UtilityFilters"];
+            /** Players */
+            players: components["schemas"]["UtilityPlayer"][];
+            rule: components["schemas"]["PartRule"];
         };
         /** ValidationError */
         ValidationError: {
@@ -1508,6 +1769,75 @@ export interface operations {
             };
         };
     };
+    getGameUtility: {
+        parameters: {
+            query?: {
+                /** @description Only uses by a team on this side. */
+                side?: components["schemas"]["Side"] | null;
+                /** @description Only uses in this part of the round. */
+                part?: ("before_plant" | "after_plant") | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+                /** @description Only this player. */
+                player_id?: string | null;
+                /** @description Only this ability. */
+                ability?: string | null;
+            };
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilityStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     checkLibraryGame: {
         parameters: {
             query?: never;
@@ -1753,6 +2083,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DuelStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getUtility: {
+        parameters: {
+            query: {
+                game_id: string[];
+                /** @description Only uses by a team on this side. */
+                side?: components["schemas"]["Side"] | null;
+                /** @description Only uses in this part of the round. */
+                part?: ("before_plant" | "after_plant") | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+                /** @description Only this player. */
+                player_id?: string | null;
+                /** @description Only this ability. */
+                ability?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilityStats"];
                 };
             };
             /** @description Sign in to use Team Scouter. */
