@@ -436,6 +436,73 @@ it("shows the saved stage when the folder recheck finds that another tab added t
   expect(requestsFor("/library/imports")).toHaveLength(0);
 });
 
+it("rechecks the chosen card when the folder recheck replies about another game", async () => {
+  checked({
+    game: null,
+    game_id: null,
+    choices: [
+      { game, already_in_library: false },
+      { game: existingGame, already_in_library: false },
+    ],
+  });
+  const user = await findGames();
+  const [card] = within(await screen.findByRole("list", { name: "Games found" })).getAllByRole("listitem");
+  checked({ already_in_library: true, game_id: existingGame.id, game: existingGame });
+  await user.click(within(card).getByRole("button", { name: "Add to Library" }));
+
+  // Nothing has started, so the coach can simply check the chosen game again.
+  const retry = await within(card).findByRole("button", { name: "Try again" });
+  expect(within(card).getByText("Could not start adding this game. The match service returned an unreadable response."))
+    .toBeVisible();
+  expect(within(card).queryByText("In your Library")).toBeNull();
+  expect(requestsFor("/library/imports")).toHaveLength(0);
+
+  checked({ already_in_library: true, game: importedGame });
+  await user.click(retry);
+  expect(await within(card).findByText("In your Library")).toBeVisible();
+  expect(requestsFor("/library/imports")).toHaveLength(0);
+});
+
+it("checks progress again when the saved details are for another game", async () => {
+  respond(jobPath, job("done"));
+  respond(reviewPath, { ...importedDetail, game: existingGame });
+  const user = await findGames();
+  await user.click(await screen.findByRole("button", { name: "Add to Library" }));
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.queryByText("Added to your Library")).toBeNull();
+  respond(reviewPath, importedDetail);
+  await user.click(retry);
+
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+});
+
+it("checks progress again when recovery gets a mismatched game card", async () => {
+  respond(jobPath, { detail: "This add request could not be found." }, 404);
+  respond(reviewPath, { detail: "Game not found." }, 404);
+  const user = await findGames();
+  const add = await screen.findByRole("button", { name: "Add to Library" });
+  checked({ already_in_library: true, game: existingGame });
+  await user.click(add);
+
+  const retry = await screen.findByRole("button", { name: "Check progress again" });
+  expect(screen.queryByText("Added to your Library")).toBeNull();
+  checked({ already_in_library: true, game: importedGame });
+  await user.click(retry);
+
+  expect(await screen.findByText("Added to your Library")).toBeVisible();
+  expect(requestsFor("/library/imports")).toHaveLength(1);
+});
+
+it("rejects a Find games reply whose card and game ID disagree", async () => {
+  checked({ game_id: existingGame.id, already_in_library: true });
+  await findGames();
+
+  expect(await screen.findByText("The match service returned an unreadable response.")).toBeVisible();
+  expect(screen.queryByRole("list", { name: "Games found" })).toBeNull();
+});
+
 it("opens the saved copy when another tab added a game from a folder of several games and the folder is gone", async () => {
   checked({
     game: null,
@@ -788,14 +855,18 @@ it.each([
   { kind: "a failed status with a blank message", reply: job("failed", " ") },
   { kind: "a game ID that is not text", reply: { ...job("done"), game_id: 7 } },
   { kind: "another job's ID", reply: { ...job("failed", reason), job_id: "another-job" } },
-])("checks the same job again when the progress reply has $kind", async ({ reply }) => {
+  { kind: "another game's ID", reply: { ...job("done"), game_id: existingGame.id }, wrongGame: true },
+])("checks the same job again when the progress reply has $kind", async ({ reply, wrongGame }) => {
   respond(jobPath, reply);
+  if (wrongGame) respond(reviewPath, { detail: "Game not found." }, 404);
   const user = await findGames();
   await user.click(await screen.findByRole("button", { name: "Add to Library" }));
 
   const retry = await screen.findByRole("button", { name: "Check progress again" });
   expect(screen.getByText(/^Could not check progress\./)).toBeVisible();
+  expect(requestsFor(reviewPath)).toHaveLength(0);
   respond(jobPath, job("done"));
+  respond(reviewPath, importedDetail);
   await user.click(retry);
 
   expect(await screen.findByText("Added to your Library")).toBeVisible();

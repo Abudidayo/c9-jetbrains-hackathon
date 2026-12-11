@@ -914,6 +914,124 @@ def test_check_does_not_read_an_unchanged_library_copy_twice(client, pick, monke
     assert len(saved_reads) == 1
 
 
+@pytest.mark.parametrize("record", ["rounds", "abilities"])
+def test_check_retries_an_unchanged_saved_copy_after_an_io_error(client, pick, tmp_path, monkeypatch, record):
+    assert start(client, pick)["status"] == "done"
+    filename = "feed.json" if record == "rounds" else "casts.json"
+    saved = tmp_path / "added-games" / folder_name(ADDED) / "val" / filename
+    read_bytes = Path.read_bytes
+    failing = True
+
+    def read(path):
+        if failing and path == saved:
+            raise OSError("simulated read failure")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    result = check(client, pick)
+    assert result["already_in_library"]
+    if record == "rounds":
+        assert result["library_copy_problem"] == library.ROUNDS_UNREADABLE
+    else:
+        assert result["library_records_missing"] == library.ABILITIES_UNREADABLE
+        assert client.get("/games/" + ADDED).json()["missing"]["rounds"] == library.ABILITIES_UNREADABLE
+
+    failing = False
+    detail = client.get("/games/" + ADDED)
+    assert detail.status_code == 200
+    assert "rounds" not in detail.json()["missing"]
+    result = check(client, pick)
+    assert result["library_copy_problem"] is None
+    assert result["library_records_missing"] is None
+
+
+def test_utility_retries_an_unchanged_saved_ability_file_after_an_io_error(client, pick, tmp_path, monkeypatch):
+    assert start(client, pick)["status"] == "done"
+    saved = tmp_path / "added-games" / folder_name(ADDED) / "val/casts.json"
+    read_bytes = Path.read_bytes
+    failed = False
+    reads = 0
+
+    def read(path):
+        nonlocal reads, failed
+        if path == saved:
+            reads += 1
+            if not failed:
+                failed = True
+                raise OSError("simulated ability read failure")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    url = f"/games/{ADDED}/stats/utility"
+    assert client.get(url).status_code == 200
+    assert reads == 1
+    assert client.get(url).status_code == 200
+    assert reads == 2
+    assert client.get(url).status_code == 200
+    assert reads == 2
+
+
+def test_replay_reads_the_ability_file_after_its_version_was_checked(client, pick, tmp_path, monkeypatch):
+    assert start(client, pick)["status"] == "done"
+    saved = tmp_path / "added-games" / folder_name(ADDED) / "val/casts.json"
+    stat = os.stat
+    probes = 0
+
+    def stat_once(path, *args, **kwargs):
+        nonlocal probes
+        if path == saved:
+            probes += 1
+            if probes > 1:
+                raise OSError("simulated redundant lookup failure")
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat_once)
+    response = client.get(f"/games/{ADDED}/rounds/1")
+    assert response.status_code == 200
+    assert response.json()["events"][0]["position_source"] == "supplement"
+
+
+def test_library_retries_saved_indexes_after_an_io_error(tmp_path, pick, monkeypatch):
+    added = tmp_path / "added-games"
+    added.mkdir()
+    saved = copy_local_game(added / folder_name(ADDED))
+    (saved / "game-id").write_text(ADDED)
+    collection = library.Library(SAMPLE, added)
+    open_file = Path.open
+
+    def read(path, *args, **kwargs):
+        if path == saved / "meta/games.csv":
+            raise OSError("simulated index read failure")
+        return open_file(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", read)
+        assert collection.catalog().unreadable[0].id == ADDED
+
+    assert collection.catalog().entries[ADDED].game.added
+
+
+@pytest.mark.parametrize("error", [PermissionError, FileNotFoundError])
+def test_library_retries_the_original_folder_after_an_io_error(tmp_path, pick, monkeypatch, error):
+    collection = library.Library(pick, tmp_path / "added-games")
+    stat = os.stat
+
+    def unavailable(path, *args, **kwargs):
+        if path == pick:
+            raise error("simulated original folder lookup failure")
+        return stat(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "stat", unavailable)
+        if error is FileNotFoundError:
+            assert ORIGINAL in collection.catalog().entries
+        else:
+            with pytest.raises(library.HTTPException, match="Library folders could not be read"):
+                collection.catalog()
+
+    assert ADDED in collection.catalog().entries
+
+
 @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
 def test_check_reports_library_round_records_that_lose_read_permission(client, pick, tmp_path):
     assert start(client, pick)["status"] == "done"

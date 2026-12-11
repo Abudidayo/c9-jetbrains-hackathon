@@ -322,7 +322,7 @@ export function AddGamePage() {
         update({ phase: job.status });
         await waitForPoll(signal);
         signal.throwIfAborted();
-        job = await getLibraryImport(job.job_id, signal);
+        job = await getLibraryImport(job.job_id, gameId, signal);
       }
       if (job.status === "failed") {
         update(failedAdd(job.message, job.can_retry));

@@ -31,7 +31,7 @@ def records(path: Path):
 
 
 def supplement_casts(entry: Entry) -> dict:
-    if not entry.supplement or not entry.supplement.is_file():
+    if not entry.supplement:
         return {}
     return {
         cast["grid_event_id"]: (

@@ -20,6 +20,7 @@ from .library import (
     CopyVersion,
     Library,
     PickError,
+    ReplayReadFallback,
     copy_version,
     default_library,
     library_router,
@@ -141,7 +142,10 @@ def create_app(
     def read_entry(entry: Entry):
         # The replay cache is keyed by each copy's file versions, so a replaced added game is read again.
         with match_read_errors():
-            return read_version(copy_version(entry))
+            try:
+                return read_version(copy_version(entry))
+            except ReplayReadFallback as fallback:
+                return fallback.replay
 
     def cache_evidence(collect):
         # Each game's evidence is kept per file version, like the replay: changing a filter never reads the
@@ -156,7 +160,11 @@ def create_app(
         def evidence_for(entry: Entry):
             with match_read_errors():
                 version = copy_version(entry)
-            return collect_version(version)
+            try:
+                return collect_version(version)
+            except ReplayReadFallback as fallback:
+                with match_feed_errors():
+                    return collect(*fallback.replay)
 
         return evidence_for
 

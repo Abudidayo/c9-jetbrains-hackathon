@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games
 from .feed import InvalidRounds, RoundData, read_game
-from .models import ErrorResponse, Game, UnreadableGame
+from .models import ErrorResponse, Game, GameDetail, UnreadableGame
 
 
 def default_library() -> Path:
@@ -37,8 +37,7 @@ def default_library() -> Path:
     return base / "Team Scouter/library"
 
 
-READ_ERRORS = (
-    OSError,
+CONTENT_READ_ERRORS = (
     EOFError,
     ValueError,
     KeyError,
@@ -50,6 +49,7 @@ READ_ERRORS = (
     csv.Error,
     ZstdError,
 )
+READ_ERRORS = (OSError, *CONTENT_READ_ERRORS)
 
 
 class GamePick(BaseModel):
@@ -235,29 +235,34 @@ def folder_name(game_id: str) -> str:
     return "game-" + hashlib.sha256(game_id.encode()).hexdigest()
 
 
-def read_added_game(folder: Path) -> Entry | UnreadableGame:
+def read_added_game(folder: Path) -> tuple[Entry | UnreadableGame, bool]:
     reason = "The stored game details could not be read."
+    retry_read = False
     try:
         stored = catalog(folder, added=True)
         for game_id, entry in stored.entries.items():
             if folder.name == folder_name(game_id):
-                return entry
+                return entry, False
         for problem in stored.unreadable:
             if problem.id is not None and folder.name == folder_name(problem.id):
-                return UnreadableGame(id=problem.id, added=True, reason=problem.reason)
-    except READ_ERRORS:
+                return UnreadableGame(id=problem.id, added=True, reason=problem.reason), False
+    except OSError:
+        retry_read = True
+    except CONTENT_READ_ERRORS:
         pass
 
     # The independent ID also identifies the copy when its match indexes are damaged.
     identity = folder / "game-id"
-    if identity.is_file(follow_symlinks=False):
-        try:
+    try:
+        if S_ISREG(identity.lstat().st_mode):
             game_id = identity.read_text(encoding="utf-8")
             if folder.name == folder_name(game_id):
-                return UnreadableGame(id=game_id, added=True, reason=reason)
-        except OSError, UnicodeError:
-            pass
-    return UnreadableGame(id=None, added=True, reason=reason)
+                return UnreadableGame(id=game_id, added=True, reason=reason), retry_read
+    except OSError:
+        retry_read = True
+    except UnicodeError:
+        pass
+    return UnreadableGame(id=None, added=True, reason=reason), retry_read
 
 
 FileVersion = tuple[Path, Path, int, int, int, int, int]
@@ -306,11 +311,18 @@ def copy_version(entry: Entry) -> CopyVersion:
                 supplement = listed_file_version(entry.supplement, ABILITIES_UNREADABLE)
             except PickError as exc:
                 problem = str(exc)
-        elif entry.supplement.is_file():
+        elif S_ISREG(path_mode(entry.supplement, ABILITIES_UNREADABLE)):
             supplement = listed_file_version(entry.supplement, ABILITIES_UNREADABLE)
     return CopyVersion(
         entry.game.model_dump_json(), entry.grid_id, entry.session, feed, supplement, problem, entry.finished, entry
     )
+
+
+class ReplayReadFallback(Exception):
+    """Readable rounds from a read with an I/O failure. Keep this result out of the caches."""
+
+    def __init__(self, detail: GameDetail, rounds: dict[int, RoundData]):
+        self.replay = (detail, rounds)
 
 
 @lru_cache(maxsize=1)
@@ -320,6 +332,7 @@ def read_version(version: CopyVersion):
         entry = replace(entry, supplement=None)
 
     problem = version.supplement_problem
+    retry_read = problem is not None
     if entry.game.added and not entry.finished:
         problem = problem or UNFINISHED
     # Apply the import checks to saved copies while retaining any rounds Review can still show.
@@ -329,10 +342,11 @@ def read_version(version: CopyVersion):
     except InvalidRounds as exc:
         problem = str(exc)
         detail, rounds = read_game(entry)
-    except READ_ERRORS:
+    except READ_ERRORS as exc:
         if not entry.game.added or entry.supplement is None:
             raise
-        # Review can still open the round records when the ability file cannot be parsed.
+        # Review can still open the round records alone.
+        retry_read = retry_read or isinstance(exc, OSError)
         problem = problem or ABILITIES_UNREADABLE
         detail, rounds = read_game(replace(entry, supplement=None))
     else:
@@ -341,10 +355,15 @@ def read_version(version: CopyVersion):
                 validate_rounds(entry, rounds)
             except PickError as exc:
                 problem = str(exc)
-            except READ_ERRORS:
+            except READ_ERRORS as exc:
+                retry_read = retry_read or isinstance(exc, OSError)
                 problem = ROUNDS_UNREADABLE
 
-    return (detail.with_rounds_problem(problem) if problem else detail), rounds
+    if problem:
+        detail = detail.with_rounds_problem(problem)
+    if retry_read:
+        raise ReplayReadFallback(detail, rounds)
+    return detail, rounds
 
 
 @lru_cache(maxsize=4096)
@@ -352,8 +371,12 @@ def saved_copy_health(version: CopyVersion) -> tuple[str | None, str | None]:
     # Keep only the findings for the folder picker. Full replays have their own one-game cache.
     try:
         detail, rounds = read_version(version)
-    except READ_ERRORS:
+    except CONTENT_READ_ERRORS:
         return ROUNDS_UNREADABLE, None
+    return replay_health(detail, rounds)
+
+
+def replay_health(detail: GameDetail, rounds: dict[int, RoundData]) -> tuple[str | None, str | None]:
     reason = detail.missing.get("rounds")
     return (None, reason) if rounds else (reason or ROUNDS_UNREADABLE, None)
 
@@ -369,6 +392,10 @@ def library_choice(listing: Catalog, game: Game) -> LibraryChoice:
         game = entry.game
         try:
             problem, warning = saved_copy_health(copy_version(entry))
+        except ReplayReadFallback as fallback:
+            problem, warning = replay_health(*fallback.replay)
+        except OSError:
+            problem = ROUNDS_UNREADABLE
         except PickError as exc:
             problem = str(exc)
     return LibraryChoice(
@@ -384,13 +411,25 @@ class Library:
         self.original = original.resolve()
         self.directory = directory.resolve()
         self.lock = RLock()
+        self._originals: Catalog | None = None
+        self._games: Catalog | None = None
 
     @cached_property
-    def originals(self):
+    def sample_games(self):
+        return catalog(SAMPLE)
+
+    def read_originals(self) -> Catalog:
+        if self._originals is not None:
+            return self._originals
         root = self.original
-        if not root.exists() or (root.is_dir() and not any(root.iterdir())):
-            root = SAMPLE
-        return catalog(root)
+        try:
+            mode = root.stat().st_mode
+        except FileNotFoundError, NotADirectoryError:
+            return self.sample_games
+        if S_ISDIR(mode) and not any(root.iterdir()):
+            return self.sample_games
+        self._originals = catalog(root)
+        return self._originals
 
     def check_location(self):
         directory = self.directory.resolve()
@@ -402,33 +441,39 @@ class Library:
             if directory.is_relative_to(protected) or protected.is_relative_to(directory):
                 raise PickError("Choose a separate folder for added games.")
 
-    @cached_property
-    def games(self) -> Catalog:
-        games = Catalog(self.originals.entries.copy(), self.originals.unreadable.copy())
+    def read_games(self) -> Catalog:
+        originals = self.read_originals()
+        games = Catalog(originals.entries.copy(), originals.unreadable.copy())
+        retry_read = self._originals is None
         try:
             folders = sorted(self.directory.iterdir())
         except FileNotFoundError:
             # No game has been added yet. Any other error, such as a folder above it that can't be searched,
             # means the Library can't be read, not that it is empty.
             folders = []
+            retry_read = True
         for folder in folders:
             if not re.fullmatch(r"game-[0-9a-f]{64}", folder.name):
                 continue
             try:
                 mode = folder.lstat().st_mode
             except FileNotFoundError:
+                retry_read = True
                 continue
             if not S_ISDIR(mode):
                 continue
-            stored = read_added_game(folder)
+            stored, retry_folder = read_added_game(folder)
+            retry_read = retry_read or retry_folder
             if isinstance(stored, UnreadableGame):
-                if stored.id is None or not self.originals.contains(stored.id):
+                if stored.id is None or not originals.contains(stored.id):
                     games.unreadable.append(stored)
                 if stored.id is None:
                     # A pick can match the folder name even when the saved ID could not be read.
                     games.unreadable_folders[folder.name] = stored.reason
-            elif not self.originals.contains(stored.game.id):
+            elif not originals.contains(stored.game.id):
                 games.entries[stored.game.id] = stored
+        if not retry_read:
+            self._games = games
         return games
 
     def catalog(self, *, refresh: bool = False) -> Catalog:
@@ -436,8 +481,8 @@ class Library:
             try:
                 self.check_location()
                 if refresh:
-                    self.__dict__.pop("games", None)
-                return self.games
+                    self._games = None
+                return self._games or self.read_games()
             except PickError as exc:
                 raise HTTPException(503, str(exc)) from None
             except READ_ERRORS:
@@ -513,14 +558,14 @@ class Library:
                 if self.catalog().contains(game_id):
                     return False
                 stage.rename(self.directory / folder_name(game_id))
-                del self.games
+                self._games = None
                 return True
 
     def remove(self, game_id: str):
         with self.lock:
             try:
                 self.check_location()
-                if self.originals.contains(game_id):
+                if self.read_originals().contains(game_id):
                     raise HTTPException(
                         409, "This game comes from the original collection. Only added games can be removed."
                     )
@@ -530,7 +575,7 @@ class Library:
                     raise HTTPException(404, "Game not found.")
                 with TemporaryDirectory(dir=self.directory, prefix=".removing-") as tmp:
                     folder.rename(Path(tmp) / "game")
-                    self.__dict__.pop("games", None)
+                    self._games = None
             except PickError as exc:
                 raise HTTPException(503, str(exc)) from None
             except READ_ERRORS:

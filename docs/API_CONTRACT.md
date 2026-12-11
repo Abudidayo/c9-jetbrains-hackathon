@@ -487,11 +487,13 @@ numbered from one with no gaps or repeats. A rolled-back attempt may reuse its r
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
 checks apply even when both scores are blank.
 
-Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
-use the returned `game_id` to open the game. Adding a game whose ID is already in the Library also returns
-`done`, even if the selected path is gone. On `failed`, show the `message`. The service keeps active jobs and the
-128 most recently finished jobs until it restarts. Unknown or expired jobs return 404. Recheck the selected path
-and game ID to see whether the copy was saved.
+Poll the returned `job_id` while its `status` is `checking` or `copying`. The web app accepts a progress reply only
+when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also
+be about the chosen game when they name one. A reply about another game counts as unreadable, so the page doesn't
+act on it and offers to check again. On `done`, find the saved copy by the chosen game ID. Adding a game whose ID
+is already in the Library also returns `done`, even if the selected path is gone. On `failed`, show the `message`.
+The service keeps active jobs and the 128 most recently finished jobs until it restarts. Unknown or expired jobs
+return 404. Recheck the selected path and game ID to see whether the copy was saved.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
 replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application

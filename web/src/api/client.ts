@@ -115,37 +115,46 @@ const importStatuses = new Set<ImportJob["status"]>(["checking", "copying", "don
 
 // A reply the page can follow names the job and one of its four statuses, and has a message, which a
 // failed job must fill with the reason to show the coach.
-function requireImportJob(job: ImportJob, status: number): ImportJob {
+function requireImportJob(job: ImportJob, status: number, gameId?: string | null): ImportJob {
   const named = (value: unknown) => typeof value === "string" && value.trim() !== "";
   if (!named(job?.job_id) || !importStatuses.has(job.status) || typeof job.message !== "string"
     || (job.status === "failed" && !named(job.message))
-    || !(job.game_id === undefined || job.game_id === null || typeof job.game_id === "string")) {
+    || (job.game_id != null && (!named(job.game_id) || (gameId != null && job.game_id !== gameId)))) {
     throw new ApiError(unreadableResponse, status);
   }
   return job;
 }
 
-export function checkLibraryGame(pick: GamePick, signal?: AbortSignal) {
-  return request<"checkLibraryGame">("/library/check", postJson(pick, signal));
+export async function checkLibraryGame(pick: GamePick, signal?: AbortSignal) {
+  const result = await request<"checkLibraryGame">("/library/check", postJson(pick, signal));
+  const reported = result?.game_id;
+  const cardId = result?.game?.id;
+  if (!result || (reported != null && cardId != null && cardId !== reported)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  // A check by ID can return no match, but it can't identify another game or ask the coach to choose again.
+  const picked = pick.game_id;
+  if (picked != null && ((reported != null && reported !== picked) || (cardId != null && cardId !== picked)
+    || ((result.readable || result.already_in_library) && reported !== picked) || result.choices?.length)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return result;
 }
 
 export async function addLibraryGame(pick: GamePick, signal?: AbortSignal) {
-  const job = requireImportJob(await request<"addLibraryGame">("/library/imports", postJson(pick, signal)), 202);
-  if (pick.game_id != null && job.game_id != null && job.game_id !== pick.game_id) {
-    throw new ApiError(unreadableResponse, 202);
-  }
-  return job;
+  return requireImportJob(await request<"addLibraryGame">("/library/imports", postJson(pick, signal)), 202, pick.game_id);
 }
 
-export async function getLibraryImport(jobId: string, signal?: AbortSignal) {
-  const job = requireImportJob(await request<"getLibraryImport">(`/library/imports/${encodeURIComponent(jobId)}`, { signal }), 200);
-  // A reply about another job can't say how this add is going.
+export async function getLibraryImport(jobId: string, gameId: string, signal?: AbortSignal) {
+  const job = requireImportJob(await request<"getLibraryImport">(`/library/imports/${encodeURIComponent(jobId)}`, { signal }), 200, gameId);
   if (job.job_id !== jobId) throw new ApiError(unreadableResponse, 200);
   return job;
 }
 
-export function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
-  return request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
+export async function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
+  const detail = await request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
+  if (detail?.game?.id !== gameId) throw new ApiError(unreadableResponse, 200);
+  return detail;
 }
 
 export function getRound(
