@@ -15,6 +15,7 @@ from .models import (
     AbilityUse,
     Cast,
     GameDetail,
+    Kill,
     PartRule,
     PartUsage,
     RoundRef,
@@ -84,6 +85,18 @@ def recorded_side(value: str | None) -> Side | None:
     return value if value in SIDES else None
 
 
+def actors(event) -> tuple[str | None, ...]:
+    """The players an action shows were in the round: the caster, the killer and the one killed, or the player who
+    planted or defused."""
+    if isinstance(event, Cast):
+        return (event.player_id,)
+    if isinstance(event, Kill):
+        return (event.killer_id, event.victim_id)
+    if isinstance(event, Spike):
+        return (event.player_id,)
+    return ()
+
+
 def sort_key(key: tuple) -> tuple:
     """Order keys by team, player, agent, then ability. A player with no recorded agent comes first."""
     return (key[0], key[1], key[2] or "", *key[3:])
@@ -95,11 +108,14 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
     evidence = GameEvidence(scope=UtilityGameScope(game_id=game.id, round_numbers=[]))
     timelines = {number: rounds[number].timeline(game.id) for number in sorted(rounds)}
 
-    # As in Duels, a player seen on two teams anywhere in the game is ambiguous for the whole game.
+    # As in Duels, a player seen on two teams anywhere in the game is ambiguous for the whole game. That includes one
+    # observation that lists the player on both teams, which the replayed state keeps only one of.
     memberships: dict[str, set[str]] = defaultdict(set)
     game_names: dict[str, str] = {}
     game_agents: dict[str, set[str]] = defaultdict(set)
-    for timeline in timelines.values():
+    for number, timeline in timelines.items():
+        for player_id, found in rounds[number].reported_teams.items():
+            memberships[player_id] |= found
         for sample in timeline.players or []:
             if sample.team_id:
                 memberships[sample.player_id].add(sample.team_id)
@@ -113,6 +129,8 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
         for player_id, found in memberships.items()
         if len(found) == 1 and next(iter(found)) in team_ids
     }
+    # A round whose observations do not name a player's agent or name falls back to the one seen in the game.
+    agent_in_game = {player_id: next(iter(found)) for player_id, found in game_agents.items() if len(found) == 1}
 
     for number, timeline in timelines.items():
         data = rounds[number]
@@ -135,13 +153,14 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
             if sample.abilities is not None:
                 inventory.update(ability.id for ability in sample.abilities)
         for event in timeline.events:
-            if isinstance(event, Cast) and event.player_id in team_of and event.player_id not in names:
-                # As a kill does in Duels, a cast proves the player played the round, on their team for the game.
-                agents = game_agents[event.player_id]
-                names[event.player_id] = (
-                    game_names.get(event.player_id),
-                    next(iter(agents)) if len(agents) == 1 else None,
-                )
+            for player_id in actors(event):
+                # As a kill does in Duels, any action proves the player played the round, on their team for the game.
+                if player_id in team_of:
+                    names.setdefault(player_id, (None, None))
+        names = {
+            player_id: (name or game_names.get(player_id), agent or agent_in_game.get(player_id))
+            for player_id, (name, agent) in names.items()
+        }
 
         started = datetime.fromisoformat(data.started_at)
         planted = plant_seconds(timeline.events, started)

@@ -129,6 +129,7 @@ have one unambiguous team for the game. Teamkills, self-kills, reversed kills an
   fields as a fight plus `reason`. `ambiguous_team` means at least one player had conflicting team observations.
   `unknown_team` means at least one player had no known team in the game. A round can still contain usable evidence
   for other pairs. Teamkills and self-kills are not fights and are not listed here, because their teams are known.
+  An observation that lists a player on both teams is a conflicting team observation.
 
 The multi-game route requires at least one `game_id`. Repeated game IDs are counted once, in first-requested order.
 One optional `player_id` selects pairs containing that player. Two distinct IDs always return the pair containing
@@ -223,8 +224,10 @@ timeline, with the same round clock and the same positions.
   there is no round to count over (for example a defence side that never saw a plant), which is not zero.
 - **A missing ability row means unknown, not zero.** An ability has a row for a player and agent only when it was
   cast or was seen in a recorded inventory. A player whose ability inventory was not recorded in a round has the
-  round in their `players` entry under `rounds_without_inventory`. The charges a cast reports are not an inventory,
-  so a round in which the player cast but the feed reported no inventory is still listed there. An ability they held
+  round in their `players` entry under `rounds_without_inventory`. Only a full state that lists the player's
+  abilities records their inventory. A partial state or a change names only what changed, such as the charges a cast
+  reports, so it is not an inventory, and a round in which the player cast but no full state listed their abilities
+  is still listed there. An ability they held
   but did not cast in those rounds can have no row, or can have a row whose `rounds_played` includes those rounds,
   so a screen must read
   "never used" only for an ability that has a row, and show the rounds without an inventory next to it.
@@ -236,11 +239,13 @@ timeline, with the same round clock and the same positions.
   was read, but a team that played in it has no recorded side, so that team's players have no `rounds_played` row for
   it and their casts there have `side: null`; the entry has that `team_id`). `excluded_uses` lists casts whose team
   could not be verified, with the reason `ambiguous_team` (the player was seen on both teams anywhere in the game,
-  the same rule as Duels, so every one of their casts in that game is left out) or `unknown_team` (the player has no
+  including one observation that lists them on both, the same rule as Duels, so every one of their casts in that
+  game is left out) or `unknown_team` (the player has no
   known team in that game), so a missing use is explained and never dropped. As in Duels, the team is decided per
-  game: a cast by a player with one known team in the game counts for that team even in a round with no observation
-  of the player. The cast shows they played that round, with no inventory recorded and the agent they were seen
-  with in that game.
+  game: a player with one known team in the game played a round when they were observed in it or took an action in
+  it (a cast, a kill, being killed, or a spike action such as a plant or defuse), even with no observation of them
+  there. Such a round has no inventory recorded. When a round's observations do not name a player's agent or name, the one they were seen
+  with in that game is used, if it is the only one.
 - Named map areas are not part of this response. The feed gives points, not area shapes, and the service holds no
   shapes of the map. A screen that groups uses by area must do it from `cast_position` with the map's own data.
 

@@ -667,19 +667,6 @@ def test_a_round_with_no_inventory_is_named_so_a_missing_ability_is_unknown_not_
     ]
 
 
-def test_only_the_players_seen_in_a_round_played_it(starter):
-    root, envelopes = starter
-    strip_players(envelopes, "fern", 2)
-    write_feed(root, envelopes)
-    stats = get_stats(signed_in_client(root))
-    orb = ability_of(stats, "fern", "slow-orb")
-    # Fern was not seen in round 2, so she did not play it and the attack side has no row for her.
-    assert [(s["side"], s["rounds_played"]) for s in orb["sides"]] == [("defender", [ref(1)])]
-    smoke = ability_of(stats, "kite", "cloudburst")
-    assert [(s["side"], s["rounds_played"]) for s in smoke["sides"]] == [("attacker", [ref(1)]), ("defender", [ref(2)])]
-    assert stats["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [1, 2]}]}
-
-
 def test_a_player_on_two_teams_in_a_game_is_ambiguous_for_the_whole_game(starter):
     root, envelopes = starter
     with_casts(envelopes)
@@ -781,4 +768,114 @@ def test_a_cast_in_a_round_the_player_was_not_seen_in_uses_their_team_for_the_ga
     assert [(p["player_id"], p["agent"], p["rounds_without_inventory"]) for p in stats["players"]] == [
         ("kite", "Jett", [ref(2)]),
         ("fern", "Sage", []),
+    ]
+
+
+# --- Junie round 2 fixes (C9-65) ---
+
+
+def fern_report(report):
+    return {"games": [{"id": "ascent", "teams": [{"id": "red", "players": [{"id": "fern", **report}]}]}]}
+
+
+@pytest.mark.parametrize("carried_in", ["seriesStateDelta", "seriesState"])
+def test_a_charge_change_is_not_an_inventory(starter, carried_in):
+    root, envelopes = starter
+    # Fern's full inventory is not recorded in round 2. Her cast reports only the cast ability's charges, as a
+    # one-charge decrease or as the new count of a partial state.
+    strip_players(envelopes, "fern", 2, drop="abilities")
+    barrier = cast("2026-01-01T12:01:41Z", "barrier", player="fern", ability="barrier", at_point={"x": 81, "y": 36})
+    charges = -1 if carried_in == "seriesStateDelta" else 0
+    event(barrier)[carried_in] = fern_report({"abilities": [{"id": "barrier", "charges": charges}]})
+    insert_before(envelopes, "player-killed-player", [barrier])
+    write_feed(root, envelopes)
+    stats = get_stats(signed_in_client(root))
+
+    # The slow orb, known from round 1, has no use on attack. That zero must come with the missing inventory.
+    assert [p["rounds_without_inventory"] for p in stats["players"] if p["player_id"] == "fern"] == [[ref(2)]]
+    assert [(u["round_number"], u["side"]) for u in ability_of(stats, "fern", "barrier")["uses"]] == [(2, "attacker")]
+
+
+def remove_events(envelopes, kind, number):
+    start = round_start_index(envelopes, number)
+    end = round_start_index(envelopes, number + 1) if number < 2 else len(envelopes)
+    envelopes[start:end] = [e for e in envelopes[start:end] if event(e)["type"] != kind]
+
+
+@pytest.mark.parametrize(
+    ("player", "number", "removed", "side"),
+    [
+        ("fern", 2, None, "attacker"),  # Fern's kill of Kite.
+        ("kite", 2, None, "defender"),  # Kite is the one killed.
+        ("kite", 1, "player-used-ability", "attacker"),  # Kite plants the spike.
+    ],
+)
+def test_any_action_by_a_player_shows_they_played_the_round(starter, player, number, removed, side):
+    root, envelopes = starter
+    strip_players(envelopes, player, number)
+    if removed:
+        remove_events(envelopes, removed, number)
+    write_feed(root, envelopes)
+    stats = get_stats(signed_in_client(root))
+
+    (entry,) = [p for p in stats["players"] if p["player_id"] == player]
+    assert entry["rounds_without_inventory"] == [ref(number)]
+    ability = ability_of(stats, player, {"kite": "cloudburst", "fern": "slow-orb"}[player])
+    assert ref(number) in side_of(ability, side)["rounds_played"]
+
+
+def test_a_player_with_no_observation_and_no_action_did_not_play_the_round(starter):
+    root, envelopes = starter
+    strip_players(envelopes, "fern", 2)
+    remove_events(envelopes, "player-killed-player", 2)
+    write_feed(root, envelopes)
+    stats = get_stats(signed_in_client(root))
+    orb = ability_of(stats, "fern", "slow-orb")
+    # Nothing shows Fern in round 2, so she did not play it and the attack side has no row for her.
+    assert [(s["side"], s["rounds_played"]) for s in orb["sides"]] == [("defender", [ref(1)])]
+    assert [p["rounds_without_inventory"] for p in stats["players"] if p["player_id"] == "fern"] == [[]]
+    smoke = ability_of(stats, "kite", "cloudburst")
+    assert [(s["side"], s["rounds_played"]) for s in smoke["sides"]] == [("attacker", [ref(1)]), ("defender", [ref(2)])]
+    assert stats["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [1, 2]}]}
+
+
+def test_a_round_whose_observations_do_not_name_the_agent_uses_the_agent_of_the_game(starter):
+    root, envelopes = starter
+    with_casts(envelopes)
+    # Round 2 records Kite's team and inventory, but neither the agent nor the name.
+    strip_players(envelopes, "kite", 2, drop="character")
+    strip_players(envelopes, "kite", 2, drop="name")
+    write_feed(root, envelopes)
+    stats = get_stats(signed_in_client(root))
+
+    assert [(p["player_id"], p["name"], p["agent"]) for p in stats["players"]] == [
+        ("kite", "Kite", "Jett"),
+        ("fern", "Fern", "Sage"),
+    ]
+    smoke = ability_of(stats, "kite", "cloudburst")
+    assert [(u["round_number"], u["agent"]) for u in smoke["uses"]] == [(1, "Jett"), (1, "Jett"), (2, "Jett")]
+    assert [(s["side"], s["rounds_played"]) for s in smoke["sides"]] == [("attacker", [ref(1)]), ("defender", [ref(2)])]
+
+
+def fern_only_on_both_teams(envelopes):
+    """Fern appears in one snapshot only, the start of round 2, listed for blue and for red."""
+    for number in (1, 2):
+        strip_players(envelopes, "fern", number)
+    orb = {"id": "slow-orb", "charges": 1}
+    fern = {"id": "fern", "name": "Fern", "character": {"name": "Sage"}, "abilities": [orb]}
+    for team in event(envelopes[round_start_index(envelopes, 2)])["seriesState"]["games"][0]["teams"]:
+        team["players"].append(deepcopy(fern))
+
+
+def test_a_player_on_both_teams_in_one_snapshot_is_ambiguous(starter):
+    root, envelopes = starter
+    with_casts(envelopes)
+    fern_only_on_both_teams(envelopes)
+    write_feed(root, envelopes)
+    stats = get_stats(signed_in_client(root))
+
+    assert [p["player_id"] for p in stats["players"]] == ["kite"]
+    assert [a for a in stats["abilities"] if a["player_id"] == "fern"] == []
+    assert [(u["player_id"], u["round_number"], u["reason"]) for u in stats["excluded_uses"]] == [
+        ("fern", 2, "ambiguous_team")
     ]

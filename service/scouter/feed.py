@@ -246,8 +246,12 @@ class RoundData:
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
     history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
-    # Players whose ability inventory the feed reported. A cast's remaining charges are not an inventory.
+    # Players whose whole ability inventory a full state reported. A partial state or a delta names only what
+    # changed, such as a cast's remaining charges, so it is not an inventory.
     reported_inventory: set[str] = field(default_factory=set)
+    # Every team each player was reported on. A replayed state keeps one team per player, even when a single
+    # observation lists the player on two teams.
+    reported_teams: dict[str, set[str]] = field(default_factory=dict)
 
     def resolve_cast_refund(self, frame, event, teams, delta_teams):
         """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
@@ -292,10 +296,13 @@ class RoundData:
                 self.reverse_frame(matched)
 
         full = event.get("includesFullState", False)
-        reports = [*team_players(teams), *([] if full else team_players(delta_teams))]
-        self.reported_inventory.update(
-            player_id for player_id, (_, report) in reports if report.get("abilities") is not None
-        )
+        for player_id, (team_id, report) in team_players(teams):
+            self.reported_teams.setdefault(player_id, set()).add(team_id)
+            if full and report.get("abilities") is not None:
+                self.reported_inventory.add(player_id)
+        if not full:
+            for player_id, (team_id, _) in team_players(delta_teams):
+                self.reported_teams.setdefault(player_id, set()).add(team_id)
         action = None if reverse else reported_event(event, at, supplement)
         cast = action if isinstance(action, Cast) else None
         caster_team, cost, measured = None, None, False
