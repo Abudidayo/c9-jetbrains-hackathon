@@ -78,7 +78,7 @@ it("names an ability from the bundled catalog when the installed game data has n
 it.each([
   ["some, by name", { tailwind: 1 },
     ["Cloudburst, not recorded", "Updraft, not recorded", "Tailwind, 1 left", "Blade Storm, not recorded"]],
-  ["some, by key", { ability2: 1, Ultimate: 1 },
+  ["some, by slot", { ability2: 1, Ultimate: 1 },
     ["Cloudburst, not recorded", "Updraft, not recorded", "Tailwind, 1 left", "Blade Storm, ready"]],
   ["a count it can't give", { grenade: null, updraft: 1, tailwind: 1, blade_storm: 1 },
     ["Cloudburst, not recorded", "Updraft, 1 left", "Tailwind, 1 left", "Blade Storm, ready"]],
