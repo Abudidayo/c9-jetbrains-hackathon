@@ -153,6 +153,7 @@ class Ability(Observation):
 
 class PlayerSample(Observation):
     at: datetime
+    previous_event_at: datetime | None = Field(description="No feed event was recorded earlier in this round.")
     player_id: str
     team_id: str
     name: str | None
@@ -165,6 +166,7 @@ class PlayerSample(Observation):
 class Cast(Observation):
     kind: Literal["cast"] = "cast"
     at: datetime
+    time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     player_id: str
     ability_id: str
     charges_left: int | None
@@ -175,6 +177,7 @@ class Cast(Observation):
 class Kill(BaseModel):
     kind: Literal["kill"] = "kill"
     at: datetime
+    time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     killer_id: str
     victim_id: str
     # The feed's own label for the kill. Duels trust it over rosters; it is not part of the API.
@@ -184,6 +187,7 @@ class Kill(BaseModel):
 class Spike(Observation):
     kind: Literal["spike"] = "spike"
     at: datetime
+    time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     action: str
     player_id: str | None = Field(description="No player was identified for this spike event.")
 
@@ -191,7 +195,14 @@ class Spike(Observation):
 type RoundEvent = Annotated[Cast | Kill | Spike, Field(discriminator="kind")]
 
 
+class ReplayPlayer(Observation):
+    player_id: str
+    name: str | None
+    team_id: str | None
+
+
 class Timeline(Observation):
+    roster: list[ReplayPlayer] = Field(default_factory=list)
     game_id: str
     round_number: int
     players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
@@ -223,7 +234,7 @@ class DuelScope(BaseModel):
 class DuelExcludedRound(BaseModel):
     game_id: str
     round_number: int
-    reason: Literal["no_timeline", "no_opposing_players"]
+    reason: Literal["no_timeline", "times_unusable", "no_opposing_players"]
 
 
 class DuelFight(BaseModel):
@@ -359,6 +370,7 @@ class HeatExcludedRound(BaseModel):
     team_id: str | None
     reason: Literal[
         "no_timeline",
+        "times_unusable",
         "no_player_records",
         "no_barrier_time",
         "no_barrier_time_positions_only",
@@ -407,10 +419,10 @@ class UtilityScope(BaseModel):
 class UtilityExcludedRound(BaseModel):
     game_id: str
     round_number: int
-    reason: Literal["no_timeline", "no_side"]
+    reason: Literal["no_timeline", "times_unusable", "no_side"]
     team_id: str | None = Field(
         default=None,
-        description="Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",
+        description="Set for `no_side`: the team whose side the round did not record. Null for any other reason.",
     )
 
 

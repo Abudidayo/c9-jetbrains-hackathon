@@ -308,10 +308,16 @@
             ],
             "description": "No caster position was recorded.",
             "title": "Position Source"
+          },
+          "time_recorded": {
+            "description": "Whether the feed recorded a readable time for this event.",
+            "title": "Time Recorded",
+            "type": "boolean"
           }
         },
         "required": [
           "at",
+          "time_recorded",
           "player_id",
           "ability_id",
           "charges_left",
@@ -422,6 +428,7 @@
           "reason": {
             "enum": [
               "no_timeline",
+              "times_unusable",
               "no_opposing_players"
             ],
             "title": "Reason",
@@ -1182,6 +1189,7 @@
           "reason": {
             "enum": [
               "no_timeline",
+              "times_unusable",
               "no_player_records",
               "no_barrier_time",
               "no_barrier_time_positions_only",
@@ -1800,6 +1808,11 @@
             "title": "Kind",
             "type": "string"
           },
+          "time_recorded": {
+            "description": "Whether the feed recorded a readable time for this event.",
+            "title": "Time Recorded",
+            "type": "boolean"
+          },
           "victim_id": {
             "title": "Victim Id",
             "type": "string"
@@ -1807,6 +1820,7 @@
         },
         "required": [
           "at",
+          "time_recorded",
           "killer_id",
           "victim_id"
         ],
@@ -2386,6 +2400,19 @@
               }
             ]
           },
+          "previous_event_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No feed event was recorded earlier in this round.",
+            "title": "Previous Event At"
+          },
           "team_id": {
             "title": "Team Id",
             "type": "string"
@@ -2393,6 +2420,7 @@
         },
         "required": [
           "at",
+          "previous_event_at",
           "player_id",
           "team_id",
           "name",
@@ -2497,6 +2525,52 @@
           "detail"
         ],
         "title": "RefusedRequest",
+        "type": "object"
+      },
+      "ReplayPlayer": {
+        "properties": {
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "player_id",
+          "name",
+          "team_id",
+          "missing"
+        ],
+        "title": "ReplayPlayer",
         "type": "object"
       },
       "Round": {
@@ -2809,10 +2883,16 @@
             ],
             "description": "No player was identified for this spike event.",
             "title": "Player Id"
+          },
+          "time_recorded": {
+            "description": "Whether the feed recorded a readable time for this event.",
+            "title": "Time Recorded",
+            "type": "boolean"
           }
         },
         "required": [
           "at",
+          "time_recorded",
           "action",
           "player_id",
           "missing"
@@ -3350,6 +3430,13 @@
             "description": "No timed player observations were recorded for this round.",
             "title": "Players"
           },
+          "roster": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayPlayer"
+            },
+            "title": "Roster",
+            "type": "array"
+          },
           "round_number": {
             "title": "Round Number",
             "type": "integer"
@@ -3585,6 +3672,7 @@
           "reason": {
             "enum": [
               "no_timeline",
+              "times_unusable",
               "no_side"
             ],
             "title": "Reason",
@@ -3603,7 +3691,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",
+            "description": "Set for `no_side`: the team whose side the round did not record. Null for any other reason.",
             "title": "Team Id"
           }
         },

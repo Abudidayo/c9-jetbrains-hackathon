@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -65,7 +65,8 @@ const duels: components["schemas"]["DuelStats"] = {
     },
   ],
   counted_over: scope(12, 13),
-  excluded_rounds: [{ game_id: gameId, round_number: 14, reason: "no_timeline" }],
+  excluded_rounds: [{ game_id: gameId, round_number: 14, reason: "no_timeline" },
+    { game_id: gameId, round_number: 15, reason: "times_unusable" }],
   excluded_kills: [{ game_id: gameId, round_number: 12, at: at(12, 9), killer_id: "zed", victim_id: "ana", reason: "unknown_team" }],
 };
 
@@ -92,10 +93,11 @@ interface Options {
   detail?: components["schemas"]["GameDetail"];
   stats?: components["schemas"]["DuelStats"];
   statsResponse?: () => Response | Promise<Response>;
+  timeline?: components["schemas"]["Timeline"];
   savedTeam?: string;
 }
 
-async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, savedTeam }: Options = {}) {
+async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, savedTeam }: Options = {}) {
   const user = userEvent.setup();
   const path = `/games/${encodeURIComponent(gameId)}`;
   const fetchApi = vi.fn(async (url: string) => {
@@ -110,7 +112,7 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
     // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
-      return Response.json({ game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
+      return Response.json(timeline ?? { game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
     }
     throw new Error(`Unexpected URL: ${url}`);
   });
@@ -135,12 +137,17 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["CyOmen", "Unknown playerRaze"]);
   expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("AnaJett");
   expect(cellTexts(rows[1])).toEqual(["2 - 1", "No fights of 1 round"]);
-  expect(cellTexts(rows[2])).toEqual(["No data no shared round", "0 - 1 of 1 round"]);
+  expect(cellTexts(rows[2])).toEqual(["No data no shared round counted", "0 - 1 of 1 round"]);
   expect(screen.getByText(/North down the side, South across the top/)).toBeVisible();
   expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
+});
+
+it("explains rounds left out of Duels because some event times were missing or out of order", async () => {
+  await openStatsTab();
+  expect(await screen.findByText("Round 15 left out: some event times were missing or out of order.")).toBeVisible();
 });
 
 it("names an agent the feed gives only by its ID, and never shows the ID", async () => {
@@ -166,7 +173,7 @@ it("names each cell starting with the text shown on it", async () => {
   await screen.findByRole("table");
   expect(screen.getByRole("button", { name: /^2 - 1, Ana against Cy: 2 won, 1 lost/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /^No fights, of 1 round, Ana against Unknown player/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^No data, no shared round, Ben against Cy/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^No data, no shared round counted, Ben against Cy/ })).toBeVisible();
 });
 
 it("puts the saved team down the side, and flips the rows and the wins", async () => {
@@ -175,9 +182,22 @@ it("puts the saved team down the side, and flips the rows and the wins", async (
   const rows = within(grid).getAllByRole("row");
   expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["AnaJett", "BenSage"]);
   expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("CyOmen");
-  expect(cellTexts(rows[1])).toEqual(["1 - 2", "No data no shared round"]);
+  expect(cellTexts(rows[1])).toEqual(["1 - 2", "No data no shared round counted"]);
   expect(cellTexts(rows[2])).toEqual(["No fights of 1 round", "1 - 0 of 1 round"]);
   expect(screen.getByText(/South down the side, North across the top/)).toBeVisible();
+});
+
+it.each([
+  [true, "no shared round counted", "None of the rounds counted recorded both Ben and Cy, so there is nothing to count."],
+  [false, "no shared round", "No round recorded both Ben and Cy, so there is nothing to count."],
+] as const)("scopes a missing pair to the evidence when rounds were left out: %s", async (excluded, scope, explanation) => {
+  const { user } = await openStatsTab({ stats: { ...duels, excluded_rounds: excluded ? duels.excluded_rounds : [] } });
+  const cell = await screen.findByRole("button", { name: /Ben against Cy/ });
+  expect(cell).toHaveAttribute("title", explanation);
+  expect(cell.textContent).toBe(`No data ${scope}`);
+  expect(cell).toHaveAccessibleName(`No data, ${scope}, Ben against Cy: ${explanation}`);
+  await user.click(cell);
+  expect(within(screen.getByRole("region", { name: "Ben vs Cy" })).getByText(explanation)).toBeVisible();
 });
 
 it("shows missing counts in words, never as zero", async () => {
@@ -185,7 +205,7 @@ it("shows missing counts in words, never as zero", async () => {
   await user.click(await screen.findByRole("button", { name: /Ana against Unknown player/ }));
   expect(screen.getByText("No fight between Ana and Unknown player was recorded in the 1 round they both played.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: /Ben against Cy/ }));
-  expect(screen.getByText("No round recorded both Ben and Cy, so there is nothing to count.")).toBeVisible();
+  expect(screen.getByText("None of the rounds counted recorded both Ben and Cy, so there is nothing to count.")).toBeVisible();
   expect(screen.queryByRole("region", { name: /Ben vs Cy/ })?.querySelector("li")).toBeNull();
 });
 
@@ -207,7 +227,7 @@ it("shows a pair's own counted-over under its count only when it differs from th
   const grid = await screen.findByRole("table");
   const scopeLines = within(grid).getAllByRole("button").map((cell) => cell.querySelector(".duels-of")?.textContent ?? null);
   // Ana and Cy were counted over both rounds, like the game: nothing repeated. The other pairs say how many.
-  expect(scopeLines).toEqual([null, "of 1 round", "no shared round", "of 1 round"]);
+  expect(scopeLines).toEqual([null, "of 1 round", "no shared round counted", "of 1 round"]);
   expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
   expect(screen.getByRole("button", { name: /^0 - 1, of 1 round, Ben against Unknown player: 0 won, 1 lost, counted over the 1 round they both played/ })).toBeVisible();
 });
@@ -263,7 +283,7 @@ it("opens the Replay on a clean clock, without float noise, for a kill at 5.1 se
   await user.click(await screen.findByRole("button", { name: /Ana against Cy/ }));
   await user.click(screen.getByRole("button", { name: "Watch round 12, 0:05" }));
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("slider", { name: "Time in round" })).toHaveAttribute("aria-valuetext", "0:02.1");
+  expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("2.1");
 });
 
 it("keeps the open cell, the view and the numbers when going to the Replay and back", async () => {
@@ -484,6 +504,20 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   expect(economyRequests()).toBe(1);
 });
 
+it("rewinds when the coach picks the current Economy column again", async () => {
+  const { user } = await openStatsTab();
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
+  const chosen = within(chart).getByRole("button", { name: /^Round 12\./ });
+  const slider = screen.getByRole("slider", { name: "Time in round" });
+  fireEvent.change(slider, { target: { value: 15 } });
+  expect(slider).toHaveValue("15");
+  expect(chosen).toHaveAttribute("aria-pressed", "true");
+  await user.click(chosen);
+  expect(chosen).toHaveAttribute("aria-pressed", "true");
+  expect(slider).toHaveValue("0");
+});
+
 it("keeps the round's winner and the score out of the Economy view, and shows them on the other views", async () => {
   const { user } = await openStatsTab();
   const roundBar = within(screen.getByRole("region", { name: "Round selection" }));
@@ -495,17 +529,59 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expect(roundBar.getByText("Round 12")).toBeVisible();
   expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
   expect(roundBar.queryByText(/^after round/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Winner")).not.toBeInTheDocument();
+  expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(roundBar.getByText("Round 13")).toBeVisible();
   expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("tab", { name: "Duels" }));
   expect(roundBar.getByText("North won")).toBeVisible();
+  expect(roundBar.getByText("North won")).toHaveTextContent(/^North won, how it ended unavailable$/);
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
+  expect(screen.queryByText("Winner")).not.toBeInTheDocument();
+  expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   expect(roundBar.getByText("North won")).toBeVisible();
   expect(roundBar.getByText("after round 13")).toBeVisible();
+  expect(roundBar.getByText("North won")).toHaveTextContent(/^North won, how it ended unavailable$/);
+});
+
+it("shows the feed's spike state at round end on Economy, even when the recorded result differs", async () => {
+  const { user } = await openStatsTab({
+    detail: { ...detail, rounds: detail.rounds?.map(round => ({ ...round, end_reason: "explosion" })) ?? null },
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {},
+      players: [{ ...player("ana", "a", "Ana", "Jett"), at: at(12, 0), previous_event_at: null,
+        position: { x: 100, y: 200 }, alive: true, abilities: [] }],
+      events: [{ kind: "spike", time_recorded: true, action: "player-completed-defuseBomb", player_id: "ana", at: at(12, 85), missing: {} }],
+    },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  await map.findByRole("button", { name: /Ana/ });
+  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
+  fireEvent.change(slider, { target: { value: slider.max } });
+  expect(map.queryByText("Spike exploded")).not.toBeInTheDocument();
+  expect(map.getByText("Spike defused")).toBeVisible();
+
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  expect(map.getByText("Spike exploded")).toBeVisible();
+});
+
+it("omits the round result from the Economy tooltip and restores it on Replay", async () => {
+  // Give the invented rounds a known ending so the Replay tooltip can show it.
+  const { user } = await openStatsTab({
+    detail: { ...detail, rounds: detail.rounds?.map(round => ({ ...round, end_reason: "explosion" })) ?? null },
+  });
+
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const roundChoice = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement;
+  expect(roundChoice()).toHaveAttribute("title", "Round 12, North");
+
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(roundChoice()).toHaveAttribute("title", "Round 12, North won, spike exploded");
 });
 
 it("explains a failed Economy request", async () => {

@@ -9,7 +9,6 @@ import sys
 from collections import Counter, deque
 from compression.zstd import ZstdError
 from dataclasses import dataclass, field, replace
-from datetime import datetime
 from functools import cached_property, lru_cache
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
@@ -23,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games
 from .feed import InvalidRounds, RoundData, read_game, supplement_casts
-from .models import ErrorResponse, Game, GameDetail, Timeline, UnreadableGame
+from .models import ErrorResponse, Game, GameDetail, UnreadableGame
 
 
 def default_library() -> Path:
@@ -206,34 +205,13 @@ def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
         if team.rounds_won is not None and wins[team.id] != team.rounds_won:
             raise PickError("The round winners do not match the recorded team scores.", can_retry=False)
     for record in rounds.values():
-        if not (record.ended_at or record.winner):
+        if not (record.ended or record.winner):
             raise PickError("The file is missing a round result.", can_retry=False)
-
-
-def validate_timeline(record: RoundData, game_id: str) -> Timeline:
-    timeline = record.timeline(game_id)
-    # The tabs compare these times with one another, so they must all give a time zone or all leave it out.
-    bounds = [
-        datetime.fromisoformat(moment)
-        for moment in (record.started_at, record.barriers_dropped_at, record.ended_at)
-        if moment is not None
-    ]
-    moments = [
-        *bounds,
-        *(sample.at for sample in timeline.players or ()),
-        *(event.at for event in timeline.events or ()),
-    ]
-    if len({moment.tzinfo is None for moment in moments}) > 1:
-        raise ValueError("A round gives some times with a time zone and some without.")
-    # The tabs measure a round from its start, barrier drop and end, so those must come in that order.
-    if bounds != sorted(bounds):
-        raise ValueError("A round's start, barrier drop and end are out of order.")
-    return timeline
 
 
 def validate_timelines(entry: Entry, rounds: dict[int, RoundData]):
     for record in rounds.values():
-        validate_timeline(record, entry.game.id)
+        record.timeline(entry.game.id)
 
 
 def read_playable_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:

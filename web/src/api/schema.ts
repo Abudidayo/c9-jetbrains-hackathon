@@ -631,6 +631,11 @@ export interface components {
              * @description No caster position was recorded.
              */
             position_source: ("supplement" | "feed") | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
         };
         /** Coach */
         Coach: {
@@ -680,7 +685,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_opposing_players";
+            reason: "no_timeline" | "times_unusable" | "no_opposing_players";
             /** Round Number */
             round_number: number;
         };
@@ -950,7 +955,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
+            reason: "no_timeline" | "times_unusable" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
             /** Round Number */
             round_number: number;
             /** Team Id */
@@ -1156,6 +1161,11 @@ export interface components {
              * @enum {string}
              */
             kind: "kill";
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
             /** Victim Id */
             victim_id: string;
         };
@@ -1357,6 +1367,11 @@ export interface components {
             /** Player Id */
             player_id: string;
             position: components["schemas"]["Position"] | null;
+            /**
+             * Previous Event At
+             * @description No feed event was recorded earlier in this round.
+             */
+            previous_event_at: string | null;
             /** Team Id */
             team_id: string;
         };
@@ -1392,6 +1407,19 @@ export interface components {
         RefusedRequest: {
             /** Detail */
             detail: string | components["schemas"]["ValidationIssue"][];
+        };
+        /** ReplayPlayer */
+        ReplayPlayer: {
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /** Team Id */
+            team_id: string | null;
         };
         /** Round */
         Round: {
@@ -1498,6 +1526,11 @@ export interface components {
              * @description No player was identified for this spike event.
              */
             player_id: string | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
         };
         /** Team */
         Team: {
@@ -1682,6 +1715,8 @@ export interface components {
              * @description No timed player observations were recorded for this round.
              */
             players: components["schemas"]["PlayerSample"][] | null;
+            /** Roster */
+            roster?: components["schemas"]["ReplayPlayer"][];
             /** Round Number */
             round_number: number;
         };
@@ -1797,12 +1832,12 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_side";
+            reason: "no_timeline" | "times_unusable" | "no_side";
             /** Round Number */
             round_number: number;
             /**
              * Team Id
-             * @description Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.
+             * @description Set for `no_side`: the team whose side the round did not record. Null for any other reason.
              */
             team_id?: string | null;
         };
