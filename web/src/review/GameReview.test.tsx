@@ -1605,7 +1605,7 @@ it("changes how the map looks from the Appearance panel, the same on every tab w
   expect(screen.queryByRole("button", { name: "Appearance" })).not.toBeInTheDocument();
 });
 
-it("closes the Appearance panel with its button, its X, Escape or a click elsewhere, which still does its job", async () => {
+it("closes the Appearance panel with its button, its X, Escape, or a click or the keyboard focus elsewhere", async () => {
   const { choose, layer, surface, user } = await openEditor();
   const button = screen.getByRole("button", { name: "Appearance" });
   expect(button).toHaveAttribute("aria-expanded", "false");
@@ -1626,21 +1626,26 @@ it("closes the Appearance panel with its button, its X, Escape or a click elsewh
   expect(appearancePanel()).toBeNull();
   expect(button).toHaveFocus();
 
+  await user.click(button);
+  fireEvent.pointerDown(screen.getByRole("heading", { name: /^Round \d+$/ }));
+  expect(appearancePanel()).toBeNull();
+
+  // A click elsewhere still does its job.
   await choose("Line");
   await user.click(button);
   drag(surface, [100, 100], [200, 200]);
   expect(appearancePanel()).toBeNull();
   expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(1);
 
-  // Escape closes the panel wherever the focus is, and nothing else with it.
-  await choose("Text");
-  drag(surface, [150, 150]);
+  // The Tab key goes through the panel, then out of it.
   await user.click(button);
-  screen.getByRole("textbox", { name: "Map text" }).focus();
-  await user.keyboard("{Escape}");
+  await user.tab();
+  expect(within(appearancePanel()!).getByRole("button", { name: "Close" })).toHaveFocus();
+  act(() => within(appearancePanel()!).getByRole("button", { name: "Defender side" }).focus());
+  expect(appearancePanel()).toBeVisible();
+  await user.tab();
   expect(appearancePanel()).toBeNull();
-  expect(button).toHaveFocus();
-  expect(screen.getByRole("textbox", { name: "Map text" })).toBeVisible();
+  expect(button).not.toHaveFocus();
 });
 
 it("keeps drawings on their place on the map when the coach turns it, and draws on the turned map", async () => {

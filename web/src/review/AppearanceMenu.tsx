@@ -47,29 +47,23 @@ export function AppearanceMenu({ change }: { change: (value: Appearance) => void
     toggle.current?.focus();
   }
 
-  // As in the prototype, a click outside closes it and still does what it was for, and Escape closes it from anywhere.
-  // Moving the keyboard focus out of it leaves it open.
+  // A click outside closes it and still does what it was for. Moving the keyboard focus out of it closes it too.
   useEffect(() => {
     if (!open) return;
     panel.current?.focus();
-    const onPointerDown = (event: PointerEvent) => {
+    const onOutside = (event: Event) => {
       if (!menu.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.stopPropagation();
-      close();
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("pointerdown", onOutside, true);
+    document.addEventListener("focusin", onOutside, true);
     return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("pointerdown", onOutside, true);
+      document.removeEventListener("focusin", onOutside, true);
     };
   }, [open]);
 
   return (
-    <div ref={menu} className="appearance">
+    <div ref={menu} className="appearance" onKeyDown={event => event.key === "Escape" && close()}>
       <button ref={toggle} type="button" className="appearance-toggle" aria-label="Appearance" title={open ? undefined : "Appearance"}
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
