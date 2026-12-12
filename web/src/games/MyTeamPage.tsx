@@ -6,7 +6,7 @@ import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentDisplayName, agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
-import { gameCount, labelText, numberedLabels, opponentKey, opponentLabels, type TeamLabel } from "./teamLabels";
+import { gameCount, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -35,10 +35,10 @@ async function readTeamChoice(signal: AbortSignal) {
 
 type HeadingRef = RefObject<HTMLHeadingElement | null>;
 
-function TeamHeader({ team, label, opponents, coach, overview, heading, children }: {
+function TeamHeader({ team, label, labels, coach, overview, heading, children }: {
   team: LibraryTeam;
   label: TeamLabel;
-  opponents: Map<string, TeamLabel>;
+  labels: Map<string, TeamLabel>;
   coach: boolean;
   overview: TeamOverview | null;
   heading: HeadingRef;
@@ -92,8 +92,8 @@ function TeamHeader({ team, label, opponents, coach, overview, heading, children
                   {recent.games.map(({ game_id, started_at, opponent, outcome }) => {
                     const { label, mark } = formMarks[outcome ?? "unknown"];
                     const date = shortDate.format(apiDate(started_at));
-                    const listed = opponent && opponents.get(opponentKey(opponent));
-                    const name = listed ? labelText(listed) : opponent?.name?.trim() || "Unknown opponent";
+                    const known = opponent && labels.get(teamKey(opponent));
+                    const name = known ? labelText(known) : "Unknown team";
                     const map = maps.get(game_id)?.trim() || "Unknown map";
                     const description = `${label} · ${name} · ${map} · ${date}`;
                     return (
@@ -192,14 +192,14 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
     (signal: AbortSignal) => getTeamOverview(current.id, source, signal), [current.id, source],
   );
   const { data, loading, error } = useApi(loadOverview);
-  const opponents = opponentLabels(data?.opponents ?? [], teams);
+  const labels = teamLabels(teams, data?.opponents);
   const players = numberedLabels(
     data?.players ?? [], (player) => player.id, (player) => ({ name: player.name?.trim() || "Unknown player" }),
   );
   return (
     <>
       <TeamHeader
-        team={data?.team ?? current} label={label} opponents={opponents} coach={current.id === coachTeamId}
+        team={data?.team ?? current} label={label} labels={labels} coach={current.id === coachTeamId}
         overview={data} heading={heading}
       >
         {controls}
@@ -209,7 +209,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
       {data && (
         <>
           <TeamGames
-            key={current.id} overview={data} teamLabel={label} opponentLabels={opponents} source={source}
+            key={current.id} overview={data} labels={labels} source={source}
             coachTeamId={coachTeamId} canAddGames={canAddGames}
           />
           <section className="my-team-roster" aria-labelledby="my-team-players">
@@ -283,9 +283,9 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
     id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
   });
   const others = teams.filter((team) => team.id !== coachTeamId);
-  const labels = numberedLabels(teams, (team) => team.id, (team) => ({ name: team.name?.trim() || "Unknown team" }));
+  const labels = teamLabels(teams);
   // Only a saved team that has left the Library isn't on the list.
-  const labelOf = (team: LibraryTeam) => labels.get(team.id) ?? { name: "My team" };
+  const labelOf = (team: LibraryTeam) => labels.get(teamKey(team)) ?? { name: "My team" };
   const isLoading = directory.loading || savedTeam.loading;
   const loadError = directory.error ?? savedTeam.error;
 

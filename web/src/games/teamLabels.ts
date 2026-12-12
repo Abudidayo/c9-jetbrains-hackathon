@@ -1,6 +1,6 @@
 import type { components } from "../api/schema";
 
-type Opponent = components["schemas"]["LibraryTeam"];
+type LibraryTeam = components["schemas"]["LibraryTeam"];
 export type TeamLabel = { name: string; note?: string };
 
 export function labelText({ name, note }: TeamLabel) {
@@ -40,24 +40,22 @@ export function numberedLabels<T>(items: T[], key: (item: T) => string, label: (
   }));
 }
 
-// An opponent recorded without an ID is known only by its recorded name.
-export function opponentKey(team: Opponent) {
-  return team.id ? `id:${team.id}` : `name:${team.name ?? ""}`;
+// A team recorded without an ID is known only by its recorded name. A blank ID counts as absent, as in the service.
+export function teamKey(team: LibraryTeam) {
+  return team.id.trim() ? `id:${team.id}` : `name:${team.name ?? ""}`;
 }
 
-// A team with an ID and a team recorded by the same name only find different games, so the
-// name-only one says so.
-function nameOnly(team: Opponent, teams: Opponent[]) {
-  if (team.id || !team.name) return false;
-  const name = normalizeLabel(team.name);
-  return name !== "" && teams.some((other) => other.id && normalizeLabel(other.name ?? "") === name);
+function teamName(team: LibraryTeam) {
+  return team.name?.trim() || "Unknown team";
 }
 
-// Numbered along with every team in the Library, so a team keeps its number from the list of teams.
-export function opponentLabels(opponents: Opponent[], teams: Opponent[]) {
+// What My team calls each team. The Library's teams come first, in list order, so each keeps its number everywhere on
+// the page. An opponent recorded without an ID says so when it reads like a team with one, as the two find different games.
+export function teamLabels(teams: LibraryTeam[], opponents: LibraryTeam[] = []) {
   const all = [...teams, ...opponents.filter((team) => !teams.some(({ id }) => id === team.id))];
-  return numberedLabels(all, opponentKey, (team) => ({
-    name: team.name?.trim() || "Unknown opponent",
-    note: nameOnly(team, all) ? "name only" : undefined,
+  const withId = new Set(all.filter(({ id }) => id.trim()).map((team) => normalizeLabel(teamName(team))));
+  return numberedLabels(all, teamKey, (team) => ({
+    name: teamName(team),
+    note: !team.id.trim() && withId.has(normalizeLabel(teamName(team))) ? "name only" : undefined,
   }));
 }

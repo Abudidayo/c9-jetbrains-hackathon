@@ -54,8 +54,7 @@ function CardPicture({ src }: { src: string | undefined }) {
 function TeamLabel({ team, coachTeamId, labelOf }: { team?: Team } & Pick<GameCardProps, "coachTeamId" | "labelOf">) {
   const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
   const recorded = team?.name?.trim();
-  const label = (team && labelOf?.(team))
-    ?? { name: recorded || (side === "opponent" ? "Unknown opponent" : "Unknown team") };
+  const label = (team && labelOf?.(team)) ?? { name: recorded || "Unknown team" };
   return (
     <span className="game-team" data-side={side}>
       <Monogram name={recorded && label.name} />
