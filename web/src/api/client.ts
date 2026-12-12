@@ -1,4 +1,5 @@
 import type { components, operations } from "./schema";
+import { apiDate } from "./time";
 
 type ResponseBody<Response> = Response extends { content: { "application/json": infer Body } } ? Body : void;
 
@@ -17,6 +18,9 @@ type WorkReads = {
 type WorkKind = keyof WorkReads;
 type WorkDocument<Kind extends WorkKind> = SuccessBody<operations[WorkReads[Kind]]["responses"]>;
 type EvaluationStatuses = SuccessBody<operations["listEvaluationStatuses"]["responses"]>;
+
+// The latest save of the team choice, so a page opened before it has finished can wait for it.
+let teamSave: Promise<void> | undefined;
 
 // A fresh document gets fresh memory, including on reload or in a duplicated tab.
 let tabTeam: MyTeam | undefined;
@@ -188,6 +192,97 @@ export async function listGames(signal?: AbortSignal) {
   return listing;
 }
 
+type TeamSource = operations["listLibraryTeams"]["parameters"]["query"]["source"];
+// The team comes as its own argument.
+export type TeamGameQuery = Omit<operations["listTeamGames"]["parameters"]["query"], "team_id">;
+
+function isCount(value: unknown) {
+  return Number.isInteger(value) && (value as number) >= 0;
+}
+
+function nullableCount(value: unknown) {
+  return value === null || isCount(value);
+}
+
+const outcomes = new Set<unknown>(["win", "loss", "draw"]);
+
+function nullableOutcome(value: unknown) {
+  return value === null || outcomes.has(value);
+}
+
+function isLibraryTeam(team: unknown): team is Record<string, unknown> {
+  return isRecord(team) && typeof team.id === "string" && nullableText(team.name) && isMissingMap(team.missing);
+}
+
+// My team checks every field its pages read, as the Library checks what its game cards read.
+function isTeamGames(list: unknown) {
+  return isRecord(list) && Array.isArray(list.games) && list.games.every((item: unknown) =>
+    isRecord(item) && isGameCard(item.game) && nullableOutcome(item.outcome) && isMissingMap(item.missing))
+    && isCount(list.matching_games) && isCount(list.total_games);
+}
+
+function isTeamPlayer(player: unknown) {
+  return isRecord(player) && typeof player.id === "string" && nullableText(player.name)
+    && nullableText(player.main_agent) && (player.agents === null || (Array.isArray(player.agents)
+      && player.agents.every((item: unknown) => isRecord(item) && typeof item.agent === "string" && isCount(item.games))))
+    && isCount(player.games_with_agent) && isCount(player.observed_games) && isMissingMap(player.missing);
+}
+
+// The recent results show each game's date, so it must read as a date the way the page reads it.
+function isDateTime(value: unknown) {
+  return typeof value === "string" && Number.isFinite(apiDate(value).getTime());
+}
+
+function isRecentGame(game: unknown) {
+  return isRecord(game) && nonemptyText(game.game_id) && isDateTime(game.started_at)
+    && (game.opponent === null || isLibraryTeam(game.opponent)) && nullableOutcome(game.outcome)
+    && isMissingMap(game.missing);
+}
+
+function isTeamOverview(overview: unknown) {
+  if (!isRecord(overview)) return false;
+  const { record, recent, players, opponents, maps } = overview;
+  return isLibraryTeam(overview.team)
+    && isRecord(record) && nullableCount(record.wins) && nullableCount(record.losses) && nullableCount(record.draws)
+    && isCount(record.scored_games) && isMissingMap(record.missing)
+    && isRecord(recent) && (recent.games === null || (Array.isArray(recent.games) && recent.games.every(isRecentGame)))
+    && isCount(recent.shown_games) && isCount(recent.dated_games) && isCount(recent.undated_games)
+    && isCount(recent.total_games) && isMissingMap(recent.missing)
+    && (players === null || (Array.isArray(players) && players.every(isTeamPlayer)))
+    && isCount(overview.games_with_players)
+    && Array.isArray(opponents) && opponents.every((team: unknown) => isLibraryTeam(team) && isCount(team.games))
+    && Array.isArray(maps) && maps.every((name: unknown) => typeof name === "string")
+    && isTeamGames(overview.game_list) && isMissingMap(overview.missing);
+}
+
+export async function listLibraryTeams(source: TeamSource, signal?: AbortSignal) {
+  const directory = await request<"listLibraryTeams">(`/teams?${new URLSearchParams({ source })}`, { signal });
+  if (!isRecord(directory) || !Array.isArray(directory.teams) || !directory.teams.every(isLibraryTeam)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return directory;
+}
+
+export async function getTeamOverview(teamId: string, source: TeamSource, signal?: AbortSignal) {
+  // A team ID can hold any text, so it goes in the query, where a slash or ".." stays part of it.
+  const query = new URLSearchParams({ team_id: teamId, source });
+  const overview = await request<"getTeamOverview">(`/teams/overview?${query}`, { signal });
+  if (!isTeamOverview(overview)) throw new ApiError(unreadableResponse, 200);
+  return overview;
+}
+
+export async function listTeamGames(teamId: string, query: TeamGameQuery, signal?: AbortSignal) {
+  const parameters = new URLSearchParams({ team_id: teamId, source: query.source });
+  if (query.opponent) parameters.set("opponent", query.opponent);
+  if (query.opponent_name) parameters.set("opponent_name", query.opponent_name);
+  if (query.map_name) parameters.set("map_name", query.map_name);
+  if (query.result) parameters.set("result", query.result);
+  if (query.order) parameters.set("order", query.order);
+  const games = await request<"listTeamGames">(`/teams/games?${parameters}`, { signal });
+  if (!isTeamGames(games)) throw new ApiError(unreadableResponse, 200);
+  return games;
+}
+
 type GamePick = operations["checkLibraryGame"]["requestBody"]["content"]["application/json"];
 type ImportJob = components["schemas"]["ImportJob"];
 const importStatuses = new Set<ImportJob["status"]>(["checking", "copying", "done", "failed"]);
@@ -340,6 +435,8 @@ function jsonPut(document: unknown, signal?: AbortSignal): RequestInit {
 
 export async function getMyTeam(signal?: AbortSignal) {
   if (usesTabWork()) return readTabWork(tabTeam, signal);
+  // A page opened while a new choice is still being saved shows that choice, or the old one if the save fails.
+  await teamSave?.catch(() => undefined);
   const team = await request<"getMyTeam">("/work/my-team", { signal });
   if (!nonemptyText(team?.team_id)) throw new ApiError(unreadableResponse, 200);
   return team;
@@ -367,7 +464,8 @@ export async function saveMyTeam(
     tabTeam = structuredClone(team);
     return;
   }
-  return request<"saveMyTeam">("/work/my-team", jsonPut(team, signal));
+  teamSave = request<"saveMyTeam">("/work/my-team", jsonPut(team, signal));
+  return teamSave;
 }
 
 function gameWorkPath(gameId: string, kind: WorkKind) {

@@ -1,5 +1,6 @@
 import os
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from functools import cache, lru_cache
 from pathlib import Path
 from typing import Annotated
@@ -13,6 +14,7 @@ from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
 from .duels import collect_duel_evidence, count_duels
 from .economy import economy
+from .feed import read_game
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
 from .library import (
     READ_ERRORS,
@@ -43,6 +45,7 @@ from .models import (
 )
 from .round_parts import RoundPart
 from .store import DEFAULT_STORE, CoachStore, work_router
+from .teams import teams_router
 from .utility import collect_utility_evidence, count_utility
 
 
@@ -313,6 +316,16 @@ def create_app(
             raise HTTPException(404, "Team not found.")
         return economy(detail, set(kind or ()), team_id)
 
+    def read_team_game(entry: Entry):
+        # My team reads players from the match feed alone, so a missing or unreadable ability file can't hide
+        # them. Rounds that Replay can't build make the game unreadable here too.
+        game = replace(entry, supplement=None)
+        _, rounds = read_game(game)
+        validate_timelines(game, rounds)
+        return rounds
+
+    # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
+    app.include_router(teams_router(get_catalog, read_team_game, read_lock))
     if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
     return app

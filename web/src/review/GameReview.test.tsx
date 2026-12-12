@@ -398,6 +398,14 @@ it("reports a failed team lookup and still gives the two teams different colours
   expect(legend.getByText("South")).toHaveAttribute("data-team", "opponent");
 });
 
+it("reports a plain saved-team 404 when loading the Review colours", async () => {
+  openReview(Response.json(detail), new Response("Not found", { status: 404 }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not load your team colours. The local match service could not answer. Check that it is running, then try again.",
+  );
+});
+
 it("shows the service error when the game is unavailable", async () => {
   openReview(Response.json({ detail: "Game not found." }, { status: 404 }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Game not found.");

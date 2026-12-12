@@ -41,7 +41,8 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
-with a UTC offset. Every nullable match observation has a reason in the same object's `missing` map, keyed by field name.
+with a UTC offset. The service and the web app both read a game time recorded without one as UTC.
+Every nullable match observation has a reason in the same object's `missing` map, keyed by field name.
 For example, an unknown team balance gives `credits: null` and a `missing.credits` explanation. Zero is a recorded
 value. Counts belong to the enclosing game, round, team or player as described below.
 
@@ -56,7 +57,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
-  this game. An unfinished game has an unknown final score.
+  this game. An unfinished game has an unknown final score. A score below zero can't be read, so its game is
+  listed under `unreadable`.
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason`, `teams` and `score_after`. The
   winner and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to
   this round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
@@ -85,6 +87,50 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 - `kinds` and `team_ids` say what the list was limited to: all four kinds and both teams when it was not filtered.
 - The response has no round winner. It is not tied to who won the round, and no win rate is counted by kind of round.
 - `buys` is `null` with a reason in `missing` when the game has no round records.
+
+## Library teams and My team
+
+| Request | Response |
+|---|---|
+| `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |
+| `GET /teams/overview?team_id={team_id}&source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
+| `GET /teams/games?team_id={team_id}&source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
+
+Use the same `source` as the Library display (`local` or `invented`). Each request reads the added games again, as
+`GET /games` does. An old saved team ID can still be requested when it has no games. The overview then returns an
+unnamed team and an empty list. A blank team ID on a game card counts as absent: it has no team picker entry, and a
+request for a blank team ID matches no games. A team ID can hold any text, such as a slash or `..`, so both routes
+take it as the `team_id` query parameter. In the path, an encoded slash would be read as a slash and a dot segment
+would be dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's
+hosted team choice lives in tab memory.
+
+- The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
+  only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
+  shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
+  `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
+- Players, their names and their agents come from the rounds as Replay reads them. A blank name or agent counts as
+  absent. As in Duels and Utility, a player reported on two teams in a game's rounds counts for neither in that game.
+  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID and
+  the same agent recorded by name count as one agent, under its name. An agent that isn't on the service's list counts
+  as one agent in any letter case. The main agent has the largest such count, with ties broken alphabetically.
+  `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
+  the feed records more than one.
+- Players come from the match feed alone, so a missing or unreadable ability file leaves them in. A game whose feed
+  or rounds can't be read still supplies its index result and card, without its players, so `games_with_players` can
+  be lower than the team's Library game count. The service keeps what it read of each game's players, including that
+  its feed couldn't be read, until the game's summary or feed changes or the game leaves the Library. It retries I/O
+  failures on the next visit.
+- A final score counts when the other team's ID is missing or blank. That opponent is grouped by its recorded name in
+  recent form and the opponent counts, with an empty `id`. An opponent with neither an ID nor a name has no opponent
+  entry. A name alone cannot link those games to an opponent with a recorded ID. An opponent with an ID goes by its
+  latest recorded name in recent form and the opponent counts, as in the team picker, even in a game that recorded
+  another name for it or none.
+- Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
+  and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date
+  appear after the dated games in both orders. Each entry wraps the same `Game` used in the Library with the
+  selected team's outcome. My team matches map names in any letter case and without the spaces around them, as the
+  map pictures do, and treats a blank name as absent. `maps` lists each map once, spelled as in its newest game.
+  Opponent counts cover all of that team's cards before filtering.
 
 ## One round over time
 
