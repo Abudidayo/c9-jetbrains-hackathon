@@ -4,7 +4,7 @@ import { abilitiesWithoutRecord, agentAbilities } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
-import { playerName, weaponUnavailable } from "../map/playerDisplay";
+import { playerName, weaponName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { clockLabel } from "./roundClock";
 import { sideWord } from "./roundHalves";
@@ -38,8 +38,8 @@ function abilityName(id: string, abilities: ReturnType<typeof agentAbilities>) {
   }
 }
 
-const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities, missing, carrier }: {
-  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"];
+const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, weapon, abilities, missing, carrier }: {
+  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"]; weapon: Player["weapon"];
   abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean;
 }) {
   const displayAgent = agentDisplayName(agent);
@@ -63,7 +63,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
           <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>{" "}
           <span title={missing.alive}>{alive === false ? "Dead" : alive === true ? "Alive" : "Status unknown"}</span>
         </span>
-        <small title={missing.weapon}>{weaponUnavailable}</small>
+        <small title={missing.weapon}>{weaponName(weapon)}</small>
       </div>
       {recorded.length ? (
         <ul className="review-abilities" aria-label={`Ability charges for ${playerName(name)}`}>
@@ -114,9 +114,9 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
           <section className="review-roster-team" key={team.id} data-team={colours.get(team.id)}>
             <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
             <ul aria-label={`${team.name?.trim() || "Unknown team"} players`}>
-              {byTeam.get(team.id)?.map(({ player_id, name, agent, alive, abilities, missing }) => (
-                <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} abilities={abilities} missing={missing}
-                  carrier={carrier === player_id && alive !== false} />
+              {byTeam.get(team.id)?.map(({ player_id, name, agent, alive, weapon, abilities, missing }) => (
+                <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} weapon={weapon} abilities={abilities}
+                  missing={missing} carrier={carrier === player_id && alive !== false} />
               ))}
             </ul>
           </section>

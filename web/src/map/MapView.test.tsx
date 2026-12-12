@@ -22,14 +22,14 @@ const first = "2030-01-01T12:00:00Z";
 const plant = "2030-01-01T12:00:05.123456Z";
 const after = "2030-01-01T12:00:10Z";
 const player = { player_id: "wren", team_id: "blue", name: "Wren", agent: "KAY/O",
-  at: first, previous_event_at: null, position: point, alive: true, abilities: [], missing: {} };
+  at: first, previous_event_at: null, position: point, alive: true, weapon: "Vandal", abilities: [], missing: {} };
 const props: MapViewProps = {
   mapName: " Ascent ", coachTeamId: "blue", at: first,
   timeline: {
     game_id: "invented-test", round_number: 1, missing: {},
     players: [
       player,
-      { ...player, player_id: "moth", team_id: "red", name: "Moth", agent: "Sage", position: { x: 0, y: -2000 } },
+      { ...player, player_id: "moth", team_id: "red", name: "Moth", agent: "Sage", weapon: null, position: { x: 0, y: -2000 } },
       { ...player, at: plant, alive: false, position: { x: 4100, y: -3000 } },
     ],
     events: [
@@ -87,7 +87,7 @@ it("shows recorded states when scrubbing forward and back, including the precise
   expect(screen.getByText("No player positions yet.")).toBeInTheDocument();
 });
 
-it("shows the name, agent and missing weapon by pointer and keyboard, with a portrait fallback", async () => {
+it("shows the name, agent and weapon by pointer and keyboard, with a portrait fallback", async () => {
   const user = userEvent.setup();
   vi.mocked(agentPortraitUrl).mockReturnValue("/game-assets/invented-agent.png");
   render(<MapView {...props} />);
@@ -96,12 +96,15 @@ it("shows the name, agent and missing weapon by pointer and keyboard, with a por
   fireEvent.error(marker.querySelector("img")!);
   expect(marker.querySelector("img")).toBeNull();
   await user.hover(marker);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("WrenKAY/OWeapon unavailable");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("WrenKAY/OVandal");
   await user.unhover(marker);
   expect(screen.queryByRole("tooltip")).toBeNull();
   await user.tab();
   expect(marker).toHaveFocus();
-  expect(screen.getByRole("tooltip")).toHaveTextContent("Weapon unavailable");
+  expect(marker).toHaveAccessibleName("Wren, KAY/O, Vandal");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Vandal");
+  await user.hover(screen.getByRole("button", { name: /^Moth, Sage, Weapon unavailable/ }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("MothSageWeapon unavailable");
 });
 
 it("keeps unavailable positions, maps and streams explicit", () => {

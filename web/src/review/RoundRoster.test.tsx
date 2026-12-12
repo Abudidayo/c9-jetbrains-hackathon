@@ -23,7 +23,7 @@ const round: components["schemas"]["Round"] = {
 };
 const lark: components["schemas"]["PlayerSample"] = {
   player_id: "lark", name: "Lark", agent: "Jett", team_id: "a", position: null, at: "2030-01-01T12:00:00Z",
-  previous_event_at: null, alive: true, abilities: [{ id: "cloudburst", charges: 2, missing: {} }], missing: {},
+  previous_event_at: null, alive: true, weapon: null, abilities: [{ id: "cloudburst", charges: 2, missing: {} }], missing: {},
 };
 
 function showAbilities(...ids: string[]) {

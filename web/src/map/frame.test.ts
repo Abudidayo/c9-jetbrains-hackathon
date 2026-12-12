@@ -7,7 +7,7 @@ type Player = components["schemas"]["PlayerSample"];
 
 // Invented observations at unequal offsets on the same round clock.
 const first: Player = { player_id: "wren", name: "Wren", team_id: "north", agent: "Sage",
-  at: "2030-01-01T12:00:00.123456+01:00", previous_event_at: null, position: { x: 30, y: 10 }, alive: true,
+  at: "2030-01-01T12:00:00.123456+01:00", previous_event_at: null, position: { x: 30, y: 10 }, alive: true, weapon: "Vandal",
   abilities: [{ id: "barrier_orb", charges: 2, missing: {} }], missing: {} };
 const next: Player = { ...first, at: "2030-01-01T11:00:00.123464Z", position: { x: 10, y: 20 },
   agent: "Sova", abilities: [{ id: "shock_bolt", charges: 0, missing: {} }] };
@@ -56,7 +56,7 @@ it("shows a killer and a spike carrier from their event until their own samples 
     kind: "kill" as const, at: at(s), time_recorded: true, killer_id, victim_id,
   });
   const dead = (s: number, player_id: string, team_id: string): Player => ({ ...first, player_id, team_id, at: at(s),
-    name: null, agent: null, alive: false, position: null, abilities: null });
+    name: null, agent: null, alive: false, weapon: null, position: null, abilities: null });
   const frame = indexRound({
     game_id: "invented-test", round_number: 1, missing: {},
     players: [dead(1, "wren", "north"), dead(3, "fern", "south")],
@@ -94,7 +94,7 @@ it("shows a killer until their first sample takes over, including at its exact t
   const reason = "No record of this player yet in this round.";
   for (const at of [killed, "2030-01-01T12:00:02.999999Z"]) {
     expect(frame(at).players).toMatchObject([{ name: "Wren", team_id: "north", alive: null, position: null, agent: null,
-      abilities: null, missing: { alive: reason, abilities: reason } }]);
+      weapon: null, abilities: null, missing: { alive: reason, weapon: reason, abilities: reason } }]);
   }
   expect(frame(recorded).players).toEqual([sample]);
 });

@@ -2416,6 +2416,18 @@
           "team_id": {
             "title": "Team Id",
             "type": "string"
+          },
+          "weapon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No gun was recorded for this player.",
+            "title": "Weapon"
           }
         },
         "required": [
@@ -2427,6 +2439,7 @@
           "agent",
           "position",
           "alive",
+          "weapon",
           "abilities",
           "missing"
         ],
