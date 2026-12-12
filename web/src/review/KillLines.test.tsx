@@ -33,11 +33,12 @@ function linesAt(seconds: number, players: Player[], ...events: ReturnType<typeo
     // The path runs along its own x axis, turned around the place where the victim died.
     const [x, y, degrees] = numbers(group.getAttribute("transform"));
     const [from, , to] = numbers(group.querySelector(".review-kill-line")!.getAttribute("d"));
-    const [tip] = numbers(group.querySelector(".review-kill-head")!.getAttribute("d"));
+    const [tip, headSize] = numbers(group.querySelector(".review-kill-head")!.getAttribute("transform"));
     expect(tip).toBe(to);
     const turn = degrees * Math.PI / 180;
     const place = (along: number) => ({ x: x + along * Math.cos(turn), y: y + along * Math.sin(turn) });
-    return { team: group.dataset.team, opacity: Number(group.getAttribute("opacity")), from: place(from), to: place(to) };
+    return { team: group.dataset.team, label: group.getAttribute("aria-label"),
+      opacity: Number(group.getAttribute("opacity")), from: place(from), to: place(to), headSize };
   });
   unmount();
   return lines;
@@ -58,7 +59,7 @@ it("draws a kill from where the killer stood to where the player died, for five 
   expect(shown(9.9)).toEqual([]);
   const [line, ...others] = shown(10);
   expect(others).toEqual([]);
-  expect(line).toMatchObject({ team: "coach", opacity: 1 });
+  expect(line).toMatchObject({ team: "coach", label: "wren killed moth", opacity: 1, headSize: 1 });
   // It runs from one portrait to the other, 20 and 25 map units from the two places, on the straight line between them.
   expect(apart(wren, line.from)).toBeCloseTo(20);
   expect(apart(line.to, moth)).toBeCloseTo(25);
@@ -73,6 +74,12 @@ it("draws a kill from where the killer stood to where the player died, for five 
   expect(shown(11)).toHaveLength(1);
 });
 
+it("draws a kill whose time, or whose player's name, wasn't recorded", () => {
+  const players = [sample(0, "wren", "blue", wren), { ...sample(0, "moth", "red", moth), name: null }];
+  const lines = linesAt(10, players, { ...kill(10, "wren", "moth"), time_recorded: false });
+  expect(lines).toMatchObject([{ team: "coach", label: "wren killed Unknown player", opacity: 1 }]);
+});
+
 it("colours each line by the killer's team, with several at once", () => {
   const fern = { x: 200, y: 600 };
   const players = [sample(0, "wren", "blue", wren), sample(0, "moth", "red", moth), sample(0, "fern", "blue", fern)];
@@ -82,11 +89,14 @@ it("colours each line by the killer's team, with several at once", () => {
 
 it("joins the two places when the players stood so close that their portraits move aside", () => {
   const near = { x: wren.x + 24, y: wren.y + 32 };
-  const players = [sample(0, "wren", "blue", wren), sample(0, "moth", "red", near)];
-  const [line] = linesAt(10, players, kill(10, "moth", "wren"));
-  expect(line.team).toBe("opponent");
-  expect(apart(near, line.from)).toBeCloseTo(5);
-  expect(apart(line.to, wren)).toBeCloseTo(5);
+  const players = [sample(0, "wren", "blue", wren), sample(0, "reed", "red", near), sample(0, "moth", "red", moth)];
+  const [close, far] = linesAt(10, players, kill(10, "reed", "wren"), kill(10, "wren", "moth"));
+  expect(close.team).toBe("opponent");
+  expect(apart(near, close.from)).toBeCloseTo(5);
+  expect(apart(close.to, wren)).toBeCloseTo(5);
+  // A portrait that moved aside for someone else doesn't change the line.
+  expect(apart(wren, far.from)).toBeCloseTo(20);
+  expect(apart(far.to, moth)).toBeCloseTo(25);
 });
 
 it("still points at the player who died when the two stood almost on top of each other", () => {
@@ -97,10 +107,12 @@ it("still points at the player who died when the two stood almost on top of each
   const near = lineOver(12);
   expect(near.from.x).toBeCloseTo(wren.x + 2.1);
   expect(near.to.x).toBeCloseTo(wren.x + 9.9);
-  // With less room than that it simply runs from one place to the other.
+  expect(near.headSize).toBe(1);
+  // With less room than that the head fills the space between the two places, and never reaches behind the killer.
   const nearer = lineOver(3);
   expect(nearer.from.x).toBeCloseTo(wren.x);
   expect(nearer.to.x).toBeCloseTo(wren.x + 3);
+  expect(nearer.headSize * 7.8).toBeCloseTo(3);
 });
 
 it("draws nothing without both places, or when they are the same", () => {
