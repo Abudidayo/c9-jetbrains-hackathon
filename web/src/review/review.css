@@ -216,6 +216,7 @@
 .review-abilities { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; font-size: 11px; line-height: 1.25; }
 .review-abilities li { padding: 2px 4px; border: 1px solid var(--color-border); background: var(--color-header); }
 .review-abilities li[data-spent] { color: var(--color-muted); opacity: .8; }
+.review-abilities .review-abilities-missing { padding: 0; border: 0; background: none; color: var(--color-muted); text-align: right; }
 
 .review-map { position: relative; min-width: 0; }
 .review-map-content {

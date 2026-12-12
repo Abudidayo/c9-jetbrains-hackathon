@@ -70,6 +70,15 @@ const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) 
   ));
 });
 
+/** The marks' labels for screen readers, which can't read them on the slider. */
+const MarkList = memo(function MarkList({ marks }: { marks: Mark[] }) {
+  return (
+    <ul className="sr-only" aria-label="Events in this round">
+      {marks.map(({ label }, index) => <li key={index}>{label}</li>)}
+    </ul>
+  );
+});
+
 function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }: {
   playback: RoundPlayback; duration: number; marks: Mark[]; tab: ReviewTab; picking: boolean; describedBy?: string;
 }) {
@@ -153,6 +162,7 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
         {[...hovered].sort((a, b) => a.percent - b.percent).map((mark, index) =>
           <span className="block" key={index}>{mark.label}</span>)}
       </span>}
+      {marks.length > 0 && <MarkList marks={marks} />}
     </div>
   );
 }

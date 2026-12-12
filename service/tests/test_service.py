@@ -576,6 +576,49 @@ def test_an_end_that_names_no_started_round_ends_the_round_in_progress(starter, 
     assert ends() == named and named[1] is not None
 
 
+@pytest.mark.parametrize(
+    "state",
+    [{"sequenceNumber": "2"}, {"sequenceNumber": 2.0}, {"sequenceNumber": True}, {"sequenceNumber": 0}, {}, "2"],
+    ids=["text", "decimal", "true", "zero", "missing", "unreadable-state"],
+)
+def test_a_round_whose_sequence_number_cannot_be_read_takes_the_one_in_its_id(starter, state):
+    root, envelopes = starter
+
+    def readings():
+        write_feed(root, envelopes)
+        entry = catalog(root).entries["practice.1.ascent"]
+        validate_replay(entry)
+        detail, rounds = read_game(entry)
+        return detail, {number: round_.timeline(entry.game.id) for number, round_ in rounds.items()}
+
+    numbered = readings()
+    for event in (event for envelope in envelopes for event in envelope["events"]):
+        target = event.get("target") or {}
+        if target.get("id") == "drill-2":
+            target["state"] = state
+        for game in event.get("seriesState", {}).get("games", []):
+            for result in game.get("segments", [])[1:]:
+                assert result.pop("sequenceNumber") == 2
+                # A result gives its number itself, not in a state.
+                result |= {"id": "drill-2", **(state if isinstance(state, dict) else {})}
+    assert readings() == numbered
+
+
+@pytest.mark.parametrize(
+    "named", [{}, {"id": "drill"}, {"id": "drill-0"}, {"id": 2}], ids=["no-id", "no-digits", "zero", "not-text"]
+)
+def test_a_result_whose_round_number_cannot_be_read_counts_for_no_round(starter, named):
+    root, envelopes = starter
+    _, second = envelopes[-1]["events"][0]["seriesState"]["games"][0]["segments"]
+    second |= {"sequenceNumber": "2", **named}
+    write_feed(root, envelopes)
+    entry = catalog(root).entries["practice.1.ascent"]
+    detail, _ = read_game(entry)
+    assert [(round_.number, round_.winner_team_id) for round_ in detail.rounds] == [(1, "blue"), (2, None)]
+    with pytest.raises(PickError, match="valid round number"):
+        validate_replay(entry)
+
+
 def test_an_undo_naming_another_map_changes_nothing_here(starter):
     root, envelopes = starter
 
@@ -1148,6 +1191,24 @@ def test_a_full_report_does_not_need_a_readable_list_of_changes(event):
     steps = [(UPDATE, True, kite_charges(2), []), (CAST, True, [], [])]
     steps.append(({**event, "includesFullState": True}, True, kite_charges(3), changes))
     assert replayed_charges(steps)[-1] == 3
+
+
+@pytest.mark.parametrize("inventory", [[], None], ids=["empty", "null"])
+def test_changes_that_clear_the_inventory_outrank_the_casts_count_only_in_a_partial_report(inventory):
+    # Invented: Kite casts C with one charge left, and Kite's changes clear the inventory. A full report is read without
+    # its changes, and this one says nothing about Kite's abilities itself.
+    changes = kite_report(abilities=inventory)
+    assert replay_charge_steps([(CAST, True, kite_report(), changes)]).players[-1].abilities == inventory
+    assert replayed_charges([({**CAST, "includesFullState": True}, True, kite_report(), changes)]) == [1]
+
+
+@pytest.mark.parametrize("inventory", [[], None], ids=["empty", "null"])
+def test_changes_that_clear_the_inventory_leave_only_the_count_sent_with_them(inventory):
+    # Invented: Kite has a charge of C and one of Q. The changes then clear both, and the report gives a count of C.
+    steps = [(UPDATE, True, kite_report(abilities=C_AND_Q), [])]
+    steps.append((UPDATE, True, kite_charges(2), kite_report(abilities=inventory)))
+    last = replay_charge_steps(steps).players[-1]
+    assert {ability.id: ability.charges for ability in last.abilities} == {"C": 2}
 
 
 @pytest.mark.parametrize("report,expected", [(FERN_ONLY, {"blue", "red"}), (NO_COUNT, {"blue"})], ids=["no", "yes"])

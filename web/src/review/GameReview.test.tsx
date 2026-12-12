@@ -879,6 +879,10 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(screen.getByTitle("0:05 Spike planted")).toHaveAttribute("data-kind", "planted");
   expect(screen.getByTitle("0:08 Spike defused")).toHaveAttribute("data-kind", "defused");
   expect(screen.getByTitle("0:10 Round over, spike exploded")).toHaveAttribute("data-kind", "end");
+  // Screen readers can't read the marks, so a hidden list gives their labels.
+  expect(within(screen.getByRole("list", { name: "Events in this round" })).getAllByRole("listitem").map(item => item.textContent))
+    .toEqual(["0:04 Lark killed Fern", "0:05 Spike planted", "0:05 Fern killed Unknown player", "0:08 Spike defused",
+      "0:10 Round over, spike exploded"]);
 
   fireEvent.change(slider, { target: { value: 9 } });
   expect(map.getByText("Spike defused")).toBeVisible();
@@ -1231,23 +1235,24 @@ it("groups nearby marks with the defuse and round end in one time-ordered tip", 
 it("clears the round-end tooltip when switching to Stats Economy by keyboard", async () => {
   const user = openReview(Response.json(detail));
   const label = "1:30 Round over, how it ended unavailable";
+  const tip = () => screen.queryByText(label, { selector: ".review-mark-tip span" });
   const track = (await screen.findByTitle(label)).parentElement!;
   await waitForTimeline();
   vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 0, 300, 10));
   fireEvent.pointerMove(track.parentElement!, { clientX: 320, pointerType: "mouse" });
-  expect(screen.getByText(label)).toBeVisible();
+  expect(tip()).toBeVisible();
 
   screen.getByRole("tab", { name: "Replay" }).focus();
   await user.keyboard("{ArrowRight}{ArrowRight}");
   screen.getByRole("tab", { name: "Duels", selected: true }).focus();
   await user.keyboard("{ArrowRight}");
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toHaveFocus();
-  expect(screen.queryByText(label)).not.toBeInTheDocument();
+  expect(tip()).not.toBeInTheDocument();
 
   screen.getByRole("tab", { name: "Stats" }).focus();
   await user.keyboard("{ArrowLeft}{ArrowLeft}");
   expect(screen.getByRole("tab", { name: "Replay", selected: true })).toHaveFocus();
-  expect(screen.queryByText(label)).not.toBeInTheDocument();
+  expect(tip()).not.toBeInTheDocument();
 });
 
 it.each([

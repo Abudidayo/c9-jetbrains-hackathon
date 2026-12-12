@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import type { components } from "../api/schema";
-import { agentAbilities } from "../map/abilities";
+import { abilitiesWithoutRecord, agentAbilities } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
@@ -46,6 +46,9 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
   const portrait = agentPortraitUrl(agent);
   const [failedPortrait, setFailedPortrait] = useState<string>();
   const catalogAbilities = agentAbilities(agent);
+  const recorded = abilities?.map(({ id, charges }) => ({ id, charges, label: abilityName(id, catalogAbilities) })) ?? [];
+  // Without these, the recorded abilities would pass for all the player has.
+  const withoutRecord = abilitiesWithoutRecord(agent, recorded.map(({ label }) => label));
   return (
     <li className="review-roster-player" data-dead={alive === false}>
       <span className="review-roster-portrait" aria-hidden="true">
@@ -62,15 +65,19 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
         </span>
         <small title={missing.weapon}>{weaponUnavailable}</small>
       </div>
-      {abilities?.length ? (
+      {recorded.length ? (
         <ul className="review-abilities" aria-label={`Ability charges for ${playerName(name)}`}>
-          {abilities.map(({ id, charges }) => {
-            const label = abilityName(id, catalogAbilities);
+          {recorded.map(({ id, charges, label }) => {
             const remaining = `${charges ?? "unknown"} ${charges === 1 ? "charge" : "charges"} left`;
             return <li key={id} data-spent={charges === 0 || undefined} title={`${label}, ${remaining}`}>
               {label} <b>{charges ?? "unknown"}</b>
             </li>;
           })}
+          {withoutRecord.length > 0 && (
+            <li className="review-abilities-missing" title="The match data doesn't say how many charges are left">
+              No record: {withoutRecord.join(", ")}
+            </li>
+          )}
         </ul>
       ) : <small title={missing.abilities}>{abilities === null ? "Abilities unavailable" : "No abilities recorded"}</small>}
     </li>

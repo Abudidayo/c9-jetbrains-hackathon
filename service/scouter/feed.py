@@ -238,10 +238,11 @@ def player_patches(posts, deltas, reading: AbilityReading | None, *, full):
     if reading is not None:
         delta_team, delta = deltas.get(reading.caster, (reading.team, {}))
         team, post = posts.get(reading.caster, (delta_team, {}))
-        report = delta | post
+        # A full report is read without its changes.
+        report = post if reading.caster in covered else delta | post
         changes = listed_changes(delta).get(reading.ability_id, [])
         if reading.caster in covered:
-            # A full report is read without its changes, so the ability's count stands only if nothing else changed it.
+            # The ability's count stands only if nothing else changed it.
             own_change_only = None not in changes and sum(changes) == reading.change
             supplies_count = reading.charges_left is not None and (not changes or own_change_only)
         else:
@@ -268,7 +269,9 @@ def charge_after(previous, increment):
 
 
 def ability_changes(previous, feed_charges, post, delta, full, undone, reading):
-    charges = {} if full else previous.copy()
+    # Changes that give an empty inventory clear the earlier counts before any count sent with them.
+    cleared = "abilities" in delta and not delta["abilities"]
+    charges = {} if full or cleared else previous.copy()
     increments = {}
     for key, change in undone.items():
         if feed_charges.get(key) is None:
@@ -811,27 +814,16 @@ class GameEventStream:
 
 
 def round_number(target: object) -> int | None:
-    if not isinstance(target, dict):
-        return None
-    round_id = target.get("id")
-    if round_id is not None and not isinstance(round_id, str):
-        return None
-    state = target.get("state")
-    if state is not None and not isinstance(state, dict):
-        return None
-    number = state.get("sequenceNumber") if state is not None else None
-    if number is not None:
-        return number if type(number) is int and number > 0 else None
-    if round_id is None:
-        return None
-    suffix = round_id.rsplit("-", 1)[-1]
-    if not suffix.isdecimal():
-        return None
+    """A whole number above 0: the round's sequence number, or else the digits at the end of its ID."""
+    target = as_object(target)
+    number = as_object(target.get("state")).get("sequenceNumber")
+    if type(number) is int and number > 0:
+        return number
+    suffix = (text_id(target) or "").rsplit("-", 1)[-1]
     try:
-        number = int(suffix)
-    except ValueError:
+        return int(suffix) or None if suffix.isdecimal() else None
+    except ValueError:  # Python doesn't read a number of thousands of digits.
         return None
-    return number if number > 0 else None
 
 
 class InvalidRounds(ValueError):
@@ -961,12 +953,15 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     for segment in final_segments:
         if segment.get("type") != "round":
             continue
-        number = segment["sequenceNumber"]
+        # A result gives its number itself, not in a state.
+        number = round_number(segment | {"state": segment})
         if check_rounds:
             require_round_number(number)
             if number in result_numbers:
                 raise InvalidRounds("The file contains two results for the same round.")
             result_numbers.add(number)
+        if number is None:
+            continue
         if number not in rounds:
             if number in undone_results:
                 continue

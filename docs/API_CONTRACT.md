@@ -172,7 +172,8 @@ hosted team choice lives in tab memory.
   player's own report with that event gives another status, the report decides. A player whom only kills, respawns or
   casts name gets samples too, with the team from `roster`, or none when that team is unknown. Only this route adds
   them. The stats read players whose team the round's own records give.
-  An explicit empty inventory in post-event state or a player delta clears the recorded abilities.
+  An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
+  delta, only the counts the post-event state gives are left.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
   A full report covers only the players it lists and is read without their changes. A player it leaves out is read by
@@ -224,14 +225,16 @@ hosted team choice lives in tab memory.
   the last map in its changes, else to the only map in its report, else to the map in progress. The first named
   map sets the map in progress. After that, only a game start that names its own map or a round start with a
   readable number switches it. A round number is a whole number above 0, from the round's sequence number or else
-  the digits at the end of its text ID. A round whose ID isn't text has no readable number.
+  the digits at the end of its text ID. Round results are numbered the same way, and one without a readable number
+  is left out.
   Rounds are played in order, so an undo can only touch the latest round. Undoing its start cancels it and restores
   the last feed time before that start, and undoing its end reopens it. An undo for an earlier round, for a round
   that never started or for a round whose number can't be read changes nothing, not even the clock, and Replay
   places every other event as if it weren't there: the round in progress keeps its events, their times and its own
   end. The same goes for an end that names an earlier round. Any other end closes the round in progress. Undoing a
   round's start or end also takes back its result until the feed reports the results again. Add a game is stricter:
-  there, a round start, end or undo whose number can't be read stops the game, and so does a second end for a round.
+  there, a round start, end, undo or result whose number can't be read stops the game, and so does a second end for
+  a round.
   When a round end is undone, its changes apply first, then the undo's changes. Each keeps its own time when it
   fits. Neither can precede the last time before the end, and the undo cannot pass the next readable event after
   it. The end cannot pass its undo. An unreadable time uses the last time before the end. If there is no earlier
