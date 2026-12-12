@@ -96,6 +96,7 @@
 .review-map .map-notices { padding-inline: 58px; }
 .review-map .heat-thin { margin-inline: 58px; }
 .review-map .map-tip { top: 52px; left: 16px; }
+.review-map:has(.appearance-panel) .map-tip { left: 332px; min-width: 8rem; }
 
 @media (prefers-reduced-motion: reduce) {
   .appearance * { animation: none; transition: none; }
