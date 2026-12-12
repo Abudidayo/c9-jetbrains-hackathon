@@ -162,9 +162,9 @@ def named_teams(entries: Iterable[Entry]) -> dict[str, LibraryTeam]:
     return teams
 
 
-def team_order(team: LibraryTeam) -> tuple[str, str]:
-    """Lists teams A-Z by the name the pages show, so both pages give teams that read the same the same numbers."""
-    return (nonblank_text(team.name) or "Unknown team").strip().casefold(), team.id
+def team_order(team: LibraryTeam) -> tuple[str, str, str]:
+    """Lists teams A-Z by the name the pages show. Teams that read the same come in one order on every page."""
+    return (nonblank_text(team.name) or "Unknown team").strip().casefold(), team.id, team.name or ""
 
 
 @dataclass

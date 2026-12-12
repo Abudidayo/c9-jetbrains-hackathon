@@ -46,7 +46,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
     listLibraryGames({ source, search: searched, ...filters }, signal)
   ), [source, searched, filters]);
   const { data, loading, error } = useApi(load);
-  const [previous, setPrevious] = useState(data);
+  const [library, setLibrary] = useState(data);
 
   useEffect(() => {
     if (search === searched) return;
@@ -54,12 +54,12 @@ function GameList({ coachTeamId, source, canAddGames }: {
     return () => window.clearTimeout(timer);
   }, [search, searched]);
 
-  // The last result stays on screen while the next one loads, so the cards don't flash on every change.
-  if (data && data !== previous) setPrevious(data);
-  const library = data ?? previous;
-  const shown = error ? null : library;
-  // Until the answer is in, the page doesn't say how many games match.
+  // While the coach types, an answer to an earlier search is already out of date.
   const waiting = loading || search !== searched;
+  // The last answer stays on screen until the next one is in, so the cards don't flash on every change.
+  if (!waiting && data && data !== library) setLibrary(data);
+  const problem = waiting ? null : error;
+  const shown = problem ? null : library;
   const teamChosen = filters.team_id != null || filters.team_name != null;
   const activeFilters = [
     teamChosen, filters.map_name, filters.evaluation, filters.order === "oldest",
@@ -147,17 +147,17 @@ function GameList({ coachTeamId, source, canAddGames }: {
           </TeamDisclosure>
         </div>
       )}
-      {!empty && (canAddGames || (loading && !library) || error || Boolean(shown?.matching_games)) && (
+      {!empty && (canAddGames || (waiting && !library) || problem || Boolean(shown?.matching_games)) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
           {canAddGames && <AddGameTile />}
-          {loading && !library && (
+          {waiting && !library && (
             <>
               <li className="game-skeleton"><span className="sr-only" role="status">Loading games</span></li>
               <li className="game-skeleton" aria-hidden="true" />
               <li className="game-skeleton" aria-hidden="true" />
             </>
           )}
-          {error && <li className="game-list-message" role="alert">{error.message}</li>}
+          {problem && <li className="game-list-message" role="alert">{problem.message}</li>}
           {shown?.games.map(({ game, status }) => (
             <li key={game.id}><GameCard game={game} status={status} coachTeamId={coachTeamId} /></li>
           ))}

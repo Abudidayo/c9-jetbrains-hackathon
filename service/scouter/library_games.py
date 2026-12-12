@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 
 from fastapi import HTTPException
@@ -17,6 +18,9 @@ from .teams import (
     nonblank_text,
     team_order,
 )
+
+# The words the game card shows for a recorded stage, such as "Playoffs" for "Play-Offs" (stageLabel in GameCard.tsx).
+CARD_STAGES = ("grand finals", "semifinals", "quarterfinals", "playoffs", "groups")
 
 
 class LibraryQuery(BaseModel):
@@ -66,6 +70,14 @@ def plays(game: Game, team_id: str | None, team_name: str | None) -> bool:
     )
 
 
+def searchable(game: Game) -> str:
+    """What a search looks through: the names the game recorded, and its stage as the card shows it."""
+    stage = re.sub(r"[-\s]+", "", game.stage or "").casefold()
+    on_card = [word for word in CARD_STAGES if word.replace(" ", "").removesuffix("s") in stage]
+    names = [*(team.name for team in game.teams), game.map, game.event, game.stage, *on_card]
+    return " ".join(filter(None, names)).casefold()
+
+
 def team_choices(entries: list[Entry]) -> list[OpponentGames]:
     counts = Counter(team_id for entry in entries for team_id in {team.id for team in entry.game.teams})
     choices = [
@@ -94,9 +106,8 @@ def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | Non
             continue
         if chosen_map is not None and map_key(game.map) != chosen_map:
             continue
-        fields = [*(team.name for team in game.teams), game.map, game.event, game.stage]
-        searchable = " ".join(filter(None, fields)).casefold()
-        if not all(word in searchable for word in words):
+        text = searchable(game)
+        if not all(word in text for word in words):
             continue
         status = status_for(game.id, query, store)
         if query.evaluation is None or status == query.evaluation:

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -732,6 +732,37 @@ it("searches once typing pauses and keeps the cards on screen while the next res
   finishRequest(Response.json(libraryResult([inventedGame])));
   expect(await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ })).toBeVisible();
   expect(count).toHaveTextContent("1 game");
+});
+
+it.each([
+  ["finds no games", () => Response.json({ ...libraryResult([]), total_games: 1 })],
+  ["fails", () => Response.json({ detail: "The Library can't be read." }, { status: 500 })],
+])("keeps the cards when an earlier search %s while the coach types on", async (_, earlierReply) => {
+  replies.set(libraryPath, () => Response.json(libraryResult([inventedGame])));
+  await openApp("/library", true);
+  const card = await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ });
+  const search = screen.getByRole("searchbox", { name: "Search games" });
+  const searches = () => fetchApi.mock.calls.filter(([path]) => path === libraryPath).length;
+  const before = searches();
+  let finishEarlier: (response: Response) => void = () => {};
+  replies.set(libraryPath, () => new Promise<Response>((resolve) => {
+    finishEarlier = resolve;
+  }));
+  fireEvent.change(search, { target: { value: "haven" } });
+  await waitFor(() => expect(searches()).toBe(before + 1));
+
+  replies.set(libraryPath, () => Response.json({ ...libraryResult([inventedGame]), total_games: 2 }));
+  fireEvent.change(search, { target: { value: "ascent" } });
+  await act(async () => {
+    finishEarlier(earlierReply());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(card).toBeVisible();
+  expect(screen.getByText("Loading games…")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expectLibraryQuery({ source: "invented", search: "ascent", order: "newest" });
 });
 
 it("counts the coach's own filters when the Library can't answer, and marks the map under a new spelling", async () => {

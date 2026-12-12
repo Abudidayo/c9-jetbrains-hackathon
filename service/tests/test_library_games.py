@@ -203,19 +203,56 @@ def test_blank_ids_names_and_map_names_read_as_in_my_team():
     assert found(team_id="") == found(team_id="  ") == found(team_name="") == found(team_name="  ") == []
 
 
-def test_both_pages_list_teams_by_the_names_they_show(monkeypatch, tmp_path):
+def test_both_pages_list_teams_in_one_order(monkeypatch, tmp_path):
     sample = catalog(SAMPLE).entries[PRACTICE_ID]
     blue, red = sample.game.teams
-    opponents = [
-        red.model_copy(update={"id": id, "name": name}) for id, name in (("z", " Zulu"), ("u", None), ("a", "alpha"))
+    # From the oldest game to the newest, with two teams known only by a name that reads the same.
+    opponents = [("z", " Zulu"), ("", "Foxes"), ("", " Foxes"), ("u", None), ("a", "alpha")]
+    games = [
+        sample.game.model_copy(
+            update={
+                "id": f"game-{day}",
+                "started_at": datetime(2030, 1, day, tzinfo=UTC),
+                "teams": [blue, red.model_copy(update={"id": team_id, "name": name})],
+            }
+        )
+        for day, (team_id, name) in enumerate(opponents, start=1)
     ]
-    games = [sample.game.model_copy(update={"id": f"game-{team.id}", "teams": [blue, team]}) for team in opponents]
     listing = Catalog({game.id: replace(sample, game=game) for game in games}, [])
     monkeypatch.setattr(Library, "catalog", lambda self, *, refresh=False: listing)
     api = signed_in_client(SAMPLE, tmp_path / "work")
-    source = {"source": "invented"}
 
-    assert [team["id"] for team in request(api)["teams"]] == ["a", "blue", "u", "z"]
-    assert [team["id"] for team in api.get("/teams", params=source).json()["teams"]] == ["a", "blue", "u", "z"]
+    def listed(teams):
+        return [(team["id"], team["name"]) for team in teams]
+
+    ordered = [("a", "alpha"), ("", " Foxes"), ("", "Foxes"), ("u", None), ("z", " Zulu")]
+    source = {"source": "invented"}
+    assert listed(request(api)["teams"]) == [ordered[0], ("blue", blue.name), *ordered[1:]]
     overview = api.get("/teams/overview", params={"team_id": "blue"} | source).json()
-    assert [team["id"] for team in overview["opponents"]] == ["a", "u", "z"]
+    assert listed(overview["opponents"]) == ordered
+    with_ids = [ordered[0], ("blue", blue.name), *ordered[3:]]
+    assert listed(api.get("/teams", params=source).json()["teams"]) == with_ids
+
+
+@pytest.mark.parametrize(
+    ("recorded", "on_card"),
+    [
+        ("Play-Offs", "Playoffs"),
+        ("Group Stage", "Groups"),
+        ("Semi Final", "Semifinals"),
+        ("Quarter-Final", "Quarterfinals"),
+        ("Grand Final", "Grand Finals"),
+        ("Showmatch", "Showmatch"),
+    ],
+)
+def test_search_finds_a_stage_as_recorded_and_as_the_card_shows_it(recorded, on_card):
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    games = [
+        sample.game.model_copy(update={"id": f"game-{number}", "stage": stage})
+        for number, stage in enumerate((recorded, "Swiss", None))
+    ]
+    listing = Catalog({game.id: replace(sample, game=game) for game in games}, [])
+
+    for search in (recorded, on_card):
+        result = query_library(listing, LibraryQuery(source="invented", search=search, statuses={}), None)
+        assert [card.game.stage for card in result.games] == [recorded]
