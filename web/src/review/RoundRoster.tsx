@@ -142,7 +142,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
         {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon />Spike planted</span>}
       </div>
       {round && players.some(player => player.abilities?.length) && <p className="review-roster-key">
-        Bright: left to use. Faded: used or not bought. 2: uses left. ?: not recorded. Underline: ultimate ready.
+        Bright: left to use. Faded: used or not bought. Faded with ?: not recorded. 2: uses left. Underline: ultimate ready.
       </p>}
       {round && orderedTeams.map(team => {
         const info = round.teams.find(item => item.team_id === team.id);

@@ -186,5 +186,5 @@ it("explains the abilities only when there are some", () => {
   expect(screen.getByText("No abilities recorded")).toBeVisible();
   cleanup();
   show({}, { abilities: uses({ updraft: 1 }) });
-  expect(screen.getByText(key)).toHaveTextContent("?: not recorded.");
+  expect(screen.getByText(key)).toHaveTextContent("Faded with ?: not recorded.");
 });
