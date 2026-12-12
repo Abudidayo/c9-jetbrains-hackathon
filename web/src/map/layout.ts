@@ -99,8 +99,8 @@ const NAME_GAP = 4;
 /** The middle of a player's name: under the portrait, or above it where the map ends, and never past the map's sides. */
 export function nameplate(name: string, { x, y }: GamePoint, portraitSize: number, textSize: number) {
   const offset = (portraitSize + textSize) / 2 + NAME_GAP;
-  // A letter is about half as wide as it is tall.
-  const halfWidth = name.length * textSize / 4;
+  // Most letters are about half as wide as the text is tall. The widest, W and m, are 0.7.
+  const halfWidth = name.length * textSize * .7 / 2;
   return {
     x: clamp(x, halfWidth, MAP_SIZE - halfWidth),
     y: y + offset + textSize / 2 <= MAP_SIZE ? y + offset : y - offset,

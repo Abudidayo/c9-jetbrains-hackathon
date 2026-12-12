@@ -336,6 +336,21 @@ it("keeps a large icon inside the map while it glides towards the edge", () => {
   expect(Number(place.slice(10, -1).split(" ")[1])).toBeCloseTo(1024 - 40);
 });
 
+it.each([{ icons: "large" }, { viewFrom: "defender" }] as const)("shows a change to %o at once during playback", look => {
+  vi.spyOn(performance, "now").mockReturnValue(100);
+  // Invented: two players side by side near the middle of the map, so turning it moves them only a little.
+  const { unproject } = mapProjection(getMapByName("Ascent")!, "attacker");
+  const players = [500, 530].map(x => ({ ...player, player_id: `${x}`, position: unproject({ x, y: 512 }) }));
+  const map = (glide: boolean) =>
+    <MapView mapName="Ascent" coachTeamId="blue" hasSamples glide={glide} frame={{ ...emptyFrame, players }} />;
+  const places = () => screen.getAllByRole("button").map(button => button.closest("g")!.getAttribute("transform"));
+  const { rerender } = render(looking({}, map(true)));
+  rerender(looking(look, map(true)));
+  const duringPlayback = places();
+  rerender(looking(look, map(false)));
+  expect(duringPlayback).toEqual(places());
+});
+
 it("writes each player's name under their icon with Nameplates on, and above it where the map ends", () => {
   const { unproject } = mapProjection(getMapByName("Ascent")!, "attacker");
   // Invented places: in the open, at the very bottom (where some spawns are) and beside the right edge.
@@ -357,8 +372,8 @@ it("writes each player's name under their icon with Nameplates on, and above it 
   const portrait = screen.getByRole("button", { name: /^Moth/ }).closest("g")!;
   const [, portraitY] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
   expect(moth.y).toBeCloseTo(portraitY - 24 - 4 - 19 / 2);
-  // A long name moves in from the side of the map.
-  expect(long.x).toBeLessThan(960);
+  // A long name moves in from the side of the map, so that even 16 of the widest letters fit.
+  expect(long.x + 16 * 19 * .7 / 2).toBeCloseTo(1024);
   expect(names.map(name => name.dataset.dead)).toEqual(["false", "true", "false", "false"]);
   rerender(looking({ nameplates: true, icons: "large" }, map));
   expect(Number(names[0].getAttribute("y"))).toBeCloseTo(500 + 32 + 4 + 19 / 2);

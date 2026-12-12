@@ -49,6 +49,15 @@ it("snaps to the layout positions when anchors jump a portrait size or more", ()
   expect(glideMarkers(jumped, state, 16, true).shown).toEqual(jumped);
 });
 
+it.each([["icon size", PORTRAIT_SIZE * iconScale.large, 0], ["side of the map", PORTRAIT_SIZE, 180]])(
+  "uses the layout positions immediately after a change of the %s", (_, size, rotation) => {
+    const { state } = glideMarkers(before, null, 0, true);
+    const changed = glideMarkers(crowded, state, 16, true, size, rotation);
+    expect(changed.shown).toEqual(crowded);
+    // The next moves glide again.
+    expect(glideMarkers(pair(60), changed.state, 32, true, size, rotation).shown).not.toEqual(pair(60));
+  });
+
 it("starts a player missing from the previous frame at its layout position", () => {
   const first = glideMarkers(before, null, 0, true);
   const withoutMoth = glideMarkers([before[0]], first.state, 16, true);

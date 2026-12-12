@@ -109,7 +109,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   const ease = glide && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   // Playback derives its placement from real time and the last committed frame.
   // eslint-disable-next-line react-hooks/refs, react-hooks/purity
-  const { shown, state } = glideMarkers(markers, previousGlide.current, performance.now(), ease, size);
+  const { shown, state } = glideMarkers(markers, previousGlide.current, performance.now(), ease, size, view?.rotation);
   useLayoutEffect(() => {
     // The clock must start at commit, which can be later than render.
     // eslint-disable-next-line react-hooks/purity
