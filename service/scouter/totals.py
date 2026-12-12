@@ -27,25 +27,22 @@ def reported_totals(game: dict) -> dict[str, PlayerTotals | None]:
     """The totals a full report gives. They are None for a player it lists twice, or without both counts."""
     totals: dict[str, PlayerTotals | None] = {}
     for player_id, (team_id, player) in team_players(game.get("teams") or []):
-        if COUNTS.isdisjoint(player):
-            continue  # It says nothing about this player's totals.
         kills, deaths = player.get("kills"), player.get("deaths")
         readable = player_id not in totals and all(type(count) is int and count >= 0 for count in (kills, deaths))
         totals[player_id] = PlayerTotals(team_id, kills, deaths) if readable else None
     return totals
 
 
-def may_change_totals(kind: str, *reports: dict) -> bool:
-    """Whether an event is a kill or the undo of one, or its partial reports mention anyone's kills or deaths."""
-    return kind.replace("-!", "-") in KILL_EVENTS or any(
-        not COUNTS.isdisjoint(player)
-        for report in reports
-        for _, (_, player) in team_players(report.get("teams") or [])
-    )
+def may_change_totals(event: dict, game: dict, delta: dict) -> bool:
+    """Whether an event is a kill or the undo of one, or it gives anyone's kills or deaths."""
+    players = [player for report in (game, delta) for _, (_, player) in team_players(report.get("teams") or [])]
+    for role in ("actor", "target"):
+        players.append(((event.get(role) or {}).get("stateDelta") or {}).get("game") or {})
+    return event["type"].replace("-!", "-") in KILL_EVENTS or not all(map(COUNTS.isdisjoint, players))
 
 
 class GameTotals:
-    """Follows one game's events to its final totals: those in its last full report after the last round.
+    """Follows one game's events to its final totals: those in its last full report of them after the last round.
 
     A kill, or another change to a total, after that report calls for a newer one. The totals count only when the feed
     also reports the game's end, since a feed that stops before it may be missing play that changed them.
@@ -70,9 +67,7 @@ class GameTotals:
         if self.playing:
             return
         try:
-            if event.get("includesFullState") is True:
-                self.reported |= reported_totals(game)
-            elif may_change_totals(kind, game, delta):
-                self.reported = {}
+            if may_change_totals(event, game, delta):
+                self.reported = reported_totals(game) if event.get("includesFullState") is True else {}
         except AttributeError, KeyError, TypeError, ValueError:
             self.reported = {}  # A report that can't be read may hold a newer total.

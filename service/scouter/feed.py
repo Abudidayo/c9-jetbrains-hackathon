@@ -405,6 +405,10 @@ class RoundData:
         )
 
 
+# Where the undo of a map's or a round's end names its map. It can come once the next map is being played.
+UNDONE_ENDS = {"series-!ended-game": "target", "game-!ended-round": "actor"}
+
+
 def game_events(envelopes: Iterable, entry: Entry):
     """Select the requested feed session and map, even when full snapshots include earlier maps."""
     session = 0
@@ -422,15 +426,16 @@ def game_events(envelopes: Iterable, entry: Entry):
             kind = event["type"]
             games = (event.get("seriesState") or {}).get("games") or []
             changed = (event.get("seriesStateDelta") or {}).get("games") or []
-            if kind in {"series-started-game", "series-!started-game", "series-ended-game", "series-!ended-game"}:
+            if kind in {"series-started-game", "series-!started-game", "series-ended-game"}:
                 current_game = event["target"]["id"]
-            elif kind in {"game-started-round", "game-ended-round", "game-!started-round", "game-!ended-round"}:
+            elif kind in {"game-started-round", "game-ended-round", "game-!started-round"}:
                 current_game = event["actor"]["id"]
             elif changed:
                 current_game = changed[-1]["id"]
             elif len(games) == 1:
                 current_game = games[0]["id"]
-            if current_game == entry.grid_id:
+            undone_game = (event.get(UNDONE_ENDS.get(kind)) or {}).get("id")
+            if (undone_game or current_game) == entry.grid_id:
                 state = next((g for g in games if g["id"] == entry.grid_id), {})
                 delta = next((g for g in changed if g["id"] == entry.grid_id), {})
                 yield envelope["occurredAt"], event, state, delta

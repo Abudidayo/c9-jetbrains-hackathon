@@ -342,6 +342,13 @@ def game_update(*, post=None, delta=None, kind="player-updated-player", full=Tru
     return {"occurredAt": "2026-01-01T12:01:47Z", "events": [event]}
 
 
+def own_change(role):
+    """A changed kill total that only the event's own player reports."""
+    update = game_update()
+    update["events"][0][role] = {"id": "kite", "type": "player", "stateDelta": {"game": {"kills": 1}}}
+    return update
+
+
 def game_end(kind="series-ended-game"):
     event = {"id": "invented-game-end", "type": kind, "target": {"id": "ascent"}}
     return {"occurredAt": "2026-01-01T12:02:00Z", "events": [event]}
@@ -411,6 +418,12 @@ def test_a_full_report_that_gives_no_totals_leaves_the_earlier_ones(tmp_path):
     assert blue_player(tmp_path, [*practice_records(), game_update(post=TOTALS), end])["kd"] == KD
 
 
+def test_a_full_report_of_totals_replaces_every_earlier_one(tmp_path):
+    later = game_update(post=TOTALS)
+    later["events"][0]["seriesState"]["games"][0]["teams"] = [{"id": "red", "players": [{"id": "fern", **TOTALS}]}]
+    assert blue_player(tmp_path, [*practice_records(), game_update(post=TOTALS), later, game_end()])["kd"] is None
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -418,11 +431,25 @@ def test_a_full_report_that_gives_no_totals_leaves_the_earlier_ones(tmp_path):
         game_update(kind="player-teamkilled-player"),
         game_update(kind="player-selfkilled-player"),
         game_update(kind="player-!killed-player"),
+        game_update(kind="player-!killed-player", post={"name": "Kite"}),
         game_update(delta={"kills": 1}),
         game_update(delta={"deaths": None}),
         game_update(post=TOTALS, full=False),
+        own_change("actor"),
+        own_change("target"),
     ],
-    ids=["kill", "teamkill", "selfkill", "undone-kill", "changed-kills", "unknown-deaths", "partial-report"],
+    ids=[
+        "kill",
+        "teamkill",
+        "selfkill",
+        "undone-kill",
+        "undone-kill-in-a-full-report-without-totals",
+        "changed-kills",
+        "unknown-deaths",
+        "partial-report",
+        "actors-own-change",
+        "targets-own-change",
+    ],
 )
 @pytest.mark.parametrize("after_end", [False, True], ids=["before-the-game-end", "after-it"])
 def test_kd_waits_for_a_newer_full_report_after_a_kill_or_a_changed_total(tmp_path, change, after_end):
@@ -464,14 +491,13 @@ def test_kd_waits_for_the_next_game_end_when_the_game_goes_on(tmp_path, kind):
     assert blue_player(tmp_path, [*records, game_end()])["kd"] is None
 
 
-def test_a_player_whose_totals_are_listed_twice_in_one_report_has_no_kd(tmp_path):
+@pytest.mark.parametrize("again", [{"name": "Kite"}, {"kills": 1, "deaths": 1}], ids=["no-totals", "other-totals"])
+@pytest.mark.parametrize("team", ["blue", "red"])
+def test_a_player_listed_twice_in_one_full_report_has_no_kd(tmp_path, team, again):
     report = game_update(post=TOTALS)
-    players = report["events"][0]["seriesState"]["games"][0]["teams"][0]["players"]
-    players.append({"id": "kite", "name": "Kite"})
-    records = [*practice_records(), report, game_end()]
-    assert blue_player(tmp_path, records)["kd"] == KD
-    players.append({"id": "kite", "kills": 1, "deaths": 1})
-    assert blue_player(tmp_path, records)["kd"] is None
+    teams = report["events"][0]["seriesState"]["games"][0]["teams"]
+    teams.append({"id": team, "players": [{"id": "kite", **again}]})
+    assert blue_player(tmp_path, [*practice_records(), report, game_end()])["kd"] is None
 
 
 def test_kd_needs_the_totals_to_be_for_the_team_the_player_played_on(tmp_path):
@@ -508,6 +534,34 @@ def test_kd_adds_up_each_map_of_a_series(tmp_path, undo):
     # A late undo of Ascent's end, or of its last round's, leaves out Ascent, the map it names.
     records.append(boundary(undo, 2))
     assert kd() == {"ratio": 4.0, "kills": 4, "deaths": 1, "games": 1, "missing": {}}
+
+
+@pytest.mark.parametrize("undo", ["game-!ended-round", "series-!ended-game"])
+def test_an_undone_end_of_an_earlier_map_leaves_the_next_map_whole(tmp_path, undo):
+    # Invented two-map practice feed. The undo comes during Bind's first round, before a plant that names no map.
+    games = tmp_path / "games"
+    local_copy(games)
+    with (games / "meta/games.csv").open("a") as rows:
+        rows.write(BIND_ROW)
+    bind = json.loads(json.dumps(practice_records()[1:]).replace('"ascent"', '"bind"').replace("T12:", "T13:"))
+    plant = next(i for i, record in enumerate(bind) if record["events"][0]["type"] == "player-completed-plantBomb")
+    assert "seriesState" not in bind[plant]["events"][0]
+
+    def bind_rounds(records):
+        (games / "val/practice.json").write_text(json.dumps(records))
+        _, rounds = read_game(catalog(games).entries[f"{LOCAL_SERIES}.1.bind"])
+        return [round_data.timeline("bind") for round_data in rounds.values()]
+
+    late_undo = [*practice_records(), *bind[:plant], boundary(undo, 2), *bind[plant:]]
+    assert bind_rounds(late_undo) == bind_rounds([*practice_records(), *bind])
+
+
+@pytest.mark.parametrize("undo", ["game-!ended-round", "series-!ended-game"])
+def test_an_undone_end_that_names_no_map_goes_to_the_only_one(tmp_path, undo):
+    event = {"type": undo, "seriesState": {"games": [{"id": "ascent"}]}}
+    records = [*practice_records(), game_update(post=TOTALS), game_end()]
+    records.append({"occurredAt": "2026-01-01T12:02:01Z", "events": [event]})
+    assert blue_player(tmp_path, records)["kd"] is None
 
 
 def test_a_late_round_end_reversal_goes_to_the_map_it_names(tmp_path):
