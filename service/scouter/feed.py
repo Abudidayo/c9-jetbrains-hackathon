@@ -94,6 +94,8 @@ def may_be_player(entity: dict) -> bool:
 
 def event_total_players(event: dict) -> set[str]:
     """Find players whose kill or death totals this action could change."""
+    if not event["type"].strip():
+        raise ValueError("An event has no readable type.")
     is_kill = event["type"].replace("-!", "-") in KILL_EVENTS
     players = set()
     for role in ("actor", "target"):
@@ -358,9 +360,9 @@ def player_state(old, post, delta, full, feed_state, *, cast=None, measured_cast
     patch = delta | post
     if name := nonblank_text(post.get("name")) or nonblank_text(delta.get("name")):
         state["name"] = name
-    elif (recorded_name := patch.get("name")) is not None and not isinstance(recorded_name, str):
+    elif unreadable := [name for name in (post.get("name"), delta.get("name")) if not isinstance(name, str | None)]:
         # With no earlier name to keep, sample validation still reports a malformed name.
-        state["name"] = state.get("name") or recorded_name
+        state["name"] = state.get("name") or unreadable[0]
     if "alive" in patch:
         state["alive"] = patch["alive"]
     if "position" in patch:
@@ -639,7 +641,7 @@ def game_events(envelopes: Iterable, entry: Entry):
     left_games: set[str] = set()
     for envelope in envelopes:
         events = envelope["events"]
-        if not session or any(e["type"] == "grid-started-feed" for e in events):
+        if not session or any(e.get("type") == "grid-started-feed" for e in events):
             session += 1
             current_game = None
             left_games.clear()
@@ -648,6 +650,9 @@ def game_events(envelopes: Iterable, entry: Entry):
         if session != entry.session:
             continue
         for event in events:
+            if not isinstance(event.get("type"), str):
+                # Such an event can't say what it did. What it reports still counts, but K/D is then unknown.
+                event = {**event, "type": ""}
             kind = event["type"]
             # An event goes to the map named by its own record (for map and round starts, ends and their
             # reversals), else the last map in its changes, else the only map in its report, in that order.
@@ -808,7 +813,9 @@ def won_rounds(segments) -> set[int]:
 
 
 def check_reports(event):
-    """Adding a game needs every report and change an event sends to be readable. Replay skips one that isn't."""
+    """Adding a game needs every event's type, and every report and change it sends, to be readable."""
+    if not event["type"].strip():
+        raise InvalidRounds("The file contains an event that can't be read.")
     for role in ("seriesState", "seriesStateDelta"):
         report = event.get(role)
         if report is None:

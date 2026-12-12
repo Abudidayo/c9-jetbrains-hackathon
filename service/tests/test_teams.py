@@ -25,6 +25,7 @@ from scouter.models import GameDetail, PlayerSample, Timeline
 from scouter.teams import (
     LibraryTeam,
     PlayerGame,
+    entry_version,
     filter_games,
     game_players,
     named_teams,
@@ -2351,6 +2352,64 @@ def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
 
 
+def test_a_feed_changed_in_place_is_read_again_even_when_it_keeps_its_old_time(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
+    feed = games / "val/practice.json"
+    records = practice_records()
+    feed.write_text(json.dumps([*records, game_update(post={"kills": 3, "deaths": 1})]))
+    api = signed_in_client(games, tmp_path / "work")
+
+    def kills():
+        (player,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
+        return player["kd"]["kills"]
+
+    assert kills() == 3
+    before = feed.stat()
+    feed.write_text(json.dumps([*records, game_update(post={"kills": 8, "deaths": 1})]))
+    os.utime(feed, ns=(before.st_atime_ns, before.st_mtime_ns))
+    while (after := feed.stat()).st_ctime_ns == before.st_ctime_ns:
+        # A coarse file clock can give both versions the same change time, so set the times until it has moved on.
+        os.utime(feed, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert (after.st_size, after.st_mtime_ns, after.st_ino) == (before.st_size, before.st_mtime_ns, before.st_ino)
+    assert kills() == 8
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
+def test_a_feed_the_service_can_no_longer_open_leaves_out_its_players(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
+    feed = games / "val/practice.json"
+    api = signed_in_client(games, tmp_path / "work")
+
+    def games_with_players():
+        overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+        assert overview["game_list"]["total_games"] == 1
+        return overview["games_with_players"]
+
+    assert games_with_players() == 1
+    feed.chmod(0)
+    assert games_with_players() == 0
+    feed.chmod(0o600)
+    assert games_with_players() == 1
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires named pipes")
+def test_a_feed_that_is_not_a_regular_file_is_never_opened(tmp_path):
+    # Opening a pipe that nothing writes to would never finish, and My team holds the Library lock while it reads.
+    games = tmp_path / "games"
+    local_copy(games)
+    feed = games / "val/practice.json"
+    feed.unlink()
+    os.mkfifo(feed)
+    with pytest.raises(FileNotFoundError):
+        entry_version(catalog(games).entries[PRACTICE_ID])
+
+    api = signed_in_client(games, tmp_path / "work")
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    assert (overview["game_list"]["total_games"], overview["games_with_players"]) == (1, 0)
+
+
 @pytest.fixture
 def player_cache_api():
     listing = Catalog({}, [])
@@ -4264,6 +4323,45 @@ def test_a_partial_report_whose_name_is_not_text_keeps_the_earlier_name(tmp_path
     else:
         (kite,) = overview["players"]
         assert (kite["id"], kite["name"], kite["missing"].get("name")) == ("kite", previous_name, None)
+
+
+@pytest.mark.parametrize("full", [True, False], ids=["full", "partial"])
+def test_a_name_that_is_not_text_in_a_change_counts_when_the_state_gives_none(tmp_path, full):
+    # Invented practice feed: while round 2 is being played, a report has an empty name and a change to a number.
+    update = game_update(post={"name": None}, delta={"name": 7})
+    update["events"][0]["includesFullState"] = full
+    update["occurredAt"] = "2026-01-01T12:01:44Z"
+    records = practice_records()
+    records.insert(-2, update)
+
+    _, overview = ascent_and_blue_overview(tmp_path, records, "games")
+    # A full report keeps no earlier name, so the game's rounds can't be read. A partial one keeps "Kite".
+    assert [player["name"] for player in overview["players"] or []] == ([] if full else ["Kite"])
+
+
+@pytest.mark.parametrize("kind", [7, None, [], "  ", "missing"], ids=["number", "null", "list", "spaces", "missing"])
+def test_an_event_without_a_readable_type_only_makes_kd_unknown(tmp_path, kind):
+    # Invented practice feed: one event can't say what it did, during round 2 or after the last round.
+    totals = game_update(post={"kills": 3, "deaths": 1})
+    damaged = game_update(post={"position": {"x": 1, "y": 2}})
+    damaged["occurredAt"] = "2026-01-01T12:01:44Z"
+    if kind == "missing":
+        del damaged["events"][0]["type"]
+    else:
+        damaged["events"][0]["type"] = kind
+    round_2, last = practice_records()[:-2], practice_records()[-2:]
+
+    for folder, records, kills in (
+        ("during-round-2", [*round_2, damaged, *last, totals], 3),
+        ("after-the-last-round", [*round_2, *last, totals, damaged], None),
+    ):
+        (detail, rounds), overview = ascent_and_blue_overview(tmp_path, records, folder)
+        assert [round_.number for round_ in detail.rounds] == [1, 2]
+        assert rounds[2].timeline(PRACTICE_ID).events
+        (kite,) = overview["players"]
+        assert (kite["name"], kite["kd"] and kite["kd"]["kills"]) == ("Kite", kills)
+        with pytest.raises(InvalidRounds, match="an event that can't be read"):
+            read_game(catalog(tmp_path / folder).entries[PRACTICE_ID], check_rounds=True)
 
 
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():

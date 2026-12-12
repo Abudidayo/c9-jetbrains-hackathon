@@ -117,7 +117,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   undone start and a reopened round also lose the round's result, including one reported with them, and a later report
   can give it again. A round being played has no result yet, so a report made during it gives it none, such as a
   result left over from an abandoned attempt; only the report with its end, or the game end's own report, can give it
-  one. Once the game has ended, no round is being played. A game end that a later reversal undoes counts as never
+  one. Once the game has ended, no round is being played, so a later report can also give a round left open its
+  result. A game end that a later reversal undoes counts as never
   having happened: the round it left open was still being played, so the game end's own report and later ones made
   during that round can't give it a result, and the events after it count as part of that round. A round still open at
   the end of the feed never ended, so it has no result unless the game end stands. Adding a game still checks that
@@ -184,7 +185,8 @@ invented game. The browser's hosted team choice lives in tab memory.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one. If the feed reports a player on more than one team anywhere in that attempt,
   including reports outside rounds and reports Replay ignores, such as a late round end or start, no team counts that
-  player's agents, K/D or appearances for that game. A late report from an abandoned map attempt isn't part of the new
+  player's agents, K/D or appearances for that game. Duels and Utility look only at the reports Replay uses, so they
+  can still count that player. A late report from an abandoned map attempt isn't part of the new
   attempt (see below), so its teams don't count. A team ID in a player's own event state or change counts at the top
   level and in its series, game and round parts. Blank or whitespace-only team IDs count as absent.
   The game counts towards a team's player coverage only if it has another player recorded for that team alone.
@@ -201,7 +203,8 @@ invented game. The browser's hosted team choice lives in tab memory.
   K/D checks a player's state and change objects, their series, game and round parts, and their kill and death
   fields. An actor or target ID or type must be text whenever given, for any event and with or without counts.
   A value of another type makes the event unreadable for K/D. Null and missing values are absent, and so is a
-  blank type.
+  blank type. An event whose own type is missing, blank or not text is unreadable for K/D too, though Replay still
+  uses what it reports.
   A kill or reversal with a missing player leaves totals unknown. A count given as null proves no total, but the
   player's totals then need a new full report. A null or missing full-state flag means the report isn't full.
   Any other value for that flag must be true or false. Series reports and changes and their game, team and player
@@ -732,11 +735,13 @@ Each available team score must match that team's round wins. Blank scores remain
 team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable
 round results in every full report, even one whose results Replay doesn't use. Results that aren't a list, a
 result or team entry that isn't an object, a result's team list that isn't a list, or a team entry without a
-nonblank text ID fails the check; Replay skips them. Replay reads a
+nonblank text ID fails the check; Replay skips them. Results or a team list given as null count as not given.
+Replay reads a
 side or win type that isn't text, and credits or a loadout value that aren't a whole number, as not recorded, and
 only a won flag of true names the winner. On an
 event that opens or reopens a round, an actor or target that is given must be an object with a text ID if it has
-one, even if another round is still open. Every report and change sent with the game's events must be an object,
+one, even if another round is still open. Every event needs a type in text. Every report and change sent with the
+game's events must be an object,
 with its list of maps a list of objects that each have a nonblank text map ID; Replay skips one that isn't. In
 what they give for the game being added, the check also rejects null team or player observations and team
 observations with missing, null or blank IDs, including outside a round and in a late report from an abandoned

@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { getMyTeam, getTeamOverview, isNothingSaved, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
@@ -6,7 +6,7 @@ import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
-import { labelText, numberedLabels, type TeamLabel } from "./teamLabels";
+import { labelText, numberedLabels, opponentKey, opponentLabels, type TeamLabel } from "./teamLabels";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -41,22 +41,28 @@ async function readTeamChoice(signal: AbortSignal) {
   }
 }
 
-function TeamHeader({ team, label, coach, overview, children }: {
+type HeadingRef = RefObject<HTMLHeadingElement | null>;
+
+function TeamHeader({ team, label, coach, overview, heading, children }: {
   team: LibraryTeam;
   label: TeamLabel;
   coach: boolean;
   overview: TeamOverview | null;
+  heading: HeadingRef;
   children: ReactNode;
 }) {
   const record = overview?.record;
   const recent = overview?.recent;
+  const opponents = opponentLabels(overview?.opponents ?? []);
 
   return (
     <header className="my-team-header">
       <div className="my-team-identity" data-side={coach ? "coach" : "opponent"}>
         <TeamInitials team={team} />
         <div>
-          <h1 className="page-title">{coach && !team.name?.trim() ? "My team" : labelText(label)}</h1>
+          <h1 ref={heading} tabIndex={-1} className="page-title">
+            {coach && !team.name?.trim() ? "My team" : labelText(label)}
+          </h1>
           <p className="text-muted">
             {overview ? `${gameCount(overview.game_list.total_games)} in your Library` : "Games in your Library"}
           </p>
@@ -93,7 +99,9 @@ function TeamHeader({ team, label, coach, overview, children }: {
                   {recent.games.map(({ game_id, started_at, opponent, outcome }) => {
                     const { label, mark } = formMarks[outcome ?? "unknown"];
                     const date = shortDate.format(apiDate(started_at));
-                    const description = `${label} · ${opponent?.name?.trim() || "Unknown opponent"} · ${date}`;
+                    const listed = opponent && opponents.get(opponentKey(opponent));
+                    const name = listed ? labelText(listed) : opponent?.name?.trim() || "Unknown opponent";
+                    const description = `${label} · ${name} · ${date}`;
                     return (
                       <li key={game_id}>
                         <Link
@@ -183,12 +191,13 @@ function PlayerCard({ player }: { player: Player }) {
   );
 }
 
-function TeamView({ current, label, source, coachTeamId, canAddGames, controls }: {
+function TeamView({ current, label, source, coachTeamId, canAddGames, heading, controls }: {
   current: LibraryTeam;
   label: TeamLabel;
   source: Source;
   coachTeamId: string;
   canAddGames: boolean;
+  heading: HeadingRef;
   controls: ReactNode;
 }) {
   const loadOverview = useCallback(
@@ -197,7 +206,9 @@ function TeamView({ current, label, source, coachTeamId, canAddGames, controls }
   const { data, loading, error } = useApi(loadOverview);
   return (
     <>
-      <TeamHeader team={data?.team ?? current} label={label} coach={current.id === coachTeamId} overview={data}>
+      <TeamHeader
+        team={data?.team ?? current} label={label} coach={current.id === coachTeamId} overview={data} heading={heading}
+      >
         {controls}
       </TeamHeader>
       {loading && <p className="text-muted" role="status">Loading team games and players…</p>}
@@ -242,8 +253,14 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = fal
   const [preview, setPreview] = useState<LibraryTeam>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const coachTeamId = choice ?? savedTeam.data?.team_id;
   const teams = directory.data?.teams ?? [];
+
+  // Saving a choice removes the button that made it, so the keyboard carries on from the team's name.
+  useEffect(() => {
+    if (choice) heading.current?.focus();
+  }, [choice]);
 
   async function choose(team: LibraryTeam) {
     setSaveError(false);
@@ -302,6 +319,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = fal
           coachTeamId={coachTeamId}
           source={source}
           canAddGames={canAddGames}
+          heading={heading}
           controls={
             <div className="my-team-switcher">
               <button

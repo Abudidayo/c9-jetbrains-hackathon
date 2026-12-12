@@ -1,10 +1,13 @@
+import type { components } from "../api/schema";
+
+type Opponent = components["schemas"]["LibraryTeam"];
 export type TeamLabel = { name: string; note?: string };
 
 export function labelText({ name, note }: TeamLabel) {
   return note ? `${name} (${note})` : name;
 }
 
-export function normalizeLabel(text: string) {
+function normalizeLabel(text: string) {
   return text.replace(/\s+/g, " ").trim().toUpperCase();
 }
 
@@ -29,5 +32,25 @@ export function numberedLabels<T>(items: T[], key: (item: T) => string, label: (
     } while (used.has(candidate));
     used.add(candidate);
     return [key(item), numbered];
+  }));
+}
+
+// An opponent recorded without an ID is known only by its recorded name.
+export function opponentKey(team: Opponent) {
+  return team.id ? `id:${team.id}` : `name:${team.name ?? ""}`;
+}
+
+// A team with an ID and a team recorded by the same name only find different games, so the
+// name-only one says so.
+function nameOnly(team: Opponent, opponents: Opponent[]) {
+  if (team.id || !team.name) return false;
+  const name = normalizeLabel(team.name);
+  return name !== "" && opponents.some((other) => other.id && normalizeLabel(other.name ?? "") === name);
+}
+
+export function opponentLabels(opponents: Opponent[]) {
+  return numberedLabels(opponents, opponentKey, (team) => ({
+    name: team.name?.trim() || "Unknown opponent",
+    note: nameOnly(team, opponents) ? "name only" : undefined,
   }));
 }

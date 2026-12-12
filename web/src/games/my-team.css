@@ -156,6 +156,8 @@
 
 .my-team-switcher {
   gap: 8px;
+  /* The menu opens leftwards from its button, so a button that wraps onto its own line stays on the right. */
+  justify-content: flex-end;
   margin-left: auto;
   min-width: 0;
 }
@@ -568,6 +570,7 @@
 @media (max-width: 48rem) {
   .my-team-switcher {
     flex-basis: 100%;
+    justify-content: flex-start;
     margin-left: 0;
   }
 

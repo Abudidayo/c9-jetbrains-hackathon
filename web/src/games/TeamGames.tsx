@@ -4,7 +4,7 @@ import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../ap
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
-import { labelText, normalizeLabel, numberedLabels, type TeamLabel } from "./teamLabels";
+import { labelText, opponentKey, opponentLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -105,28 +105,6 @@ export function TeamDisclosure({ label, className, children, active, disabled }:
 const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ["draw", "Draws"]] as const;
 const resultTags = { win: "Wins only", loss: "Losses only", draw: "Draws only" } as const;
 const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
-
-type Opponent = TeamOverview["opponents"][number];
-
-// An opponent recorded without an ID is known only by its recorded name.
-function opponentKey(team: Opponent) {
-  return team.id ? `id:${team.id}` : `name:${team.name ?? ""}`;
-}
-
-// A team with an ID and a team recorded by the same name only find different games, so the
-// name-only one says so.
-function nameOnly(team: Opponent, opponents: Opponent[]) {
-  if (team.id || !team.name) return false;
-  const name = normalizeLabel(team.name);
-  return name !== "" && opponents.some((other) => other.id && normalizeLabel(other.name ?? "") === name);
-}
-
-function opponentLabels(opponents: Opponent[]) {
-  return numberedLabels(opponents, opponentKey, (team) => ({
-    name: team.name?.trim() || "Unknown opponent",
-    note: nameOnly(team, opponents) ? "name only" : undefined,
-  }));
-}
 
 export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
   overview: TeamOverview;
