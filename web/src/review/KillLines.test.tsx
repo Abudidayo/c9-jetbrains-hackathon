@@ -65,6 +65,8 @@ it("draws a kill from where the killer stood to where the player died, for five 
   expect(shown(13)).toEqual([{ ...line, opacity: 0.5 }]);
   expect(shown(14.9)[0].opacity).toBeCloseTo(1 - 4.9 / 6);
   expect(shown(15)).toEqual([]);
+  // Also when the numbers can't be written exactly: 16.4 - 11.4 comes out a little below 5.
+  expect(linesAt(16.4, players, kill(11.4, "wren", "moth"))).toEqual([]);
   // Going back in time brings it back.
   expect(shown(11)).toHaveLength(1);
 });

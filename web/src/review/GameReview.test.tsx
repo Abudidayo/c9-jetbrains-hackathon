@@ -981,7 +981,7 @@ it("draws a kill over the area names and under the players, and says above the m
     at: at(0), previous_event_at: null, alive: true, abilities: null, missing: {},
   };
   const fern = { ...lark, player_id: "fern", name: "Fern", team_id: "a", position: { x: 5000, y: -4000 } };
-  openReview(Response.json({
+  const user = openReview(Response.json({
     ...detail, game: { ...detail.game, teams: [north, { ...south, name: null, missing: { name: "No name recorded." } }] },
   }), Response.json({ team_id: "b" }), number => Response.json({
     game_id: inventedGame.id, round_number: number, missing: {}, players: [lark, fern, { ...fern, at: at(4), alive: false }],
@@ -996,6 +996,11 @@ it("draws a kill over the area names and under the players, and says above the m
   expect(line).toHaveAttribute("data-team", "coach");
   expect(map.querySelector(".map-areas")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(line.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  const statsMap = within(screen.getByRole("region", { name: "Stats map" }));
+  expect(statsMap.getByRole("img", { name: "Lark killed Fern" })).toBeVisible();
+  expect(statsMap.getByText("Teal: Team unknown. Red: North. Faded: dead this round.")).toBeVisible();
 });
 
 it.each([

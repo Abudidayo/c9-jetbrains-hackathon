@@ -1,9 +1,9 @@
 import { useMemo } from "react";
+import { timestampMicros } from "../api/timestamps";
 import type { RoundFrame, Timeline } from "../map/frame";
 import { PORTRAIT_SIZE } from "../map/layout";
 import { playerName } from "../map/playerDisplay";
 import type { MapProjection } from "../map/projection";
-import { secondsFrom } from "./roundClock";
 
 // As in the prototype: a kill shows for five seconds of the round and grows fainter until then.
 const SHOWN_SECONDS = 5;
@@ -20,7 +20,7 @@ interface KillLinesProps {
   view: MapProjection;
 }
 
-/** A line from where each recent killer stood to where the player they killed died, in the killer's team colour. */
+/** A line from each recent killer's place to where the player they killed died, in the colour of the killer's icon. */
 export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view }: KillLinesProps) {
   // The places where the map shows both players at the moment of the kill. The line stays there when they move on.
   const kills = useMemo(() => (timeline.events ?? []).flatMap(event => {
@@ -32,17 +32,19 @@ export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view
     const from = view.project(killer.position);
     const to = view.project(victim.position);
     return [{
-      at: secondsFrom(start, event.at), to, team: killer.team_id === coachTeamId ? "coach" : "opponent",
+      at: timestampMicros(event.at), to, team: killer.team_id === coachTeamId ? "coach" : "opponent",
       label: `${playerName(killer.name)} killed ${playerName(victim.name)}`,
       length: Math.hypot(to.x - from.x, to.y - from.y),
       angle: Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI,
     }];
-  }), [timeline, frameAt, start, coachTeamId, view]);
+  }), [timeline, frameAt, coachTeamId, view]);
+  // The moment the map shows, to the microsecond.
+  const now = start + Math.round(seconds * 1_000_000);
 
   return (
     <g className="review-kills">
       {kills.map(({ at, to, team, label, length, angle }, index) => {
-        const age = seconds - at;
+        const age = (now - at) / 1_000_000;
         // Two players at the very same place leave no direction to draw.
         if (age < 0 || age >= SHOWN_SECONDS || length === 0) return null;
         // The line ends where the portraits begin. Portraits this close move aside, so there it joins the two places,
