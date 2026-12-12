@@ -288,32 +288,33 @@ def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
 
 
 @pytest.fixture
-def matches_with_padded_map_names():
+def matches_with_mixed_map_names():
     sample = catalog(SAMPLE).entries[SAMPLE_ID]
     entries = [
         replace(sample, game=sample.game.model_copy(update={"id": f"invented-map-{i}", "map": name}))
-        for i, name in enumerate(["Ascent", " Ascent ", "  ", None, "ascent"])
+        for i, name in enumerate(["ascent", " Ascent ", "  ", None, "Ascent"])
     ]
     return team_games(entries, "blue")
 
 
-def test_my_team_lists_trimmed_map_names_once(matches_with_padded_map_names):
+def test_my_team_lists_each_map_once(matches_with_mixed_map_names):
     team = LibraryTeam(id="blue", name="Practice Blue")
-    overview = summarize_team(team, matches_with_padded_map_names, lambda _: {})
-    assert overview.maps == ["Ascent", "ascent"]
+    overview = summarize_team(team, matches_with_mixed_map_names, lambda _: {})
+    assert overview.maps == ["Ascent"]
     assert overview.game_list.total_games == 5
 
 
 @pytest.mark.parametrize(
     ("map_name", "expected"),
     [
-        pytest.param("Ascent", {"Ascent", " Ascent "}, id="plain"),
-        pytest.param(" Ascent ", {"Ascent", " Ascent "}, id="padded"),
+        pytest.param("Ascent", {"Ascent", " Ascent ", "ascent"}, id="plain"),
+        pytest.param(" ASCENT ", {"Ascent", " Ascent ", "ascent"}, id="padded-capitals"),
+        pytest.param("Bind", set(), id="another-map"),
         pytest.param("  ", {"Ascent", " Ascent ", "  ", None, "ascent"}, id="blank"),
     ],
 )
-def test_my_team_trims_the_requested_map_filter(matches_with_padded_map_names, map_name, expected):
-    games = filter_games(matches_with_padded_map_names, None, map_name, "all", "newest")
+def test_my_team_finds_a_map_however_it_was_spelled(matches_with_mixed_map_names, map_name, expected):
+    games = filter_games(matches_with_mixed_map_names, None, map_name, "all", "newest")
     assert {item.game.map for item in games.games} == expected
     assert games.matching_games == len(expected)
 

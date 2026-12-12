@@ -217,8 +217,9 @@ def is_opponent(team: LibraryTeam | None, opponent: str | None, opponent_name: s
     return opponent_name is None or (team is not None and team_id is None and team.name == opponent_name)
 
 
-def normalized_map_name(name: str | None) -> str | None:
-    return (name or "").strip() or None
+def map_key(name: str | None) -> str | None:
+    """Matches maps as their pictures do: by name, without the spaces around it, in any letter case."""
+    return (name or "").strip().casefold() or None
 
 
 def filter_games(
@@ -229,12 +230,12 @@ def filter_games(
     order: GameOrder,
     opponent_name: str | None = None,
 ) -> TeamGames:
-    map_name = normalized_map_name(map_name)
+    chosen_map = map_key(map_name)
     matches = [
         match
         for match in games
         if is_opponent(match.opponent, opponent, opponent_name)
-        and (map_name is None or normalized_map_name(match.entry.game.map) == map_name)
+        and (chosen_map is None or map_key(match.entry.game.map) == chosen_map)
         and (result == "all" or match.outcome == result)
     ]
     return TeamGames(
@@ -275,6 +276,8 @@ def summarize_team(
         count.games += 1
         count.name = count.name or opponent.name
 
+    # Each map once, spelled as in its newest game.
+    maps = {key: name.strip() for match in reversed(ordered) if (key := map_key(name := match.entry.game.map))}
     outcomes = Counter(match.outcome for match in games if match.outcome is not None)
     scored = outcomes.total()
     dated = [match for match in ordered if match.entry.game.started_at is not None]
@@ -301,7 +304,7 @@ def summarize_team(
         players=players or None,
         games_with_players=games_with_players,
         opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
-        maps=sorted({name for match in games if (name := normalized_map_name(match.entry.game.map)) is not None}),
+        maps=sorted(maps.values()),
         game_list=filter_games(games, None, None, "all", "newest"),
     )
 

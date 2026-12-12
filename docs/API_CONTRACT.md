@@ -126,9 +126,10 @@ hosted team choice lives in tab memory.
   another name for it or none.
 - Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
   and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date
-  appear after the dated games in both orders. Each entry wraps the same `Game` used in the Library with the selected
-  team's outcome. My team trims spaces around recorded and requested map names, keeps letter case, and treats a blank
-  name as absent. Opponent counts cover all of that team's cards before filtering.
+  appear after the dated games in both orders. Each entry wraps the same `Game` used in the Library with the
+  selected team's outcome. My team matches map names in any letter case and without the spaces around them, as the
+  map pictures do, and treats a blank name as absent. `maps` lists each map once, spelled as in its newest game.
+  Opponent counts cover all of that team's cards before filtering.
 
 ## One round over time
 
