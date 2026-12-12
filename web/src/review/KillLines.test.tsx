@@ -4,6 +4,7 @@ import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
 import { getMapByName } from "../map";
 import { indexRound } from "../map/frame";
+import { playerMarkers } from "../map/layout";
 import { mapProjection } from "../map/projection";
 import { KillLines } from "./KillLines";
 
@@ -24,17 +25,21 @@ const moth = { x: 700, y: 700 };
 
 function linesAt(seconds: number, players: Player[], ...events: ReturnType<typeof kill>[]) {
   const timeline = { game_id: "invented-test", round_number: 1, roster: [], players, events, missing: {} };
+  const frameAt = indexRound(timeline);
+  const start = timestampMicros(at(0));
   const { container, unmount } = render(<svg>
-    <KillLines timeline={timeline} frameAt={indexRound(timeline)} start={timestampMicros(at(0))} seconds={seconds}
-      coachTeamId="blue" view={view} />
+    <KillLines timeline={timeline} frameAt={frameAt} start={start} seconds={seconds} coachTeamId="blue" view={view}
+      icons={playerMarkers(frameAt(start + seconds * 1_000_000).players, view.project)} />
   </svg>);
   const numbers = (text: string | null) => (text?.match(/-?[\d.]+(e-?\d+)?/g) ?? []).map(Number);
   const lines = [...container.querySelectorAll<SVGGElement>("[data-team]")].map(group => {
     // The path runs along its own x axis, turned around the place where the victim died.
     const [x, y, degrees] = numbers(group.getAttribute("transform"));
-    const [from, , to] = numbers(group.querySelector(".review-kill-line")!.getAttribute("d"));
-    const [tip, headSize] = numbers(group.querySelector(".review-kill-head")!.getAttribute("transform"));
-    expect(tip).toBe(to);
+    const [to, headSize] = numbers(group.querySelector(".review-kill-head")!.getAttribute("transform"));
+    // Without room for a line there is only the head. Otherwise the line runs up to the head's tip.
+    const line = group.querySelector(".review-kill-line");
+    const [from, , end] = line ? numbers(line.getAttribute("d")) : [to, 0, to];
+    expect(end).toBe(to);
     const turn = degrees * Math.PI / 180;
     const place = (along: number) => ({ x: x + along * Math.cos(turn), y: y + along * Math.sin(turn) });
     return { team: group.dataset.team, label: group.getAttribute("aria-label"),
@@ -94,9 +99,35 @@ it("joins the two places when the players stood so close that their portraits mo
   expect(close.team).toBe("opponent");
   expect(apart(near, close.from)).toBeCloseTo(5);
   expect(apart(close.to, wren)).toBeCloseTo(5);
-  // A portrait that moved aside for someone else doesn't change the line.
+  // The portrait of a killer that moved aside for someone else doesn't change the line.
   expect(apart(wren, far.from)).toBeCloseTo(20);
   expect(apart(far.to, moth)).toBeCloseTo(25);
+});
+
+it("keeps its head clear of the portrait of the player who died, wherever the map shows that", () => {
+  // Wren kills Moth from 40 map units away and walks off a second later. Moth's portrait goes back to its place then.
+  const near = { x: wren.x + 40, y: wren.y };
+  const close = [
+    sample(0, "wren", "blue", wren), sample(0, "moth", "red", near), sample(11, "wren", "blue", { x: 100, y: 300 }),
+  ];
+  expect(linesAt(10, close, kill(10, "wren", "moth"))[0].to.x).toBeCloseTo(near.x - 5);
+  const [later] = linesAt(11, close, kill(10, "wren", "moth"));
+  expect(later.from.x).toBeCloseTo(wren.x + 5);
+  expect(later.to.x).toBeCloseTo(near.x - 25);
+
+  const gap = (from: Point, to: Point, ...others: Player[]) => apart(to, linesAt(11, [
+    sample(0, "wren", "blue", from), sample(0, "moth", "red", to), ...others,
+  ], kill(10, "wren", "moth"))[0].to);
+  // The map's edge pushes a portrait 29 units in, which here is towards the killer. A corner does it twice.
+  expect(gap({ x: 480, y: 700 }, { x: 480, y: 1009 })).toBeCloseTo(29 + 25);
+  expect(gap({ x: 400, y: 400 }, { x: 1000, y: 1000 })).toBeCloseTo(29 * Math.SQRT2 + 25);
+  // Near an edge Moth's portrait can also land on the far side of the killer. It isn't between the two places then.
+  expect(gap({ x: 970, y: 970 }, { x: 960, y: 1000 })).toBeCloseTo(5);
+  // A player behind Moth, seen from Wren, pushes Moth's portrait onto the line. One beside Moth pushes it off.
+  expect(gap(wren, moth, sample(0, "reed", "red", { x: moth.x + 24, y: moth.y + 32 }))).toBeCloseTo(29 + 25);
+  expect(gap(wren, moth, sample(0, "reed", "red", { x: moth.x - 22, y: moth.y + 33 }))).toBeCloseTo(5);
+  // There is no portrait any more when a later report has no place for Moth.
+  expect(gap(wren, moth, sample(11, "moth", "red", null, false))).toBeCloseTo(5);
 });
 
 it("shows the direction with a larger head when the players stood almost on top of each other", () => {
@@ -105,14 +136,21 @@ it("shows the direction with a larger head when the players stood almost on top 
   ], kill(10, "wren", "moth"))[0];
   // The map's dots at the two places would cover a whole arrow there, so the head alone lies in the middle.
   for (const distance of [3, 17.9]) {
-    const { from, to, headSize } = lineOver(distance);
+    const { to, headSize } = lineOver(distance);
     expect(headSize).toBe(1.8);
-    expect(to.x - from.x).toBeCloseTo(7.8 * 1.8);
-    expect((from.x + to.x) / 2).toBeCloseTo(wren.x + distance / 2);
+    expect(to.x - 7.8 * 1.8 / 2).toBeCloseTo(wren.x + distance / 2);
   }
   const { from, headSize } = lineOver(18.1);
   expect(headSize).toBe(1);
   expect(from.x).toBeCloseTo(wren.x + 5);
+  // When Wren has gone, Moth's portrait is back in its place and the head stands beside it.
+  const [later] = linesAt(11, [
+    sample(0, "wren", "blue", wren), sample(0, "moth", "red", { x: wren.x + 10, y: wren.y }),
+    sample(11, "wren", "blue", { x: 100, y: 300 }),
+  ], kill(10, "wren", "moth"));
+  expect(later.headSize).toBe(1);
+  expect(later.to.x).toBeCloseTo(wren.x + 10 - 25);
+  expect(later.from).toEqual(later.to);
 });
 
 it("draws nothing without both places, or when they are the same", () => {

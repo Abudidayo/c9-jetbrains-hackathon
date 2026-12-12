@@ -42,8 +42,9 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       {map && <MapView mapName={game.map} frame={frame} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide}
         notices={showPlayers && <span className="review-map-key">{key}</span>}
-        belowPlayers={view => showPlayers && data && frameAt && blueTeamId && (
-          <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId} view={view} />
+        belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (
+          <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
+            view={view} icons={icons} />
         )}>{children}</MapView>}
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No round is available to replay.</p>}
