@@ -172,7 +172,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
       )}
       {empty && (
         <div className="my-team-empty">
-          <strong className="text-ink">
+          <strong className="text-ink" role="status">
             {canAddGames ? "No games on this computer yet." : "No games in the Library yet."}
           </strong>
           {canAddGames && (

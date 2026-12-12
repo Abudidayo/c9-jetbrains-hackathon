@@ -272,7 +272,7 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   expect(library).toHaveAttribute("aria-current", "page");
   expect(team).not.toHaveAttribute("aria-current");
 
-  expect(await screen.findByText("No games on this computer yet.")).toBeVisible();
+  expect(await screen.findByText("No games on this computer yet.")).toHaveAttribute("role", "status");
   await user.click(team);
   expect(screen.getByRole("heading", { name: "My team" })).toBeInTheDocument();
   expect(team).toHaveAttribute("aria-current", "page");
