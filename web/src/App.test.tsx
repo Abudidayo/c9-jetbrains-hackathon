@@ -1104,17 +1104,19 @@ it("gives opponents that would otherwise read the same their number from the lis
   expect(await cardOpponents()).toEqual(["Unknown team (3)"]);
 });
 
-it("gives an opponent with a blank name its known name on a My team card, and labels one with no ID either", async () => {
+it("names each kind of opponent on a My team card, and says when a game recorded none", async () => {
+  const unnamed: LibraryTeam = { id: "invented-unnamed", name: null, missing: { name: "Team name not recorded." } };
   respond("/work/my-team", { team_id: blue.id });
-  respondWithTeams([blue, red]);
+  respondWithTeams([blue, red, unnamed]);
   const [coach, opponent] = blueGame.game.teams;
-  respondWithTeam(teamOverview(blue, [red.id, ""].map((id) => ({
-    ...blueGame,
-    game: { ...blueGame.game, id: `invented-blank-${id}`, teams: [coach, { ...opponent, id, name: "   " }] },
+  // Each game left out the opponent's name. Another game gives Practice Red's, and the last two have no ID or no opponent.
+  const opponents = [red.id, unnamed.id, "  "].map((id) => [{ ...opponent, id, name: "   " }]);
+  respondWithTeam(teamOverview(blue, [...opponents, []].map((others, index) => ({
+    ...blueGame, game: { ...blueGame.game, id: `invented-blank-${index}`, teams: [coach, ...others] },
   }))));
 
   await openApp("/", true);
-  expect(await cardOpponents()).toEqual(["Practice Red", "Unknown team"]);
+  expect(await cardOpponents()).toEqual(["Practice Red", "Unknown team", "Opponent not recorded", "Opponent not recorded"]);
 });
 
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
@@ -1217,7 +1219,7 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
   const results = within(strip).getAllByRole("link");
   expect(results.map((link) => link.getAttribute("aria-label"))).toEqual([
     expect.stringMatching(/^Won · Practice Red · Ascent · 10 Sept? 2026$/),
-    "Draw · Unknown team · Haven · 2 Jan 2030",
+    "Draw · Opponent not recorded · Haven · 2 Jan 2030",
   ]);
   expect(results.map((link) => link.getAttribute("href"))).toEqual([
     `/library/games/${encodeURIComponent(inventedGame.id)}`,

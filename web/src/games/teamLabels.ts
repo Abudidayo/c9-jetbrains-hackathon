@@ -72,3 +72,10 @@ export function teamLabels(teams: LibraryTeam[], opponents: LibraryTeam[] = []) 
   );
   return new Map([...listed, ...others]);
 }
+
+// What My team calls a team in one of its games. A game that names no opponent differs from one against a team whose
+// name is missing. A game added since the page opened can bring a team with no label yet.
+export function labelFor(labels: Map<string, TeamLabel>, team?: LibraryTeam | null): TeamLabel {
+  if (!team || (!team.id.trim() && !team.name?.trim())) return { name: "Opponent not recorded" };
+  return labels.get(teamKey(team)) ?? { name: teamName(team) };
+}

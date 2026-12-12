@@ -4,7 +4,7 @@ import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../ap
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
-import { gameCount, labelText, teamKey, type TeamLabel } from "./teamLabels";
+import { gameCount, labelFor, labelText, teamKey, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -276,7 +276,7 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
                 outcome={outcome}
                 status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
                 coachTeamId={coachTeamId}
-                labelOf={(team) => labels.get(teamKey(team))}
+                labelOf={(team) => labelFor(labels, team)}
               />
             </li>
           ))}
