@@ -6,7 +6,9 @@ import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentDisplayName, agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
-import { gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
+import {
+  countOf, gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel,
+} from "./teamLabels";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -152,6 +154,7 @@ function AgentFace({ agent, showName = false }: { agent: string | null; showName
 }
 
 function PlayerCard({ player, name }: { player: Player; name: string }) {
+  const kd = player.kd;
   return (
     <li className="my-team-player">
       <div className="my-team-main-face"><AgentFace agent={player.main_agent} /></div>
@@ -159,6 +162,17 @@ function PlayerCard({ player, name }: { player: Player; name: string }) {
         <h3>{name}</h3>
         <p className="text-muted">{player.main_agent ? agentLabel(player.main_agent) : "Main agent unavailable"}</p>
       </div>
+      <div className="my-team-kd">
+        <b title={kd ? kd.missing.ratio : player.missing.kd}>{kd?.ratio?.toFixed(2) ?? "—"}</b>
+        <span title="Kills per death">{kd ? "K/D" : "K/D unavailable"}</span>
+      </div>
+      {kd && (
+        <p className="my-team-player-scope" title={kd.deaths ? `${countOf(kd.kills, "kill")}, ${countOf(kd.deaths, "death")}` : undefined}>
+          {kd.deaths
+            ? `K/D over ${gameCount(kd.games)}`
+            : `${countOf(kd.kills, "kill")}, no deaths in ${gameCount(kd.games)}`}
+        </p>
+      )}
       <div className="my-team-agents">
         {player.agents ? (
           <ul aria-label="Games played by agent" role="list">

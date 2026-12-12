@@ -2278,6 +2278,51 @@
         "title": "PlaceUsage",
         "type": "object"
       },
+      "PlayerRatio": {
+        "properties": {
+          "deaths": {
+            "title": "Deaths",
+            "type": "integer"
+          },
+          "games": {
+            "title": "Games",
+            "type": "integer"
+          },
+          "kills": {
+            "title": "Kills",
+            "type": "integer"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A ratio needs at least one recorded death in the games counted.",
+            "title": "Ratio"
+          }
+        },
+        "required": [
+          "ratio",
+          "kills",
+          "deaths",
+          "games",
+          "missing"
+        ],
+        "title": "PlayerRatio",
+        "type": "object"
+      },
       "PlayerSample": {
         "properties": {
           "abilities": {
@@ -3202,6 +3247,17 @@
             "title": "Id",
             "type": "string"
           },
+          "kd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayerRatio"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No game has complete kill and death totals for this player."
+          },
           "main_agent": {
             "anyOf": [
               {
@@ -3245,6 +3301,7 @@
           "agents",
           "games_with_agent",
           "observed_games",
+          "kd",
           "missing"
         ],
         "title": "TeamPlayer",

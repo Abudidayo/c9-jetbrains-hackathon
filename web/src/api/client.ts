@@ -247,11 +247,17 @@ function isTeamGames(list: unknown) {
     && isCount(list.matching_games) && isCount(list.total_games);
 }
 
+function isPlayerRatio(kd: unknown) {
+  return isRecord(kd) && (kd.ratio === null || (typeof kd.ratio === "number" && Number.isFinite(kd.ratio)))
+    && isCount(kd.kills) && isCount(kd.deaths) && isCount(kd.games) && isMissingMap(kd.missing);
+}
+
 function isTeamPlayer(player: unknown) {
   return isRecord(player) && typeof player.id === "string" && nullableText(player.name)
     && nullableText(player.main_agent) && (player.agents === null || (Array.isArray(player.agents)
       && player.agents.every((item: unknown) => isRecord(item) && typeof item.agent === "string" && isCount(item.games))))
-    && isCount(player.games_with_agent) && isCount(player.observed_games) && isMissingMap(player.missing);
+    && isCount(player.games_with_agent) && isCount(player.observed_games)
+    && (player.kd === null || isPlayerRatio(player.kd)) && isMissingMap(player.missing);
 }
 
 // The recent results show each game's date, so it must read as a date the way the page reads it.

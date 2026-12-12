@@ -8,8 +8,12 @@ export function labelText({ name, note }: TeamLabel) {
   return note ? `${name} (${note})` : name;
 }
 
+export function countOf(count: number, noun: string) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 export function gameCount(count: number) {
-  return `${count} game${count === 1 ? "" : "s"}`;
+  return countOf(count, "game");
 }
 
 // Names that look the same on the page, where headings are in capitals and an accent can be stored in two ways.

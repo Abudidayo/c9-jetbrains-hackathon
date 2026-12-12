@@ -1,5 +1,5 @@
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -724,8 +724,11 @@ def routing_games(report) -> list:
     return [game for game in games if map_id(game) is not None] if isinstance(games, list) else []
 
 
-def game_events(envelopes: Iterable, entry: Entry):
-    """Select the requested feed session and map, even when full snapshots include earlier maps."""
+def game_events(envelopes: Iterable, entry: Entry, observe: Callable[[dict, dict, bool], None] | None = None):
+    """Select the requested feed session and map, even when full snapshots include earlier maps.
+
+    `observe` gets every event of the session, this map's state in its report, and whether the event is this map's own.
+    """
     session = 0
     current_game = None
     for envelope in envelopes:
@@ -755,8 +758,11 @@ def game_events(envelopes: Iterable, entry: Entry):
             starts_round = kind == "game-started-round" and round_number(event.get("target")) is not None
             if named_game and (current_game is None or starts_map or starts_round):
                 current_game = named_game
-            if (named_game or current_game) == entry.grid_id:
-                state = next((g for g in games if map_id(g) == entry.grid_id), {})
+            own = (named_game or current_game) == entry.grid_id
+            state = next((g for g in games if map_id(g) == entry.grid_id), {})
+            if observe is not None:
+                observe(event, state, own)
+            if own:
                 delta = next((g for g in changed if map_id(g) == entry.grid_id), {})
                 yield envelope.get("occurredAt"), event, state, delta
 
@@ -866,7 +872,10 @@ def check_round_boundary(kind, target, rounds, current, ended):
         ended.add(number)
 
 
-def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
+def read_game(
+    entry: Entry, *, check_rounds: bool = False, observe: Callable[[dict, dict, bool], None] | None = None
+) -> tuple[GameDetail, dict[int, RoundData]]:
+    """Read a game's rounds. In the same pass, `observe` follows the whole series, as `game_events` says."""
     supplement = supplement_casts(entry)
     rounds = {}
     current = None
@@ -880,7 +889,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     after_end = []
     roster = {}
     events = GameEventStream(
-        (parse_event_time(at), event, game, delta) for at, event, game, delta in game_events(records(entry.feed), entry)
+        (parse_event_time(at), event, game, delta)
+        for at, event, game, delta in game_events(records(entry.feed), entry, observe)
     )
     for recorded_at, event, game, delta in events:
         kind = event["type"]

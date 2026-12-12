@@ -216,7 +216,7 @@ it.each([
   }],
   ["an overview whose player has text for a count", () => getTeamOverview("invented-blue", "local"), {
     ...emptyOverview, players: [{ id: "kite", name: "Kite", main_agent: null, agents: null, games_with_agent: "1",
-      observed_games: 1, missing: {} }],
+      observed_games: 1, kd: null, missing: {} }],
   }],
   ["a team's games whose result isn't one", () => listTeamGames("invented-blue", { source: "local" }), {
     ...noTeamGames, games: [{ game: inventedGame, outcome: "victory", missing: {} }], matching_games: 1, total_games: 1,
