@@ -157,13 +157,13 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 | `GET /teams/overview?team_id={team_id}&source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
 | `GET /teams/games?team_id={team_id}&source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
 
-Use the same `source` as the Library display (`local` or `invented`). An old saved team ID can still be requested
-when it has no games. The overview then returns an unnamed team and an empty list. A blank or whitespace-only
-team ID on a game card is treated as absent in My team. It has no team picker entry, and a request for a blank
-team ID matches no games. A team ID can hold any text, such as a slash or `..`, so both routes take it as the
-`team_id` query parameter. In the path, an encoded slash would be read as a slash and a dot segment would be
-dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's hosted
-team choice lives in tab memory.
+Use the same `source` as the Library display (`local` or `invented`). Each request reads the added games again, as
+`GET /games` does. An old saved team ID can still be requested when it has no games. The overview then returns an
+unnamed team and an empty list. A blank or whitespace-only team ID on a game card is treated as absent in My team. It
+has no team picker entry, and a request for a blank team ID matches no games. A team ID can hold any text, such as a
+slash or `..`, so both routes take it as the `team_id` query parameter. In the path, an encoded slash would be read
+as a slash and a dot segment would be dropped. Hosted mode serves these same read-only routes over the bundled,
+invented game. The browser's hosted team choice lives in tab memory.
 
 - The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
   only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
@@ -208,7 +208,9 @@ team choice lives in tab memory.
   entries must be objects when present. Their game, team and player lists must be lists. Each player entry needs a
   nonblank text ID, and a game that reports any player needs a nonblank text map ID. Game IDs must be text when
   present. K/D does not use team IDs. Kill and death counts must be whole numbers when present, including in
-  changes. An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
+  changes. A whole number may be written with a decimal point, such as `2.0`, as round numbers, credits and loadout
+  values may be. If a report lists a player more than once, its entries are read together and a later value wins.
+  An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
   in that game unknown. A round start without a readable round number, an unmatched round end or reversal, another
   event that names a round Replay can't match and not the latest one, an end for a round that is not open, or a
   start or undo that comes after a later round has started, gives no

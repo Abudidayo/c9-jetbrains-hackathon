@@ -48,7 +48,7 @@ SAMPLE_GAME_IDS = frozenset(indexed_game_id(row) for row in rows(SAMPLE / "meta/
 def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *, added: bool) -> Entry:
     teams = []
     for prefix in ("team1", "team2"):
-        score = row[f"{prefix}_score"]
+        score = (row[f"{prefix}_score"] or "").strip()
         try:
             rounds_won = int(score) if score and (row["finished"] or "").lower() == "true" else None
         except ValueError:

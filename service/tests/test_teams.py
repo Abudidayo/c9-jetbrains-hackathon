@@ -539,6 +539,43 @@ def test_kd_clears_and_recovers_totals_after_a_non_text_event_id_without_counts(
     }
 
 
+@pytest.mark.parametrize("order", [1, -1], ids=["totals-first", "name-first"])
+@pytest.mark.parametrize("report", ["seriesState", "seriesStateDelta"], ids=["full-report", "change"])
+def test_kd_reads_totals_from_either_entry_of_a_player_listed_twice(tmp_path, report, order):
+    # Invented practice feed: after a full report of Kite's totals, one report lists Kite twice, once with new totals
+    # and once with only a name.
+    update = game_update(post={}) if report == "seriesState" else game_update(delta={})
+    entries = [{"id": "kite", "kills": 4, "deaths": 2}, {"id": "kite", "name": "Kite"}]
+    update["events"][0][report]["games"][0]["teams"][0]["players"] = entries[::order]
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), update]
+
+    kd = blue_player(tmp_path, records)["kd"]
+    if report == "seriesState":
+        assert (kd["kills"], kd["deaths"]) == (4, 2)
+    else:
+        # A change alone leaves the totals unknown.
+        assert kd is None
+
+
+def test_whole_numbers_written_with_a_decimal_point_read_the_same(tmp_path):
+    def with_decimals(value):
+        if isinstance(value, dict):
+            return {key: with_decimals(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [with_decimals(item) for item in value]
+        return float(value) if type(value) is int else value
+
+    # Invented practice feed, then the same feed with round numbers, credits, kills and deaths written as 2.0 for 2.
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    (detail, _), overview = ascent_and_blue_overview(tmp_path, records, "whole")
+    (with_points, _), overview_with_points = ascent_and_blue_overview(tmp_path, with_decimals(records), "decimals")
+    assert [team.credits for team in detail.rounds[1].teams] != [None, None]
+    assert with_points.rounds == detail.rounds
+    assert overview_with_points == overview
+    # The game can be added too.
+    validate_replay(catalog(tmp_path / "decimals").entries[PRACTICE_ID])
+
+
 def test_kd_treats_null_parts_as_absent_and_reads_counts_in_a_part(tmp_path):
     update = game_update()
     actor = {"type": "player", "id": "kite", "state": None, "stateDelta": {"round": None, "game": None}}
@@ -2370,6 +2407,21 @@ def test_player_cache_replaces_the_previous_version_of_a_game(player_cache_api):
 
     assert api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).status_code == 200
     assert reads == [SAMPLE_ID, SAMPLE_ID, SAMPLE_ID]
+
+
+@pytest.mark.parametrize("blank", ["", "  "], ids=["empty", "spaces"])
+def test_a_blank_score_is_unknown_and_keeps_the_game(tmp_path, blank):
+    games = tmp_path / "games"
+    local_copy(games)
+    index = games / "meta/games.csv"
+    assert index.read_text().count("Cloud9,1,") == 1
+    index.write_text(index.read_text().replace("Cloud9,1,", f"Cloud9,{blank},"))
+    api = signed_in_client(games, tmp_path / "work")
+
+    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
+    (match,) = overview["game_list"]["games"]
+    assert (match["game"]["teams"][0]["rounds_won"], match["outcome"]) == (None, None)
+    assert (overview["record"]["scored_games"], overview["record"]["wins"]) == (0, None)
 
 
 def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):

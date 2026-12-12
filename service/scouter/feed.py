@@ -53,11 +53,18 @@ TOTAL_FIELDS = {"kills", "deaths"}
 PLAYER_STATE_LEVELS = ("series", "game", "round")
 
 
+def whole_number(value: object) -> int | None:
+    """A whole number the feed gives. JSON doesn't tell 2.0 from 2, so both read as 2."""
+    if type(value) is float and value.is_integer():
+        return int(value)
+    return value if type(value) is int else None
+
+
 def has_total_fields(record: dict) -> bool:
     fields = TOTAL_FIELDS & record.keys()
     for key in fields:
         value = record[key]
-        if value is not None and type(value) is not int:
+        if value is not None and whole_number(value) is None:
             raise ValueError("A kill or death count is not a whole number.")
     return bool(fields)
 
@@ -182,10 +189,6 @@ def nonblank_text(value: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
-def whole_number(value: object) -> int | None:
-    return value if type(value) is int else None
-
-
 def replay_teams(game, *, check_rounds):
     """Team observations usable for sides, economy and player attribution."""
     teams = []
@@ -267,7 +270,8 @@ def total_reports(report, selected_game) -> dict:
                 raise ValueError("A player observation has a blank player ID.")
             has_total_fields(player)
             if game is selected_game:
-                selected_players[player_id] = player
+                # A player listed twice in one report keeps the totals that either entry gives.
+                selected_players[player_id] = selected_players.get(player_id, {}) | player
     return selected_players
 
 
@@ -683,7 +687,8 @@ def round_number(target: object) -> int | None:
         return None
     number = state.get("sequenceNumber") if state is not None else None
     if number is not None:
-        return number if type(number) is int and number > 0 else None
+        number = whole_number(number)
+        return number if number is not None and number > 0 else None
     if round_id is None:
         return None
     suffix = round_id.rsplit("-", 1)[-1]
@@ -701,7 +706,8 @@ class InvalidRounds(ValueError):
 
 
 def require_round_number(number):
-    if type(number) is not int or number < 1:
+    number = whole_number(number)
+    if number is None or number < 1:
         raise InvalidRounds("A round is missing a valid round number.")
 
 
@@ -784,8 +790,7 @@ def round_result_number(segment) -> int | None:
     """The round number a results entry gives, if it is a round result with a readable number."""
     if not isinstance(segment, dict) or segment.get("type") != "round":
         return None
-    number = segment.get("sequenceNumber")
-    return number if type(number) is int else None
+    return whole_number(segment.get("sequenceNumber"))
 
 
 def won_rounds(segments) -> set[int]:
@@ -881,8 +886,8 @@ class PlayerTotals:
     def observe(self, post: dict, full: bool):
         # Only a full report of the game giving both totals proves them. After a change on its own, a missed update
         # can't be ruled out, so the totals stay unknown until the next such report.
-        kills, deaths = post.get("kills"), post.get("deaths")
-        if full and type(kills) is int and kills >= 0 and type(deaths) is int and deaths >= 0:
+        kills, deaths = whole_number(post.get("kills")), whole_number(post.get("deaths"))
+        if full and kills is not None and kills >= 0 and deaths is not None and deaths >= 0:
             self.kills, self.deaths = kills, deaths
         else:
             self.kills = self.deaths = None

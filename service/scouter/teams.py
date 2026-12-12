@@ -351,8 +351,8 @@ def teams_router(
     router = APIRouter(prefix="/teams")
     players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame]]] = {}
 
-    def source_entries(source: Source, *, refresh: bool = False) -> list[Entry]:
-        return [entry for entry in get_catalog(refresh=refresh).entries.values() if entry.game.source == source]
+    def source_entries(source: Source) -> list[Entry]:
+        return [entry for entry in get_catalog(refresh=True).entries.values() if entry.game.source == source]
 
     def read_players(entry: Entry) -> dict[str, PlayerGame]:
         game_id = entry.game.id
@@ -382,7 +382,7 @@ def teams_router(
 
     @router.get("", operation_id="listLibraryTeams")
     def list_teams(source: Source) -> TeamDirectory:
-        teams = named_teams(source_entries(source, refresh=True))
+        teams = named_teams(source_entries(source))
         return TeamDirectory(teams=sorted(teams.values(), key=lambda team: ((team.name or "").casefold(), team.id)))
 
     # A team ID can hold any text, such as a slash or "..", so both routes take it as a query parameter. In the
@@ -390,7 +390,7 @@ def teams_router(
     @router.get("/overview", operation_id="getTeamOverview")
     def overview(team_id: str, source: Source) -> TeamOverview:
         with read_lock:
-            listing = get_catalog().entries
+            listing = get_catalog(refresh=True).entries
             # Forget the readings of games that have left the Library, so the cache can't outgrow it.
             for game_id in players_by_game.keys() - listing.keys():
                 players_by_game.pop(game_id, None)

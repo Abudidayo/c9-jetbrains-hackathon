@@ -136,6 +136,21 @@ def test_add_reopen_remove_and_readd(client, pick, tmp_path):
     assert client.get("/games/" + ADDED).json()["game"]["map"] == "Lotus"
 
 
+@pytest.mark.parametrize("path", ["/teams/overview", "/teams/games"])
+def test_my_team_leaves_out_an_added_game_whose_folder_is_gone(client, pick, tmp_path, path):
+    assert start(client, pick)["status"] == "done"
+
+    def total_games():
+        body = client.get(path, params={"team_id": "blue", "source": "local"}).json()
+        return body.get("game_list", body)["total_games"]
+
+    assert total_games() == 1
+    # The invented game's folder is removed outside the app.
+    (folder,) = (tmp_path / "added-games").glob("game-*")
+    shutil.rmtree(folder)
+    assert total_games() == 0
+
+
 def test_original_wins_and_cannot_be_removed(tmp_path):
     original = copy_local_game(tmp_path / "original")
     client = signed_in_client(original, library_dir=tmp_path / "added-games")
