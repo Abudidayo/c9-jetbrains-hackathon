@@ -9,6 +9,8 @@ import type { MapProjection } from "../map/projection";
 const SHOWN_SECONDS = 5;
 const FADE_SECONDS = 6;
 const HEAD_LENGTH = 7.8;
+// Closer together than this, the dots at the two places would cover the arrow.
+const CRAMPED = 18;
 
 interface KillLinesProps {
   timeline: Timeline;
@@ -48,16 +50,16 @@ export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view
         // Two players at the very same place leave no direction to draw.
         if (age < 0 || age >= SHOWN_SECONDS || length === 0) return null;
         // The line ends where the portraits begin. Portraits this close move aside, so there it joins the two places.
-        // With too little room between them, first the gaps at its ends shrink and then the head.
-        const head = Math.min(HEAD_LENGTH, length);
-        const gap = Math.min(5, (length - head) / 2);
+        // With no room between their dots, a larger head in the middle sticks out from under them.
+        const headScale = length < CRAMPED ? 1.8 : 1;
+        const gap = length < CRAMPED ? (length - HEAD_LENGTH * headScale) / 2 : 5;
         const [first, last] = length < PORTRAIT_SIZE ? [gap, gap] : [PORTRAIT_SIZE / 2 - 4, PORTRAIT_SIZE / 2 + 1];
         return (
           <g key={index} role="img" aria-label={label} data-team={team} opacity={1 - age / FADE_SECONDS}
             transform={`translate(${to.x} ${to.y}) rotate(${angle})`}>
             <path className="review-kill-line" d={`M${first - length} 0H${-last}`} />
             <path className="review-kill-head" d={`M0 0l${-HEAD_LENGTH} 4.5v-9z`}
-              transform={`translate(${-last}) scale(${head / HEAD_LENGTH})`} />
+              transform={`translate(${-last}) scale(${headScale})`} />
           </g>
         );
       })}

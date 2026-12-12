@@ -99,20 +99,20 @@ it("joins the two places when the players stood so close that their portraits mo
   expect(apart(far.to, moth)).toBeCloseTo(25);
 });
 
-it("still points at the player who died when the two stood almost on top of each other", () => {
+it("shows the direction with a larger head when the players stood almost on top of each other", () => {
   const lineOver = (distance: number) => linesAt(10, [
     sample(0, "wren", "blue", wren), sample(0, "moth", "red", { x: wren.x + distance, y: wren.y }),
   ], kill(10, "wren", "moth"))[0];
-  // The gaps at its ends shrink to leave room for the arrow's head, 7.8 map units long.
-  const near = lineOver(12);
-  expect(near.from.x).toBeCloseTo(wren.x + 2.1);
-  expect(near.to.x).toBeCloseTo(wren.x + 9.9);
-  expect(near.headSize).toBe(1);
-  // With less room than that the head fills the space between the two places, and never reaches behind the killer.
-  const nearer = lineOver(3);
-  expect(nearer.from.x).toBeCloseTo(wren.x);
-  expect(nearer.to.x).toBeCloseTo(wren.x + 3);
-  expect(nearer.headSize * 7.8).toBeCloseTo(3);
+  // The map's dots at the two places would cover a whole arrow there, so the head alone lies in the middle.
+  for (const distance of [3, 17.9]) {
+    const { from, to, headSize } = lineOver(distance);
+    expect(headSize).toBe(1.8);
+    expect(to.x - from.x).toBeCloseTo(7.8 * 1.8);
+    expect((from.x + to.x) / 2).toBeCloseTo(wren.x + distance / 2);
+  }
+  const { from, headSize } = lineOver(18.1);
+  expect(headSize).toBe(1);
+  expect(from.x).toBeCloseTo(wren.x + 5);
 });
 
 it("draws nothing without both places, or when they are the same", () => {
