@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import type { components } from "../api/schema";
-import { abilityInfo, abilityKeyOrder, agentAbilities, type AbilityInfo } from "../map/abilities";
+import { abilityInfo, agentAbilities, type AbilityInfo } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
@@ -26,7 +26,8 @@ function sideName(side?: string | null) {
 }
 
 const key = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
-const unnamed = [
+// In the order of the keys a player presses, C, Q, E and X, with the names for an agent nobody knows.
+const abilityKeys = [
   { slot: "Grenade", name: "C ability" }, { slot: "Ability1", name: "Q ability" },
   { slot: "Ability2", name: "E ability" }, { slot: "Ultimate", name: "Ultimate" },
 ];
@@ -37,19 +38,23 @@ const unknownAbility: AbilityInfo = { slot: undefined, name: "Unknown ability", 
 function recordedAbility(agent: string | null, id: string): AbilityInfo {
   const known = agentAbilities(agent).find(({ slot, name }) => [key(slot), key(name)].includes(key(id)));
   if (known) return abilityInfo(agent, known.name);
-  return { ...unknownAbility, ...unnamed.find(({ slot }) => key(slot) === key(id)) };
+  return { ...unknownAbility, ...abilityKeys.find(({ slot }) => key(slot) === key(id)) };
 }
 
-// In the order of the keys a player presses, C, Q, E and X. An ability the match data leaves out is shown without a
-// count, or the others would pass for all the player has. An unknown ability stands for one of the keys without a
-// record, and which one isn't known, so the rest of those are shown as unknown too.
+// One ability for each key. One that the match data leaves out is shown without a count, or the others would pass for
+// all the player has. An unknown ability takes the first free place, because it has one of the keys without a record.
+// Which one isn't known, so the keys left out beside it are shown as unknown too.
 function rosterAbilities(agent: string | null, abilities: NonNullable<Player["abilities"]>): RosterAbility[] {
-  const recorded = abilities.map(({ id, charges }) => ({ id, info: recordedAbility(agent, id), left: charges }));
-  const slots = recorded.map(({ info }) => info.slot);
-  const unknown = slots.filter(slot => !slot).length;
-  const others = unnamed.filter(({ slot }) => !slots.includes(slot)).slice(unknown)
-    .map(({ slot }) => ({ id: slot, info: unknown ? unknownAbility : recordedAbility(agent, slot), left: null }));
-  return [...recorded, ...others].sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
+  const recorded: RosterAbility[] = abilities.map(({ id, charges }) => ({ id, info: recordedAbility(agent, id), left: charges }));
+  const unknown = recorded.filter(({ info }) => !info.slot);
+  const named = !unknown.length;
+  const row = abilityKeys.map(({ slot }): RosterAbility => {
+    const [first, ...again] = recorded.filter(({ info }) => info.slot === slot);
+    // Two records of one key that don't agree leave its count unknown.
+    if (first) return again.some(({ left }) => left !== first.left) ? { ...first, left: null } : first;
+    return unknown.shift() ?? { id: slot, info: named ? recordedAbility(agent, slot) : unknownAbility, left: null };
+  });
+  return [...row, ...unknown, ...recorded.filter(({ info }) => info.slot === "Passive")];
 }
 
 function leftText({ info, left }: RosterAbility) {
@@ -63,7 +68,7 @@ function aliveText(players: Player[]) {
   const alive = players.filter(player => player.alive).length;
   const unknown = players.filter(player => player.alive === null).length;
   if (!unknown) return `${alive} alive`;
-  return alive ? `${alive} alive, ${unknown} unknown` : `${unknown} unknown`;
+  return unknown < players.length ? `${alive} alive, ${unknown} unknown` : `${unknown} unknown`;
 }
 
 const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, weapon, abilities, missing, carrier }: {
@@ -137,7 +142,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
         {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon />Spike planted</span>}
       </div>
       {round && players.some(player => player.abilities?.length) && <p className="review-roster-key">
-        Bright: left to use. Faded: used or not bought. 2: uses left. Underline: ultimate ready.
+        Bright: left to use. Faded: used or not bought. 2: uses left. ?: not recorded. Underline: ultimate ready.
       </p>}
       {round && orderedTeams.map(team => {
         const info = round.teams.find(item => item.team_id === team.id);

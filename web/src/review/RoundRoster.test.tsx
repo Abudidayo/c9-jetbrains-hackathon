@@ -82,11 +82,14 @@ it.each([
     ["Cloudburst, not recorded", "Updraft, not recorded", "Tailwind, 1 left", "Blade Storm, ready"]],
   ["a count it can't give", { grenade: null, updraft: 1, tailwind: 1, blade_storm: 1 },
     ["Cloudburst, not recorded", "Updraft, 1 left", "Tailwind, 1 left", "Blade Storm, ready"]],
+  // Two records of one key that don't agree.
+  ["one key twice", { ability2: 1, tailwind: 0, cloudburst: 1, grenade: 1, updraft: 1, ultimate: 1 },
+    ["Cloudburst, 1 left", "Updraft, 1 left", "Tailwind, not recorded", "Blade Storm, ready"]],
   // The unknown ability could be any of the others, so the two that are missing have no name either.
   ["one the catalog doesn't have", { mystery: 1, cloudburst: 1 },
     ["Cloudburst, 1 left", "Unknown ability, 1 left", "Unknown ability, not recorded", "Unknown ability, not recorded"]],
   ["one the catalog doesn't have and all the others", { mystery: 1, cloudburst: 1, updraft: 0, blade_storm: 1 },
-    ["Cloudburst, 1 left", "Updraft, used or not bought", "Blade Storm, ready", "Unknown ability, 1 left"]],
+    ["Cloudburst, 1 left", "Updraft, used or not bought", "Unknown ability, 1 left", "Blade Storm, ready"]],
 ])("marks an ability the match data leaves out instead of showing it as used, when it has %s", (_, counts, expected) => {
   const items = showAbilities(counts);
   expect(said(items)).toEqual(expected);
@@ -94,9 +97,17 @@ it.each([
   expect(items.map(item => item.dataset.left === "unknown")).toEqual(expected.map(text => text.endsWith("not recorded")));
 });
 
-it("names an unknown agent's abilities by their keys, and puts those it can't name last", () => {
+it("names an unknown agent's abilities by their keys, and puts those it can't name in the free places", () => {
   expect(said(showAbilities({ constructor: 1, ultimate: 1, "ability-1": 0, Grenade: 3 }, null)))
-    .toEqual(["C ability, 3 left", "Q ability, used or not bought", "Ultimate, ready", "Unknown ability, 1 left"]);
+    .toEqual(["C ability, 3 left", "Q ability, used or not bought", "Unknown ability, 1 left", "Ultimate, ready"]);
+});
+
+it("puts a passive ability, and unknown ones without a free place, after the four keys", () => {
+  expect(said(showAbilities({ drift: 1, blade_storm: 1, tailwind: 0, updraft: 1, cloudburst: 2 })))
+    .toEqual(["Cloudburst, 2 left", "Updraft, 1 left", "Tailwind, used or not bought", "Blade Storm, ready", "Drift, 1 left"]);
+  cleanup();
+  expect(said(showAbilities({ first: 1, second: 2, third: 3, fourth: 4, fifth: 5 }, null)))
+    .toEqual([1, 2, 3, 4, 5].map(left => `Unknown ability, ${left} left`));
 });
 
 it.each([null, "Nobody"])("marks the key that the match data leaves out when the agent is %s", agent => {
@@ -109,7 +120,9 @@ it.each([
   ["3 alive", [true, false, true, true, false]],
   ["0 alive", [false, false]],
   ["2 alive, 1 unknown", [true, null, true, false]],
-  ["2 unknown", [null, false, null]],
+  ["0 alive, 2 unknown", [null, false, null]],
+  // Nobody's status is known, so it doesn't say that 0 are alive.
+  ["2 unknown", [null, null]],
 ])("counts who is alive: %s", (text, statuses) => {
   show(...statuses.map(alive => ({ alive })));
   expect(screen.getByText(/alive$|unknown$/, { selector: ".review-roster-team-head > span" }).textContent).toBe(text);
@@ -173,5 +186,5 @@ it("explains the abilities only when there are some", () => {
   expect(screen.getByText("No abilities recorded")).toBeVisible();
   cleanup();
   show({}, { abilities: uses({ updraft: 1 }) });
-  expect(screen.getByText(key)).toBeVisible();
+  expect(screen.getByText(key)).toHaveTextContent("?: not recorded.");
 });
