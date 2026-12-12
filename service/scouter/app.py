@@ -46,6 +46,7 @@ from .models import (
 from .round_parts import RoundPart
 from .store import DEFAULT_STORE, CoachStore, work_router
 from .teams import teams_router
+from .totals import GameTotals
 from .utility import collect_utility_evidence, count_utility
 
 
@@ -317,12 +318,13 @@ def create_app(
         return economy(detail, set(kind or ()), team_id)
 
     def read_team_game(entry: Entry):
-        # My team reads players from the match feed alone, so a missing or unreadable ability file can't hide
-        # them. Rounds that Replay can't build make the game unreadable here too.
+        # My team reads players and K/D from the match feed alone, so a missing or unreadable ability file
+        # can't hide them. Rounds that Replay can't build make the game unreadable here too.
         game = replace(entry, supplement=None)
-        _, rounds = read_game(game)
+        totals = GameTotals()
+        _, rounds = read_game(game, observe=totals.observe)
         validate_timelines(game, rounds)
-        return rounds
+        return rounds, totals.final
 
     # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
     app.include_router(teams_router(get_catalog, read_team_game, read_lock))

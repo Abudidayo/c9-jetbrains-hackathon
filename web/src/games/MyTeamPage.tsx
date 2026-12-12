@@ -24,8 +24,12 @@ const shortDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium", timeZone: "UTC",
 });
 
+function countOf(count: number, noun: string) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 function gameCount(count: number) {
-  return `${count} game${count === 1 ? "" : "s"}`;
+  return countOf(count, "game");
 }
 
 async function readTeamChoice(signal: AbortSignal) {
@@ -150,6 +154,7 @@ function AgentFace({ agent, showName = false }: { agent: string | null; showName
 }
 
 function PlayerCard({ player }: { player: Player }) {
+  const kd = player.kd;
   return (
     <li className="my-team-player">
       <div className="my-team-main-face"><AgentFace agent={player.main_agent} /></div>
@@ -157,6 +162,17 @@ function PlayerCard({ player }: { player: Player }) {
         <h3>{player.name?.trim() || "Unknown player"}</h3>
         <p className="text-muted">{player.main_agent || "Main agent unavailable"}</p>
       </div>
+      <div className="my-team-kd">
+        <b title={kd ? kd.missing.ratio : player.missing.kd}>{kd?.ratio?.toFixed(2) ?? "—"}</b>
+        <span title="Kills per death">{kd ? "K/D" : "K/D unavailable"}</span>
+      </div>
+      {kd && (
+        <p className="my-team-player-scope" title={kd.deaths ? `${countOf(kd.kills, "kill")}, ${countOf(kd.deaths, "death")}` : undefined}>
+          {kd.deaths
+            ? `K/D over ${gameCount(kd.games)}`
+            : `${countOf(kd.kills, "kill")}, no deaths in ${gameCount(kd.games)}`}
+        </p>
+      )}
       <div className="my-team-agents">
         {player.agents ? (
           <ul aria-label="Games played by agent" role="list">

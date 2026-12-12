@@ -67,7 +67,8 @@ function teamOverview(team: LibraryTeam, games: TeamGames["games"] = []): TeamOv
     },
     players: hasGames ? [{
       id: "invented-player", name: "Practice Player", main_agent: "Jett",
-      agents: [{ agent: "Jett", games: 1 }], games_with_agent: 1, observed_games: 1, missing: {},
+      agents: [{ agent: "Jett", games: 1 }], games_with_agent: 1, observed_games: 1,
+      kd: { ratio: 2, kills: 2, deaths: 1, games: 1, missing: {} }, missing: {},
     }] : null,
     games_with_players: hasGames ? 1 : 0,
     opponents: hasGames ? [{ ...red, games: 1 }, { ...green, games: 1 }] : [],
@@ -536,6 +537,7 @@ it("lets a coach pick a Library team on first open and restores that choice on r
   await user.click(screen.getByRole("button", { name: blue.name! }));
   expect(await screen.findByRole("heading", { name: blue.name! })).toHaveFocus();
   expect(await screen.findByRole("heading", { name: "Practice Player" })).toBeVisible();
+  expect(screen.getByText("K/D over 1 game")).toHaveAttribute("title", "2 kills, 1 death");
 
   cleanup();
   await openApp("/", true);
@@ -726,6 +728,32 @@ it("skips a picker number already used in a recorded team name", async () => {
   expect(screen.getAllByRole("button", { name: /^Practice\s*\(1\)$/i })).toHaveLength(1);
   expect(screen.getByRole("button", { name: /^Practice\s*\(2\)$/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /^Practice\s*\(3\)$/ })).toBeVisible();
+});
+
+it("shows kills with no deaths without a ratio, and says when K/D is unavailable", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  const [player] = overview.players!;
+  const noRatio = "A ratio needs at least one recorded death in the games counted.";
+  const noTotals = "No game has complete kill and death totals for this player.";
+  overview.players = [
+    { ...player, kd: { ratio: null, kills: 4, deaths: 0, games: 1, missing: { ratio: noRatio } } },
+    { ...player, id: "invented-second", name: "Practice Second", kd: null, missing: { kd: noTotals } },
+  ];
+  respondWithTeam(overview);
+
+  await openApp("/", true);
+  const noDeaths = (await screen.findByRole("heading", { name: "Practice Player" })).closest("li")!;
+  expect(within(noDeaths).getByText("4 kills, no deaths in 1 game")).toBeVisible();
+  expect(within(noDeaths).getByText("K/D")).toBeVisible();
+  expect(within(noDeaths).getByText("—")).toHaveAttribute("title", noRatio);
+  expect(within(noDeaths).queryByText(/unavailable|K\/D over/)).not.toBeInTheDocument();
+
+  const missing = screen.getByRole("heading", { name: "Practice Second" }).closest("li")!;
+  expect(within(missing).getByText("K/D unavailable")).toBeVisible();
+  expect(within(missing).getByText("—")).toHaveAttribute("title", noTotals);
+  expect(within(missing).queryByText(/K\/D over|no deaths/)).not.toBeInTheDocument();
 });
 
 it("shows agent coverage when no agent was recorded for a player", async () => {

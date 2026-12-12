@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -405,6 +405,10 @@ class RoundData:
         )
 
 
+# Where the undo of a map's or a round's end names its map. It can come once the next map is being played.
+UNDONE_ENDS = {"series-!ended-game": "target", "game-!ended-round": "actor"}
+
+
 def game_events(envelopes: Iterable, entry: Entry):
     """Select the requested feed session and map, even when full snapshots include earlier maps."""
     session = 0
@@ -430,7 +434,8 @@ def game_events(envelopes: Iterable, entry: Entry):
                 current_game = changed[-1]["id"]
             elif len(games) == 1:
                 current_game = games[0]["id"]
-            if current_game == entry.grid_id:
+            undone_game = (event.get(UNDONE_ENDS.get(kind)) or {}).get("id")
+            if (undone_game or current_game) == entry.grid_id:
                 state = next((g for g in games if g["id"] == entry.grid_id), {})
                 delta = next((g for g in changed if g["id"] == entry.grid_id), {})
                 yield envelope["occurredAt"], event, state, delta
@@ -473,13 +478,18 @@ def check_round_boundary(kind, target, rounds, current, ended):
         ended.add(number)
 
 
-def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, dict[int, RoundData]]:
+def read_game(
+    entry: Entry, *, check_rounds: bool = False, observe: Callable[[dict, dict, dict], None] | None = None
+) -> tuple[GameDetail, dict[int, RoundData]]:
+    """Read a game's rounds. `observe` gets each of its events, with the game's report and changes, in the same pass."""
     supplement = supplement_casts(entry)
     rounds = {}
     current = None
     final_segments = []
     ended = set()
     for at, event, game, delta in game_events(records(entry.feed), entry):
+        if observe is not None:
+            observe(event, game, delta)
         kind = event["type"]
         full = event.get("includesFullState", False)
         if full and "segments" in game:
