@@ -90,6 +90,25 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 
 ## Library teams and My team
 
+`POST /library/games` takes a JSON `LibraryQuery` with a required `source` (`local` or `invented`). Optional `search`
+matches every whitespace-separated word, ignoring case and accents, across both team names, the map, event and stage.
+A stage is found as recorded and as the game card shows it, such as `Playoffs` for `Play-Offs`. `team_id` matches
+either side. `team_name` matches a team recorded by that name without an ID; such a team is a choice of its own in
+`teams`, with an empty `id`, apart from any team with an ID and the same name. `map_name` and `evaluation` match the
+recorded map and evaluation status. Blank team IDs and names, and the letter case of map names and the spaces around
+them, are read as in My team (below). Omit a filter or send null to include all values. `order` is `newest` by
+default or `oldest`. Games without a recorded date appear last in either order.
+
+The read-only response contains `games` (each with `game` and its evaluation `status`), `matching_games`, and
+`total_games`. `teams` and `maps` are the choices from all readable games in the selected source, A-Z. Each team
+has a count of the distinct games it played in that source. `unreadable` and `unreadable_games` report unreadable
+index entries across the catalog, as in `GET /games`.
+
+The local service reads status from saved coach work and ignores any supplied `statuses`. On the hosted sample site
+the browser sends an optional `statuses` object keyed by game ID from its tab. The hosted service uses it for that
+request only. A game without a saved status is `Not started`. An unreadable local evaluation has a null status with
+a reason in `missing.status` and is excluded when a specific evaluation status is selected.
+
 | Request | Response |
 |---|---|
 | `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |

@@ -182,14 +182,40 @@ function isLibraryAvailability(value: Record<string, unknown>) {
     && optionalText(value.library_copy_problem) && optionalText(value.library_records_missing);
 }
 
+function isUnreadableGame(game: unknown) {
+  return isRecord(game) && (game.id === null || nonemptyText(game.id)) && nonemptyText(game.reason);
+}
+
 export async function listGames(signal?: AbortSignal) {
   const listing = await request<"listGames">("/games", { signal });
   if (!isRecord(listing) || !Array.isArray(listing.games) || !listing.games.every(isGameCard)
-    || !Array.isArray(listing.unreadable) || !listing.unreadable.every((game: unknown) =>
-      isRecord(game) && (game.id === null || nonemptyText(game.id)) && nonemptyText(game.reason))) {
+    || !Array.isArray(listing.unreadable) || !listing.unreadable.every(isUnreadableGame)) {
     throw new ApiError(unreadableResponse, 200);
   }
   return listing;
+}
+
+type LibraryQueryBody = operations["listLibraryGames"]["requestBody"]["content"]["application/json"];
+export type LibraryQuery = Omit<LibraryQueryBody, "statuses">;
+
+const evaluationStatuses = new Set<unknown>(["Not started", "In progress", "Done"]);
+
+function isLibraryGames(list: unknown) {
+  return isRecord(list) && Array.isArray(list.games) && list.games.every((item: unknown) =>
+    isRecord(item) && isGameCard(item.game) && (item.status === null || evaluationStatuses.has(item.status))
+      && isMissingMap(item.missing))
+    && Array.isArray(list.teams) && list.teams.every((team: unknown) => isLibraryTeam(team) && isCount(team.games))
+    && Array.isArray(list.maps) && list.maps.every((name: unknown) => typeof name === "string")
+    && Array.isArray(list.unreadable) && list.unreadable.every(isUnreadableGame)
+    && isCount(list.matching_games) && isCount(list.total_games)
+    && isCount(list.unreadable_games);
+}
+
+export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal) {
+  const statuses = usesTabWork() ? await listEvaluationStatuses(signal) : undefined;
+  const list = await request<"listLibraryGames">("/library/games", postJson({ ...query, statuses } satisfies LibraryQueryBody, signal));
+  if (!isLibraryGames(list)) throw new ApiError(unreadableResponse, 200);
+  return list;
 }
 
 type TeamSource = operations["listLibraryTeams"]["parameters"]["query"]["source"];
