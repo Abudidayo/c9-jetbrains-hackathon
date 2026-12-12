@@ -144,14 +144,16 @@ function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }
     const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
     if (target?.closest(typingFields) || event.defaultPrevented || nativeEvent.isComposing
       || event.altKey || event.ctrlKey || event.metaKey) return;
-    // Tabs and radios keep their own Space and arrow keys, and the time slider handles the playback keys itself.
-    if (target?.closest("input, [role='tab'], [role='radio']")) return;
+    // The review tabs, the round buttons and the time slider use the arrow keys themselves. Space has nothing to do there,
+    // because the tab or the round with the focus is the chosen one already, so it plays and pauses like anywhere else.
+    const ownArrows = target?.closest("input, [role='tab']");
     switch (event.key) {
       case " ": case "Spacebar":
-        if (event.repeat || target?.closest("button, a, [role='button'], [role='link']")) return;
-        playback.toggle();
+        if (!ownArrows && target?.closest("button, a, [role='button'], [role='link']")) return;
+        if (!event.repeat) playback.toggle();
         break;
       case "ArrowLeft": case "ArrowRight": {
+        if (ownArrows) return;
         const step = event.shiftKey ? 5 : 1;
         playback.seek(seconds + (event.key === "ArrowRight" ? step : -step));
         break;
@@ -164,7 +166,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }
   }
 
   function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
-    // The drawing shortcuts belong to the map and its tools. Keys pressed in the Stats or Heatmap panel are the panel's own.
+    // On every tab with a map the drawing shortcuts work from the whole page: the time slider, the rounds, the tabs, and
+    // while nothing has the focus. Only keys pressed in the Stats or Heatmap panel are the panel's own.
     if (event.target instanceof Node
       && (statsPanel.current?.contains(event.target) || heatPanel.current?.contains(event.target))) return;
     editor.onKeyDown(event);
@@ -175,18 +178,17 @@ function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }
     if (event.target === document.body) onKeyDown(event);
   });
   useEffect(() => {
-    if (!active) return;
+    if (!mapTab) return;
     const listener = (event: globalThis.KeyboardEvent) => onBodyKeyDown(event);
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
-  }, [active]);
+  }, [mapTab]);
 
   return (
-    <div className="game-review" onKeyDown={active ? onKeyDown : undefined}>
+    <div className="game-review" onKeyDown={mapTab ? onKeyDown : undefined}>
       <MatchHeader detail={detail} colours={colours} />
       <StableTabs active={tab} select={selectTab} />
-      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid"
-        onKeyDown={mapTab && !active ? onKeyDown : undefined}>
+      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
         <aside className={mapTab ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
           {mapTab
             ? <StableDrawingTools editor={editor} returnToMap={returnToMap} />

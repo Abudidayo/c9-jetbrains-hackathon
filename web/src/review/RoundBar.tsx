@@ -101,17 +101,6 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
     const step = event.shiftKey ? 5 : 1;
     let next: number;
     switch (event.key) {
-      // Space and the brackets are Replay's own keys.
-      case " ": case "Spacebar":
-        if (!replay) return;
-        event.preventDefault();
-        if (!event.repeat) playback.toggle();
-        return;
-      case "[": case "]":
-        if (!replay) return;
-        event.preventDefault();
-        playback.selectRound(playback.index + (event.key === "]" ? 1 : -1));
-        return;
       case "ArrowRight": case "ArrowUp": next = seconds + step; break;
       case "ArrowLeft": case "ArrowDown": next = seconds - step; break;
       case "PageUp": next = seconds + 10; break;

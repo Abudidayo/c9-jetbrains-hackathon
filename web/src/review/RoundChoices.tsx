@@ -39,8 +39,12 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
   // moving the list alone: scrollIntoView would also scroll the page, and any scrolling ancestor, toward the bar.
   useEffect(() => {
     const bar = list.current;
-    const chosen = bar?.querySelector("input:checked")?.parentElement;
-    if (!bar || !chosen) return;
+    const input = bar?.querySelector<HTMLInputElement>("input:checked");
+    const chosen = input?.parentElement;
+    if (!bar || !input || !chosen) return;
+    // Playback and the [ and ] keys change the round too. Focus on a round button goes along, so the next key starts from
+    // the round that is shown.
+    if (input.type === "radio" && bar.contains(document.activeElement)) input.focus({ preventScroll: true });
     const within = bar.getBoundingClientRect();
     const chip = chosen.getBoundingClientRect();
     // The bar's padding keeps the chosen round's pointer and focus ring clear of the edge.

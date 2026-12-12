@@ -446,6 +446,7 @@ it("shows the end of a round, keeps playing from zero in the next, and stops at 
   const second = screen.getByRole("radio", { name: "Round 2, North" });
   await waitForTimeline();
   const frame = mockFrames();
+  first.focus();
   fireEvent.click(playbackButton("Play"));
   await frame();
   for (let step = 0; step < 4; step++) await frame(62.5);
@@ -453,6 +454,7 @@ it("shows the end of a round, keeps playing from zero in the next, and stops at 
   expect(scrubber()).toHaveValue("1");
   await frame(20);
   expect(second).toBeChecked();
+  expect(second).toHaveFocus();
   expect(scrubber()).toHaveValue("0");
   expect(playbackButton("Pause")).toBeVisible();
   expect(load.mock.calls).toEqual([[1], [2]]);
@@ -571,7 +573,8 @@ it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own 
   expect(playbackButton("Play")).toBeVisible();
   fireEvent.keyDown(panel, { key: " " });
   expect(playbackButton("Pause")).toBeVisible();
-  fireEvent.keyDown(panel, { key: " ", repeat: true });
+  // Holding Space plays once and doesn't scroll the page.
+  expect(fireEvent.keyDown(panel, { key: " ", repeat: true })).toBe(false);
   expect(playbackButton("Pause")).toBeVisible();
   fireEvent.keyDown(panel, { key: " " });
   expect(playbackButton("Play")).toBeVisible();
@@ -613,6 +616,11 @@ it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own 
   await user.keyboard(" ");
   expect(playbackButton("Pause")).toBe(play);
   await user.keyboard(" ");
+  expect(playbackButton("Play")).toBe(play);
+  // Space on any other focused button presses that button.
+  speed.focus();
+  await user.keyboard(" ");
+  expect(speed).toHaveTextContent("8x");
   expect(playbackButton("Play")).toBe(play);
 });
 
@@ -667,7 +675,83 @@ it("takes the drawing shortcuts from the time slider after a drag, a chosen roun
   expect(replay).toHaveAttribute("aria-selected", "true");
 });
 
-it("leaves keyboard input, review tabs and round radios in control of their own keys", async () => {
+it("takes the drawing shortcuts from the same places on the other tabs with a map, and leaves playback to Replay", async () => {
+  const { user } = await openEditor();
+  const pressed = (name: string) =>
+    expect(screen.getByRole("button", { name, pressed: true })).toHaveAttribute("data-tool", name);
+  for (const name of ["Utility", "Stats", "Heatmap"]) {
+    const tab = screen.getByRole("tab", { name });
+    await user.click(tab);
+    expect(tab).toHaveFocus();
+    await user.keyboard("l");
+    pressed("Line");
+
+    const slider = scrubber();
+    slider.focus();
+    await user.keyboard("p");
+    pressed("Pen");
+    expect(slider).toHaveFocus();
+
+    const round = screen.getByRole("radio", { name: "Round 12, North" });
+    round.focus();
+    await user.keyboard("e");
+    pressed("Eraser");
+
+    round.blur();
+    expect(document.body).toHaveFocus();
+    await user.keyboard("a");
+    pressed("Arrow");
+    await user.keyboard(" ]{ArrowRight}");
+    expect(round).toBeChecked();
+    expect(slider).toHaveValue("0");
+  }
+
+  // The Heatmap's side panel keeps its own keys, as the Stats panel does.
+  within(screen.getByRole("complementary", { name: "Heatmap filters" })).getAllByRole("button")[0].focus();
+  await user.keyboard("p");
+  pressed("Arrow");
+
+  // Evaluations has no map to draw on, so the keys do nothing there.
+  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
+  await user.keyboard("p");
+  scrubber().focus();
+  await user.keyboard("p");
+  scrubber().blur();
+  await user.keyboard("p");
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  pressed("Arrow");
+});
+
+it("plays, pauses and changes round right after the coach clicks a round or the Replay tab", async () => {
+  const user = openReview(Response.json(detail));
+  const first = await screen.findByRole("radio", { name: "Round 12, North" });
+  const second = screen.getByRole("radio", { name: "Round 13, North" });
+  await waitForTimeline();
+  mockFrames();
+  await user.click(second);
+  expect(second).toHaveFocus();
+  await user.keyboard(" ");
+  expect(playbackButton("Pause")).toBeVisible();
+  await user.keyboard(" ");
+  expect(playbackButton("Play")).toBeVisible();
+  await user.keyboard("[[");
+  expect(first).toBeChecked();
+  expect(first).toHaveFocus();
+  await user.keyboard("]");
+  expect(second).toBeChecked();
+
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  const replay = screen.getByRole("tab", { name: "Replay" });
+  await user.click(replay);
+  expect(replay).toHaveFocus();
+  await user.keyboard(" ");
+  expect(playbackButton("Pause")).toBeVisible();
+  await user.keyboard("[[");
+  expect(first).toBeChecked();
+  expect(replay).toHaveFocus();
+});
+
+it("leaves typing to the text fields, and the arrow keys to the round buttons and the review tabs", async () => {
   const user = openReview(Response.json(detail));
   const tools = within(await screen.findByRole("complementary", { name: "Tools" }));
   const star = tools.getByRole("button", { name: "Star" });
@@ -683,9 +767,6 @@ it("leaves keyboard input, review tabs and round radios in control of their own 
 
   const first = screen.getByRole("radio", { name: "Round 12, North" });
   const second = screen.getByRole("radio", { name: "Round 13, North" });
-  fireEvent.keyDown(first, { key: "]" });
-  fireEvent.keyDown(first, { key: " " });
-  expect(first).toBeChecked();
   first.focus();
   await user.keyboard("{ArrowRight}");
   expect(second).toBeChecked();
@@ -693,10 +774,7 @@ it("leaves keyboard input, review tabs and round radios in control of their own 
   expect(playbackButton("Play")).toBeVisible();
   expect(scrubber()).toHaveValue("0");
 
-  const replay = screen.getByRole("tab", { name: "Replay" });
-  fireEvent.keyDown(replay, { key: "[" });
-  expect(second).toBeChecked();
-  replay.focus();
+  screen.getByRole("tab", { name: "Replay" }).focus();
   await user.keyboard("{ArrowRight}");
   expect(screen.getByRole("tab", { name: "Utility", selected: true })).toHaveFocus();
   expect(scrubber()).toHaveValue("0");
@@ -1194,20 +1272,22 @@ it("paints the last kill above the fallback defuse icon", async () => {
   expect(icon.compareDocumentPosition(kill)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
-it("rewinds the checked round radio when clicked or activated with Space", async () => {
+it("rewinds the chosen round when it is clicked again, and plays it from where it is with Space", async () => {
   const user = openReview(Response.json(detail));
   const chosen = await screen.findByRole("radio", { name: "Round 12, North" });
   const slider = scrubber();
   fireEvent.change(slider, { target: { value: 15 } });
   await user.click(chosen);
   expect(slider).toHaveValue("0");
+  expect(playbackButton("Play")).toBeVisible();
 
   fireEvent.change(slider, { target: { value: 15 } });
   expect(chosen).toHaveFocus();
+  mockFrames();
   await user.keyboard(" ");
-  expect(slider).toHaveValue("0");
+  expect(slider).toHaveValue("15");
   expect(chosen).toBeChecked();
-  expect(playbackButton("Play")).toBeVisible();
+  expect(playbackButton("Pause")).toBeVisible();
 });
 
 it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {
