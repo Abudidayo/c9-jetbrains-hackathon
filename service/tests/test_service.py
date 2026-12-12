@@ -1316,8 +1316,10 @@ def test_a_kill_or_respawn_says_whether_its_target_is_alive(kind, alive):
     undo = {**event, "type": kind.replace("-", "-!", 1)}
     assert statuses((event, True, [], [])) == [not alive, alive]
     assert statuses((event, True, [], []), (undo, True, [], [])) == [not alive]
-    # A full report that doesn't give the status leaves it to the event. A report that gives another one decides.
+    # A report that doesn't give the status, or leaves it empty, leaves it to the event. One that gives another decides.
     assert statuses(({**event, "includesFullState": True}, True, fern(name="Fern"), [])) == [not alive, alive]
+    assert statuses(({**event, "includesFullState": True}, True, fern(alive=None), [])) == [not alive, alive]
+    assert statuses((event, True, fern(alive=None), [])) == [not alive, alive]
     assert statuses((event, True, fern(alive=not alive), [])) == [not alive]
 
 

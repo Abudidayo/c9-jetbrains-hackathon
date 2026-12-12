@@ -178,10 +178,10 @@ hosted team choice lives in tab memory.
   instant. Towards any other sample, a player moves only when both it and the one before show them alive with a
   position. They still do when a later sample at that same instant shows them dead or is one they jump to.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
-  A kill leaves its victim dead and a respawn brings its player back, even with no report of that player. When the
-  player's own report with that event gives another status, the report decides. A player whom only kills, respawns,
-  casts or an event's own list with their gun name gets samples too, with the team from `roster`, or none when that
-  team is unknown. Only this route adds them. The stats read players whose team the round's own records give.
+  A kill leaves its victim dead and a respawn brings its player back, even when no report gives that player's status.
+  When the player's own report with that event gives another status, the report decides. A player whom only kills,
+  respawns, casts or an event's own list with their gun name gets samples too, with the team from `roster`, or none
+  when that team is unknown. Only this route adds them. The stats read players whose team the round's own records give.
   `weapon` is the gun the player carries: their main gun, or their sidearm when they have no main gun. It is a name
   from Riot's list of guns. Only a list of everything the player carries gives it. A full report of the player can
   hold that list, and so can an event's own record of its actor or target. When both do, the full report decides.

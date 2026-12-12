@@ -636,8 +636,8 @@ class RoundData:
                 undone.get(player_id, {}),
                 reading if reading is not None and reading.caster == player_id else None,
             )
-            if player_id == affected:
-                state.setdefault("alive", target_alive)
+            if player_id == affected and state.get("alive") is None:
+                state["alive"] = target_alive
             if team_id is not MISSING:
                 state["team_id"] = team_id
             if player_id in guns:

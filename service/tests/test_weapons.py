@@ -179,9 +179,14 @@ def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
     assert seen(emptied) == [alive, dead]
     assert seen(death, item_event("player-dropped-item", carrying("Classic"))) == [alive, dead, dead]
     assert seen(death, full_report(alive=False)) == [alive, dead, dead]
-    # A full report can also leave out whether they are alive. That doesn't bring them back.
-    unsure = full_report(inventory=carrying())
-    assert seen(death, unsure, full_report(alive=False)) == [alive, dead, (None, "Vandal"), dead]
+    # A full report can also leave out whether they are alive, or leave it empty. That doesn't bring them back.
+    for status in ({}, {"alive": None}):
+        unsure = full_report(**status, inventory=carrying())
+        assert seen(death, unsure, full_report(alive=False)) == [alive, dead, (None, "Vandal"), dead]
+        # A death or a return says it by itself, whatever its own report leaves out.
+        died = death[0] | {"includesFullState": True}, kite(**status, inventory=carrying())
+        returned = back[0] | {"includesFullState": True}, kite(**status, inventory=carrying("Ghost"))
+        assert seen(died, returned) == [alive, dead, (True, "Ghost")]
     # Once they are back, the last list counts, also one from while they were dead.
     assert seen(death, back) == [alive, dead, alive]
     assert seen(emptied, back) == [alive, dead, (True, None)]
