@@ -180,9 +180,12 @@ a.game-card:hover {
   color: var(--color-team-opponent);
 }
 
+.game-team-label {
+  min-width: 0;
+}
+
 .game-team-name {
   display: -webkit-box;
-  min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;

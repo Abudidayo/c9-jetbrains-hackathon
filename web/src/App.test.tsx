@@ -130,6 +130,11 @@ async function openApp(path = "/", sampleDataLoaded = false, hosted = false) {
   return user;
 }
 
+async function cardOpponents() {
+  const cards = within(await screen.findByRole("list", { name: "Games" })).getAllByRole("link");
+  return cards.map((card) => card.querySelector(".game-team:last-child .game-team-label")?.textContent);
+}
+
 it("opens the invented game list with both notices on the hosted site", async () => {
   respondWithGames([inventedGame]);
   const user = await openApp("/", true, true);
@@ -476,11 +481,11 @@ it("uses the same card and saved status on each page, filtering My team by team 
   expect(within(myTeamCard).getByText("Win")).toBeVisible();
 
   await user.click(screen.getByRole("link", { name: "Library" }));
-  const libraryCard = await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ });
+  expect(await screen.findByRole("link", { name: /In progress.*Practice Green/ })).toBeVisible();
+  const libraryCard = screen.getByRole("link", { name: /The Extremely Long Practice Team Name/ });
   const teamCardWithoutOutcome = myTeamCard.cloneNode(true) as HTMLElement;
   teamCardWithoutOutcome.querySelector(".game-outcome")?.remove();
-  expect(libraryCard.outerHTML).toBe(teamCardWithoutOutcome.outerHTML);
-  expect(screen.getByRole("link", { name: /In progress.*Practice Green/ })).toBeVisible();
+  await waitFor(() => expect(libraryCard.outerHTML).toBe(teamCardWithoutOutcome.outerHTML));
 
   await user.click(libraryCard);
   respond("/work/evaluation-statuses", { [inventedGame.id]: "In progress" });
@@ -685,7 +690,8 @@ it("numbers teams that would otherwise read the same in the team picker and Othe
   const [first, second] = [unnamed("invented-unnamed-a"), unnamed("invented-unnamed-b")];
   respondWithTeams([first, second, red]);
   respondWithTeam(teamOverview(first));
-  respondWithTeam(teamOverview(second, [blueGame]));
+  const game = { ...inventedGame, teams: [{ ...inventedGame.teams[0], ...second }, inventedGame.teams[1]] };
+  respondWithTeam(teamOverview(second, [{ ...blueGame, game }]));
   const fallback = fetchApi.getMockImplementation();
   fetchApi.mockImplementation(async (path, options) => {
     if (path === "/api/work/my-team" && options?.method === "PUT") {
@@ -702,6 +708,7 @@ it("numbers teams that would otherwise read the same in the team picker and Othe
   await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(2\)$/ }));
   expect(await screen.findByRole("button", { name: /^Unknown team\s*\(2\)$/, pressed: true })).toBeVisible();
   expect(screen.getByRole("heading", { level: 1, name: "Unknown team (2)" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: /Unknown team\s*\(2\).*Practice Red/ })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Other teams" }));
   expect(screen.getByRole("button", { name: red.name! })).toBeVisible();
   await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(1\)$/ }));
@@ -1031,7 +1038,15 @@ it("gives opponents that would otherwise read the same their number from the lis
   const [other, first, second] = ["other", "a", "b"].map((id) => unnamed(`invented-unnamed-${id}`));
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([other, first, second, blue, red]);
-  const overview = teamOverview(blue, [blueGame]);
+  // The game against Practice Red was recorded under an older name, and one game has no map.
+  const games = [first, second, { ...red, name: "Practice Crimson" }].map((team): TeamGames["games"][number] => ({
+    ...blueGame,
+    game: {
+      ...inventedGame, id: `invented-against-${team.id}`, map: team === second ? null : "Ascent",
+      teams: [inventedGame.teams[0], { ...inventedGame.teams[1], ...team }],
+    },
+  }));
+  const overview = teamOverview(blue, games);
   overview.opponents = [{ ...first, games: 1 }, { ...second, games: 1 }, { ...red, games: 1 }];
   overview.recent = {
     games: overview.opponents.map(({ id, name, missing }) => ({
@@ -1040,19 +1055,19 @@ it("gives opponents that would otherwise read the same their number from the lis
     })),
     shown_games: 3, dated_games: 3, undated_games: 0, total_games: 3, missing: {},
   };
-  overview.game_list.total_games = 3;
   respondWithTeam(overview);
   respond("/teams/games?team_id=invented-blue&source=invented&opponent=invented-unnamed-b&result=all&order=newest", {
-    games: [blueGame], matching_games: 1, total_games: 3,
+    games: [games[1]], matching_games: 1, total_games: 3,
   });
 
   const user = await openApp("/", true);
   const results = within(await screen.findByRole("list", { name: "Recent results" })).getAllByRole("link");
   expect(results.map((link) => link.getAttribute("aria-label"))).toEqual([
-    "Won · Unknown opponent (2) · Unknown map · 2 Jan 2030",
+    "Won · Unknown opponent (2) · Ascent · 2 Jan 2030",
     "Won · Unknown opponent (3) · Unknown map · 2 Jan 2030",
-    "Won · Practice Red · Unknown map · 2 Jan 2030",
+    "Won · Practice Red · Ascent · 2 Jan 2030",
   ]);
+  expect(await cardOpponents()).toEqual(["Unknown opponent (2)", "Unknown opponent (3)", "Practice Red"]);
   await user.click(screen.getByRole("button", { name: "Other teams" }));
   expect(screen.getByRole("button", { name: /^Unknown team\s*\(2\)$/ })).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
@@ -1061,18 +1076,20 @@ it("gives opponents that would otherwise read the same their number from the lis
   await user.click(screen.getByRole("button", { name: /^Unknown opponent\s*\(3\)\s*1\s*game$/ }));
   expect(await screen.findByText("1 of 3 games")).toBeVisible();
   expect(screen.getByRole("button", { name: "Remove Unknown opponent (3)" })).toBeVisible();
+  expect(await cardOpponents()).toEqual(["Unknown opponent (3)"]);
 });
 
-it("labels a blank opponent name on a My team game card", async () => {
+it("gives an opponent with a blank name its known name on a My team card, and labels one with no ID either", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);
   const [coach, opponent] = blueGame.game.teams;
-  const game = { ...blueGame.game, teams: [coach, { ...opponent, name: "   " }] };
-  respondWithTeam(teamOverview(blue, [{ ...blueGame, game }]));
+  respondWithTeam(teamOverview(blue, [red.id, ""].map((id) => ({
+    ...blueGame,
+    game: { ...blueGame.game, id: `invented-blank-${id}`, teams: [coach, { ...opponent, id, name: "   " }] },
+  }))));
 
   await openApp("/", true);
-  const games = await screen.findByRole("list", { name: "Games" });
-  expect(within(games).getByRole("link", { name: /Unknown opponent/ })).toBeVisible();
+  expect(await cardOpponents()).toEqual(["Practice Red", "Unknown opponent"]);
 });
 
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
@@ -1182,7 +1199,7 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
     `/library/games/${encodeURIComponent(lateGame.id)}`,
   ]);
   expect(screen.getByText("2 of 4 games, the latest of the 3 with a date; 1 without a date is left out")).toBeVisible();
-  const lateCard = within(screen.getByRole("list", { name: "Games" })).getAllByRole("link")[0];
+  const lateCard = within(await screen.findByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
   expect(screen.getByText("Record").parentElement).toHaveTextContent("Record4W - 2L - 1D7 games with a final score");
 

@@ -221,7 +221,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
       {data && (
         <>
           <TeamGames
-            key={current.id} overview={data} opponentLabels={opponents} source={source}
+            key={current.id} overview={data} teamLabel={label} opponentLabels={opponents} source={source}
             coachTeamId={coachTeamId} canAddGames={canAddGames}
           />
           <section className="my-team-roster" aria-labelledby="my-team-players">

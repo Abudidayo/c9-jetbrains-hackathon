@@ -110,8 +110,9 @@ const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ["draw", "
 const resultTags = { win: "Wins only", loss: "Losses only", draw: "Draws only" } as const;
 const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
 
-export function TeamGames({ overview, opponentLabels, source, coachTeamId, canAddGames }: {
+export function TeamGames({ overview, teamLabel, opponentLabels, source, coachTeamId, canAddGames }: {
   overview: TeamOverview;
+  teamLabel: TeamLabel;
   opponentLabels: Map<string, TeamLabel>;
   source: TeamGameQuery["source"];
   coachTeamId: string;
@@ -157,6 +158,11 @@ export function TeamGames({ overview, opponentLabels, source, coachTeamId, canAd
     setMap(undefined);
     setResult("all");
     setOrder("newest");
+  }
+
+  // The cards call both teams what the heading and the filter call them.
+  function labelOf(team: LibraryTeam) {
+    return team.id === teamId ? teamLabel : opponentLabels.get(opponentKey(team));
   }
 
   // Removing a tag or resetting an empty list removes the button that did it, so the keyboard carries on from here.
@@ -276,6 +282,7 @@ export function TeamGames({ overview, opponentLabels, source, coachTeamId, canAd
                 outcome={outcome}
                 status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
                 coachTeamId={coachTeamId}
+                labelOf={labelOf}
               />
             </li>
           ))}
