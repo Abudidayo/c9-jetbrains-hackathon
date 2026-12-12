@@ -77,7 +77,6 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
   const slider = useRef<HTMLInputElement>(null);
   const [hovered, setHovered] = useState<[Mark, ...Mark[]]>();
   const replay = tab === "Replay" && duration > 0;
-  const nativeSteps = tab !== "Replay";
   if (!replay && hovered) setHovered(undefined);
 
   useLayoutEffect(() => {
@@ -94,11 +93,14 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
     const step = event.shiftKey ? 5 : 1;
     let next: number;
     switch (event.key) {
+      // Space and the brackets are Replay's own keys.
       case " ": case "Spacebar":
+        if (!replay) return;
         event.preventDefault();
         if (!event.repeat) playback.toggle();
         return;
       case "[": case "]":
+        if (!replay) return;
         event.preventDefault();
         playback.selectRound(playback.index + (event.key === "]" ? 1 : -1));
         return;
@@ -142,11 +144,9 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
         <div className="review-scrubber-fill" style={{ transform: `scaleX(${progress / 100})` }} />
         <ScrubberMarks marks={marks} />
       </div>
-      {/* Outside Replay the slider uses the native one-second steps. The last tick seeks to the exact recorded end. */}
       <input ref={slider} id="review-time" type="range" aria-label="Time in round" aria-valuetext={label} aria-describedby={describedBy}
-        min={0} max={nativeSteps ? Math.ceil(duration) : duration} step={nativeSteps ? 1 : "any"}
-        value={nativeSteps ? Math.ceil(seconds) : seconds} disabled={picking || (tab === "Replay" && duration === 0)}
-        onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={replay ? onKeyDown : undefined}
+        min={0} max={duration} step="any" value={seconds} disabled={picking || duration === 0}
+        onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={onKeyDown}
         onPointerDown={event => { if (replay && event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
       {replay && !scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
         style={{ "--mark-position": `${hovered[0].percent}%` } as CSSProperties}>

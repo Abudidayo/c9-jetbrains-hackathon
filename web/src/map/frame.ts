@@ -2,7 +2,6 @@ import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
 
 type Player = components["schemas"]["PlayerSample"];
-type Ability = components["schemas"]["Ability"];
 type Spike = components["schemas"]["Spike"];
 export type Timeline = components["schemas"]["Timeline"];
 type SpikeState =
@@ -87,59 +86,27 @@ export function indexRound(timeline: Timeline) {
     if (sameTime) track[track.length - 1] = entry;
     else track.push(entry);
   }
-  // An event identifies its players from that instant until each player's own observations begin: the killer and
-  // victim of a kill, the player in a spike action and the caster of an ability. A cast also gives the caster's
-  // remaining charges of that ability. One that doesn't give them makes a count from an earlier cast unknown.
-  const beforeSamples = new Map<string, PlayerEntry[]>();
-  function addParticipant(id: string, at: string, alive: false | null, cast?: Ability) {
+  // A kill names its killer and a spike action its player. They are shown from then until their own samples begin.
+  const participants = new Map<string, PlayerEntry>();
+  function addParticipant(id: string, at: string) {
     const time = timestampMicros(at);
     const firstSample = tracks.get(id)?.[0];
-    if (firstSample && time >= firstSample.time) return;
     const player = roster.get(id);
-    const teamId = player?.team_id || firstSample?.value.team_id;
-    if (!teamId) return;
-    const track = beforeSamples.get(id);
-    const last = track?.at(-1)?.value;
-    const dies = alive === false && last?.alive !== false;
-    const listed = last?.abilities?.some(ability => ability.id === cast?.id);
-    const reading = cast && (cast.charges !== null || listed) ? cast : null;
-    if (last && !dies && !reading) return;
+    if (!player?.team_id || participants.has(id) || (firstSample && time >= firstSample.time)) return;
     const reason = firstSample ? "No record of this player yet in this round." : "No record of this player in this round.";
-    const earlier: Player = last ?? { player_id: id, team_id: teamId, name: player?.name ?? firstSample?.value.name ?? null,
-      at, alive: null, position: null, agent: null, abilities: null, previous_event_at: null,
-      missing: { ...player?.missing, position: reason, agent: reason, abilities: reason, alive: reason, weapon: reason,
-        previous_event_at: reason } };
-    const value: Player = { ...earlier, at, missing: { ...earlier.missing } };
-    if (dies) {
-      value.alive = false;
-      delete value.missing.alive;
-    }
-    if (reading) {
-      // Only the cast ability's count is known. The player's other abilities stay unlisted until a sample gives them.
-      const known = earlier.abilities ?? [];
-      value.abilities = known.some(ability => ability.id === reading.id)
-        ? known.map(ability => ability.id === reading.id ? reading : ability)
-        : [...known, reading];
-      delete value.missing.abilities;
-    }
-    const entry = { time, arrival: null, value };
-    if (track) track.push(entry);
-    else beforeSamples.set(id, [entry]);
+    participants.set(id, { time, arrival: null, value: {
+      player_id: id, team_id: player.team_id, name: player.name, at, alive: null, position: null, agent: null,
+      abilities: null, previous_event_at: null,
+      missing: { ...player.missing, position: reason, agent: reason, abilities: reason, alive: reason, weapon: reason,
+        previous_event_at: reason },
+    } });
   }
 
   const spikes: Entry<SpikeState>[] = [];
   let spike: SpikeState = { kind: "unknown" };
   for (const event of timeline.events ?? []) {
-    if (event.kind === "kill") {
-      addParticipant(event.killer_id, event.at, null);
-      addParticipant(event.victim_id, event.at, false);
-    } else if (event.kind === "cast") {
-      const { ability_id, charges_left, missing } = event;
-      addParticipant(event.player_id, event.at, null,
-        { id: ability_id, charges: charges_left, missing: charges_left === null ? { charges: missing.charges_left } : {} });
-    } else if (event.player_id) {
-      addParticipant(event.player_id, event.at, null);
-    }
+    const participant = event.kind === "kill" ? event.killer_id : event.kind === "spike" ? event.player_id : null;
+    if (participant) addParticipant(participant, event.at);
     const change = event.kind === "spike" ? spikeChange(event) : undefined;
     if (change) spike = change;
     else if (event.kind === "kill" && spike.kind === "carried" && event.victim_id === spike.playerId) {
@@ -147,9 +114,7 @@ export function indexRound(timeline: Timeline) {
     } else continue;
     spikes.push({ time: timestampMicros(event.at), value: spike });
   }
-  for (const [id, earlier] of beforeSamples) {
-    tracks.set(id, earlier.concat(tracks.get(id) ?? []));
-  }
+  for (const [id, entry] of participants) tracks.set(id, [entry, ...tracks.get(id) ?? []]);
   return (at: string | number): RoundFrame => {
     const time = typeof at === "number" ? at : timestampMicros(at);
     const players: Player[] = [];

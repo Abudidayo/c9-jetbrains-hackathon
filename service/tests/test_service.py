@@ -16,6 +16,7 @@ from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
 from scouter.feed import RoundData, read_game, supplement_casts
 from scouter.library import PickError, validate_replay
+from scouter.models import ReplayPlayer
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -1140,6 +1141,15 @@ def test_a_player_a_full_report_leaves_out_is_read_by_their_changes(event, chang
     assert replayed_charges([(UPDATE, True, kite_charges(2), []), (full, True, FERN_ONLY, changes)]) == expected
 
 
+@pytest.mark.parametrize("event", [UPDATE, CAST, UNDO], ids=["update", "cast", "undo"])
+def test_a_full_report_does_not_need_a_readable_list_of_changes(event):
+    # Invented: the full report gives Kite's count, and the changes sent with it hold an entry that isn't an ability.
+    changes = [{"id": "blue", "players": [{"id": "kite", "abilities": [None]}]}]
+    steps = [(UPDATE, True, kite_charges(2), []), (CAST, True, [], [])]
+    steps.append(({**event, "includesFullState": True}, True, kite_charges(3), changes))
+    assert replayed_charges(steps)[-1] == 3
+
+
 @pytest.mark.parametrize("report,expected", [(FERN_ONLY, {"blue", "red"}), (NO_COUNT, {"blue"})], ids=["no", "yes"])
 def test_a_full_report_gives_a_players_team_unless_it_leaves_them_out(report, expected):
     # Invented: the changes list Kite on both teams.
@@ -1148,6 +1158,14 @@ def test_a_full_report_gives_a_players_team_unless_it_leaves_them_out(report, ex
     record = RoundData(1)
     record.observe_event({**UPDATE, "includesFullState": True}, at, report, changes, {}, recorded_at=at)
     assert record.reported_teams["kite"] == expected
+
+
+def test_the_rounds_own_reports_decide_a_players_team_before_the_games_roster():
+    # Invented: the game's roster has Kite on red, but this round reports Kite on blue.
+    at = datetime.fromisoformat("2030-01-01T12:00:00Z")
+    record = RoundData(1, roster=[ReplayPlayer(player_id="kite", name="Kite", team_id="red")])
+    record.observe_event(UPDATE, at, kite_charges(1), [], {}, recorded_at=at)
+    assert [player.team_id for player in record.timeline("invented-test", every_player=True).players] == ["blue"]
 
 
 def test_a_full_report_with_another_change_of_the_ability_leaves_its_count_unknown():
@@ -1183,6 +1201,35 @@ def test_a_kill_or_respawn_says_whether_its_target_is_alive(kind, alive):
     assert statuses((event, True, fern(alive=not alive), [])) == [not alive]
 
 
+def test_a_player_whom_only_events_name_is_shown_with_the_team_from_the_games_roster(starter):
+    # Invented: Moth casts, is killed, respawns and is killed again, with no report of Moth. Only the kills say who
+    # Moth plays for, and nothing says who Newt plays for.
+    root, _ = starter
+    moth, newt, kite = ({"type": "player", "id": player_id} for player_id in ("moth", "newt", "kite"))
+    in_red = {**moth, "state": {"name": "Moth", "teamId": "red"}}
+    cast = {**ability_event("player-used-ability", state=1), "actor": moth}
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            {"occurredAt": "2026-01-01T12:00:14Z", "events": [cast]},
+            observation("2026-01-01T12:00:15Z", "player-killed-player", actor=kite, target=in_red),
+            observation("2026-01-01T12:00:16Z", "player-respawned-player", actor=kite, target=moth),
+            observation("2026-01-01T12:00:17Z", "player-killed-player", actor=kite, target=in_red),
+            observation("2026-01-01T12:00:17Z", "player-killed-player", actor=kite, target=newt),
+        ],
+    )
+    assert "newt" not in {player["player_id"] for player in replay["players"]}
+    shown = [player for player in replay["players"] if player["player_id"] == "moth"]
+    assert [player["alive"] for player in shown] == [None, False, True, False]
+    for player in shown:
+        assert player["team_id"] == "red"
+        assert [(ability["id"], ability["charges"]) for ability in player["abilities"]] == [("C", 1)]
+    # Duels counts only players whose team the round's own records give, so Moth stays out of it.
+    rosters = signed_in_client(root).get(GAME + "/stats/duels").json()["rosters"]
+    assert "moth" not in {player["player_id"] for roster in rosters for player in roster["players"]}
+
+
 GAIN = {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}}
 UNDO_GAIN = {"type": "player-!gained-charge", "actor": KITE}
 REFUND = ability_event("player-!used-ability", stateDelta=1)
@@ -1205,6 +1252,34 @@ def test_an_undone_action_comes_out_of_the_count_reported_after_it(start, action
     steps = [(UPDATE, True, kite_charges(start), []), (action, True, [], change)]
     steps += [(UPDATE, True, kite_charges(count), []), (undo, True, [], [])]
     assert replayed_charges(steps) == expected
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["partial", "full"])
+@pytest.mark.parametrize(
+    "start,count,changes,without_the_gain",
+    [(None, 2, (1,), 1), (None, 3, (1, 1), 1), (None, 2, (1, True), None), (1, 2, (True,), 1)],
+    ids=["one-charge", "two-charges", "part-of-it-unreadable", "read-from-the-counts"],
+)
+def test_undoing_a_gain_takes_its_own_change_out_of_the_count_given_with_it(
+    full, start, count, changes, without_the_gain
+):
+    # Invented: Kite's charges before the gain, the count its report gives and the changes it lists.
+    steps = [
+        (UPDATE, True, kite_charges(start), []),
+        ({**GAIN, "includesFullState": full}, True, kite_charges(count), kite_charges(*changes)),
+    ]
+    # Later reports can give the same count again, also after one that can't be read.
+    for later in ([], [count], [None, count]):
+        counted = [*steps, *((UPDATE, True, kite_charges(charges), []) for charges in later)]
+        assert replayed_charges(counted)[-1] == count
+        assert replayed_charges([*counted, (UNDO_GAIN, True, [], [])])[-1] == without_the_gain
+
+
+def test_an_undone_gain_without_a_count_leaves_nothing_behind():
+    # Invented: no report gives Kite's abilities, and the gain says only that Kite got one charge.
+    steps = [(UPDATE, True, [{"id": "blue", "players": [{"id": "kite", "alive": True}]}], [])]
+    steps += [(GAIN, True, [], kite_charges(1)), (UNDO_GAIN, True, [], [])]
+    assert [player.abilities for player in replay_charge_steps(steps).players] == [None]
 
 
 @pytest.mark.parametrize(

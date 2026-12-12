@@ -4,7 +4,6 @@ import lateMove from "./fixtures/invented-late-move.json";
 import { indexRound } from "./frame";
 
 type Player = components["schemas"]["PlayerSample"];
-type Cast = components["schemas"]["Cast"];
 
 // Invented observations at unequal offsets on the same round clock.
 const first: Player = { player_id: "wren", name: "Wren", team_id: "north", agent: "Sage",
@@ -50,114 +49,54 @@ it("holds the reported position until a move arriving late at 0:20", () => {
   expect(frame("2026-01-01T12:00:25Z").players[0].position).toEqual({ x: 50, y: 40 });
 });
 
-it("updates a kill-only player's status on a later death and shows a victim from the kill until their first sample", () => {
+it("shows a killer and a spike carrier from their event until their own samples begin", () => {
+  // Invented: Fern's first sample is Fern's own death. Moth's team isn't known.
   const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
   const kill = (s: number, killer_id: string, victim_id: string) => ({
     kind: "kill" as const, at: at(s), time_recorded: true, killer_id, victim_id,
   });
+  const dead = (s: number, player_id: string, team_id: string): Player => ({ ...first, player_id, team_id, at: at(s),
+    name: null, agent: null, alive: false, position: null, abilities: null });
   const frame = indexRound({
     game_id: "invented-test", round_number: 1, missing: {},
-    players: [{ ...first, at: at(3) }],
+    players: [dead(1, "wren", "north"), dead(3, "fern", "south")],
     roster: [
       { player_id: "fern", name: "Fern", team_id: "south", missing: {} },
       { player_id: "wren", name: "Wren", team_id: "north", missing: {} },
+      { player_id: "kite", name: "Kite", team_id: "north", missing: {} },
       { player_id: "moth", name: "Moth", team_id: null, missing: {} },
     ],
-    events: [kill(1, "fern", "wren"), kill(2, "moth", "fern"), kill(3, "fern", "moth")],
+    events: [
+      kill(1, "fern", "wren"),
+      { kind: "spike", at: at(2), time_recorded: true, action: "player-completed-pickupBomb", player_id: "kite", missing: {} },
+      kill(3, "moth", "fern"),
+      { kind: "spike", at: at(4), time_recorded: true, action: "player-completed-plantBomb", player_id: "kite", missing: {} },
+    ],
   });
-  const status = (s: number) => frame(at(s)).players.map(p => [p.player_id, p.alive]);
-  expect(status(1)).toEqual([["wren", false], ["fern", null]]);
-  expect(status(2)).toEqual([["wren", false], ["fern", false]]);
-  expect(status(3)).toEqual(expect.arrayContaining([["fern", false], ["wren", true]]));
-  expect(status(3)).toHaveLength(2);
+  const status = (s: number) => frame(at(s)).players.map(p => [p.name, p.team_id, p.alive]).sort();
+  expect(status(0)).toEqual([]);
+  expect(status(1)).toEqual([["Fern", "south", null], ["Wren", "north", false]]);
+  expect(status(2)).toEqual([["Fern", "south", null], ["Kite", "north", null], ["Wren", "north", false]]);
+  expect(frame(at(2)).spike).toEqual({ kind: "carried", playerId: "kite" });
+  expect(status(3)).toEqual([["Fern", "south", false], ["Kite", "north", null], ["Wren", "north", false]]);
 });
 
-it("shows a kill victim until their first sample takes over, including at its exact time", () => {
+it("shows a killer until their first sample takes over, including at its exact time", () => {
   const killed = "2030-01-01T12:00:01Z";
   const recorded = "2030-01-01T12:00:03Z";
   const sample = { ...first, at: recorded };
   const frame = indexRound({
     game_id: "invented-test", round_number: 1, missing: {}, players: [sample],
     roster: [{ player_id: sample.player_id, name: "Wren", team_id: "north", missing: {} }],
-    events: [killed, recorded].map(at => ({ kind: "kill", at, time_recorded: true, killer_id: "fern", victim_id: sample.player_id })),
+    events: [killed, recorded].map(at => ({ kind: "kill", at, time_recorded: true, killer_id: sample.player_id, victim_id: "fern" })),
   });
   expect(frame("2030-01-01T12:00:00Z").players).toEqual([]);
+  const reason = "No record of this player yet in this round.";
   for (const at of [killed, "2030-01-01T12:00:02.999999Z"]) {
-    expect(frame(at).players).toMatchObject([{ name: "Wren", team_id: "north", alive: false, position: null, agent: null, abilities: null }]);
+    expect(frame(at).players).toMatchObject([{ name: "Wren", team_id: "north", alive: null, position: null, agent: null,
+      abilities: null, missing: { alive: reason, abilities: reason } }]);
   }
   expect(frame(recorded).players).toEqual([sample]);
-});
-
-it("shows a spike carrier and a caster from their event until their first sample", () => {
-  const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
-  const frame = indexRound({
-    game_id: "invented-test", round_number: 1, missing: {},
-    players: [{ ...first, at: at(3) }],
-    roster: [
-      { player_id: "wren", name: "Wren", team_id: "north", missing: {} },
-      { player_id: "kite", name: "Kite", team_id: "north", missing: {} },
-    ],
-    events: [
-      { kind: "spike", at: at(1), time_recorded: true, action: "player-completed-pickupBomb", player_id: "kite",
-        missing: {} },
-      { kind: "cast", at: at(2), time_recorded: true, player_id: "wren", ability_id: "barrier_orb", charges_left: 1,
-        cast_position: null, position_source: null, missing: {} },
-    ],
-  });
-  expect(frame(at(1)).spike).toEqual({ kind: "carried", playerId: "kite" });
-  expect(frame(at(1)).players).toMatchObject([{ player_id: "kite", name: "Kite", team_id: "north", alive: null, position: null }]);
-  const status = (s: number) => frame(at(s)).players.map(p => [p.player_id, p.alive, p.position]).sort();
-  expect(status(2)).toEqual([["kite", null, null], ["wren", null, null]]);
-  expect(status(3)).toEqual([["kite", null, null], ["wren", true, first.position]]);
-});
-
-it("shows a caster's recorded charges from their casts until their first sample", () => {
-  const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
-  const cast = (s: number, ability_id: string, charges_left: number | null) => ({
-    kind: "cast" as const, at: at(s), time_recorded: true, player_id: "wren", ability_id, charges_left,
-    cast_position: null, position_source: null, missing: {},
-  });
-  const frame = indexRound({
-    game_id: "invented-test", round_number: 1, missing: {},
-    players: [{ ...first, at: at(6) }],
-    roster: [{ player_id: "wren", name: "Wren", team_id: "north", missing: {} }],
-    events: [
-      cast(1, "barrier_orb", null),
-      cast(2, "barrier_orb", 1),
-      cast(3, "slow_orb", 0),
-      cast(4, "barrier_orb", 0),
-      { kind: "kill", at: at(5), time_recorded: true, killer_id: "fern", victim_id: "wren" },
-    ],
-  });
-  const wren = (s: number) => frame(at(s)).players.find(player => player.player_id === "wren");
-  const orb = (charges: number) => ({ id: "barrier_orb", charges, missing: {} });
-  const slow = { id: "slow_orb", charges: 0, missing: {} };
-  expect(wren(1)).toMatchObject({ abilities: null, missing: { abilities: "No record of this player yet in this round." } });
-  expect(wren(2)?.abilities).toEqual([orb(1)]);
-  expect(wren(2)?.missing.abilities).toBeUndefined();
-  expect(wren(3)?.abilities).toEqual([orb(1), slow]);
-  expect(wren(4)).toMatchObject({ alive: null, abilities: [orb(0), slow] });
-  expect(wren(5)).toMatchObject({ alive: false, abilities: [orb(0), slow] });
-  expect(wren(6)).toEqual({ ...first, at: at(6) });
-});
-
-it("makes a caster's charges unknown when a later cast doesn't give them, until the next count", () => {
-  const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
-  const cast = (s: number, ability_id: string, charges_left: number | null): Cast => ({
-    kind: "cast", at: at(s), time_recorded: true, player_id: "wren", ability_id, charges_left,
-    cast_position: null, position_source: null, missing: charges_left === null ? { charges_left: "Not recorded." } : {},
-  });
-  const frame = indexRound({
-    game_id: "invented-test", round_number: 1, missing: {}, players: [],
-    roster: [{ player_id: "wren", name: "Wren", team_id: "north", missing: {} }],
-    events: [cast(1, "barrier_orb", 1), cast(2, "slow_orb", null), cast(3, "barrier_orb", null), cast(4, "barrier_orb", 0)],
-  });
-  const charges = (s: number) => frame(at(s)).players[0].abilities?.map(ability => [ability.id, ability.charges]);
-  expect(charges(1)).toEqual([["barrier_orb", 1]]);
-  expect(charges(2)).toEqual([["barrier_orb", 1]]);
-  expect(charges(3)).toEqual([["barrier_orb", null]]);
-  expect(frame(at(3)).players[0].abilities?.[0].missing).toEqual({ charges: "Not recorded." });
-  expect(charges(4)).toEqual([["barrier_orb", 0]]);
 });
 
 it("gives a sample without a name the last name the game recorded for that player", () => {

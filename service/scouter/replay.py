@@ -1,4 +1,4 @@
-"""Ordered player observations. Undo skips the matched action's own edits and takes them out of the counts after it."""
+"""Ordered player observations. An undo takes the matched action's own changes back, also out of reported counts."""
 
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -28,16 +28,17 @@ class Edit:
     # For a change worked out from a count the feed reported, that count.
     reading: int | None = None
 
-    def apply(self, state, reversed_action, cast_increment):
+    def apply(self, state, undone):
+        """Change the player's state. Once the action is undone, `undone` is what it did itself to their charges."""
         value, reading = self.value, self.reading
-        if reversed_action:
-            if self.owner == "action":
+        if undone is not None and self.owner != "observation":
+            change = undone.get(self.key) if self.field == "abilities" else None
+            # Only a count reported with the action can hold more than the action's own change.
+            count = reading if self.operation == "add" else value
+            if self.operation == "remove" or (self.owner == "action" and None in (count, change)):
                 return
-            if self.owner == "cast":
-                if self.operation == "remove":
-                    return
-                # Remove just the cast's signed change from this recorded total.
-                value, reading = without(value, cast_increment), without(reading, cast_increment)
+            # Remove just the action's own signed change from this recorded total.
+            value, reading = without(value, change), without(reading, change)
         target = state
         key = self.field
         if self.key is not None:
@@ -56,7 +57,7 @@ class Edit:
 
 
 def edits_for_player(
-    before, after, increments, effect_fields, effect_charges, cast_id, reported=frozenset(), changed=frozenset()
+    before, after, increments, effect_fields, effect_charges, cast_id, reported=frozenset(), changes_listed=False
 ):
     for field, value in after.items():
         previous = before.get(field, MISSING)
@@ -91,7 +92,7 @@ def edits_for_player(
                     continue
             # A missing count is kept even when the one before it is missing too, as an undo can bring that one back.
             if reading != prior or source == "cast" or (field == "abilities" and key in reported):
-                if source == "cast" and reading is None and key not in changed:
+                if source == "cast" and reading is None and not changes_listed:
                     # The player reports no other change of this ability, so the missing count is all the cast's doing.
                     # Undoing the cast brings the count before it back.
                     source = "action"
@@ -119,11 +120,11 @@ class PlayerUpdate:
 
         self.edits = tuple(map(corrected, self.edits))
 
-    def apply(self, states, reversed_action=False, cast_increment=None):
+    def apply(self, states, undone=None):
         previous = states.get(self.player_id, {})
         state = previous.copy()
         for edit in self.edits:
-            edit.apply(state, reversed_action, cast_increment)
+            edit.apply(state, undone)
         states[self.player_id] = state
         return state if state != previous else None
 

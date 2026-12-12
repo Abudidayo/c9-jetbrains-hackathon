@@ -155,12 +155,9 @@ hosted team choice lives in tab memory.
 
 - `roster` lists every player identified in the game, including players without a sample in this round. Each entry
   has `player_id`, the last known `name` and `team_id`, with a missing value reported as null. Replay uses this list
-  to fill gaps in players' names, kill labels and team colours. When an event names a player with a known team before
-  their first sample, Replay shows them from that event onward: the killer and victim of a kill, the player in a spike
-  action, or the caster of an ability. A kill's victim is dead, and anyone else's status is unknown unless already
-  recorded dead. Their position and equipment are unavailable until their own samples begin, except that a cast giving
-  the caster's remaining charges shows that ability's count. A later cast of it that doesn't give them makes the count
-  unknown.
+  to fill gaps in players' names, kill labels and team colours. When a kill names its killer or a spike action its
+  player before their first sample, Replay shows them from that event onward if their team is known. Their status,
+  position and equipment are unavailable until their own samples begin.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
@@ -172,7 +169,9 @@ hosted team choice lives in tab memory.
   position. They still do when a later sample at that same instant shows them dead or is one they jump to.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
   A kill leaves its victim dead and a respawn brings its player back, even with no report of that player. When the
-  player's own report with that event gives another status, the report decides.
+  player's own report with that event gives another status, the report decides. A player whom only kills, respawns or
+  casts name gets samples too, with the team from `roster`, or none when that team is unknown. Only this route adds
+  them. The stats read players whose team the round's own records give.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
@@ -199,8 +198,8 @@ hosted team choice lives in tab memory.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. A charge
-  count reported between an action and its undo includes that action, so it is corrected by what the action changed.
-  If the feed doesn't say how much that was, the count is unknown until a new one is reported.
+  count reported with an action, or between it and its undo, includes that action, so it is corrected by what the
+  action changed. If the feed doesn't say how much that was, the count is unknown until a new one is reported.
   A cast that left no count is skipped when it is undone, so the count before it comes back. If the player's report
   with that cast also lists a change of the ability, the count stays unknown, because that change can hold more than
   the cast. A report after the cast that gives the count as null, or a full report that lists the ability without a
@@ -252,7 +251,7 @@ hosted team choice lives in tab memory.
   spend with the refund on reversal and retains any excess movement as independent. That split is an inference
   when the feed supplies only net amounts. If the cast amount cannot be determined, the corrected count is null.
   Rolled-back round attempts are excluded. An empty event list means the observed round stream contained no matching
-  action. A missing stream is null.
+  action. The list is null when the round's start time is missing or can't be read.
 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503 with "The local match feed could not be read.", on every game route and for every failure that Find

@@ -351,9 +351,9 @@ def test_original_heatmap_checks_each_round_once_per_cached_version(tmp_path, pi
     timeline = library.RoundData.timeline
     checked_rounds = []
 
-    def track_round(round_, game_id):
+    def track_round(round_, game_id, **options):
         checked_rounds.append(round_.number)
-        return timeline(round_, game_id)
+        return timeline(round_, game_id, **options)
 
     monkeypatch.setattr(library.RoundData, "timeline", track_round)
     url = f"/games/{ADDED}"

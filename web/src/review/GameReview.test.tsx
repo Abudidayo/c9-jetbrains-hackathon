@@ -724,9 +724,11 @@ it("seeks the Stats map without enabling Replay controls or shortcuts", async ()
   expect(marker).toHaveAttribute("data-dead", "false");
   const slider = scrubber();
   expect(slider).toBeEnabled();
-  expect(slider.step).toBe("1");
-  expect(slider.max).toBe("6");
-  fireEvent.change(slider, { target: { value: slider.max } });
+  expect(slider.max).toBe("5.5");
+  for (const [key, value] of [["ArrowRight", "1"], ["PageUp", "5.5"], ["ArrowLeft", "4.5"], ["Home", "0"], ["End", "5.5"]]) {
+    fireEvent.keyDown(slider, { key });
+    expect(slider).toHaveValue(value);
+  }
   expect(marker).toHaveAttribute("data-dead", "true");
 
   for (const name of ["Play", "Previous round", "Next round", "Playback speed, 4x"]) {
@@ -737,10 +739,25 @@ it("seeks the Stats map without enabling Replay controls or shortcuts", async ()
     fireEvent.keyDown(slider, { key });
     expect(playbackButton("Play")).toBeDisabled();
     expect(chosen).toBeChecked();
-    expect(slider).toHaveValue("6");
+    expect(slider).toHaveValue("5.5");
   }
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   expect(scrubber()).toHaveValue("5.5");
+});
+
+it("keeps the exact time on the slider of every other tab that has one", async () => {
+  const user = openReview(Response.json(detail));
+  await waitForTimeline();
+  fireEvent.change(scrubber(), { target: { value: "4.2" } });
+  for (const name of ["Utility", "Stats", "Heatmap", "Evaluations"]) {
+    await user.click(screen.getByRole("tab", { name }));
+    expect(scrubber()).toHaveValue("4.2");
+    expect(scrubber()).toHaveAttribute("step", "any");
+    expect(scrubber()).toHaveAttribute("aria-valuetext", "0:04 of 1:30");
+  }
+  scrubber().focus();
+  await user.keyboard("{ArrowRight}");
+  expect(scrubber()).toHaveValue("5.2");
 });
 
 it("pauses on leaving Replay and when the browser tab is hidden, keeping the round, timeline and time", async () => {
@@ -1019,8 +1036,11 @@ it("paints a team-coloured last kill above the taller end tick at the same momen
 });
 
 it("shows the two kill-only players in the roster from the kill on without drawing either on the map", async () => {
+  // Invented: the service gives the victim a sample at the kill. The killer is known only from the kill itself.
   openReview(Response.json(detail), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, players: null,
+    game_id: inventedGame.id, round_number: number, missing: {},
+    players: [{ player_id: "kite", team_id: "a", name: null, agent: null, alive: false, at: "2030-01-01T12:00:20Z",
+      previous_event_at: null, position: null, abilities: null, missing: {} }],
     roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
       { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
     events: [{ kind: "kill", time_recorded: true, at: "2030-01-01T12:00:20Z", killer_id: "fern", victim_id: "kite" }],
@@ -1038,10 +1058,9 @@ it("shows the two kill-only players in the roster from the kill on without drawi
   expect(opponent.getByText("Status unknown")).toBeVisible();
   expect(coach.getByText("Kite")).toBeVisible();
   expect(coach.getByText("Dead")).toBeVisible();
-  for (const team of [coach, opponent]) {
-    for (const label of ["Unknown agent", "Weapon unavailable", "Abilities unavailable"]) {
-      expect(team.getByText(label)).toHaveAttribute("title", "No record of this player in this round.");
-    }
+  for (const label of ["Unknown agent", "Weapon unavailable", "Abilities unavailable"]) {
+    expect(coach.getByText(label)).toBeVisible();
+    expect(opponent.getByText(label)).toHaveAttribute("title", "No record of this player in this round.");
   }
   expect(map.queryByRole("button", { name: /Fern|Kite/ })).not.toBeInTheDocument();
   seek(19);
