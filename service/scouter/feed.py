@@ -718,20 +718,19 @@ class RoundData:
             samples = []
             for change in frame.players:
                 state = change.apply(states, frame.undone(change.player_id))
-                if state is None:
-                    continue
-                if state.get("alive") is not None:
-                    alive[change.player_id] = state["alive"]
-                gun, known = state.get("weapon"), guns.get(change.player_id)
-                # A list after a death can leave out the gun the player had, so a known gun stays until they are back.
-                # An unknown one can still come from a list with a main gun. A sidearm alone can be what was left.
-                if alive.get(change.player_id) is not False or (known is None and gun in MAIN_GUNS):
-                    guns[change.player_id] = gun
-                state = state | {"weapon": guns.get(change.player_id)}
-                if "team_id" not in state and change.player_id in teams:
-                    state["team_id"] = teams[change.player_id]
-                if "team_id" in state:
-                    samples.append(change.sample(frame.at, frame.previous_event_at, state))
+                if state is not None and "team_id" not in state and change.player_id in teams:
+                    state = state | {"team_id": teams[change.player_id]}
+                if state is not None and "team_id" in state:
+                    sample = change.sample(frame.at, frame.previous_event_at, state)
+                    if sample.alive is not None:
+                        alive[sample.player_id] = sample.alive
+                    known = guns.get(sample.player_id)
+                    # A list after a death can leave out the gun the player had, so a known gun stays until they are
+                    # back. A list with a main gun still fills in an unknown one. A sidearm alone can be what was left.
+                    if alive.get(sample.player_id) is False and (known is not None or sample.weapon not in MAIN_GUNS):
+                        sample.weapon = known
+                    guns[sample.player_id] = sample.weapon
+                    samples.append(sample)
             yield samples, frame.action if frame.action and not frame.reversed_action else None
 
     def timeline(self, game_id, *, every_player=False):

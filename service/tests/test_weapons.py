@@ -180,6 +180,9 @@ def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
     assert seen(death, item_event("player-dropped-item", carrying("Classic"))) == [alive, dead, dead]
     assert seen(death, full_report(alive=False)) == [alive, dead, dead]
     assert seen(death, full_report(alive=False, inventory=carrying("Operator"))) == [alive, dead, dead]
+    # Replay reads a status written another way as dead too, so their gun stays as well.
+    for status in (0, "false"):
+        assert seen(full_report(alive=status, inventory=carrying())) == [alive, dead]
     # A full report can also leave out whether they are alive, or leave it empty. That doesn't bring them back.
     for status in ({}, {"alive": None}):
         unsure = full_report(**status, inventory=carrying())
