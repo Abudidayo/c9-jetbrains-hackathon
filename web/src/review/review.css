@@ -157,6 +157,67 @@
 .review-side-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--color-muted); }
 .review-side-head h2 { font-size: 14px; letter-spacing: .09em; }
 
+.review-roster-team h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--color-muted);
+}
+.review-roster-heading > span { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.review-roster-plant, .review-spike-carrier {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-sample);
+}
+.review-roster-plant { margin-left: auto; }
+.review-roster-plant svg, .review-spike-carrier svg { width: 14px; height: 14px; }
+.review-roster-team { margin-top: 16px; }
+.review-roster-team h3 {
+  border-bottom: 1px solid var(--color-border-strong);
+  padding-bottom: 6px;
+  font: 600 17px/1.2 var(--font-display);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.review-roster-team h3 .review-team { color: var(--team-colour); }
+.review-roster-team h3 small { font: 600 12px/1.2 var(--font-sans); letter-spacing: normal; text-transform: none; }
+.review-roster-player {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1.35fr);
+  align-items: center;
+  min-height: 48px;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+.review-roster-portrait {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border: 1px solid var(--team-colour, var(--color-border-strong));
+  background: var(--color-header);
+  font: 600 14px/1 var(--font-display);
+}
+.review-roster-portrait img { width: 100%; height: 100%; object-fit: cover; }
+.review-roster-player[data-dead="true"] { color: var(--color-muted); }
+.review-roster-player[data-dead="true"] .review-roster-portrait { filter: grayscale(1); opacity: .5; }
+.review-roster-player[data-dead="true"] .review-abilities { color: var(--color-muted); }
+.review-roster-identity { font-size: 13px; line-height: 1.25; }
+.review-roster-identity small { display: block; }
+.review-spike-carrier { margin-left: 4px; vertical-align: text-bottom; }
+.review-roster-meta { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.review-roster-meta, .review-roster-player small, .review-roster-empty { color: var(--color-muted); font-size: 12px; }
+.review-roster-empty { margin-top: 10px; }
+.review-abilities { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; font-size: 11px; line-height: 1.25; }
+.review-abilities li { padding: 2px 4px; border: 1px solid var(--color-border); background: var(--color-header); }
+.review-abilities li[data-spent] { color: var(--color-muted); opacity: .8; }
+.review-abilities .review-abilities-missing { padding: 0; border: 0; background: none; color: var(--color-muted); text-align: right; }
+
 .review-map { position: relative; min-width: 0; }
 .review-map-content {
   position: absolute;
@@ -179,7 +240,7 @@
   flex: none;
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr) 196px;
-  grid-template-rows: 45px 38px;
+  grid-template-rows: 45px minmax(38px, auto);
   grid-template-areas: "legend rounds score" "lead clock result";
   align-content: center;
   gap: 10px 20px;
@@ -292,7 +353,7 @@
 
 .review-clock-lead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
   font-size: 12.5px;
@@ -305,40 +366,96 @@
   text-transform: uppercase;
 }
 
-.review-clock { display: flex; align-items: center; min-width: 0; }
-.review-clock input {
-  --track: 4px;
-  --thumb: 14px;
-  flex: 1;
-  min-width: 0;
-  height: 34px;
+.review-playback-buttons { display: flex; align-items: center; gap: 4px; }
+.review-clock-lead button {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.review-clock-lead button:hover:not(:disabled) { background: var(--color-header); }
+.review-clock-lead button:disabled { opacity: .4; cursor: default; }
+.review-clock-lead svg { width: 15px; height: 15px; }
+.review-clock-lead .review-play-toggle { width: 38px; height: 38px; border-radius: 50%; }
+.review-clock-lead .review-speed { width: 38px; font: 600 15px/1 var(--font-display); }
+/* Stack the round and its clock beside the buttons in the prototype's lead column. */
+.review-playback-time { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.review-clock { position: relative; min-width: 0; }
+.review-events-unavailable { font-size: 12px; }
+
+.review-scrubber { position: relative; height: 38px; min-width: 0; --scrubber-thumb: 14px; }
+.review-scrubber-track {
+  position: absolute;
+  inset: calc(50% - 2px) calc(var(--scrubber-thumb) / 2) auto;
+  height: 4px;
+  background: var(--color-border-strong);
+  pointer-events: none;
+}
+.review-scrubber-fill { width: 100%; height: 100%; background: var(--color-accent); transform-origin: left; }
+.review-scrubber input {
+  position: relative;
+  width: 100%;
+  height: 100%;
   margin: 0;
   appearance: none;
   background: transparent;
   cursor: pointer;
 }
-.review-clock input::-webkit-slider-runnable-track {
-  height: var(--track);
-  background: linear-gradient(to right, var(--color-accent) var(--progress, 0%), var(--color-border-strong) 0);
-}
-.review-clock input::-webkit-slider-thumb {
-  width: var(--thumb);
-  height: var(--thumb);
-  margin-top: calc((var(--track) - var(--thumb)) / 2);
-  border-radius: 50%;
+.review-scrubber input:disabled { cursor: default; opacity: .55; }
+.review-scrubber input::-webkit-slider-thumb {
   appearance: none;
+  width: var(--scrubber-thumb);
+  height: var(--scrubber-thumb);
+  border-radius: 50%;
   background: var(--color-accent);
   box-shadow: 0 0 0 3px var(--color-canvas);
 }
-.review-clock input::-moz-range-track { height: var(--track); background: var(--color-border-strong); }
-.review-clock input::-moz-range-progress { height: var(--track); background: var(--color-accent); }
-.review-clock input::-moz-range-thumb {
-  width: var(--thumb);
-  height: var(--thumb);
+.review-scrubber input::-moz-range-thumb {
+  width: var(--scrubber-thumb);
+  height: var(--scrubber-thumb);
   border: 0;
   border-radius: 50%;
   background: var(--color-accent);
   box-shadow: 0 0 0 3px var(--color-canvas);
+}
+.review-mark {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 2px;
+  height: 14px;
+  background: var(--team-colour, var(--color-muted));
+  box-shadow: 0 0 0 1px var(--color-canvas);
+  transform: translate(-50%, -50%);
+}
+.review-mark[data-kind="end"] { height: 20px; }
+.review-mark[data-kind="planted"], .review-mark[data-kind="defused"] {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  background: var(--color-canvas);
+  color: var(--color-sample);
+}
+.review-mark[data-kind="defused"] { border-radius: 3px; color: var(--color-ink); }
+.review-mark svg { width: 14px; height: 14px; }
+.review-mark-tip {
+  position: absolute;
+  z-index: 2;
+  bottom: 100%;
+  left: clamp(0%, calc(var(--mark-position) - 7rem), max(0px, 100% - 14rem));
+  width: max-content;
+  max-width: min(14rem, 100%);
+  padding: 5px 8px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-header);
+  color: var(--color-ink);
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .review-round-result { align-self: center; color: var(--team-colour, var(--color-muted)); font-size: 13px; }
@@ -358,5 +475,11 @@
     grid-template-rows: none;
     grid-template-areas: "legend score" "rounds rounds" "lead result" "clock clock";
     padding-block: 12px;
+  }
+}
+
+@media (max-width: 30rem) {
+  .review-round-bar {
+    grid-template-areas: "legend score" "rounds rounds" "lead lead" "clock clock" "result result";
   }
 }

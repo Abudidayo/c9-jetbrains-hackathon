@@ -161,6 +161,10 @@ function queueSave(gameId: string, drawings: Drawing[]) {
 
 export const redoShortcut = "Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y";
 export const undoShortcut = "Control+Z Meta+Z";
+// Fields the coach types into keep their own keys. The time slider and the round choices are inputs that aren't typed
+// into, so the drawing shortcuts still work while one has focus.
+export const typingFields =
+  "input:not([type='range']):not([type='radio']):not([type='checkbox']), textarea, select, [contenteditable]";
 
 export function useDrawingEditor(gameId: string, available: boolean) {
   const [attempt, setAttempt] = useState(0);
@@ -257,9 +261,10 @@ export function useDrawingEditor(gameId: string, available: boolean) {
     setTextPoint(null);
   }
 
-  function onKeyDown(event: KeyboardEvent) {
-    if (!enabled || event.defaultPrevented || event.nativeEvent.isComposing
-      || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))) return;
+  function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (!enabled || event.defaultPrevented || nativeEvent.isComposing
+      || (event.target instanceof Element && event.target.closest(typingFields))) return;
 
     const key = event.key.toLowerCase();
     if (event.altKey) return;

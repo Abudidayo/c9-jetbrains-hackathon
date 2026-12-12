@@ -54,7 +54,9 @@ def test_duels_link_the_sample_kill_to_the_replay():
         "player_ids": ["fern", "kite"],
         "fight_count": 1,
         "wins_by_player": {"fern": 1, "kite": 0},
-        "fights": [{"game_id": GAME, "round_number": 2, **{k: v for k, v in kill.items() if k != "kind"}}],
+        "fights": [
+            {"game_id": GAME, "round_number": 2, **{key: kill[key] for key in ("at", "killer_id", "victim_id")}}
+        ],
         "counted_over": scope,
         "missing": {},
     }
@@ -249,8 +251,10 @@ def test_classifies_a_replay_kill_without_a_round_sample(starter, membership):
     assert kill["killer_id"] == "fern"
     assert all(player["player_id"] != "fern" for player in replay["players"])
     stats = get_stats(client)
-    fight = {"game_id": GAME, "round_number": 2, **{key: value for key, value in kill.items() if key != "kind"}}
+    fight = {"game_id": GAME, "round_number": 2, **{key: kill[key] for key in ("at", "killer_id", "victim_id")}}
     if membership == "known":
+        fern = next(p for p in replay["roster"] if p["player_id"] == "fern")
+        assert (fern["name"], fern["team_id"]) == ("Fern", "red")
         (pair,) = stats["pairs"]
         assert pair["fight_count"] == 1 and pair["fights"] == [fight]
         assert pair["counted_over"] == stats["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [1, 2]}]}

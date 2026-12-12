@@ -262,6 +262,7 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   expect(asked).toHaveLength(1);
 
   const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
+  expect(bar.getByRole("slider", { name: "Time in round" })).toBeDisabled();
   // North defends in round 13, so only round 12 can be picked for North on attack.
   expect(bar.getByRole("checkbox", { name: "Round 13: not on the side shown" })).toBeDisabled();
   await user.click(bar.getByRole("checkbox", { name: "Round 12, North" }));
@@ -273,6 +274,7 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   expect(await screen.findByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
   await user.click(panel.getByRole("button", { name: "All rounds" }));
   expect(screen.getByRole("region", { name: "Round selection" })).toBeVisible();
+  expect(screen.getByRole("slider", { name: "Time in round" })).toBeEnabled();
 });
 
 it("adds other games on this map only, and turns Pick rounds off for them", async () => {

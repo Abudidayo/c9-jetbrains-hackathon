@@ -294,69 +294,56 @@ def test_check_refuses_a_position_that_is_not_a_finite_number(client, pick, tmp_
     assert not list((tmp_path / "added-games").glob("*"))
 
 
+def damage_ability_record(path):
+    """Give one of the invented ability file's casts a position that can't be placed on the map."""
+    records = json.loads(path.read_text())
+    records[0]["interpolated"]["position"]["x"] = "NaN"
+    path.write_text(json.dumps(records))
+
+
 def set_event_time(path, kind, value):
     envelopes = json.loads(path.read_text())
     next(env for env in envelopes if env["events"][0]["type"] == kind)["occurredAt"] = value
     path.write_text(json.dumps(envelopes))
 
 
-# Round times the review can't use, though each round's timeline builds: the Heatmap and Utility read the start and
-# the moment the barriers dropped themselves, and a round's times are compared with one another, such as its end with
-# its start for the round's length.
-TAB_TIMES = [
-    pytest.param("round-ended-freezetime", "unknown", id="barrier-drop-text"),
-    pytest.param("round-ended-freezetime", 1767268810, id="barrier-drop-number"),
-    pytest.param("game-started-round", "1767268805", id="round-start-number-text"),
-    pytest.param("round-ended-freezetime", "2026-01-01T12:00:10", id="barrier-drop-without-time-zone"),
-    pytest.param("game-ended-round", "2026-01-01T12:01:01", id="round-end-without-time-zone"),
-    pytest.param("round-ended-freezetime", "2026-01-01T12:00:04Z", id="barrier-drop-before-round-start"),
-    pytest.param("round-ended-freezetime", "2026-01-01T12:01:02Z", id="barrier-drop-after-round-end"),
-    pytest.param("game-ended-round", "2026-01-01T12:00:04Z", id="round-end-before-start"),
+# A time that can't be read or is out of order doesn't stop the game. Replay plays its round in the feed's order, and
+# the tabs that measure time leave only that round out. A time without a time zone is read as UTC, so its round counts.
+ROUND_TIMES = [
+    pytest.param("round-ended-freezetime", "unknown", True, id="barrier-drop-text"),
+    pytest.param("round-ended-freezetime", 1767268810, True, id="barrier-drop-number"),
+    pytest.param("game-started-round", "1767268805", True, id="round-start-number-text"),
+    pytest.param("round-ended-freezetime", "2026-01-01T12:00:10", False, id="barrier-drop-without-time-zone"),
+    pytest.param("game-ended-round", "2026-01-01T12:01:01", False, id="round-end-without-time-zone"),
+    pytest.param("round-ended-freezetime", "2026-01-01T12:00:04Z", True, id="barrier-drop-before-round-start"),
+    pytest.param("round-ended-freezetime", "2026-01-01T12:01:02Z", True, id="barrier-drop-after-round-end"),
+    pytest.param("game-ended-round", "2026-01-01T12:00:04Z", True, id="round-end-before-start"),
 ]
 
 
-@pytest.mark.parametrize(("kind", "value"), TAB_TIMES)
-def test_check_refuses_round_times_the_tabs_cannot_read(client, pick, tmp_path, kind, value):
+@pytest.mark.parametrize("added", [True, False], ids=["added", "original"])
+@pytest.mark.parametrize(("kind", "value", "left_out"), ROUND_TIMES)
+def test_a_round_time_the_tabs_cannot_use_leaves_out_only_its_round(tmp_path, pick, kind, value, left_out, added):
     set_event_time(pick / "val/practice.json", kind, value)
-    result = check(client, pick)
-    assert not result["readable"]
-    assert result["message"] == library.ROUNDS_UNREADABLE
-    failed = start(client, pick)
-    assert failed["status"] == "failed"
-    assert not list((tmp_path / "added-games").glob("*"))
-
-
-@pytest.mark.parametrize(("kind", "value"), TAB_TIMES)
-def test_find_games_names_round_times_the_tabs_cannot_read_in_an_original(tmp_path, pick, kind, value):
-    original = shutil.copytree(pick, tmp_path / "original")
-    set_event_time(original / "val/practice.json", kind, value)
-    client = signed_in_client(original, library_dir=tmp_path / "added-games")
-    assert client.get(f"/games/{ADDED}").status_code == 200
-    result = check(client, pick)
-    assert result["already_in_library"] and result["game_id"] == ADDED
-    assert result["library_records_missing"] == library.ROUNDS_UNREADABLE
-
-
-@pytest.mark.parametrize(("kind", "value"), TAB_TIMES)
-def test_review_routes_refuse_original_round_times_the_tabs_cannot_read(tmp_path, pick, kind, value):
-    set_event_time(pick / "val/practice.json", kind, value)
-    client = signed_in_client(pick, library_dir=tmp_path / "added-games")
+    client = signed_in_client(SAMPLE if added else pick, library_dir=tmp_path / "added-games")
     healthy = copy_local_game(tmp_path / "healthy", series="healthy-drill")
     assert start(client, healthy)["status"] == "done"
-    url = f"/games/{ADDED}"
-    assert client.get(url).status_code == 200
-    assert client.get(f"{url}/stats/economy").status_code == 200
-    assert client.get(f"{url}/rounds/2").status_code == 200
+    if added:
+        assert check(client, pick)["readable"]
+        assert start(client, pick)["status"] == "done"
+    result = check(client, pick)
+    assert result["already_in_library"] and result["game_id"] == ADDED
+    assert (result["library_copy_problem"], result["library_records_missing"]) == (None, None)
 
-    routes = [f"{url}/rounds/1"]
+    url = f"/games/{ADDED}"
+    assert [client.get(f"{url}/rounds/{number}").status_code for number in (1, 2)] == [200, 200]
+    excluded = [(ADDED, 1, "times_unusable")] if left_out else []
     for stat in ("heatmap", "utility", "duels"):
-        routes.extend([f"{url}/stats/{stat}", f"/stats/{stat}?game_id=healthy-drill.1.ascent&game_id={ADDED}"])
-    errors = {}
-    for route in routes:
-        response = client.get(route)
-        if (response.status_code, response.json().get("detail")) != (503, "The local match feed could not be read."):
-            errors[route] = response.status_code
-    assert errors == {}
+        for route in (f"{url}/stats/{stat}", f"/stats/{stat}?game_id=healthy-drill.1.ascent&game_id={ADDED}"):
+            response = client.get(route)
+            assert response.status_code == 200, route
+            reasons = [(r["game_id"], r["round_number"], r["reason"]) for r in response.json()["excluded_rounds"]]
+            assert reasons == excluded, route
 
 
 def test_original_heatmap_checks_each_round_once_per_cached_version(tmp_path, pick, monkeypatch):
@@ -364,9 +351,9 @@ def test_original_heatmap_checks_each_round_once_per_cached_version(tmp_path, pi
     timeline = library.RoundData.timeline
     checked_rounds = []
 
-    def track_round(round_, game_id):
+    def track_round(round_, game_id, **options):
         checked_rounds.append(round_.number)
-        return timeline(round_, game_id)
+        return timeline(round_, game_id, **options)
 
     monkeypatch.setattr(library.RoundData, "timeline", track_round)
     url = f"/games/{ADDED}"
@@ -404,9 +391,7 @@ def test_check_names_an_ability_file_that_cannot_be_parsed(client, pick):
 
 
 def test_check_names_an_ability_file_whose_records_the_rounds_cannot_use(client, pick):
-    # The invented ability file reads on its own, but gives a cast's charges used as text.
-    ability = pick / "val/casts.json"
-    ability.write_text(json.dumps([{**record, "charges_consumed": "1"} for record in json.loads(ability.read_text())]))
+    damage_ability_record(pick / "val/casts.json")
     result = check(client, pick)
     assert not result["readable"] and not result["can_retry"]
     assert result["message"] == library.ABILITIES_UNREADABLE
@@ -1405,9 +1390,7 @@ def test_check_and_detail_report_a_listed_ability_file_that_is_unavailable(clien
             saved_ability.write_text("Corrupt ability records.")
             problem = "The game's ability records could not be read."
         else:
-            # The records read on their own, but give a cast's charges used as text.
-            unusable = [{**record, "charges_consumed": "1"} for record in json.loads(original)]
-            saved_ability.write_text(json.dumps(unusable))
+            damage_ability_record(saved_ability)
             problem = "The game's ability records could not be read."
         result = check(client, pick)
         assert result["already_in_library"] and result["readable"]
@@ -1459,13 +1442,10 @@ def reversed_cast_copy(client, pick, tmp_path):
 
 @pytest.mark.parametrize("finished", [True, False], ids=["finished", "unfinished"])
 @pytest.mark.parametrize("first", ["find-games", "round-route"])
-def test_saved_copy_recovers_from_an_ability_record_that_breaks_the_timeline(
+def test_saved_copy_recovers_from_an_ability_record_that_cannot_be_used(
     client, pick, reversed_cast_copy, finished, first
 ):
-    ability = reversed_cast_copy / "val/casts.json"
-    records = json.loads(ability.read_text())
-    records[0]["charges_consumed"] = 0.5
-    ability.write_text(json.dumps(records))
+    damage_ability_record(reversed_cast_copy / "val/casts.json")
     if not finished:
         index = reversed_cast_copy / "meta/games.csv"
         index.write_text(index.read_text().replace(",true,true,", ",true,false,"))
@@ -1497,15 +1477,8 @@ def test_saved_copy_recovers_from_an_ability_record_that_breaks_the_timeline(
     assert detail["missing"]["rounds"] == reason
 
 
-def damage_opening_charge(path):
-    envelopes = json.loads(path.read_text())
-    started = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-started-round")
-    started["seriesState"]["games"][0]["teams"][0]["players"][0]["abilities"][0]["charges"] = 1.5
-    path.write_text(json.dumps(envelopes))
-
-
 def test_saved_copy_with_a_broken_round_timeline_cannot_be_opened(client, pick, reversed_cast_copy):
-    damage_opening_charge(reversed_cast_copy / "val/feed.json")
+    place_opening_player(reversed_cast_copy / "val/feed.json", "NaN")
     result = check(client, pick)
     assert result["already_in_library"]
     assert result["library_copy_problem"] == library.ROUNDS_UNREADABLE
@@ -1513,30 +1486,9 @@ def test_saved_copy_with_a_broken_round_timeline_cannot_be_opened(client, pick, 
     assert client.get(f"/games/{ADDED}/rounds/1").status_code == 503
 
 
-@pytest.mark.parametrize("broken_file", ["rounds", "round-times", "round-positions", "abilities"])
-def test_find_games_keeps_an_originals_link_and_names_the_broken_records(tmp_path, pick, broken_file):
+def test_find_games_keeps_an_originals_link_and_names_the_broken_records(tmp_path, pick):
     original = shutil.copytree(pick, tmp_path / "original")
-    source = original / "val/practice.json"
-    if broken_file == "rounds":
-        damage_opening_charge(source)
-        reason = library.ROUNDS_UNREADABLE
-    elif broken_file == "round-times":
-        # One update in round 1 gives its time without a time zone, so it can't be put in order with the others.
-        envelopes = json.loads(source.read_text())
-        cast = next(env for env in envelopes if env["events"][0]["type"] == "player-used-ability")
-        cast["occurredAt"] = cast["occurredAt"].removesuffix("Z")
-        source.write_text(json.dumps(envelopes))
-        reason = library.ROUNDS_UNREADABLE
-    elif broken_file == "round-positions":
-        place_opening_player(source, "NaN")
-        reason = library.ROUNDS_UNREADABLE
-    else:
-        reverse_sample_cast(source)
-        ability = original / "val/casts.json"
-        records = json.loads(ability.read_text())
-        records[0]["charges_consumed"] = 0.5
-        ability.write_text(json.dumps(records))
-        reason = library.ABILITIES_UNREADABLE
+    place_opening_player(original / "val/practice.json", "NaN")
     client = signed_in_client(original, library_dir=tmp_path / "added-games")
     url = f"/games/{ADDED}"
     detail = client.get(url)
@@ -1549,7 +1501,7 @@ def test_find_games_keeps_an_originals_link_and_names_the_broken_records(tmp_pat
     assert result["readable"] and result["already_in_library"]
     assert result["game_id"] == ADDED and not result["game"]["added"]
     assert result["library_copy_problem"] is None
-    assert result["library_records_missing"] == reason
+    assert result["library_records_missing"] == library.ROUNDS_UNREADABLE
     assert client.get(url).json() == detail.json()
     assert client.get(f"{url}/rounds/1").json() == before.json()
 
@@ -1746,6 +1698,28 @@ def test_blank_scores_cannot_hide_malformed_rounds(client, unscored_game, damage
     assert not result["readable"] and "round" in result["message"].lower()
     assert start(client, unscored_game)["status"] == "failed"
     assert client.get("/games/" + ADDED).status_code == 404
+
+
+@pytest.mark.parametrize("end", ["recorded", "unreadable-time", "undone"])
+def test_a_round_needs_a_winner_or_an_end_whose_time_may_be_unreadable(client, unscored_game, end):
+    # Invented game without scores, whose last round names no winner.
+    feed = unscored_game / "val/practice.json"
+    frames = json.loads(feed.read_bytes())
+    for team in frames[-1]["events"][0]["seriesState"]["games"][0]["segments"][-1]["teams"]:
+        team["won"] = False
+    if end == "unreadable-time":
+        frames[-1]["occurredAt"] = "unknown"
+    elif end == "undone":
+        frames.append(deepcopy(frames[-1]))
+        frames[-1]["events"][0]["type"] = "game-!ended-round"
+    feed.write_text(json.dumps(frames))
+
+    result = check(client, unscored_game)
+    if end == "undone":
+        assert result["message"] == "The file is missing a round result."
+    else:
+        assert result["readable"]
+        assert start(client, unscored_game)["status"] == "done"
 
 
 def test_one_missing_score_still_checks_the_other_team(client, unscored_game):

@@ -26,7 +26,6 @@ from .library import (
     default_library,
     library_router,
     read_version,
-    validate_timeline,
     validate_timelines,
 )
 from .library_games import LibraryGames, LibraryQuery, query_library
@@ -210,7 +209,7 @@ def create_app(
         if round_number not in rounds:
             raise HTTPException(404, "Round not found.")
         with match_feed_errors():
-            return validate_timeline(rounds[round_number], game_id)
+            return rounds[round_number].timeline(game_id, every_player=True)
 
     def duels_for_games(game_ids: list[str], player_ids: list[str] | None = None) -> DuelStats:
         with read_lock:

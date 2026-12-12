@@ -89,6 +89,10 @@ function notesFor(stats: UtilityStats, view: UtilityView) {
   if (noTimeline.length) {
     notes.push(`${noTimeline.length === 1 ? "Round" : "Rounds"} ${roundList(noTimeline)} left out: no recording of what happened.`);
   }
+  const badTimes = stats.excluded_rounds.filter((round) => round.reason === "times_unusable");
+  if (badTimes.length) {
+    notes.push(`${badTimes.length === 1 ? "Round" : "Rounds"} ${roundList(badTimes)} left out: some event times were missing or out of order.`);
+  }
   const noSide = stats.excluded_rounds.filter((round) => round.reason === "no_side" && round.team_id === view.teamId);
   if (noSide.length) {
     notes.push(`${noSide.length === 1 ? "Round" : "Rounds"} ${roundList(noSide)}: side not recorded, so not in the attack or defense counts.`);
@@ -211,11 +215,13 @@ function UtilityBody({ stats, view, state, watch }: {
   const { players, player, abilities, ability } = view;
   const notes = notesFor(stats, view);
   const notesList = notes.length > 0 && <ul className="utility-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>;
+  // With rounds left out, what has no record here may still be recorded in them, as Replay shows.
+  const scope = stats.excluded_rounds.length ? "the rounds counted" : "this game";
   // A team can have no player left to pick because their uses were left out, so the notes say what and why.
   if (!players.length) {
     return (
       <>
-        <p className="utility-muted">No player of this team was recorded in this game.</p>
+        <p className="utility-muted">No player of this team was recorded in {scope}.</p>
         {notesList}
       </>
     );
@@ -268,14 +274,14 @@ function UtilityBody({ stats, view, state, watch }: {
         )}
         {view.withoutRecord.length > 0 && (
           <p className="utility-muted utility-unrecorded">
-            {view.withoutRecord.join(", ")}: no record in this game, so not known whether {view.withoutRecord.length === 1 ? "it was" : "they were"} used.
+            {view.withoutRecord.join(", ")}: no record in {scope}, so not known whether {view.withoutRecord.length === 1 ? "it was" : "they were"} used.
           </p>
         )}
       </div>
 
       {!ability || !overall ? (
         <>
-          <p className="utility-muted">No ability of {playerName(player)} was recorded in this game.</p>
+          <p className="utility-muted">No ability of {playerName(player)} was recorded in {scope}.</p>
           {notesList}
         </>
       ) : (

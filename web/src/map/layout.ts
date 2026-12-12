@@ -13,7 +13,7 @@ type Marker<T> = { player: T; anchor: GamePoint; x: number; y: number };
 const FAN_SPACING = PORTRAIT_SIZE + 8;
 const ANCHOR_CLEARANCE = PORTRAIT_SIZE / 2 + 5;
 // Leave room for the spike badge and focus outline as well as the face.
-const BOARD_MARGIN = PORTRAIT_SIZE / 2 + 8;
+export const BOARD_MARGIN = PORTRAIT_SIZE / 2 + 8;
 const distance = (a: GamePoint, b: GamePoint) => Math.hypot(a.x - b.x, a.y - b.y);
 
 function fanOut<T>(group: Marker<T>[]) {

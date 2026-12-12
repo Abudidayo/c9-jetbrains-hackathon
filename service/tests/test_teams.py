@@ -515,17 +515,13 @@ def test_team_overview_includes_players_when_the_supplement_folder_cannot_be_ope
     assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
 
 
-@pytest.mark.parametrize(
-    ("kind", "value"),
-    [("game-ended-round", "2026-01-01T12:00:04Z"), ("round-ended-freezetime", "2026-01-01T12:00:10")],
-    ids=["round-end-before-start", "barrier-drop-without-time-zone"],
-)
-def test_a_game_whose_rounds_replay_refuses_has_no_players(tmp_path, kind, value):
-    # Invented practice feed whose first round has times Replay can't put in order.
+def test_a_game_whose_rounds_replay_refuses_has_no_players(tmp_path):
+    # Invented practice feed whose first round gives a player a position that can't be placed on the map.
     games = tmp_path / "games"
     local_copy(games)
     records = practice_records()
-    next(record for record in records if record["events"][0]["type"] == kind)["occurredAt"] = value
+    start = next(record["events"][0] for record in records if record["events"][0]["type"] == "game-started-round")
+    start["seriesState"]["games"][0]["teams"][0]["players"][0]["position"]["x"] = "NaN"
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
@@ -611,6 +607,7 @@ def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
         def timeline(self, game_id):
             player = PlayerSample(
                 at=datetime(2030, 1, 1, tzinfo=UTC),
+                previous_event_at=None,
                 player_id="kite",
                 team_id="blue",
                 agent=self.agent,
