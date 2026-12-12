@@ -9,6 +9,9 @@ import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
 import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
+import { AppearanceContext, defaultAppearance } from "../map/appearance";
+import type { Appearance } from "../map/appearance";
+import { AppearanceMenu } from "./AppearanceMenu";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
@@ -85,8 +88,8 @@ const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: Gam
   return slot ? createPortal(match, slot) : <header className="review-match-bar">{match}</header>;
 });
 
-function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }: ReviewProps & {
-  editor: DrawingEditor; tab: ReviewTab; setTab: (tab: ReviewTab) => void;
+function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, utility, heat }: ReviewProps & {
+  editor: DrawingEditor; tab: ReviewTab; setTab: (tab: ReviewTab) => void; setAppearance: (value: Appearance) => void;
   stats: ReturnType<typeof useStatsState>; utility: ReturnType<typeof useUtilityState>; heat: ReturnType<typeof useHeatmapState>;
 }) {
   const { colours, blueTeamId, error: teamError } = team;
@@ -105,6 +108,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }
   const mapTab = tab === "Replay" || tab === "Utility" || tab === "Stats" || tab === "Heatmap";
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
+  const appearanceMenu = getMapByName(detail.game.map) && <AppearanceMenu change={setAppearance} />;
   // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
   const picking = tab === "Heatmap" && heat.picking;
   const focusReplayTab = useRef(false);
@@ -199,6 +203,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }
             <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
               {drawingLayer}
             </HeatmapMap>
+            {appearanceMenu}
           </section>
         ) : mapTab ? (
           <section className="review-map" aria-label={`${tab} map`}>
@@ -213,6 +218,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }
                 {drawingLayer}
               </ReplayMap>
             )}
+            {appearanceMenu}
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         {tab === "Heatmap" ? (
@@ -252,8 +258,13 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
   const utility = useUtilityState(detail.game.id, tab === "Utility");
   // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
   const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap");
-  return <ReviewFrame detail={detail} team={team} editor={editor} tab={tab} setTab={setTab}
-    stats={stats} utility={utility} heat={heat} />;
+  const [appearance, setAppearance] = useState(defaultAppearance);
+  return (
+    <AppearanceContext value={appearance}>
+      <ReviewFrame detail={detail} team={team} editor={editor} tab={tab} setTab={setTab} setAppearance={setAppearance}
+        stats={stats} utility={utility} heat={heat} />
+    </AppearanceContext>
+  );
 }
 
 export function GameReview() {

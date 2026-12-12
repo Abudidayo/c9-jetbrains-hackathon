@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -453,6 +453,11 @@ it("gathers uses at the same spot into one mark that lists each of them, by mous
   ]);
   expect(uses[0]).toHaveFocus();
 
+  // A click on the mark closes its list, and another opens it again.
+  await user.click(stack);
+  expect(screen.queryByRole("group", { name: "Dark Cover, 3 uses here" })).toBeNull();
+  await user.click(stack);
+
   // Escape closes the list and gives the focus back to the mark; Enter opens it again.
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("group", { name: "Dark Cover, 3 uses here" })).toBeNull();
@@ -464,6 +469,22 @@ it("gathers uses at the same spot into one mark that lists each of them, by mous
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("37");
+});
+
+it("keeps the keyboard on the places while an open list goes and comes back", async () => {
+  // Two uses at one spot of A Site, so pointing at the place without a position hides their list.
+  const uses = [smokes[0], { ...smokes[1], cast_position: { ...smokes[0].cast_position! } }];
+  const { user } = await openUtilityTab(() => Response.json(withSmoke((row) => ({ ...row, uses }))));
+  await user.click(await screen.findByRole("button", { name: "Dark Cover, 2 uses here. Show them" }));
+  const openedList = () => screen.queryByRole("group", { name: "Dark Cover, 2 uses here" });
+  expect(openedList()).toBeVisible();
+
+  const [aSite, unknown] = within(screen.getByRole("list", { name: "Where" })).getAllByRole("button");
+  act(() => unknown.focus());
+  expect(openedList()).toBeNull();
+  await user.tab({ shift: true });
+  expect(openedList()).toBeVisible();
+  expect(aSite).toHaveFocus();
 });
 
 it.each([
@@ -657,6 +678,42 @@ it.each([
   expect(within(list).getAllByRole("button")).toHaveLength(count);
   expect(list.style.maxHeight).toMatch(/px$/);
   expect(parseFloat(list.style.maxHeight)).toBeLessThanOrEqual(400);
+});
+
+it("draws the marks in the icon size the coach picks, and gathers the uses that larger marks would cover", async () => {
+  // Invented: two uses 16 map units apart are two medium marks, and one large one.
+  const { unproject } = mapProjection(getMapByName("Ascent")!, "attacker");
+  const uses = [500, 516].map((x, i) => castAt(12 + i, 10, 0, unproject({ x, y: 500 }), "A Site"));
+  const { user } = await openUtilityTab(() => Response.json(withSmoke((row) => ({ ...row, uses }))));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  const placeOf = (mark: HTMLElement) =>
+    ["x", "y", "width", "height"].map((name) => Number(mark.closest("foreignObject")!.getAttribute(name)));
+  const around = (x: number, size: number) =>
+    [x - size / 2, 500 - size / 2, size, size].map((number) => expect.closeTo(number, 5));
+  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE), around(516, MARK_SIZE)]);
+
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  const appearance = within(screen.getByRole("dialog", { name: "Appearance" }));
+  await user.click(appearance.getByRole("button", { name: "Small" }));
+  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE * 22 / 30), around(516, MARK_SIZE * 22 / 30)]);
+
+  await user.click(appearance.getByRole("button", { name: "Large" }));
+  expect(marks()).toHaveLength(0);
+  const stack = screen.getByRole("button", { name: "Dark Cover, 2 uses here. Show them" });
+  const large = MARK_SIZE * 40 / 30;
+  expect(placeOf(stack)).toEqual(around(500, large));
+  // The list opens clear of the larger mark.
+  await user.click(stack);
+  expect(listBounds(screen.getByRole("group", { name: "Dark Cover, 2 uses here" })).left).toBeGreaterThan(500 + large / 2);
+
+  // A smaller size takes the mark and its list away. When they come back, the focus stays on the setting.
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  const sizes = within(screen.getByRole("group", { name: "Agent icons" }));
+  await user.click(sizes.getByRole("button", { name: "Medium" }));
+  expect(screen.queryByRole("group", { name: "Dark Cover, 2 uses here" })).toBeNull();
+  await user.click(sizes.getByRole("button", { name: "Large" }));
+  expect(screen.getByRole("group", { name: "Dark Cover, 2 uses here" })).toBeVisible();
+  expect(sizes.getByRole("button", { name: "Large" })).toHaveFocus();
 });
 
 it("has no view of combinations or set throws anywhere in the review", async () => {
