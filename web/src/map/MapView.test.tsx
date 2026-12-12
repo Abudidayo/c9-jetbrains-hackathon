@@ -375,8 +375,8 @@ it("writes each player's name under their icon with Nameplates on, and above it 
   expect(moth.y).toBeCloseTo(portraitY - 24 - 4 - 19 / 2);
   // A long name moves in from the side of the map, so that even 16 of the widest letters fit.
   expect(long.x + 16 * 19 * .7 / 2).toBeCloseTo(1024);
-  // Chinese characters are as wide as they are tall.
-  expect(square.x + 8 * 19 / 2).toBeCloseTo(1024);
+  // Chinese characters are as wide as they are tall, with a little space between them.
+  expect(square.x + 8 * 19 * 1.04 / 2).toBeCloseTo(1024);
   expect(names.map(name => name.dataset.dead)).toEqual(["false", "true", "false", "false", "false"]);
   rerender(looking({ nameplates: true, icons: "large" }, map));
   expect(Number(names[0].getAttribute("y"))).toBeCloseTo(500 + 32 + 4 + 19 / 2);

@@ -99,8 +99,9 @@ const NAME_GAP = 4;
 /** The middle of a player's name: under the portrait, or above it where the map ends, and never past the map's sides. */
 export function nameplate(name: string, { x, y }: GamePoint, portraitSize: number, textSize: number) {
   const offset = (portraitSize + textSize) / 2 + NAME_GAP;
-  // Most Latin letters are about half as wide as the text is tall, and the widest, W and m, 0.7. Chinese ones are square.
-  const halfWidth = [...name].reduce((sum, letter) => sum + (letter > "\u024f" ? 1 : .7), 0) * textSize / 2;
+  // With the space after it, a Latin letter is about half as wide as the text is tall, and the widest, W and m, 0.7.
+  // A letter of another script can be square, as in Chinese.
+  const halfWidth = [...name].reduce((sum, letter) => sum + (letter > "\u024f" ? 1.04 : .7), 0) * textSize / 2;
   return {
     x: clamp(x, halfWidth, MAP_SIZE - halfWidth),
     y: y + offset + textSize / 2 <= MAP_SIZE ? y + offset : y - offset,
