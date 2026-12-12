@@ -634,6 +634,14 @@ def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
     assert summary.main_agent == "KAY/O"
 
 
+@pytest.mark.parametrize("agent", ["Invented agent", "7e7e7e7e-0000-0000-0000-00000000000a"], ids=["name", "riot-id"])
+def test_an_agent_not_on_the_list_counts_once_in_any_letter_case(agent):
+    recorded = [{agent}, {agent.upper()}, {agent, agent.upper()}]
+    summary = player_summary("kite", [PlayerGame("blue", agents=agents) for agents in recorded])
+    assert [(item.agent, item.games) for item in summary.agents] == [(agent, 3)]
+    assert summary.main_agent == agent
+
+
 def test_agent_names_match_the_web_app():
     metadata = json.loads((Path(__file__).resolve().parents[2] / "web/src/map/data/map-metadata.json").read_text())
     assert {agent["id"]: agent["name"] for agent in metadata["agents"]} == AGENT_NAMES

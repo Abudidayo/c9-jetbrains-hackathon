@@ -746,7 +746,7 @@ it("shows agent coverage when no agent was recorded for a player", async () => {
 });
 
 it("never shows an agent by an ID it doesn't know", async () => {
-  const agent = "00000000-0000-0000-0000-000000000001";
+  const agent = "7e7e7e7e-0000-0000-0000-000000000001";
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);
   const overview = teamOverview(blue, [blueGame]);
@@ -758,7 +758,7 @@ it("never shows an agent by an ID it doesn't know", async () => {
   const card = (await screen.findByRole("heading", { name: "Practice Player" })).closest("li")!;
   expect(card).toHaveTextContent("Unknown agent");
   expect(within(card).getByRole("listitem")).toHaveAttribute("title", "Unknown agent · 1 game");
-  expect(card).not.toHaveTextContent(/00/);
+  expect(card).not.toHaveTextContent(/7e/);
 });
 
 it.each(["missing", "failed"])("shows an agent name in the list when its portrait is %s", async (portrait) => {

@@ -123,10 +123,12 @@ def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerG
 
 
 def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
-    agents = Counter(agent for game in games for agent in game.agents)
+    # An agent not on the service's list counts once in any letter case, spelled as in the newest game.
+    names = {agent.casefold(): agent for game in reversed(games) for agent in sorted(game.agents)}
+    agents = Counter(key for game in games for key in {agent.casefold() for agent in game.agents})
     agent_games = [
-        AgentGames(agent=agent, games=count)
-        for agent, count in sorted(agents.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
+        AgentGames(agent=names[key], games=count)
+        for key, count in sorted(agents.items(), key=lambda item: (-item[1], item[0]))
     ]
     return TeamPlayer(
         id=player_id,
@@ -304,7 +306,7 @@ def summarize_team(
         players=players or None,
         games_with_players=games_with_players,
         opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
-        maps=sorted(maps.values()),
+        maps=[maps[key] for key in sorted(maps)],
         game_list=filter_games(games, None, None, "all", "newest"),
     )
 

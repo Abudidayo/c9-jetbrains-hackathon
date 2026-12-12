@@ -110,10 +110,11 @@ hosted team choice lives in tab memory.
   `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
 - Players, their names and their agents come from the rounds as Replay reads them. A blank name or agent counts as
   absent. As in Duels and Utility, a player reported on two teams in a game's rounds counts for neither in that game.
-  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID
-  and the same agent recorded by name count as one agent, under its name. The main agent has the largest such count,
-  with ties broken alphabetically. `games_with_agent` and `observed_games` give the scope for each player. A game can
-  count for more than one agent if the feed records more than one.
+  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID and
+  the same agent recorded by name count as one agent, under its name. An agent that isn't on the service's list counts
+  as one agent in any letter case. The main agent has the largest such count, with ties broken alphabetically.
+  `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
+  the feed records more than one.
 - Players come from the match feed alone, so a missing or unreadable ability file leaves them in. A game whose feed
   or rounds can't be read still supplies its index result and card, without its players, so `games_with_players` can
   be lower than the team's Library game count. The service keeps what it read of each game's players, including that
