@@ -25,7 +25,7 @@ from .models import (
 )
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .score import running_score
-from .weapons import carried_gun
+from .weapons import MAIN_GUNS, carried_gun
 
 
 def records(path: Path):
@@ -722,9 +722,11 @@ class RoundData:
                     continue
                 if state.get("alive") is not None:
                     alive[change.player_id] = state["alive"]
-                # The lists after a death can leave out the gun the player had, so it stays until they are back.
-                if alive.get(change.player_id) is not False:
-                    guns[change.player_id] = state.get("weapon")
+                gun, known = state.get("weapon"), guns.get(change.player_id)
+                # A list after a death can leave out the gun the player had, so a known gun stays until they are back.
+                # An unknown one can still come from a list with a main gun. A sidearm alone can be what was left.
+                if alive.get(change.player_id) is not False or (known is None and gun in MAIN_GUNS):
+                    guns[change.player_id] = gun
                 state = state | {"weapon": guns.get(change.player_id)}
                 if "team_id" not in state and change.player_id in teams:
                     state["team_id"] = teams[change.player_id]

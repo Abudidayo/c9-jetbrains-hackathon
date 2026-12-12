@@ -179,6 +179,7 @@ def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
     assert seen(emptied) == [alive, dead]
     assert seen(death, item_event("player-dropped-item", carrying("Classic"))) == [alive, dead, dead]
     assert seen(death, full_report(alive=False)) == [alive, dead, dead]
+    assert seen(death, full_report(alive=False, inventory=carrying("Operator"))) == [alive, dead, dead]
     # A full report can also leave out whether they are alive, or leave it empty. That doesn't bring them back.
     for status in ({}, {"alive": None}):
         unsure = full_report(**status, inventory=carrying())
@@ -193,6 +194,21 @@ def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
     assert seen(emptied, event("player-respawned-player", carrying("Ghost"))) == [alive, dead, (True, "Ghost")]
     # A death that is undone never happened, but the list that came with it did.
     assert seen(emptied, event("player-!killed-player", RIFLE)) == [alive, (True, None), alive]
+
+
+def test_a_gun_unknown_at_a_death_comes_only_from_a_list_with_a_main_gun():
+    def death(inventory):
+        fern = {"type": "player", "id": "fern"}
+        return {"type": "player-killed-player", "actor": fern, "target": own_record(inventory)}, []
+
+    start = full_report(alive=True)
+    assert guns(start, death(RIFLE)) == [None, "Vandal"]
+    assert guns(start, death(UNLISTED), full_report(alive=False, inventory=RIFLE)) == [None, None, "Vandal"]
+    # A sidearm alone can be what was left after the player dropped their main gun.
+    assert guns(start, death(carrying("Classic"))) == [None, None]
+    # Once it is known, it stays.
+    later = full_report(alive=False, inventory=carrying("Operator"))
+    assert guns(start, death(RIFLE), later) == [None, "Vandal", "Vandal"]
 
 
 @pytest.mark.parametrize("record", [own_record(), {"type": "item", "id": "kite"}, {"type": "player"}, "kite", None])

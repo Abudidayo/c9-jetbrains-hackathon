@@ -2,13 +2,13 @@
 
 from .agents import name_key
 
-# Riot's guns in game version 13.11 (https://valorant-api.com/v1/weapons), main guns before sidearms. A player carries
-# at most one of each, and a coach names the main gun.
-GUNS = (
+# Riot's guns in game version 13.11 (https://valorant-api.com/v1/weapons). A player carries at most one main gun and one
+# sidearm, and a coach names the main gun.
+MAIN_GUNS = (
     *("Ares", "Bucky", "Bulldog", "Guardian", "Judge", "Marshal", "Odin", "Operator", "Outlaw", "Phantom"),
     *("Spectre", "Stinger", "Vandal", "Warden"),
-    *("Bandit", "Classic", "Frenzy", "Ghost", "Sheriff", "Shorty"),
 )
+SIDEARMS = ("Bandit", "Classic", "Frenzy", "Ghost", "Sheriff", "Shorty")
 
 
 def carried_gun(items: list) -> str | None:
@@ -20,4 +20,4 @@ def carried_gun(items: list) -> str | None:
         for text in (item.get("name"), item.get("id"))
         if isinstance(text, str)
     }
-    return next((gun for gun in GUNS if name_key(gun) in names), None)
+    return next((gun for gun in MAIN_GUNS + SIDEARMS if name_key(gun) in names), None)
