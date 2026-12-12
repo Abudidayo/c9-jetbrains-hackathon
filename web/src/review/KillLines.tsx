@@ -1,12 +1,14 @@
 import { useMemo } from "react";
 import type { RoundFrame, Timeline } from "../map/frame";
 import { PORTRAIT_SIZE } from "../map/layout";
+import { playerName } from "../map/playerDisplay";
 import type { MapProjection } from "../map/projection";
 import { secondsFrom } from "./roundClock";
 
 // As in the prototype: a kill shows for five seconds of the round and grows fainter until then.
 const SHOWN_SECONDS = 5;
 const FADE_SECONDS = 6;
+const HEAD_LENGTH = 7.8;
 
 interface KillLinesProps {
   timeline: Timeline;
@@ -20,7 +22,7 @@ interface KillLinesProps {
 
 /** A line from where each recent killer stood to where the player they killed died, in the killer's team colour. */
 export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view }: KillLinesProps) {
-  // Both players' places at the kill. The line stays there when they move on.
+  // The places where the map shows both players at the moment of the kill. The line stays there when they move on.
   const kills = useMemo(() => (timeline.events ?? []).flatMap(event => {
     if (event.kind !== "kill") return [];
     const { players } = frameAt(event.at);
@@ -31,24 +33,27 @@ export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view
     const to = view.project(victim.position);
     return [{
       at: secondsFrom(start, event.at), to, team: killer.team_id === coachTeamId ? "coach" : "opponent",
+      label: `${playerName(killer.name)} killed ${playerName(victim.name)}`,
       length: Math.hypot(to.x - from.x, to.y - from.y),
       angle: Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI,
     }];
   }), [timeline, frameAt, start, coachTeamId, view]);
 
   return (
-    // The list of events under the map says the same for screen readers.
-    <g className="review-kills" aria-hidden="true">
-      {kills.map(({ at, to, team, length, angle }, index) => {
+    <g className="review-kills">
+      {kills.map(({ at, to, team, label, length, angle }, index) => {
         const age = seconds - at;
-        // The line ends where the portraits begin. Portraits this close move aside, so there it joins the two places.
-        const [first, last] = length < PORTRAIT_SIZE ? [5, 5] : [PORTRAIT_SIZE / 2 - 4, PORTRAIT_SIZE / 2 + 1];
-        if (age < 0 || age >= SHOWN_SECONDS || length < first + last) return null;
+        // Two players at the very same place leave no direction to draw.
+        if (age < 0 || age >= SHOWN_SECONDS || length === 0) return null;
+        // The line ends where the portraits begin. Portraits this close move aside, so there it joins the two places,
+        // and the gaps at its ends give way before the head does.
+        const gap = Math.max(0, Math.min(5, (length - HEAD_LENGTH) / 2));
+        const [first, last] = length < PORTRAIT_SIZE ? [gap, gap] : [PORTRAIT_SIZE / 2 - 4, PORTRAIT_SIZE / 2 + 1];
         return (
-          <g key={index} data-team={team} opacity={1 - age / FADE_SECONDS}
+          <g key={index} role="img" aria-label={label} data-team={team} opacity={1 - age / FADE_SECONDS}
             transform={`translate(${to.x} ${to.y}) rotate(${angle})`}>
             <path className="review-kill-line" d={`M${first - length} 0H${-last}`} />
-            <path className="review-kill-head" d={`M${-last} 0l-7.8 4.5v-9z`} />
+            <path className="review-kill-head" d={`M${-last} 0l${-HEAD_LENGTH} 4.5v-9z`} />
           </g>
         );
       })}

@@ -85,6 +85,20 @@ it("joins the two places when the players stood so close that their portraits mo
   expect(apart(line.to, wren)).toBeCloseTo(5);
 });
 
+it("still points at the player who died when the two stood almost on top of each other", () => {
+  const lineOver = (distance: number) => linesAt(10, [
+    sample(0, "wren", "blue", wren), sample(0, "moth", "red", { x: wren.x + distance, y: wren.y }),
+  ], kill(10, "wren", "moth"))[0];
+  // The gaps at its ends shrink to leave room for the arrow's head, 7.8 map units long.
+  const near = lineOver(12);
+  expect(near.from.x).toBeCloseTo(wren.x + 2.1);
+  expect(near.to.x).toBeCloseTo(wren.x + 9.9);
+  // With less room than that it simply runs from one place to the other.
+  const nearer = lineOver(3);
+  expect(nearer.from.x).toBeCloseTo(wren.x);
+  expect(nearer.to.x).toBeCloseTo(wren.x + 3);
+});
+
 it("draws nothing without both places, or when they are the same", () => {
   const players = [sample(0, "wren", "blue", wren), sample(0, "moth", "red", null), sample(0, "reed", "red", wren)];
   expect(linesAt(10, players, kill(10, "wren", "moth"))).toEqual([]);

@@ -990,12 +990,12 @@ it("draws a kill over the area names and under the players, and says above the m
   const map = await screen.findByRole("region", { name: "Replay map" });
   const player = await within(map).findByRole("button", { name: /^Lark/ });
   expect(within(map).getByText("Teal: Team unknown. Red: North. Faded: dead this round.")).toBeVisible();
-  const line = () => map.querySelector(".review-kills [data-team]");
-  expect(line()).toBeNull();
+  expect(within(map).queryByRole("img")).not.toBeInTheDocument();
   fireEvent.change(scrubber(), { target: { value: 4 } });
-  expect(line()).toHaveAttribute("data-team", "coach");
-  expect(map.querySelector(".map-areas")!.compareDocumentPosition(line()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(line()!.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const line = within(map).getByRole("img", { name: "Lark killed Fern" });
+  expect(line).toHaveAttribute("data-team", "coach");
+  expect(map.querySelector(".map-areas")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(line.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it.each([
