@@ -286,7 +286,9 @@
   color: var(--color-ink);
   font-size: 12px;
   font-weight: 500;
-  white-space: nowrap;
+  /* The first ability has the least room to its left. */
+  width: max-content;
+  max-width: calc(100cqw - 100px);
   clip-path: inset(50%);
   pointer-events: none;
 }
