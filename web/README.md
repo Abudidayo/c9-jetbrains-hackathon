@@ -120,8 +120,10 @@ timeline from `getRound`, the coach's team ID and an ISO timestamp on the same c
 The default view puts the attacker spawn at the bottom. Set `side="defender"` to turn it around.
 The map fits a sized container and holds each player at the most recent recorded position.
 
-Layers return SVG elements. Both slots receive the same `project` function as the player markers.
-Use `children` for Replay drawings or Utility cast positions and `underlay` for Heatmap cells below the labels.
+Layers return SVG elements. Every slot receives the same `project` function as the player markers.
+Use `children` for Replay drawings or Utility cast positions, `belowPlayers` for marks under the players such as the
+kill lines, and `underlay` for Heatmap cells below the labels. `belowPlayers` also receives where each player's icon is
+now, because the map moves icons aside when they would overlap or cross its edge.
 Set `showPlayers={false}` for a layer-only view.
 
 ```tsx

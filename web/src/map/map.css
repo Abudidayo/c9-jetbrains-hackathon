@@ -95,7 +95,7 @@
 }
 
 .map-tip small { grid-column: 1 / -1; color: var(--color-muted); }
-.map-notices { order: -1; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; text-align: center; }
+.map-notices { order: -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; text-align: center; }
 .map-notices:not(:empty) { padding: 8px 10px 4px; }
 .map-notices, .map-missing { color: var(--color-muted); font-size: 12px; }
 .map-planted { display: inline-flex; align-items: center; gap: 5px; color: var(--color-sample); }

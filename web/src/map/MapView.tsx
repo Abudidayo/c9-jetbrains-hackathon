@@ -22,6 +22,9 @@ type Player = NonNullable<Timeline["players"]>[number];
 const LABEL_SIZE = 15;
 const LABEL_MIN_PIXELS = 11;
 export type MapLayer = (view: MapProjection) => ReactNode;
+/** Where the map shows a player's icon now. It moves icons aside from the player's place (`anchor`) when they would
+ *  overlap or cross its edge. */
+export type PlayerIcon = { player: Player; anchor: { x: number; y: number }; x: number; y: number };
 
 export type MapViewProps = {
   mapName: string | null;
@@ -31,6 +34,8 @@ export type MapViewProps = {
   glide?: boolean;
   /** Marks above the map picture and below its area names (e.g. heat). */
   underlay?: MapLayer;
+  /** Marks above the area names and below the players (e.g. who killed whom). It also gets the players' icons. */
+  belowPlayers?: (view: MapProjection, icons: readonly PlayerIcon[]) => ReactNode;
   /** Marks above the players (e.g. a drawing or a cast). */
   children?: MapLayer;
   /** A line in the notices row above the map, before the map's own notices (e.g. a key to the marks). */
@@ -70,7 +75,7 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, side = "attacker", showPlayers = true,
-  glide = false, underlay, children, notices }: MapViewProps) {
+  glide = false, underlay, belowPlayers, children, notices }: MapViewProps) {
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, side), [map, side]);
   const art = useMapImage(mapImageUrl(mapName));
@@ -144,6 +149,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}
         {labels}
+        {belowPlayers?.(view, shown)}
         {shown.map(({ player, x, y }) =>
           <Portrait key={player.player_id} player={player} x={x} y={y}
             coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
