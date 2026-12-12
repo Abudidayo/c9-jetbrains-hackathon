@@ -108,17 +108,20 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   start for an earlier round than the latest one the attempt has started. Undos come latest first, so once a later
   round's start is undone, an undo for the round before it is the next step back, not a late one. An event that names
   only earlier rounds than the latest one the attempt has started, such as a delayed end of an earlier round's buy
-  phase, is a late report from those rounds: it changes no round, and its results and totals don't count, even when
-  they can't be read, though its teams do. An event that names a round Replay can't match and not the latest one the
-  attempt has started, such as the end of a later round's buy phase, is ignored as an unmatched round end is, along
-  with its results and team and player reports. A start, an undone start and a reopened round also lose the round's
-  result, including one reported with them, and a later report can give it again. A round being played has no result
-  yet, so a report made during it gives it none, such as a result left over from an abandoned attempt; only the report
-  with its end, or the game end's own report, can give it one. Once the game has ended, no round is being played. A
-  game end that a later reversal undoes counts as never having happened: the round it left open was still being
-  played, so the game end's own report and later ones made during that round can't give it a result, and the events
-  after it count as part of that round. A round still open at the end of the feed never ended, so it has no result
-  unless the game end stands. Adding a game still checks that such a result can be read, but doesn't use it.
+  phase, is a late report from those rounds. So is the start or end of a buy phase, or an undo of either, for a round
+  that is over, even the latest one, since a buy phase comes before its round's end. Such a late report changes no
+  round, and its results and totals don't count, even when they can't be read, though its teams do. Only the map or
+  round an event names can show that it is late; any other report counts in the order the feed gives it. An event that
+  names a round Replay can't match and not the latest one the attempt has started, such as the end of a later round's
+  buy phase, is ignored as an unmatched round end is, along with its results and team and player reports. A start, an
+  undone start and a reopened round also lose the round's result, including one reported with them, and a later report
+  can give it again. A round being played has no result yet, so a report made during it gives it none, such as a
+  result left over from an abandoned attempt; only the report with its end, or the game end's own report, can give it
+  one. Once the game has ended, no round is being played. A game end that a later reversal undoes counts as never
+  having happened: the round it left open was still being played, so the game end's own report and later ones made
+  during that round can't give it a result, and the events after it count as part of that round. A round still open at
+  the end of the feed never ended, so it has no result unless the game end stands. Adding a game still checks that
+  such a result can be read, but doesn't use it.
   When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
   missing even if another round was open.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
@@ -214,10 +217,10 @@ team choice lives in tab memory.
   reversal routed to the map clears that end. A start that names this map in its own target record begins a new
   attempt and clears the earlier game end, round ends and player totals, unless the feed has already moved on from
   this map to another. Such a late start gives no totals and leaves them as they were, even when its report can't be
-  read. So does a round start for this map once the feed has moved on from it or after a game end that stands, and
-  an event that names only earlier rounds than the latest one the attempt has started. A full report on the start or
-  later can
-  establish player totals for the new attempt. Without a confirmed end, the final score must be known and above
+  read. So does a round start for this map once the feed has moved on from it or after a game end that stands, an
+  event that names only earlier rounds than the latest one the attempt has started, and the start or end of a buy
+  phase, or an undo of either, for a round that is over. A full report on the start or later can establish player
+  totals for the new attempt. Without a confirmed end, the final score must be known and above
   0-0, every round up to that score's last round must be closed, and the feed must show no round after it, not even
   in an event Replay can't use, such as an end without its start, an undone start or the end of a later round's buy
   phase. Any event whose actor or target is a round with a readable number shows that round, unless it is a late

@@ -1073,6 +1073,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             reported_teams[player_id].add(team_id)
         # The rounds of this attempt that another event names by a readable number or ID, matched as an end is.
         named_matches = []
+        # Whether a round that is over acts. A round acts, as when its buy phase ends, only while it is being played.
+        acts_when_over = False
         for entity in named_rounds if not boundary else ():
             named_number, named_id = round_number(entity), nonblank_text(entity.get("id"))
             if named_number is None and named_id is None:
@@ -1081,6 +1083,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if match is not None and match.round_id is None and named_id is not None:
                 round_id_numbers[named_id] = match.number
             named_matches.append(match)
+            if match is not None and entity is event.get("actor"):
+                acts_when_over = match is not current or after_game_end
         latest = next(reversed(rounds.values()), None)
         # An event that names rounds but not the latest one the attempt has started either names only earlier ones,
         # or names one Replay can't place.
@@ -1090,12 +1094,13 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             (names_start and moved_on)
             or (kind == "game-started-round" and (moved_on or after_game_end))
             or names_earlier
+            or acts_when_over
         ):
             # A start for a map that is over can only be a late report, since maps are played one after another and no
             # round starts once the game has ended. So can an event that names only earlier rounds than the latest one
-            # the attempt has started, such as a delayed end of an earlier round's buy phase. It changes nothing, and
-            # the results and totals it reports are older than any reported since, so they don't count, even when they
-            # can't be read. Its teams do, as above, and adding a game still checks them.
+            # the attempt has started, and a buy phase's start or end for a round that is over, even the latest one.
+            # It changes nothing, and the results and totals it reports are older than any reported since, so they
+            # don't count, even when they can't be read. Its teams do, as above, and adding a game still checks them.
             if check_rounds:
                 replay_teams(game, check_rounds=True)
                 replay_teams(delta, check_rounds=True)

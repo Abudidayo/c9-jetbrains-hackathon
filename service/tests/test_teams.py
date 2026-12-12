@@ -935,12 +935,14 @@ def test_a_late_buy_phase_report_from_an_abandoned_attempt_counts_for_nothing(
     tmp_path, restarted_one_round_map, round_id, ratio
 ):
     games, records, start, end = restarted_one_round_map
-    final = game_update(post={"kills": 3, "deaths": 1})
-    final["occurredAt"] = "2026-01-01T12:03:20Z"
-    # A later end of a buy phase reports other totals. It names the abandoned attempt's round 1, or this attempt's.
+    totals = game_update(post={"kills": 3, "deaths": 1})
+    totals["occurredAt"] = "2026-01-01T12:03:04Z"
+    # While this attempt's round 1 is being played, the end of a buy phase reports other totals. It names the abandoned
+    # attempt's round 1, or this attempt's.
     buy = late_buy_phase_end(player_report({"kills": 1, "deaths": 2}))
+    buy["occurredAt"] = "2026-01-01T12:03:05Z"
     buy["events"][0]["actor"]["id"] = round_id
-    (games / "val/practice.json").write_text(json.dumps([*records, start, end, final, buy]))
+    (games / "val/practice.json").write_text(json.dumps([*records, start, totals, buy, end]))
     api = signed_in_client(games, tmp_path / "work")
 
     (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
@@ -3548,6 +3550,35 @@ def test_a_late_report_for_an_earlier_round_changes_nothing(tmp_path, when, repo
     assert [round_.barriers_dropped_at for round_ in late[1].values()] == [
         round_.barriers_dropped_at for round_ in timeline.values()
     ]
+    # Its totals are older than the last ones reported, so they don't count, even when they can't be read.
+    assert (late.player_totals["kite"].kills, late.player_totals["kite"].deaths) == (3, 1)
+    assert late_overview == overview
+
+
+@pytest.mark.parametrize("report", ["no-report", "full-report", "unreadable-report"])
+@pytest.mark.parametrize("kind", ["round-started-freezetime", "round-ended-freezetime", "round-!ended-freezetime"])
+@pytest.mark.parametrize("over", ["round-ended", "game-ended"])
+def test_a_late_buy_phase_report_for_the_last_round_changes_nothing(tmp_path, over, kind, report):
+    # Invented practice feed: round 2, the last one, is over, by its own end or by the game's, and a full report gives
+    # Kite's totals. Then round 2's buy phase starts, ends or has its end undone, late, with no report, with a full
+    # report from that buy phase, or with a report K/D can't read.
+    records = practice_records()
+    if over == "game-ended":
+        last = round_end(records, 2)
+        results = {"includesFullState": True, "seriesState": last["events"][0]["seriesState"]}
+        last["events"] = [{**game_end()["events"][0], **results}]
+    records.append(game_update(post={"kills": 3, "deaths": 1}))
+    delayed = buy_phase_end("drill-2", 2)
+    delayed["occurredAt"] = "2026-01-01T12:01:50Z"
+    delayed["events"][0]["type"] = kind
+    late_report(delayed["events"][0], report)
+
+    (detail, timeline), overview = ascent_and_blue_overview(tmp_path, records, "before")
+    late, late_overview = ascent_and_blue_overview(tmp_path, [*records, delayed], "after")
+    # A buy phase comes before its round's end, so the rounds keep their results and round 2 keeps its buy phase.
+    assert [round_.winner_team_id for round_ in late[0].rounds] == ["blue", "red"]
+    assert late[0].rounds == detail.rounds
+    assert late[1][2].barriers_dropped_at == timeline[2].barriers_dropped_at == "2026-01-01T12:01:35Z"
     # Its totals are older than the last ones reported, so they don't count, even when they can't be read.
     assert (late.player_totals["kite"].kills, late.player_totals["kite"].deaths) == (3, 1)
     assert late_overview == overview
