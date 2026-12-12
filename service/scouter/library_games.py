@@ -11,9 +11,10 @@ from .teams import (
     OpponentGames,
     Source,
     game_date_key,
+    map_key,
+    map_names,
     named_teams,
     nonblank_text,
-    normalized_map_name,
 )
 
 
@@ -82,15 +83,14 @@ def team_choices(entries: list[Entry]) -> list[OpponentGames]:
 
 def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | None) -> LibraryGames:
     entries = [entry for entry in listing.entries.values() if entry.game.source == query.source]
-    maps = {name for entry in entries if (name := normalized_map_name(entry.game.map)) is not None}
-    map_name = normalized_map_name(query.map_name)
+    chosen_map = map_key(query.map_name)
     words = query.search.casefold().split()
     matches = []
     for entry in entries:
         game = entry.game
         if not plays(game, query.team_id, query.team_name):
             continue
-        if map_name is not None and normalized_map_name(game.map) != map_name:
+        if chosen_map is not None and map_key(game.map) != chosen_map:
             continue
         fields = [*(team.name for team in game.teams), game.map, game.event, game.stage]
         searchable = " ".join(filter(None, fields)).casefold()
@@ -110,13 +110,13 @@ def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | Non
         active_filters=sum(
             (
                 query.team_id is not None or query.team_name is not None,
-                map_name is not None,
+                chosen_map is not None,
                 query.evaluation is not None,
                 query.order != "newest",
             )
         ),
         teams=team_choices(entries),
-        maps=sorted(maps, key=lambda name: (name.casefold(), name)),
+        maps=map_names(entry.game for entry in entries),
         unreadable=listing.unreadable,
         unreadable_games=len(listing.unreadable),
     )

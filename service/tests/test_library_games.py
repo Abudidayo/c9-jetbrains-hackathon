@@ -180,7 +180,7 @@ def test_blank_ids_names_and_map_names_read_as_in_my_team():
     games = [
         game("spaced-map", " Ascent ", blue, red),
         game("blank-map", "  ", blue, red),
-        game("blank-id", "Haven", blue, red.model_copy(update={"id": "  "})),
+        game("blank-id", "HAVEN", blue, red.model_copy(update={"id": "  "})),
         game("blank-name", "Haven", blue, red.model_copy(update={"id": "", "name": "  "})),
     ]
     listing = Catalog({game.id: replace(sample, game=game) for game in games}, [])
@@ -198,6 +198,7 @@ def test_blank_ids_names_and_map_names_read_as_in_my_team():
     ]
     assert result.maps == ["Ascent", "Haven"]
     assert found(map_name="Ascent") == found(map_name=" Ascent ") == (["spaced-map"], 1)
+    assert found(map_name="haven") == (["blank-id", "blank-name"], 1)
     assert found(map_name="  ") == (everything, 0)
     assert found(team_name=red.name) == (["blank-id"], 1)
     assert found(team_id="") == found(team_id="  ") == ([], 1)

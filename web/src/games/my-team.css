@@ -472,7 +472,7 @@
 
 .my-team-player {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) auto;
+  grid-template-columns: 48px minmax(0, 1fr);
   align-content: start;
   align-items: center;
   gap: 6px 10px;
@@ -500,29 +500,13 @@
   object-fit: cover;
 }
 
-.my-team-kd {
-  max-width: 75px;
-  text-align: right;
-}
-
-.my-team-kd b {
-  display: block;
-  font: 600 22px/1.1 var(--font-display);
-}
-
-.my-team-kd span,
-.my-team-player-scope,
 .my-team-agents p {
   color: var(--color-muted);
   font-size: 12px;
 }
 
-.my-team-player-scope,
 .my-team-agents {
   grid-column: 1 / -1;
-}
-
-.my-team-agents {
   padding-top: 8px;
   border-top: 1px solid var(--color-border);
 }

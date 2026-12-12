@@ -15,7 +15,6 @@ from .catalog import Catalog, Entry
 from .feed import RoundData
 from .library import READ_ERRORS, FileVersion, file_version
 from .models import Game, Observation
-from .totals import PlayerTotals
 
 type Source = Literal["invented", "local"]
 type Outcome = Literal["win", "loss", "draw"]
@@ -78,13 +77,6 @@ class AgentGames(BaseModel):
     games: int
 
 
-class PlayerRatio(Observation):
-    ratio: float | None = Field(description="A ratio needs at least one recorded death in the games counted.")
-    kills: int
-    deaths: int
-    games: int
-
-
 class TeamPlayer(Observation):
     id: str
     name: str | None
@@ -92,7 +84,6 @@ class TeamPlayer(Observation):
     agents: list[AgentGames] | None = Field(description="No agent was recorded for this player.")
     games_with_agent: int
     observed_games: int
-    kd: PlayerRatio | None = Field(description="No game has complete kill and death totals for this player.")
 
 
 class TeamOverview(Observation):
@@ -111,11 +102,9 @@ class PlayerGame:
     team_id: str
     name: str | None = None
     agents: set[str] = field(default_factory=set)
-    kills: int | None = None
-    deaths: int | None = None
 
 
-def game_players(game_id: str, rounds: Iterable[RoundData], totals: dict[str, PlayerTotals]) -> dict[str, PlayerGame]:
+def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerGame]:
     players: dict[str, PlayerGame] = {}
     # As in Duels and Utility, a player reported on two teams in the game's rounds counts for neither.
     teams_by_player: dict[str, set[str]] = defaultdict(set)
@@ -130,25 +119,17 @@ def game_players(game_id: str, rounds: Iterable[RoundData], totals: dict[str, Pl
             player.name = nonblank_text(sample.name) or player.name
             if sample.agent and (agent := agent_name(sample.agent)):
                 player.agents.add(agent)
-    for player_id, player in players.items():
-        total = totals.get(player_id)
-        if total is not None and total.team_id == player.team_id:
-            player.kills, player.deaths = total.kills, total.deaths
     return {player_id: player for player_id, player in players.items() if len(teams_by_player[player_id]) == 1}
 
 
 def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
-    agents = Counter(agent for game in games for agent in game.agents)
+    # An agent not on the service's list counts once in any letter case, spelled as in the newest game.
+    names = {agent.casefold(): agent for game in reversed(games) for agent in sorted(game.agents)}
+    agents = Counter(key for game in games for key in {agent.casefold() for agent in game.agents})
     agent_games = [
-        AgentGames(agent=agent, games=count)
-        for agent, count in sorted(agents.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
+        AgentGames(agent=names[key], games=count)
+        for key, count in sorted(agents.items(), key=lambda item: (-item[1], item[0]))
     ]
-    totals = [(game.kills, game.deaths) for game in games if game.kills is not None and game.deaths is not None]
-    kd = None
-    if totals:
-        kills = sum(kills for kills, _ in totals)
-        deaths = sum(deaths for _, deaths in totals)
-        kd = PlayerRatio(ratio=kills / deaths if deaths else None, kills=kills, deaths=deaths, games=len(totals))
     return TeamPlayer(
         id=player_id,
         name=next((game.name for game in games if game.name), None),
@@ -156,7 +137,6 @@ def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
         agents=agent_games or None,
         games_with_agent=sum(bool(game.agents) for game in games),
         observed_games=len(games),
-        kd=kd,
     )
 
 
@@ -239,8 +219,15 @@ def is_opponent(team: LibraryTeam | None, opponent: str | None, opponent_name: s
     return opponent_name is None or (team is not None and team_id is None and team.name == opponent_name)
 
 
-def normalized_map_name(name: str | None) -> str | None:
-    return (name or "").strip() or None
+def map_key(name: str | None) -> str | None:
+    """Matches maps as their pictures do: by name, without the spaces around it, in any letter case."""
+    return (name or "").strip().casefold() or None
+
+
+def map_names(games: Iterable[Game]) -> list[str]:
+    """Each map once, spelled as in its newest game."""
+    names = {key: name.strip() for game in sorted(games, key=game_date_key) if (key := map_key(name := game.map))}
+    return [names[key] for key in sorted(names)]
 
 
 def filter_games(
@@ -251,12 +238,12 @@ def filter_games(
     order: GameOrder,
     opponent_name: str | None = None,
 ) -> TeamGames:
-    map_name = normalized_map_name(map_name)
+    chosen_map = map_key(map_name)
     matches = [
         match
         for match in games
         if is_opponent(match.opponent, opponent, opponent_name)
-        and (map_name is None or normalized_map_name(match.entry.game.map) == map_name)
+        and (chosen_map is None or map_key(match.entry.game.map) == chosen_map)
         and (result == "all" or match.outcome == result)
     ]
     return TeamGames(
@@ -323,7 +310,7 @@ def summarize_team(
         players=players or None,
         games_with_players=games_with_players,
         opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
-        maps=sorted({name for match in games if (name := normalized_map_name(match.entry.game.map)) is not None}),
+        maps=map_names(match.entry.game for match in games),
         game_list=filter_games(games, None, None, "all", "newest"),
     )
 
@@ -339,13 +326,13 @@ class EntryVersion:
 
 
 def entry_version(entry: Entry) -> EntryVersion:
-    # My team reads players and K/D from the match feed alone, so the ability file plays no part.
+    # My team reads players from the match feed alone, so the ability file plays no part.
     return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, file_version(entry.feed))
 
 
 def teams_router(
     get_catalog: Callable[..., Catalog],
-    read_entry: Callable[[Entry], tuple[dict[int, RoundData], dict[str, PlayerTotals]]],
+    read_entry: Callable[[Entry], dict[int, RoundData]],
     read_lock: AbstractContextManager,
 ) -> APIRouter:
     router = APIRouter(prefix="/teams")
@@ -365,8 +352,7 @@ def teams_router(
             players_by_game.pop(game_id, None)
 
         try:
-            rounds, totals = read_entry(entry)
-            players = game_players(game_id, rounds.values(), totals)
+            players = game_players(game_id, read_entry(entry).values())
         except OSError:
             # A temporary I/O failure must be retried on the next visit.
             raise

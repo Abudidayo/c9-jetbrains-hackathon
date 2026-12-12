@@ -32,7 +32,6 @@ from scouter.teams import (
     team_games,
     teams_router,
 )
-from scouter.totals import GAME_GOES_ON, GameTotals
 
 SOURCE = {"source": "invented"}
 SAMPLE_ID = "practice.1.ascent"
@@ -79,12 +78,7 @@ def test_hosted_teams_only_read_the_invented_sample():
     (player,) = team["players"]
     assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
     assert player["agents"] == [{"agent": "Jett", "games": 1}]
-    assert player["kd"] is None
-    assert player["missing"]["kd"]
 
-    other = api.get("/teams/overview", params={"team_id": "red"} | SOURCE).json()["players"][0]
-    assert other["kd"] is None
-    assert other["missing"]["kd"]
     assert api.get("/teams/games", params={"team_id": "blue"} | SOURCE | {"result": "win"}).json() == {
         "games": [],
         "matching_games": 0,
@@ -228,9 +222,9 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
 
     def read_players(entry):
         if entry.game.id == "example-12":
-            return {"practice": PlayerGame("blue", "Practice", {"Jett", "Omen"}, 7, 2)}
+            return {"practice": PlayerGame("blue", "Practice", {"Jett", "Omen"})}
         if entry.game.id == "example-10":
-            return {"practice": PlayerGame("blue", "Older name", {"Omen"}, 3, 3)}
+            return {"practice": PlayerGame("blue", "Older name", {"Omen"})}
         if entry.game.id == "example-09":
             return {"practice": PlayerGame("blue")}
         raise OSError("Invented missing feed")
@@ -250,7 +244,6 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
     assert (player.name, player.main_agent) == ("Practice", "Omen")
     assert [(agent.agent, agent.games) for agent in player.agents] == [("Omen", 2), ("Jett", 1)]
     assert (player.games_with_agent, player.observed_games) == (2, 3)
-    assert (player.kd.ratio, player.kd.kills, player.kd.deaths, player.kd.games) == (2.0, 10, 5, 2)
     assert overview.opponents[0].games == 13
 
 
@@ -295,63 +288,39 @@ def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
 
 
 @pytest.fixture
-def matches_with_padded_map_names():
+def matches_with_mixed_map_names():
     sample = catalog(SAMPLE).entries[SAMPLE_ID]
     entries = [
         replace(sample, game=sample.game.model_copy(update={"id": f"invented-map-{i}", "map": name}))
-        for i, name in enumerate(["Ascent", " Ascent ", "  ", None, "ascent"])
+        for i, name in enumerate(["ascent", " Ascent ", "  ", None, "Ascent"])
     ]
     return team_games(entries, "blue")
 
 
-def test_my_team_lists_trimmed_map_names_once(matches_with_padded_map_names):
+def test_my_team_lists_each_map_once(matches_with_mixed_map_names):
     team = LibraryTeam(id="blue", name="Practice Blue")
-    overview = summarize_team(team, matches_with_padded_map_names, lambda _: {})
-    assert overview.maps == ["Ascent", "ascent"]
+    overview = summarize_team(team, matches_with_mixed_map_names, lambda _: {})
+    assert overview.maps == ["Ascent"]
     assert overview.game_list.total_games == 5
 
 
 @pytest.mark.parametrize(
     ("map_name", "expected"),
     [
-        pytest.param("Ascent", {"Ascent", " Ascent "}, id="plain"),
-        pytest.param(" Ascent ", {"Ascent", " Ascent "}, id="padded"),
+        pytest.param("Ascent", {"Ascent", " Ascent ", "ascent"}, id="plain"),
+        pytest.param(" ASCENT ", {"Ascent", " Ascent ", "ascent"}, id="padded-capitals"),
+        pytest.param("Bind", set(), id="another-map"),
         pytest.param("  ", {"Ascent", " Ascent ", "  ", None, "ascent"}, id="blank"),
     ],
 )
-def test_my_team_trims_the_requested_map_filter(matches_with_padded_map_names, map_name, expected):
-    games = filter_games(matches_with_padded_map_names, None, map_name, "all", "newest")
+def test_my_team_finds_a_map_however_it_was_spelled(matches_with_mixed_map_names, map_name, expected):
+    games = filter_games(matches_with_mixed_map_names, None, map_name, "all", "newest")
     assert {item.game.map for item in games.games} == expected
     assert games.matching_games == len(expected)
 
 
 def practice_records():
     return json.loads((SAMPLE / "val/practice.json").read_text())
-
-
-def player_report(fields):
-    return {"games": [{"id": "ascent", "teams": [{"id": "blue", "players": [{"id": "kite", **fields}]}]}]}
-
-
-def game_update(*, post=None, delta=None, kind="player-updated-player", full=True):
-    event = {"id": "invented-counter-update", "type": kind, "includesFullState": full and post is not None}
-    if post is not None:
-        event["seriesState"] = player_report(post)
-    if delta is not None:
-        event["seriesStateDelta"] = player_report(delta)
-    return {"occurredAt": "2026-01-01T12:01:47Z", "events": [event]}
-
-
-def own_change(role):
-    """A changed kill total that only the event's own player reports."""
-    update = game_update()
-    update["events"][0][role] = {"id": "kite", "type": "player", "stateDelta": {"game": {"kills": 1}}}
-    return update
-
-
-def game_end(kind="series-ended-game"):
-    event = {"id": "invented-game-end", "type": kind, "target": {"id": "ascent"}}
-    return {"occurredAt": "2026-01-01T12:02:00Z", "events": [event]}
 
 
 def blue_player(tmp_path, records):
@@ -366,248 +335,6 @@ def blue_player(tmp_path, records):
     return player
 
 
-# The invented sample gives no kill or death totals, so these tests add a full report of them after its last round.
-TOTALS = {"kills": 5, "deaths": 2}
-KD = {"ratio": 2.5, **TOTALS, "games": 1, "missing": {}}
-
-
-def test_kd_is_the_feeds_own_totals_even_when_a_kill_is_missing_from_it(tmp_path):
-    records = [*practice_records(), game_update(post=TOTALS), game_end()]
-    assert blue_player(tmp_path, records)["kd"] == KD
-    without_kills = [record for record in records if "killed" not in record["events"][0]["type"]]
-    assert len(without_kills) == len(records) - 1
-    assert blue_player(tmp_path, without_kills)["kd"] == KD
-
-
-def test_kd_needs_the_game_end_in_the_feed(tmp_path):
-    # Both rounds of the 1-1 final score end and a full report gives both totals, but play may still be missing.
-    records = [*practice_records(), game_update(post=TOTALS)]
-    player = blue_player(tmp_path, records)
-    assert player["kd"] is None
-    assert player["missing"]["kd"]
-    assert blue_player(tmp_path, [*records, game_end()])["kd"] == KD
-
-
-def test_kd_with_zero_deaths_has_a_game_count_and_a_missing_ratio(tmp_path):
-    kd = blue_player(tmp_path, [*practice_records(), game_update(post={"kills": 4, "deaths": 0}), game_end()])["kd"]
-    assert (kd["ratio"], kd["kills"], kd["deaths"], kd["games"]) == (None, 4, 0, 1)
-    assert kd["missing"]["ratio"]
-
-
-@pytest.mark.parametrize(
-    "totals",
-    [
-        {"kills": 5},
-        {"deaths": 2},
-        {"kills": None, "deaths": 2},
-        {"kills": 5, "deaths": -1},
-        {"kills": "5", "deaths": 2},
-        {"kills": True, "deaths": 2},
-    ],
-    ids=["no-deaths", "no-kills", "null", "negative", "text", "boolean"],
-)
-def test_kd_needs_both_totals_as_whole_numbers(tmp_path, totals):
-    # The earlier full report is out of date once a later one gives totals that can't be used.
-    records = [*practice_records(), game_update(post=TOTALS), game_update(post=totals), game_end()]
-    assert blue_player(tmp_path, records)["kd"] is None
-
-
-def test_a_full_report_that_gives_no_totals_leaves_the_earlier_ones(tmp_path):
-    end = game_end()
-    end["events"][0].update(includesFullState=True, seriesState=player_report({"name": "Kite"}))
-    assert blue_player(tmp_path, [*practice_records(), game_update(post=TOTALS), end])["kd"] == KD
-
-
-def test_a_full_report_of_totals_replaces_every_earlier_one(tmp_path):
-    later = game_update(post=TOTALS)
-    later["events"][0]["seriesState"]["games"][0]["teams"] = [{"id": "red", "players": [{"id": "fern", **TOTALS}]}]
-    assert blue_player(tmp_path, [*practice_records(), game_update(post=TOTALS), later, game_end()])["kd"] is None
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        game_update(kind="player-killed-player"),
-        game_update(kind="player-teamkilled-player"),
-        game_update(kind="player-selfkilled-player"),
-        game_update(kind="player-!killed-player"),
-        game_update(kind="player-!killed-player", post={"name": "Kite"}),
-        game_update(delta={"kills": 1}),
-        game_update(delta={"deaths": None}),
-        game_update(post=TOTALS, full=False),
-        own_change("actor"),
-        own_change("target"),
-    ],
-    ids=[
-        "kill",
-        "teamkill",
-        "selfkill",
-        "undone-kill",
-        "undone-kill-in-a-full-report-without-totals",
-        "changed-kills",
-        "unknown-deaths",
-        "partial-report",
-        "actors-own-change",
-        "targets-own-change",
-    ],
-)
-@pytest.mark.parametrize("after_end", [False, True], ids=["before-the-game-end", "after-it"])
-def test_kd_waits_for_a_newer_full_report_after_a_kill_or_a_changed_total(tmp_path, change, after_end):
-    closing = [game_end(), change] if after_end else [change, game_end()]
-    records = [*practice_records(), game_update(post={"kills": 4, "deaths": 2}), *closing]
-    assert blue_player(tmp_path, records)["kd"] is None
-    assert blue_player(tmp_path, [*records, game_update(post=TOTALS)])["kd"] == KD
-
-
-def test_kd_takes_no_totals_reported_while_the_last_round_is_played(tmp_path):
-    # The last thing in round 2 is a full report of the totals, and neither its end nor the game's gives newer ones.
-    records = practice_records()
-    report = game_update(post=TOTALS)
-    report["occurredAt"] = records[-1]["occurredAt"]
-    assert blue_player(tmp_path, [*records[:-1], report, records[-1], game_end()])["kd"] is None
-    assert blue_player(tmp_path, [*records[:-1], report, records[-1], report, game_end()])["kd"] == KD
-    # When the round's own end is missing from the feed, the game's end closes it.
-    assert blue_player(tmp_path, [*records[:-1], game_end(), report])["kd"] == KD
-
-
-def boundary(kind, number):
-    """A start or end of Ascent or one of its rounds, or the undo of one."""
-    game, other = {"id": "ascent"}, {"id": f"drill-{number}", "state": {"sequenceNumber": number}}
-    actor, target = (other, game) if kind.startswith("series") else (game, other)
-    event = {"id": "invented-boundary", "type": kind, "actor": actor, "target": target}
-    return {"occurredAt": "2026-01-01T12:02:00Z", "events": [event]}
-
-
-@pytest.mark.parametrize("kind", sorted(GAME_GOES_ON))
-def test_kd_waits_for_the_next_game_end_when_the_game_goes_on(tmp_path, kind):
-    records = [*practice_records(), game_update(post={"kills": 4, "deaths": 2}), game_end()]
-    records.append(boundary(kind, 2 if "!" in kind else 3))
-    assert blue_player(tmp_path, records)["kd"] is None
-    # Another round's end and totals don't show that the game has ended again.
-    ended_round = [*records, boundary("game-ended-round", 3), game_update(post=TOTALS)]
-    assert blue_player(tmp_path, ended_round)["kd"] is None
-    assert blue_player(tmp_path, [*ended_round, game_end()])["kd"] == KD
-    # Nor does a new game end bring back the totals from before.
-    assert blue_player(tmp_path, [*records, game_end()])["kd"] is None
-
-
-@pytest.mark.parametrize("again", [{"name": "Kite"}, {"kills": 1, "deaths": 1}], ids=["no-totals", "other-totals"])
-@pytest.mark.parametrize("team", ["blue", "red"])
-def test_a_player_listed_twice_in_one_full_report_has_no_kd(tmp_path, team, again):
-    report = game_update(post=TOTALS)
-    teams = report["events"][0]["seriesState"]["games"][0]["teams"]
-    teams.append({"id": team, "players": [{"id": "kite", **again}]})
-    assert blue_player(tmp_path, [*practice_records(), report, game_end()])["kd"] is None
-
-
-def test_kd_needs_the_totals_to_be_for_the_team_the_player_played_on(tmp_path):
-    report = game_update(post=TOTALS)
-    report["events"][0]["seriesState"]["games"][0]["teams"][0]["id"] = "red"
-    player = blue_player(tmp_path, [*practice_records(), report, game_end()])
-    assert (player["id"], player["main_agent"], player["kd"]) == ("kite", "Jett", None)
-
-
-@pytest.mark.parametrize("undo", ["game-!ended-round", "series-!ended-game"])
-def test_kd_adds_up_each_map_of_a_series(tmp_path, undo):
-    # Invented two-map practice feed. The full reports after Bind still list Ascent's totals as well.
-    games = tmp_path / "games"
-    local_copy(games)
-    with (games / "meta/games.csv").open("a") as rows:
-        rows.write(BIND_ROW)
-    bind = json.loads(json.dumps(practice_records()[1:]).replace('"ascent"', '"bind"').replace("T12:", "T13:"))
-    report = game_update(post={"kills": 4, "deaths": 1})
-    report["events"][0]["seriesState"]["games"][0]["id"] = "bind"
-    report["events"][0]["seriesState"]["games"].append(player_report({"kills": 9, "deaths": 9})["games"][0])
-    bind_end = game_end()
-    bind_end["events"][0]["target"]["id"] = "bind"
-    report["events"][0]["seriesStateDelta"] = {"games": [{"id": "bind"}]}
-    records = [*practice_records(), game_update(post=TOTALS), game_end(), *bind, report, bind_end]
-
-    def kd():
-        (games / "val/practice.json").write_text(json.dumps(records))
-        api = signed_in_client(games, tmp_path / "work")
-        (player,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
-        assert player["observed_games"] == 2
-        return player["kd"]
-
-    assert kd() == {"ratio": 3.0, "kills": 9, "deaths": 3, "games": 2, "missing": {}}
-    # A late undo of Ascent's end, or of its last round's, leaves out Ascent, the map it names.
-    records.append(boundary(undo, 2))
-    assert kd() == {"ratio": 4.0, "kills": 4, "deaths": 1, "games": 1, "missing": {}}
-
-
-@pytest.mark.parametrize("undo", ["game-!ended-round", "series-!ended-game"])
-def test_an_undone_end_of_an_earlier_map_leaves_the_next_map_whole(tmp_path, undo):
-    # Invented two-map practice feed. The undo comes during Bind's first round, before a plant that names no map.
-    games = tmp_path / "games"
-    local_copy(games)
-    with (games / "meta/games.csv").open("a") as rows:
-        rows.write(BIND_ROW)
-    bind = json.loads(json.dumps(practice_records()[1:]).replace('"ascent"', '"bind"').replace("T12:", "T13:"))
-    plant = next(i for i, record in enumerate(bind) if record["events"][0]["type"] == "player-completed-plantBomb")
-    assert "seriesState" not in bind[plant]["events"][0]
-
-    def bind_rounds(records):
-        (games / "val/practice.json").write_text(json.dumps(records))
-        _, rounds = read_game(catalog(games).entries[f"{LOCAL_SERIES}.1.bind"])
-        return [round_data.timeline("bind") for round_data in rounds.values()]
-
-    late_undo = [*practice_records(), *bind[:plant], boundary(undo, 2), *bind[plant:]]
-    assert bind_rounds(late_undo) == bind_rounds([*practice_records(), *bind])
-
-
-@pytest.mark.parametrize("undo", ["game-!ended-round", "series-!ended-game"])
-def test_an_undone_end_that_names_no_map_goes_to_the_only_one(tmp_path, undo):
-    event = {"type": undo, "seriesState": {"games": [{"id": "ascent"}]}}
-    records = [*practice_records(), game_update(post=TOTALS), game_end()]
-    records.append({"occurredAt": "2026-01-01T12:02:01Z", "events": [event]})
-    assert blue_player(tmp_path, records)["kd"] is None
-
-
-def test_a_late_round_end_reversal_goes_to_the_map_it_names(tmp_path):
-    # Invented two-map practice feed: Ascent's last round end is reversed after Bind has been played.
-    games = tmp_path / "games"
-    local_copy(games)
-    index = games / "meta/games.csv"
-    with index.open("a") as rows:
-        rows.write(BIND_ROW)
-
-    records = practice_records()
-    ascent_end = records[-1]["events"][0]
-    records.append(
-        {
-            "occurredAt": "2026-01-01T13:00:00Z",
-            "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
-        }
-    )
-    for record in practice_records():
-        event = record["events"][0]
-        if event["type"] not in {"game-started-round", "game-ended-round"}:
-            continue
-        event["actor"]["id"] = "bind"
-        event["seriesState"]["games"][0]["id"] = "bind"
-        record["occurredAt"] = record["occurredAt"].replace("T12:", "T13:")
-        records.append(record)
-
-    records.append(
-        {
-            "occurredAt": "2026-01-01T13:01:48Z",
-            "events": [{"type": "game-!ended-round", "actor": ascent_end["actor"], "target": ascent_end["target"]}],
-        }
-    )
-    (games / "val/practice.json").write_text(json.dumps(records))
-
-    entries = catalog(games).entries
-    ended = {
-        map_: [round_.ended_at for round_ in read_game(entries[game_id])[1].values()]
-        for map_, game_id in (("ascent", PRACTICE_ID), ("bind", "practice-copy.1.bind"))
-    }
-    assert ended == {
-        "ascent": ["2026-01-01T12:01:01Z", None],
-        "bind": ["2026-01-01T13:01:01Z", "2026-01-01T13:01:46Z"],
-    }
-
-
 def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
     games = tmp_path / "games"
     local_copy(games)
@@ -615,9 +342,8 @@ def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
 
     def read_entry(entry):
         reads.append(entry.game.id)
-        totals = GameTotals()
-        _, rounds = read_game(entry, observe=totals.observe)
-        return rounds, totals.final
+        _, rounds = read_game(entry)
+        return rounds
 
     # A new catalog on every call stands in for a Library that rebuilds its added games on each refresh.
     app = FastAPI()
@@ -629,34 +355,33 @@ def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
     assert api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).status_code == 200
     assert reads == first
 
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), game_end()]
-    (games / "val/practice.json").write_text(json.dumps(records))
+    (games / "val/practice.json").write_text(json.dumps(practice_records()).replace("Kite", "Kate"))
     (player,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
     assert reads == [*first, PRACTICE_ID]
-    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+    assert player["name"] == "Kate"
 
 
 def test_a_feed_changed_in_place_is_read_again_even_when_it_keeps_its_old_time(tmp_path):
     games = tmp_path / "games"
     local_copy(games)
     feed = games / "val/practice.json"
-    records = practice_records()
-    feed.write_text(json.dumps([*records, game_update(post={"kills": 3, "deaths": 1}), game_end()]))
+    records = json.dumps(practice_records())
+    feed.write_text(records)
     api = signed_in_client(games, tmp_path / "work")
 
-    def kills():
+    def player_name():
         (player,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
-        return player["kd"]["kills"]
+        return player["name"]
 
-    assert kills() == 3
+    assert player_name() == "Kite"
     before = feed.stat()
-    feed.write_text(json.dumps([*records, game_update(post={"kills": 8, "deaths": 1}), game_end()]))
+    feed.write_text(records.replace("Kite", "Kate"))
     os.utime(feed, ns=(before.st_atime_ns, before.st_mtime_ns))
     while (after := feed.stat()).st_ctime_ns == before.st_ctime_ns:
         # A coarse file clock can give both versions the same change time, so set the times until it has moved on.
         os.utime(feed, ns=(before.st_atime_ns, before.st_mtime_ns))
     assert (after.st_size, after.st_mtime_ns, after.st_ino) == (before.st_size, before.st_mtime_ns, before.st_ino)
-    assert kills() == 8
+    assert player_name() == "Kate"
 
 
 @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
@@ -701,7 +426,7 @@ def player_cache_api():
 
     def read_entry(entry):
         reads.append(entry.game.id)
-        return {}, {}
+        return {}
 
     app = FastAPI()
     app.include_router(teams_router(lambda refresh=False: listing, read_entry, nullcontext()))
@@ -761,15 +486,12 @@ def test_team_overview_includes_players_whatever_happened_to_the_supplement(tmp_
         (games / "val/casts.json").unlink()
     else:
         (games / "val/casts.json").write_text("not a list of casts")
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), game_end()]
-    (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
     overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
     assert overview["games_with_players"] == 1
     (player,) = overview["players"]
-    assert player["name"] == "Kite"
-    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+    assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
 
 
 @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="Requires POSIX file permission checks")
@@ -782,8 +504,6 @@ def test_team_overview_includes_players_when_the_supplement_folder_cannot_be_ope
     (games / "val/casts.json").rename(locked / "casts.json")
     series = games / "val/series.csv"
     series.write_text(series.read_text().replace("val/casts.json", "locked/casts.json"))
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), game_end()]
-    (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
     locked.chmod(0)
     try:
@@ -792,7 +512,7 @@ def test_team_overview_includes_players_when_the_supplement_folder_cannot_be_ope
         locked.chmod(0o700)
     assert overview["games_with_players"] == 1
     (player,) = overview["players"]
-    assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
+    assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
 
 
 @pytest.mark.parametrize(
@@ -801,10 +521,10 @@ def test_team_overview_includes_players_when_the_supplement_folder_cannot_be_ope
     ids=["round-end-before-start", "barrier-drop-without-time-zone"],
 )
 def test_a_game_whose_rounds_replay_refuses_has_no_players(tmp_path, kind, value):
-    # Invented practice feed with full totals, whose first round has times Replay can't put in order.
+    # Invented practice feed whose first round has times Replay can't put in order.
     games = tmp_path / "games"
     local_copy(games)
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    records = practice_records()
     next(record for record in records if record["events"][0]["type"] == kind)["occurredAt"] = value
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
@@ -813,30 +533,6 @@ def test_a_game_whose_rounds_replay_refuses_has_no_players(tmp_path, kind, value
     overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
     assert overview["game_list"]["total_games"] == 1
     assert (overview["players"], overview["games_with_players"]) == (None, 0)
-
-
-def test_a_player_without_an_id_after_the_last_round_only_makes_kd_unknown(tmp_path):
-    # Invented practice feed with known totals and a name-only player in its game-end snapshot.
-    games = tmp_path / "games"
-    local_copy(games)
-    end = game_end()
-    snapshot = player_report({"kills": 3, "deaths": 1})
-    snapshot["games"][0]["teams"][0]["players"].append({"name": "Practice Reserve"})
-    end["events"][0].update(includesFullState=True, seriesState=snapshot)
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), end]
-    (games / "val/practice.json").write_text(json.dumps(records))
-    api = signed_in_client(games, tmp_path / "work")
-
-    review = api.get(f"/games/{PRACTICE_ID}")
-    assert review.status_code == 200
-    assert [round_["number"] for round_ in review.json()["rounds"]] == [1, 2]
-    assert api.get(f"/games/{PRACTICE_ID}/rounds/1").status_code == 200
-
-    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
-    (player,) = overview["players"]
-    assert player["main_agent"] == "Jett"
-    assert player["kd"] is None
-    assert player["missing"]["kd"]
 
 
 @pytest.mark.parametrize("red_sample", [True, False], ids=["seen-in-replay", "report-only"])
@@ -854,11 +550,7 @@ def test_player_reported_on_two_teams_does_not_count_for_either_team(tmp_path, r
         # Blue is read last, so this report gives Kite only a Blue sample in Replay.
         teams.reverse()
 
-    totals = game_update(post={"kills": 2, "deaths": 1})
-    totals["events"][0]["seriesState"]["games"][0]["teams"].append(
-        {"id": "red", "players": [{"id": "fern", "kills": 4, "deaths": 2}]}
-    )
-    (games / "val/practice.json").write_text(json.dumps([*records, totals, game_end()]))
+    (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
     entry = catalog(games).entries[PRACTICE_ID]
@@ -882,7 +574,6 @@ def test_player_reported_on_two_teams_does_not_count_for_either_team(tmp_path, r
         1,
         1,
     )
-    assert player["kd"] == {"ratio": 2.0, "kills": 4, "deaths": 2, "games": 1, "missing": {}}
 
 
 def kite_reports(records):
@@ -901,9 +592,10 @@ def test_a_whitespace_player_name_counts_as_missing(tmp_path, previous_name):
     if previous_name is None:
         for report in kite_reports(records):
             report.pop("name", None)
-    update = game_update(delta={"name": "  "})
-    update["occurredAt"] = "2026-01-01T12:01:44Z"
-    records.insert(-2, update)
+    player = {"id": "kite", "name": "  "}
+    delta = {"games": [{"id": "ascent", "teams": [{"id": "blue", "players": [player]}]}]}
+    event = {"type": "player-updated-player", "includesFullState": False, "seriesStateDelta": delta}
+    records.insert(-2, {"occurredAt": "2026-01-01T12:01:44Z", "events": [event]})
 
     player = blue_player(tmp_path, records)
     assert player["name"] == previous_name
@@ -930,7 +622,7 @@ def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
             return Timeline(game_id=game_id, round_number=1, players=[player], events=None)
 
     def game(agent):
-        return game_players("example-agents", [InventedRound(agent)], {})["kite"]
+        return game_players("example-agents", [InventedRound(agent)])["kite"]
 
     recorded = ["Omen", "8E253930-4C05-31DD-1B6C-968525494517", " kay/o ", "KAYO", "Invented agent"]
     summary = player_summary("kite", [game(agent) for agent in recorded])
@@ -940,6 +632,14 @@ def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
         ("Invented agent", 1),
     ]
     assert summary.main_agent == "KAY/O"
+
+
+@pytest.mark.parametrize("agent", ["Invented agent", "7e7e7e7e-0000-0000-0000-00000000000a"], ids=["name", "riot-id"])
+def test_an_agent_not_on_the_list_counts_once_in_any_letter_case(agent):
+    recorded = [{agent}, {agent.upper()}, {agent, agent.upper()}]
+    summary = player_summary("kite", [PlayerGame("blue", agents=agents) for agents in recorded])
+    assert [(item.agent, item.games) for item in summary.agents] == [(agent, 3)]
+    assert summary.main_agent == agent
 
 
 def test_agent_names_match_the_web_app():
@@ -976,13 +676,13 @@ def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_pat
     reads = []
     fail_next_read = False
 
-    def read_entry(entry, **options):
+    def read_entry(entry):
         nonlocal fail_next_read
         reads.append(entry.game.id)
         if fail_next_read:
             fail_next_read = False
             raise OSError("Invented temporary read error")
-        return read_game(entry, **options)
+        return read_game(entry)
 
     monkeypatch.setattr("scouter.app.read_game", read_entry)
     api = signed_in_client(games, tmp_path / "work")
