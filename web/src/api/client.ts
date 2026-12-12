@@ -19,6 +19,9 @@ type WorkKind = keyof WorkReads;
 type WorkDocument<Kind extends WorkKind> = SuccessBody<operations[WorkReads[Kind]]["responses"]>;
 type EvaluationStatuses = SuccessBody<operations["listEvaluationStatuses"]["responses"]>;
 
+// The latest save of the team choice, so a page opened before it has finished can wait for it.
+let teamSave: Promise<void> | undefined;
+
 // A fresh document gets fresh memory, including on reload or in a duplicated tab.
 let tabTeam: MyTeam | undefined;
 const tabDocuments: { [Kind in WorkKind]: Map<string, WorkDocument<Kind>> } = {
@@ -438,6 +441,8 @@ function jsonPut(document: unknown, signal?: AbortSignal): RequestInit {
 
 export async function getMyTeam(signal?: AbortSignal) {
   if (usesTabWork()) return readTabWork(tabTeam, signal);
+  // A page opened while a new choice is still being saved shows that choice, or the old one if the save fails.
+  await teamSave?.catch(() => undefined);
   const team = await request<"getMyTeam">("/work/my-team", { signal });
   if (!nonemptyText(team?.team_id)) throw new ApiError(unreadableResponse, 200);
   return team;
@@ -465,7 +470,8 @@ export async function saveMyTeam(
     tabTeam = structuredClone(team);
     return;
   }
-  return request<"saveMyTeam">("/work/my-team", jsonPut(team, signal));
+  teamSave = request<"saveMyTeam">("/work/my-team", jsonPut(team, signal));
+  return teamSave;
 }
 
 function gameWorkPath(gameId: string, kind: WorkKind) {

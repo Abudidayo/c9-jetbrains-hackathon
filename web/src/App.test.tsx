@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -578,6 +578,41 @@ it("browses another team and makes it the saved team from the screen", async () 
   expect(await screen.findByRole("button", { name: red.name!, pressed: true })).toBeVisible();
   const games = await screen.findByRole("list", { name: "Games" });
   expect(within(games).getByText(red.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
+});
+
+it.each([
+  { outcome: "succeeds", status: 204, coach: red },
+  { outcome: "fails", status: 500, coach: blue },
+])("colours the right team in a Library opened before a save of the choice $outcome", async ({ status, coach }) => {
+  respondWithGames([inventedGame]);
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  respondWithTeam(teamOverview(blue, [blueGame]));
+  respondWithTeam(teamOverview(red, [{ ...blueGame, outcome: "loss" }]));
+  let finishSave!: () => void;
+  const finished = new Promise<void>((resolve) => { finishSave = resolve; });
+  const fallback = fetchApi.getMockImplementation();
+  fetchApi.mockImplementation(async (path, options) => {
+    if (path === "/api/work/my-team" && options?.method === "PUT") {
+      await finished;
+      if (status === 204) respond("/work/my-team", { team_id: red.id });
+      return new Response(null, { status });
+    }
+    return fallback!(path, options);
+  });
+
+  const user = await openApp("/", true);
+  await user.click(await screen.findByRole("button", { name: "Other teams" }));
+  await user.click(screen.getByRole("button", { name: red.name! }));
+  await user.click(await screen.findByRole("button", { name: "Make this my team" }));
+  // The coach opens the Library while the choice is still on its way to the service.
+  await user.click(screen.getByRole("link", { name: "Library" }));
+  const card = await screen.findByRole("link", { name: /Practice Red/ });
+  finishSave();
+
+  await waitFor(() => {
+    expect(within(card).getByText(coach.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
+  });
 });
 
 it("says how many games had players when none of the team's games had readable players", async () => {
