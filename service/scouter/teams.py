@@ -138,10 +138,12 @@ def game_players(game_id: str, rounds: Iterable[RoundData], totals: dict[str, Pl
 
 
 def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
-    agents = Counter(agent for game in games for agent in game.agents)
+    # An agent not on the service's list counts once in any letter case, spelled as in the newest game.
+    names = {agent.casefold(): agent for game in reversed(games) for agent in sorted(game.agents)}
+    agents = Counter(key for game in games for key in {agent.casefold() for agent in game.agents})
     agent_games = [
-        AgentGames(agent=agent, games=count)
-        for agent, count in sorted(agents.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
+        AgentGames(agent=names[key], games=count)
+        for key, count in sorted(agents.items(), key=lambda item: (-item[1], item[0]))
     ]
     totals = [(game.kills, game.deaths) for game in games if game.kills is not None and game.deaths is not None]
     kd = None
@@ -239,8 +241,9 @@ def is_opponent(team: LibraryTeam | None, opponent: str | None, opponent_name: s
     return opponent_name is None or (team is not None and team_id is None and team.name == opponent_name)
 
 
-def normalized_map_name(name: str | None) -> str | None:
-    return (name or "").strip() or None
+def map_key(name: str | None) -> str | None:
+    """Matches maps as their pictures do: by name, without the spaces around it, in any letter case."""
+    return (name or "").strip().casefold() or None
 
 
 def filter_games(
@@ -251,12 +254,12 @@ def filter_games(
     order: GameOrder,
     opponent_name: str | None = None,
 ) -> TeamGames:
-    map_name = normalized_map_name(map_name)
+    chosen_map = map_key(map_name)
     matches = [
         match
         for match in games
         if is_opponent(match.opponent, opponent, opponent_name)
-        and (map_name is None or normalized_map_name(match.entry.game.map) == map_name)
+        and (chosen_map is None or map_key(match.entry.game.map) == chosen_map)
         and (result == "all" or match.outcome == result)
     ]
     return TeamGames(
@@ -297,6 +300,8 @@ def summarize_team(
         count.games += 1
         count.name = count.name or opponent.name
 
+    # Each map once, spelled as in its newest game.
+    maps = {key: name.strip() for match in reversed(ordered) if (key := map_key(name := match.entry.game.map))}
     outcomes = Counter(match.outcome for match in games if match.outcome is not None)
     scored = outcomes.total()
     dated = [match for match in ordered if match.entry.game.started_at is not None]
@@ -323,7 +328,7 @@ def summarize_team(
         players=players or None,
         games_with_players=games_with_players,
         opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
-        maps=sorted({name for match in games if (name := normalized_map_name(match.entry.game.map)) is not None}),
+        maps=[maps[key] for key in sorted(maps)],
         game_list=filter_games(games, None, None, "all", "newest"),
     )
 

@@ -795,6 +795,13 @@ FILES_UNREADABLE = (
         ),
         (
             "meta/games.csv",
+            "Cloud9,1,",
+            "Cloud9,-1,",
+            {"game_id": ADDED},
+            "The recorded final score could not be read.",
+        ),
+        (
+            "meta/games.csv",
             "another-drill,ascent,1,",
             "another-drill,ascent,0,",
             {},
@@ -810,7 +817,7 @@ FILES_UNREADABLE = (
         ("val/series.csv", "series_id,event,", "series,event,", {"game_id": ADDED}, FILES_UNREADABLE),
         ("meta/games.csv", "title,series_id,", "kind,series_id,", {"game_id": ADDED}, FILES_UNREADABLE),
     ],
-    ids=["final-score", "game-id", "series-row", "series-header", "games-header"],
+    ids=["final-score", "negative-final-score", "game-id", "series-row", "series-header", "games-header"],
 )
 def test_index_problems_report_that_retrying_cannot_help(client, pick, index, old, new, selection, message):
     path = pick / index

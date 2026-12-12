@@ -57,7 +57,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
-  this game. An unfinished game has an unknown final score.
+  this game. An unfinished game has an unknown final score. A score below zero can't be read, so its game is
+  listed under `unreadable`.
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason`, `teams` and `score_after`. The
   winner and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to
   this round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
@@ -109,10 +110,11 @@ hosted team choice lives in tab memory.
   `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
 - Players, their names and their agents come from the rounds as Replay reads them. A blank name or agent counts as
   absent. As in Duels and Utility, a player reported on two teams in a game's rounds counts for neither in that game.
-  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID
-  and the same agent recorded by name count as one agent, under its name. The main agent has the largest such count,
-  with ties broken alphabetically. `games_with_agent` and `observed_games` give the scope for each player. A game can
-  count for more than one agent if the feed records more than one.
+  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID and
+  the same agent recorded by name count as one agent, under its name. An agent that isn't on the service's list counts
+  as one agent in any letter case. The main agent has the largest such count, with ties broken alphabetically.
+  `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
+  the feed records more than one.
 - K/D divides the sum of a player's kills by the sum of their deaths. Both are the totals the feed itself gives the
   player, one pair per game, in its last full report of that game at or after the game's end. They are never counted
   from kill events, so a kill missing from the feed doesn't change them. When a start, or the undo of a start or an
@@ -133,9 +135,10 @@ hosted team choice lives in tab memory.
   another name for it or none.
 - Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
   and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date
-  appear after the dated games in both orders. Each entry wraps the same `Game` used in the Library with the selected
-  team's outcome. My team trims spaces around recorded and requested map names, keeps letter case, and treats a blank
-  name as absent. Opponent counts cover all of that team's cards before filtering.
+  appear after the dated games in both orders. Each entry wraps the same `Game` used in the Library with the
+  selected team's outcome. My team matches map names in any letter case and without the spaces around them, as the
+  map pictures do, and treats a blank name as absent. `maps` lists each map once, spelled as in its newest game.
+  Opponent counts cover all of that team's cards before filtering.
 
 ## One round over time
 
