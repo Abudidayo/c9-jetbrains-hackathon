@@ -191,10 +191,11 @@ hosted team choice lives in tab memory.
   with the reason in `missing`, before the first such list, when the list names no gun, when a full report covers the
   player but neither it nor the event's own record holds such a list, and after the player buys, picks up or drops
   something without a new one. Undoing one of those follows the same rule, so without a new list the gun is unknown.
-  From a player's death until they are alive again, a known `weapon` stays what it was when they died, whatever is
-  reported then. An unknown one becomes known when the list that decides names a main gun. A list with only a sidearm
-  doesn't say it, because the player can have dropped their main gun when they died. Once they are alive again,
-  `weapon` follows the rules above, also for what was reported in between.
+  From a player's death until they are alive again, `weapon` is the gun they had when they died. A dead player can't
+  pick anything up, so a list from their death or later can still name it: `weapon` becomes the main gun in that list.
+  A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
+  dropped their main gun when they died. Otherwise `weapon` stays as it was, known or not. Once they are alive again,
+  it follows the rules above, also for what was reported in between.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
   delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
   doesn't bring its ability back.

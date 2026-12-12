@@ -25,7 +25,7 @@ from .models import (
 )
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .score import running_score
-from .weapons import MAIN_GUNS, carried_gun
+from .weapons import SIDEARMS, carried_gun
 
 
 def records(path: Path):
@@ -720,9 +720,11 @@ class RoundData:
                     if sample.alive is not None:
                         alive[sample.player_id] = sample.alive
                     known = guns.get(sample.player_id)
-                    # A list after a death can leave out the gun the player had, so a known gun stays until they are
-                    # back. A list with a main gun still fills in an unknown one. A sidearm alone can be what was left.
-                    if alive.get(sample.player_id) is False and (known is not None or sample.weapon not in MAIN_GUNS):
+                    # A dead player can't pick anything up, so a main gun listed now is one they had when they died. A
+                    # sidearm alone can be what was left after they dropped it, so that only replaces a sidearm.
+                    if alive.get(sample.player_id) is False and (
+                        sample.weapon is None or (sample.weapon in SIDEARMS and known not in SIDEARMS)
+                    ):
                         sample.weapon = known
                     guns[sample.player_id] = sample.weapon
                     samples.append(sample)

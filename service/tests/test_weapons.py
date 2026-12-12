@@ -191,7 +191,6 @@ def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
     assert seen(emptied) == [alive, dead]
     assert seen(death, item_event("player-dropped-item", carrying("Classic"))) == [alive, dead, dead]
     assert seen(death, full_report(alive=False)) == [alive, dead, dead]
-    assert seen(death, full_report(alive=False, inventory=carrying("Operator"))) == [alive, dead, dead]
     # Replay reads a status written another way as dead too, so their gun stays as well.
     for status in (0, "false"):
         assert seen(full_report(alive=status, inventory=carrying())) == [alive, dead]
@@ -211,19 +210,39 @@ def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
     assert seen(emptied, event("player-!killed-player", RIFLE)) == [alive, (True, None), alive]
 
 
-def test_a_gun_unknown_at_a_death_comes_only_from_a_list_with_a_main_gun():
-    def death(inventory):
+@pytest.mark.parametrize(
+    "before,listed,gun",
+    [
+        ({"inventory": carrying("Classic")}, RIFLE, "Vandal"),
+        ({"inventory": carrying("Classic")}, carrying("Sheriff"), "Sheriff"),
+        ({"inventory": RIFLE}, carrying("Operator"), "Operator"),
+        ({"inventory": RIFLE}, carrying("Classic"), "Vandal"),
+        ({"inventory": carrying("Ghost")}, carrying(), "Ghost"),
+        ({}, RIFLE, "Vandal"),
+        ({}, carrying("Classic"), None),
+    ],
+    ids=[
+        "main-gun-after-sidearm",
+        "sidearm-after-sidearm",
+        "main-gun-after-main-gun",
+        "sidearm-after-main-gun",
+        "no-gun-after-sidearm",
+        "main-gun-after-unknown",
+        "sidearm-after-unknown",
+    ],
+)
+def test_a_list_from_a_death_on_can_say_which_gun_the_player_had(before, listed, gun):
+    # A dead player can't pick anything up. A sidearm alone can be what was left after they dropped their main gun.
+    def death(inventory=UNLISTED):
         fern = {"type": "player", "id": "fern"}
         return {"type": "player-killed-player", "actor": fern, "target": own_record(inventory)}, []
 
-    start = full_report(alive=True)
-    assert guns(start, death(RIFLE)) == [None, "Vandal"]
-    assert guns(start, death(UNLISTED), full_report(alive=False, inventory=RIFLE)) == [None, None, "Vandal"]
-    # A sidearm alone can be what was left after the player dropped their main gun.
-    assert guns(start, death(carrying("Classic"))) == [None, None]
-    # Once it is known, it stays.
-    later = full_report(alive=False, inventory=carrying("Operator"))
-    assert guns(start, death(RIFLE), later) == [None, "Vandal", "Vandal"]
+    start, later = full_report(alive=True, **before), full_report(alive=False, inventory=listed)
+    [known] = guns(start)
+    assert guns(start, death(listed)) == [known, gun]
+    assert guns(start, death(), later) == [known, known, gun]
+    # It stays when a later list has no gun in it.
+    assert guns(start, death(listed), full_report(alive=False, inventory=carrying()))[-1] == gun
 
 
 @pytest.mark.parametrize("record", [own_record(), {"type": "item", "id": "kite"}, {"type": "player"}, "kite", None])
