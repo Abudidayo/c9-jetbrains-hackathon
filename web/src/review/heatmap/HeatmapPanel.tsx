@@ -2,6 +2,7 @@ import { useContext, useId, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { agentPortraitUrl, getMapByName, mapImageUrl } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
+import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE, mapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import type { TeamColours } from "../useCoachTeam";
@@ -140,6 +141,11 @@ export function HeatmapPanel({ game, colours, state }: HeatmapPanelProps) {
   );
 }
 
+// The small maps leave out the edges of the map picture. They show the same part of it however the map is turned.
+const smallMapFrame: Record<Rotation, string> = {
+  0: "96 96 900 800", 90: "128 96 800 900", 180: "28 128 900 800", 270: "96 28 800 900",
+};
+
 /**
  * A small map for each player, drawn on one scale so they can be compared. Click one to show that player. Only the
  * answer drawn on the main map gives numbers here, so the small maps never show an answer the main map does not.
@@ -167,7 +173,6 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
   if (!players.length) {
     return <p className="heat-each-none">{data ? "No players recorded for this team." : " "}</p>;
   }
-  const viewBox = view && view.rotation % 180 ? "128 96 800 900" : "96 96 900 800";
   return (
     <div className="heat-minis" data-stale={stale || undefined}>
       {minis.map(({ player, spots, thin }) => {
@@ -190,7 +195,7 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
             aria-label={label} title={missing ? layer?.missing.total : stale ? undefined : `Over ${rounds}`}
             onClick={() => state.setPlayerId(state.playerId === player.player_id ? null : player.player_id)}>
             <span className="heat-mini-art">
-              <svg viewBox={viewBox} aria-hidden="true">
+              <svg viewBox={smallMapFrame[view?.rotation ?? 0]} aria-hidden="true">
                 {art.image && view && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
                   transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
                 {view && art.image && <HeatSpots key={view.rotation} layerKey={pictureKey(data, { ...state, playerId: player.player_id })}
