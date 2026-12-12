@@ -54,19 +54,16 @@ def guns(*steps):
 
 
 @pytest.mark.parametrize(
-    "inventory,gun",
+    "items,gun",
     [
-        (carrying("Classic", "Vandal"), "Vandal"),
-        (carrying("Vandal", "Sheriff"), "Vandal"),
-        (carrying("Sheriff", "Light Armor"), "Sheriff"),
-        ({"items": [{"id": "operator"}]}, "Operator"),
-        ({"items": [{"id": "invented-1", "name": " oPERATOR "}]}, "Operator"),
-        ({"items": [None, 5, {"id": 5, "name": ["Vandal"]}, {"id": "phantom", "name": None}]}, "Phantom"),
-        (carrying("Melee", "Light Armor", "Invented gun"), None),
-        (carrying(), None),
-        ({"items": 5}, None),
-        ("Vandal", None),
-        (None, None),
+        (carrying("Classic", "Vandal")["items"], "Vandal"),
+        (carrying("Vandal", "Sheriff")["items"], "Vandal"),
+        (carrying("Sheriff", "Light Armor")["items"], "Sheriff"),
+        ([{"id": "operator"}], "Operator"),
+        ([{"id": "invented-1", "name": " oPERATOR "}], "Operator"),
+        ([None, 5, {"id": 5, "name": ["Vandal"]}, {"id": "phantom", "name": None}], "Phantom"),
+        (carrying("Melee", "Light Armor", "Invented gun")["items"], None),
+        ([], None),
     ],
     ids=[
         "main-gun-last",
@@ -77,13 +74,25 @@ def guns(*steps):
         "unreadable-items",
         "no-gun",
         "empty",
-        "items-not-a-list",
-        "text",
-        "null",
     ],
 )
-def test_a_player_carries_their_main_gun_or_else_their_sidearm(inventory, gun):
-    assert carried_gun(inventory) == gun
+def test_a_player_carries_their_main_gun_or_else_their_sidearm(items, gun):
+    assert carried_gun(items) == gun
+
+
+@pytest.mark.parametrize("inventory", [None, {}, {"items": None}, {"items": {"name": "Ghost"}}, "Ghost"])
+def test_items_that_are_not_a_list_count_as_no_list(inventory):
+    start = full_report(alive=True, inventory=RIFLE)
+    hit = {"type": "player-damaged-player", "actor": own_record(inventory)}
+    assert guns(start, (hit, [])) == ["Vandal"]
+    assert guns(start, item_event("player-pickedUp-item", inventory)) == ["Vandal", None]
+    assert guns(start, full_report(alive=True, inventory=inventory)) == ["Vandal", None]
+    # A full report without a list leaves the event's own list of the player to decide.
+    pickup, _ = item_event("player-pickedUp-item", carrying("Operator"))
+    assert guns(start, (pickup | {"includesFullState": True}, kite(alive=True, inventory=inventory))) == [
+        "Vandal",
+        "Operator",
+    ]
 
 
 def test_only_a_report_that_lists_everything_a_player_carries_gives_their_gun():
@@ -147,7 +156,6 @@ def test_an_events_own_record_gives_the_gun_of_its_actor_and_target():
     assert guns(start, (damage, [])) == ["Vandal", "Phantom"]
     hit = damage | {"actor": other, "target": own_record(carrying("Operator"))}
     assert guns(start, (hit, [])) == ["Vandal", "Operator"]
-    assert guns(start, (damage | {"actor": own_record(None)}, [])) == ["Vandal", None]
     # A list can also be the first record of a player in a round, if it names their gun.
     assert guns((damage, [])) == ["Phantom"]
     assert guns((damage | {"actor": own_record(carrying("Light Armor"))}, [])) == []
@@ -171,6 +179,9 @@ def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
     assert seen(emptied) == [alive, dead]
     assert seen(death, item_event("player-dropped-item", carrying("Classic"))) == [alive, dead, dead]
     assert seen(death, full_report(alive=False)) == [alive, dead, dead]
+    # A full report can also leave out whether they are alive. That doesn't bring them back.
+    unsure = full_report(inventory=carrying())
+    assert seen(death, unsure, full_report(alive=False)) == [alive, dead, (None, "Vandal"), dead]
     # Once they are back, the last list counts, also one from while they were dead.
     assert seen(death, back) == [alive, dead, alive]
     assert seen(emptied, back) == [alive, dead, (True, None)]

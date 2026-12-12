@@ -11,12 +11,11 @@ GUNS = (
 )
 
 
-def carried_gun(inventory) -> str | None:
+def carried_gun(items: list) -> str | None:
     """The main gun in a list of everything the player carries, or else the sidearm. None when it names neither."""
-    items = inventory.get("items") if isinstance(inventory, dict) else None
     names = {
         name_key(text)
-        for item in (items if isinstance(items, list) else [])
+        for item in items
         if isinstance(item, dict)
         for text in (item.get("name"), item.get("id"))
         if isinstance(text, str)

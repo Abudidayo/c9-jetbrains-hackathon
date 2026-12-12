@@ -357,27 +357,33 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
     return state, increments
 
 
+def listed_items(record) -> list | None:
+    """Everything a record says its player carries. Items that aren't a list count as no list."""
+    items = as_object(record.get("inventory")).get("items")
+    return items if isinstance(items, list) else None
+
+
 def reported_guns(event, full_reports) -> dict[str, str | None]:
     """The gun each player carries after an event that lists everything they carry.
 
-    A full report does, and so does the event's own record of its actor or target. A partial report names only the
-    items that changed. After a player buys, picks up or drops an item without such a list, their gun is unknown.
+    A full report can do that, and so can the event's own record of its actor or target. A partial report names only
+    the items that changed. After a player buys, picks up or drops an item without such a list, their gun is unknown.
     """
     guns = {}
     for role in ("actor", "target"):
         player_id = text_id(event_object(event, role))
         if event_object(event, role).get("type") != "player" or player_id is None:
             continue
-        own = as_object(event_object(event, role, "state").get("game"))
-        if "inventory" in own:
-            guns[player_id] = carried_gun(own["inventory"])
+        items = listed_items(as_object(event_object(event, role, "state").get("game")))
+        if items is not None:
+            guns[player_id] = carried_gun(items)
         elif event["type"].endswith("-item"):
             guns[player_id] = None
-    return guns | {
-        player_id: carried_gun(report["inventory"])
-        for player_id, (_, report) in full_reports.items()
-        if "inventory" in report
-    }
+    for player_id, (_, report) in full_reports.items():
+        items = listed_items(report)
+        if items is not None:
+            guns[player_id] = carried_gun(items)
+    return guns
 
 
 def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | None]]:
@@ -707,16 +713,18 @@ class RoundData:
         gives the team of anyone else, such as a player whom only a kill names.
         """
         teams = {player.player_id: player.team_id for player in self.roster if player.team_id} if every_player else {}
-        states, guns = {}, {}
+        states, alive, guns = {}, {}, {}
         for frame in self.frames:
             samples = []
             for change in frame.players:
                 state = change.apply(states, frame.undone(change.player_id))
                 if state is None:
                     continue
-                if state.get("alive") is not False:
+                if state.get("alive") is not None:
+                    alive[change.player_id] = state["alive"]
+                # The lists after a death can leave out the gun the player had, so it stays until they are back.
+                if alive.get(change.player_id) is not False:
                     guns[change.player_id] = state.get("weapon")
-                # The lists after a death can leave out the gun the player had, so it stays as it was before.
                 state = state | {"weapon": guns.get(change.player_id)}
                 if "team_id" not in state and change.player_id in teams:
                     state["team_id"] = teams[change.player_id]
