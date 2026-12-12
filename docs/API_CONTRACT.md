@@ -41,9 +41,10 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
-with a UTC offset. A game time recorded without one is read as UTC by both the service and the web app. Every
-nullable match observation has a reason in the same object's `missing` map, keyed by field name. For example, an
-unknown team balance gives `credits: null` and a `missing.credits` explanation. Zero is a recorded value. Counts belong to the enclosing game, round, team or player as described below.
+with a UTC offset. The service and the web app both read a game time recorded without one as UTC.
+Every nullable match observation has a reason in the same object's `missing` map, keyed by field name.
+For example, an unknown team balance gives `credits: null` and a `missing.credits` explanation. Zero is a recorded
+value. Counts belong to the enclosing game, round, team or player as described below.
 
 ## Game cards and round results
 
@@ -56,8 +57,7 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
-  this game. An unfinished game has an unknown final score. A finished game whose index row gives a score that isn't
-  a whole number of 0 or more is unreadable; a blank score is unknown.
+  this game. An unfinished game has an unknown final score.
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason`, `teams` and `score_after`. The
   winner and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to
   this round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
@@ -67,73 +67,7 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   `null`, every later round's score is `null` too.
 - A missing round list is null. A known round with no recoverable timeline still has a round summary.
   If an added copy no longer passes the add checks, game detail returns the rounds it can read with the
-  reason in `missing.rounds`, including when the list still has rounds. A round
-  start needs a readable round number. One without it is ignored along with its results and team and player
-  reports, and the round in progress stays open. A round given no sequence number has the number its ID ends with,
-  such as 2 for `round-2`. Except in a start, an ID that already names a round stands for that round instead, whatever
-  number it ends with. A round keeps the ID from its start, or the first ID an end gives
-  it when its start gave none. An ID that any other event, such as an undo or the end of a buy phase, gives along with
-  the number of a round that has no ID of its own also names that round, even when the event is otherwise ignored.
-  Each of these IDs keeps naming the round it was last given to for the rest of the attempt, even when that round
-  starts again, as long as the round has no other ID. An end or reversal matches by ID when both give one, or by
-  number when either ID is missing, unless its own ID named a round before a map restart. An ID that more than one
-  round has names the latest of them. A round ID that is given must be text. An end or reversal whose sequence number
-  is given but can't be read matches no round. An end or reversal with no matching round is ignored along with its
-  results and team and player reports. So is an end for a round that is not open, which may repeat an earlier report.
-  A game start that names its own map begins a new attempt and switches to that map, unless it is late. An event that
-  names no map belongs to the map in progress. Only a game start or a round start with a readable number changes the
-  map in progress, and never back to a map that was in progress earlier, since maps are played one after another; such
-  a start is late, and it still belongs to the map it names. So is a round start after a game end that stands, since
-  no round starts once the game has ended. A late game start begins no new attempt and a late round start opens no
-  round, and the results and totals such a start reports don't count, even when they can't be read, though its teams
-  do. Before reading the report of a start that begins a new attempt, the service discards all earlier rounds, results
-  and events for that map. The new attempt has no results yet, even ones reported with its start, as a round start has
-  none. If the map's end, any results or any event that names a round, such as a round start or the end of a buy
-  phase, were reported before the start, even ones undone since, later reports can still list the abandoned attempt's
-  results, so the new attempt takes a result only for a round whose own end report names its winner, or one the game
-  end's own full report names a winner for, until that end is undone or the round starts again. An entry for the round
-  that names no winner gives no result, so it doesn't count. Each full report's results replace the earlier ones, so a
-  later one can still change or drop such a result. Results given as null, or as anything other than a list, leave the
-  earlier ones in place; within a list, an entry Replay can't read gives that round no result. An event that names a
-  round of the abandoned attempt and none of the new one, such as a round end, a reversal or the end of that round's
-  buy phase, is a late report from the abandoned attempt, so nothing it reports counts, not even its teams. A round ID
-  that any event of an attempt gives names a round of that attempt, even when only the end of the round's buy phase
-  gives it. An actor or target that gives no type is a round when the event's type names a round in its place, as
-  `round-ended-freezetime` does for its actor. A round start brings its round into the new attempt, and the new
-  attempt's start for its next round can give an ID the abandoned attempt used, so a start is such a late report only
-  when the new attempt has already started that round number or a later one. The start itself is outside a round.
-  Replay skips player observations while no round is open, and after a game end that stands, even when the last round
-  never had an end of its own; the game end's own report still counts for that round, as a round end's does, and so
-  do round ends and undos. A round
-  start opens the round and clears its earlier end. Undoing a start removes the round from Replay, and undoing an end
-  reopens it, unless a later round has started since and its start still stands. Rounds are played in order, so such a
-  late undo is ignored along with its results and team and player reports, and its round stays as it was. So is a
-  start for an earlier round than the latest one the attempt has started. Undos come latest first, so once a later
-  round's start is undone, an undo for the round before it is the next step back, not a late one. An event that names
-  only earlier rounds than the latest one the attempt has started, such as a delayed end of an earlier round's buy
-  phase, is a late report from those rounds. So is the start or end of a buy phase, or an undo of either, for a round
-  that is over, even the latest one, since a buy phase comes before its round's end. Such a late report changes no
-  round, and its results and totals don't count, even when they can't be read, though its teams do. Only the map or
-  round an event names can show that it is late; any other report counts in the order the feed gives it. An event that
-  names a round Replay can't match and not the latest one the attempt has started, such as the end of a later round's
-  buy phase, is ignored as an unmatched round end is, along with its results and team and player reports. A start, an
-  undone start and a reopened round also lose the round's result, including one reported with them, and a later report
-  can give it again. A round being played has no result yet, so a report made during it gives it none, such as a
-  result left over from an abandoned attempt; only the report with its end, or the game end's own report, can give it
-  one. Once the game has ended, no round is being played, so a later report can also give a round left open its
-  result. A game end that a later reversal undoes counts as never
-  having happened: the round it left open was still being played, so the game end's own report and later ones made
-  during that round can't give it a result, and the events after it count as part of that round. A round still open at
-  the end of the feed never ended, so it has no result unless the game end stands. Adding a game still checks that
-  such a result can be read, but doesn't use it.
-  When an event opens or reopens a round, Replay treats an unreadable actor or target, or its unreadable ID, as
-  missing even if another round was open.
-  An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
-  actor and target, and their states and changes, only as objects, and their IDs only as text. Anything else can't
-  be read and counts as missing.
-  Replay skips null team and player entries. It skips sides, economy and player attribution for a reported team
-  with no ID, including a blank or whitespace-only ID. A non-text team or player ID in an observation makes
-  Replay unreadable.
+  reason in `missing.rounds`, including when the list still has rounds.
 
 ## Economy
 
@@ -163,92 +97,46 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 
 Use the same `source` as the Library display (`local` or `invented`). Each request reads the added games again, as
 `GET /games` does. An old saved team ID can still be requested when it has no games. The overview then returns an
-unnamed team and an empty list. A blank or whitespace-only team ID on a game card is treated as absent in My team. It
-has no team picker entry, and a request for a blank team ID matches no games. A team ID can hold any text, such as a
-slash or `..`, so both routes take it as the `team_id` query parameter. In the path, an encoded slash would be read
-as a slash and a dot segment would be dropped. Hosted mode serves these same read-only routes over the bundled,
-invented game. The browser's hosted team choice lives in tab memory.
+unnamed team and an empty list. A blank team ID on a game card counts as absent: it has no team picker entry, and a
+request for a blank team ID matches no games. A team ID can hold any text, such as a slash or `..`, so both routes
+take it as the `team_id` query parameter. In the path, an encoded slash would be read as a slash and a dot segment
+would be dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's
+hosted team choice lives in tab memory.
 
 - The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
   only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
   shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
   `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
-- My team uses only the latest map attempt for player observations and team reports, as Replay does.
-  Player IDs, names and agents come from the observed round timelines. For each player name and agent, the
-  service uses the report's state when usable and falls back to its change. Blank or whitespace-only text is
-  absent, and so is a character that isn't an object. In either record, the character's name identifies the agent
-  when present, otherwise its ID is used.
-  A partial report without a usable value keeps the earlier one. A full report leaves that value missing.
-  If a name that isn't text leaves a player without a name, in a full report or with no earlier name to keep, the
-  game's rounds can't be read.
-  In a full report, name and agent observations come only from players listed in the state.
-  If a report lists a player more than once, its entries are read together, for K/D too, and a later value wins.
-  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's
-  agent ID and the same agent recorded by name count as one agent, under its name. The main agent has the largest
-  such count, with ties broken alphabetically.
-  `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
-  the feed records more than one. If the feed reports a player on more than one team anywhere in that attempt,
-  including reports outside rounds and reports Replay ignores, such as a late round end or start, no team counts that
-  player's agents, K/D or appearances for that game. Duels and Utility look only at the reports Replay uses, so they
-  can still count that player. A late report from an abandoned map attempt isn't part of the new
-  attempt (see below), so its teams don't count. A team ID in a player's own event state or change counts at the top
-  level and in its series, game and round parts. Blank or whitespace-only team IDs count as absent.
-  The game counts towards a team's player coverage only if it has another player recorded for that team alone.
-  Player data coverage can be lower than the team's Library game count. Players and K/D come from the match feed
-  alone, so a missing or unreadable ability file leaves them in. A game whose rounds Replay can't build, such as a
-  round that ends before it starts, counts as an unreadable feed. The service caches the outcome of reading each
-  game's players, including an unreadable feed, until the game's summary or feed changes. It retries I/O failures
-  on the next visit. A team overview discards readings for games that are no longer in the Library.
-- K/D divides the sum of a player's kill totals by the sum of their death totals, one pair per game. The last report
-  that touches either total must give both totals as non-negative whole numbers in a full report of that game. Kills
-  and their reversals touch both players' totals, even when the feed doesn't record them as players. Either total in
-  the state or change of an event's own actor or target also counts, even after the last round, unless the feed
-  records that actor or target as something other than a player. Actors and targets must be objects when present.
-  K/D checks a player's state and change objects, their series, game and round parts, and their kill and death
-  fields. An actor or target ID or type must be text whenever given, for any event and with or without counts.
-  A value of another type makes the event unreadable for K/D. Null and missing values are absent, and so is a
-  blank type. An event whose own type is missing, blank or not text is unreadable for K/D too, though Replay still
-  uses what it reports.
-  A kill or reversal with a missing player leaves totals unknown. A count given as null proves no total, but the
-  player's totals then need a new full report. A null or missing full-state flag means the report isn't full.
-  Any other value for that flag must be true or false. Series reports and changes and their game, team and player
-  entries must be objects when present. Their game, team and player lists must be lists. Each player entry needs a
-  nonblank text ID, and a game that reports any player needs a nonblank text map ID. Game IDs must be text when
-  present. K/D does not use team IDs. Kill and death counts must be whole numbers when present, including in
-  changes. A whole number may be written with a decimal point, such as `2.0`, as round numbers, credits and loadout
-  values may be.
-  An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
-  in that game unknown. A round start without a readable round number, an unmatched round end or reversal, another
-  event that names a round Replay can't match and not the latest one, an end for a round that is not open, or a
-  start or undo that comes after a later round has started, gives no
-  totals, but if it reports any, or they can't be read, every player's totals in that game are unknown until the
-  next full report. A later full report restores
-  totals only for the players it gives both counts for. Valid changes alongside a complete full report do not
-  change its totals. A game is left out rather than counted as zero when the last report does not give both totals
-  or the feed doesn't report the game's end. Without that end, later play may be missing from the feed, even when
-  the final score is known and all its rounds have ended. A game end must name this map in its own target record. A
-  game-end reversal routed to the map clears that end. A start that names this map in its own target record begins a
-  new attempt and clears the earlier game end and player totals, unless the feed has already moved on from
-  this map to another. Such a late start gives no totals and leaves them as they were, even when its report can't be
-  read. So does a round start for this map once the feed has moved on from it or after a game end that stands, an
-  event that names only earlier rounds than the latest one the attempt has started, and the start or end of a buy
-  phase, or an undo of either, for a round that is over. A full report on the start or later can establish player
-  totals for the new attempt. Undoing a round's start, or starting the round
-  again, takes back the play since it started, so each player whose totals changed since then has unknown totals until
-  a full report gives both again, which may be that event's own. `kills` and `deaths` are the summed totals and
-  `games` counts the games used. A player with no such game has a null K/D object. If the counted games have zero
-  deaths, the ratio is null and the kills still count. A game whose feed or rounds can't be read still supplies its
-  index result and card, without its players.
+- Players, their names and their agents come from the rounds as Replay reads them. A blank name or agent counts as
+  absent. As in Duels and Utility, a player reported on two teams in a game's rounds counts for neither in that game.
+  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID
+  and the same agent recorded by name count as one agent, under its name. The main agent has the largest such count,
+  with ties broken alphabetically. `games_with_agent` and `observed_games` give the scope for each player. A game can
+  count for more than one agent if the feed records more than one.
+- K/D divides the sum of a player's kills by the sum of their deaths. Both are the totals the feed itself gives the
+  player, one pair per game. They are never counted from kill events, so a kill missing from the feed doesn't change
+  them. A game counts only when its feed reports the game's end, with the totals from its last full report after the
+  last round, in the order the feed gives its reports. When a kill, an undone kill or a changed total follows that
+  report, K/D waits for a newer one. When a start, or the undo of a start or an end, follows the game's end, the game
+  went on, so K/D waits for its next end. The report must give both totals once, as whole numbers of 0 or more, with
+  the player on the team they played for. A game without such totals is left out of that player's K/D, never counted
+  as zero. `kills` and `deaths` are the sums and `games` counts the games used. A player with no such game has a null
+  K/D object. If the counted games have zero deaths, the ratio is null and the kills still count.
+- Players and K/D come from the match feed alone, so a missing or unreadable ability file leaves them in. A game
+  whose feed or rounds can't be read still supplies its index result and card, without its players, so
+  `games_with_players` can be lower than the team's Library game count. The service keeps what it read of each game's
+  players, including that its feed couldn't be read, until the game's summary or feed changes or the game leaves the
+  Library. It retries I/O failures on the next visit.
 - A final score counts when the other team's ID is missing or blank. That opponent is grouped by its recorded name in
   recent form and the opponent counts, with an empty `id`. An opponent with neither an ID nor a name has no opponent
   entry. A name alone cannot link those games to an opponent with a recorded ID. An opponent with an ID goes by its
   latest recorded name in recent form and the opponent counts, as in the team picker, even in a game that recorded
   another name for it or none.
 - Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
-  and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date appear after the dated games in both orders. Each entry wraps the same `Game`
-  used in the Library with the selected team's outcome. My team trims spaces around recorded and requested map
-  names, keeps letter case, and treats a blank name as absent. Opponent counts cover all of that team's cards
-  before filtering.
+  and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date
+  appear after the dated games in both orders. Each entry wraps the same `Game` used in the Library with the selected
+  team's outcome. My team trims spaces around recorded and requested map names, keeps letter case, and treats a blank
+  name as absent. Opponent counts cover all of that team's cards before filtering.
 
 ## One round over time
 
@@ -721,31 +609,9 @@ round records still can't be read or replayed, Find games reports the problem an
 failed read from disk, the service puts it on the file the error names. If the error names no file, it tries the
 ability file on its own before deciding whether to try the rounds without it.
 A complete game has a finished index entry, the listed feed and any listed ability file, and readable rounds
-numbered from one with no gaps or repeats. A rolled-back round may reuse its round number. A map restart
-discards the earlier attempt's rounds and results, so the new attempt can reuse its round numbers. Round
-boundaries need a readable number, and a reversal needs a matching round from that attempt. Each round ID
-names one round in an attempt, whichever event gives it, even after that round's start is undone.
-An end must agree with the open round's number and its ID when both give one, and can't name a round of an
-abandoned attempt without matching one in the latest attempt. An end with no start is accepted if a separate result
-records that round in the latest attempt; after a restart, that result must come from the game end's full report.
-The service ignores the unmatched end and its report, but the report must still pass the checks below. It ignores
-an undo of a round's start or end after a later round has started in the same way, as Replay does.
-Each available team score must match that team's round wins. Blank scores remain `null` with an explanation in the
-team's `missing` map. The round checks apply even when both scores are blank. Adding a game requires readable
-round results in every full report, even one whose results Replay doesn't use. Results that aren't a list, a
-result or team entry that isn't an object, a result's team list that isn't a list, or a team entry without a
-nonblank text ID fails the check; Replay skips them. Results or a team list given as null count as not given.
-Replay reads a
-side or win type that isn't text, and credits or a loadout value that aren't a whole number, as not recorded, and
-only a won flag of true names the winner. On an
-event that opens or reopens a round, an actor or target that is given must be an object with a text ID if it has
-one, even if another round is still open. Every event needs a type in text. Every report and change sent with the
-game's events must be an object,
-with its list of maps a list of objects that each have a nonblank text map ID; Replay skips one that isn't. In
-what they give for the game being added, the check also rejects null team or player observations and team
-observations with missing, null or blank IDs, including outside a round and in a late report from an abandoned
-attempt, which the service otherwise ignores. What they give for another map needs only that map's ID, so a fault
-there doesn't stop this game from being added.
+numbered from one with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
+that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
+checks apply even when both scores are blank.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. The web app accepts a progress reply only
 when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also
