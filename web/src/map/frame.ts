@@ -62,7 +62,7 @@ function interpolate(from: PlayerEntry, to: PlayerEntry | undefined, time: numbe
 /** Index one round once. The service delivers changes in chronological order. */
 export function indexRound(timeline: Timeline) {
   const roster = new Map(timeline.roster?.map(player => [player.player_id, player]));
-  // A sample without a name takes the last name the game gave that player, as the slider's marks do.
+  // A sample without a name takes the last name the game gave that player.
   function named(sample: Player): Player {
     const name = !sample.name?.trim() && roster.get(sample.player_id)?.name;
     if (!name) return sample;

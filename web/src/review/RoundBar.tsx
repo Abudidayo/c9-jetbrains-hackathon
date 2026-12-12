@@ -24,19 +24,14 @@ const TeamLegend = memo(function TeamLegend({ teams, colours }: { teams: GameDet
   );
 });
 
-function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number, duration: number | null,
-  result: ReturnType<typeof roundResult> | undefined, colours: TeamColours, showResult: boolean) {
+function playbackMarks(timeline: RoundPlayback["request"]["data"], frameAt: RoundPlayback["frameAt"], start: number,
+  duration: number | null, result: ReturnType<typeof roundResult> | undefined, colours: TeamColours, showResult: boolean) {
   if (duration === null || !Number.isFinite(start) || !result) return [];
-  const players = new Map<string, { name: string | null; team: string }>();
-  for (const sample of timeline?.players ?? []) {
-    const known = players.get(sample.player_id);
-    if (!known?.name?.trim()) players.set(sample.player_id, { name: sample.name, team: sample.team_id });
-  }
-  for (const player of timeline?.roster ?? []) {
-    const sample = players.get(player.player_id);
-    players.set(player.player_id, {
-      name: sample?.name?.trim() || player.name, team: sample?.team || player.team_id || "",
-    });
+  // A mark names players as the list beside the map does at that moment. Someone whose team isn't known isn't in that
+  // list, so their name comes from the game's roster.
+  function playerAt(at: string, id: string) {
+    return frameAt?.(at).players.find(player => player.player_id === id)
+      ?? timeline?.roster?.find(player => player.player_id === id);
   }
   const marks: Mark[] = [];
   let hasDefuse = false;
@@ -48,9 +43,9 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
     const time = event.time_recorded === false ? "Time not recorded:" : clockLabel(seconds);
     const percent = duration > 0 ? seconds / duration * 100 : 0;
     if (event.kind === "kill") {
-      const killer = players.get(event.killer_id);
-      const victim = players.get(event.victim_id);
-      marks.push({ kind: "kill", percent, team: killer && colours.get(killer.team),
+      const killer = playerAt(event.at, event.killer_id);
+      const victim = playerAt(event.at, event.victim_id);
+      marks.push({ kind: "kill", percent, team: killer?.team_id ? colours.get(killer.team_id) : undefined,
         label: `${time} ${playerName(killer?.name)} killed ${playerName(victim?.name)}` });
     } else if (spikeKind === "planted" || (spikeKind === "defused" && showResult)) {
       marks.push({ kind: spikeKind, percent, label: `${time} Spike ${spikeKind}` });
@@ -176,11 +171,11 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
 }) {
   const active = tab === "Replay";
   const { game, rounds } = detail;
-  const { index, round, start, duration, seconds, playing, speed, selectRound, request } = playback;
+  const { index, round, start, duration, seconds, playing, speed, selectRound, request, frameAt } = playback;
   const timeline = request.data;
   const result = useMemo(() => round && roundResult(round, game.teams), [round, game.teams]);
-  const marks = useMemo(() => playbackMarks(timeline, start, duration, result, colours, showResult),
-    [timeline, start, duration, result, colours, showResult]);
+  const marks = useMemo(() => playbackMarks(timeline, frameAt, start, duration, result, colours, showResult),
+    [timeline, frameAt, start, duration, result, colours, showResult]);
   const playLabel = playing ? "Pause" : "Play";
   const eventsUnavailable = timeline?.events === null;
   const strip = useRef<HTMLElement>(null);

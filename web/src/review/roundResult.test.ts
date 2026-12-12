@@ -42,6 +42,8 @@ it.each([
   ["TEAMSURRENDERED", "South surrendered"],
   ["ROUNDTIMEREXPIRED", "time ran out"],
   ["DEFUSEFAILED", "how it ended unavailable"],
+  ["SURRENDER_CANCELLED", "how it ended unavailable"],
+  ["SURRENDER_VOTE_FAILED", "how it ended unavailable"],
 ])("labels %s in coach's words", (end_reason, how) => {
   const result = roundResult({ ...round, end_reason }, teams);
   expect(result.how).toBe(how);
@@ -61,13 +63,15 @@ it.each([
   expect(roundResult({ ...round, end_reason }, []).label).toBe(`Winner unknown, ${how}`);
 });
 
-it("recognises explosion words and gives a named forfeit or surrender precedence", () => {
-  for (const end_reason of ["EXPLOIT_FORFEIT", "BOMB_EXPLODED_FORFEIT", "SURRENDER_AFTER_DEFUSE", "ELIMINATION_FORFEIT"]) {
+it("recognises explosion words and gives a forfeit or surrender precedence when it knows every word", () => {
+  for (const end_reason of ["BOMB_EXPLODED_FORFEIT", "SURRENDER_DEFUSED", "ELIMINATION_FORFEIT"]) {
     expect(roundResult({ ...round, end_reason }, teams), end_reason)
       .toMatchObject({ how: "South surrendered", spikeEnding: undefined });
   }
-  expect(roundResult({ ...round, end_reason: "EXPLOIT" }, teams))
-    .toMatchObject({ how: "how it ended unavailable", spikeEnding: undefined });
+  for (const end_reason of ["EXPLOIT", "EXPLOIT_FORFEIT", "SURRENDER_AFTER_DEFUSE"]) {
+    expect(roundResult({ ...round, end_reason }, teams), end_reason)
+      .toMatchObject({ how: "how it ended unavailable", spikeEnding: undefined });
+  }
   for (const end_reason of ["BOMB_EXPLODED", "bombExploded", "SPIKE_DETONATED"]) {
     expect(roundResult({ ...round, end_reason }, teams), end_reason)
       .toMatchObject({ how: "spike exploded", spikeEnding: "exploded" });

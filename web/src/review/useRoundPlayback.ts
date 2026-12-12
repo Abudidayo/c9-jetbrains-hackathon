@@ -123,7 +123,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
   }, [clocks, duration, index, loaded, playing, scrubbing, speed]);
 
   return {
-    index, round, start, duration, seconds, playing, speed, scrubbing, frame, request,
+    index, round, start, duration, seconds, playing, speed, scrubbing, frame, frameAt, request,
     // Crowded portraits ease into place only while the clock runs on by itself.
     glide: playing && !scrubbing && !jumped,
     pause, toggle, selectRound, seek, jumpTo, setScrubbing,

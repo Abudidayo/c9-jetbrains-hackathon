@@ -171,6 +171,8 @@ hosted team choice lives in tab memory.
   instant. Towards any other sample, a player moves only when both it and the one before show them alive with a
   position. They still do when a later sample at that same instant shows them dead or is one they jump to.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
+  A kill leaves its victim dead and a respawn brings its player back, even with no report of that player. When the
+  player's own report with that event gives another status, the report decides.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.

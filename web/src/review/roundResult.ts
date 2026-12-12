@@ -36,7 +36,8 @@ export function roundResult(round: Round, teams: Team[]) {
   const cause = words.join(" ").replace(/\bover ?time\b/g, "").split(" ").filter(word => word && !neutralWords.has(word));
   let how: string | undefined;
   let spikeEnding: "defused" | "exploded" | undefined;
-  if (words.some(word => /^(forfeit(ed)?|surrender(ed)?)$/.test(word))) {
+  // With a word that isn't known, such as "cancelled", the reason may say that nobody surrendered.
+  if (words.every(word => reasonWords.has(word)) && words.some(word => /^(forfeit(ed)?|surrender(ed)?)$/.test(word))) {
     how = other && winner ? `${other} surrendered` : "opponents surrendered";
   } else if (cause.length && cause.every(word => /^(elimination|eliminated)$/.test(word))) {
     how = other && winner ? `all of ${other} killed` : "all opponents killed";

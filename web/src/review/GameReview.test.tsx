@@ -1063,6 +1063,39 @@ it("labels and colours a kill from the game roster when the killer has no round 
   expect(within(screen.getByRole("list", { name: "North players" })).getByText("Kite")).toBeVisible();
 });
 
+it("names a kill's players as the list beside the map does at that moment", async () => {
+  // Invented: both names are corrected at 0:10, between the two kills.
+  const at = (second: number) => `2030-01-01T12:00:${String(second).padStart(2, "0")}Z`;
+  const sample = (second: number, player_id: string, team_id: string, name: string) => ({ player_id, team_id, name,
+    at: at(second), previous_event_at: null, agent: null, alive: true, position: null, abilities: [], missing: {} });
+  const kill = (second: number) => ({ kind: "kill" as const, time_recorded: true, at: at(second), killer_id: "fern",
+    victim_id: "kite" });
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
+      { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
+    players: [sample(0, "fern", "b", "Fren"), sample(0, "kite", "a", "Kiet"), sample(10, "fern", "b", "Fern"),
+      sample(10, "kite", "a", "Kite")],
+    events: [kill(5), kill(20)],
+  } satisfies components["schemas"]["Timeline"]));
+  for (const [second, killer, victim] of [["05", "Fren", "Kiet"], ["20", "Fern", "Kite"]]) {
+    expect(await screen.findByTitle(`0:${second} ${killer} killed ${victim}`)).toHaveAttribute("data-team", "opponent");
+    fireEvent.change(scrubber(), { target: { value: second } });
+    expect(within(screen.getByRole("list", { name: "South players" })).getByText(killer)).toBeVisible();
+    expect(within(screen.getByRole("list", { name: "North players" })).getByText(victim)).toBeVisible();
+  }
+});
+
+it("names a player whose team isn't known on a kill mark without a team colour", async () => {
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: null,
+    roster: [{ player_id: "fern", team_id: null, name: "Fern", missing: { team_id: "No team recorded." } },
+      { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
+    events: [{ kind: "kill", time_recorded: true, at: "2030-01-01T12:00:20Z", killer_id: "fern", victim_id: "kite" }],
+  } satisfies components["schemas"]["Timeline"]));
+  expect(await screen.findByTitle("0:20 Fern killed Kite")).not.toHaveAttribute("data-team");
+});
+
 it("puts crowded portraits in place at once when the coach goes to another time while playing", async () => {
   // Invented: Moth steps next to Wren at 0:02, so their portraits are pushed apart from then on.
   const view = mapProjection(getMapByName("Ascent")!, "attacker");

@@ -85,6 +85,7 @@ KILL_EVENTS = {
     "player-teamkilled-player": "teamkill",
     "player-selfkilled-player": "selfkill",
 }
+RESPAWN_EVENTS = {"game-respawned-player", "player-respawned-player"}
 
 
 def is_date_only(at: str) -> bool:
@@ -336,7 +337,7 @@ def event_effects(event, player_id, delta):
     """Identify which replay fields this action owns inside a broader player observation."""
     kind = event["type"]
     actor, target = event_object(event, "actor"), event_object(event, "target")
-    if kind in KILL_EVENTS or kind in {"game-respawned-player", "player-respawned-player"}:
+    if kind in KILL_EVENTS or kind in RESPAWN_EVENTS:
         return ({"alive"} if player_id == target.get("id") else set()), set()
     if kind == "player-used-ability":
         return set(), ({target["id"]} if player_id == actor.get("id") else set())
@@ -564,16 +565,18 @@ class RoundData:
             self.resolve_cast_refund(matched, event, patches, only_change(listed, 1))
             self.reverse_frame(matched)
             undone = matched.own_charge_changes()
+        # A kill or respawn says by itself whether its target is alive, with or without a report of that player. Every
+        # kill owns a death, including a second kill of an already reported dead player.
+        target_alive = False if kind in KILL_EVENTS else True if kind in RESPAWN_EVENTS else None
+        affected = text_id(target) if target_alive is not None else None
         edits_by_player = {}
-        victim = action.victim_id if isinstance(action, Kill) else None
-        if victim is not None:
-            # Every kill owns a death, including a second kill of an already reported dead player.
-            edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
+        if affected is not None:
+            edits_by_player[affected] = [Edit("alive", None, target_alive, owner="action")]
         for team_id, player_id, post, delta, full_player in patches:
             old = self.states.get(player_id, {})
-            if player_id == victim:
-                # Compare observations against the kill so a later dead reading adds no second death.
-                old = old | {"alive": False}
+            if player_id == affected:
+                # Compare observations against the event so one that agrees with it adds no second change.
+                old = old | {"alive": target_alive}
             player_cast = cast if cast and cast.player_id == player_id else None
             state, increments = player_state(
                 old,
@@ -584,8 +587,8 @@ class RoundData:
                 undone.get(player_id, {}),
                 reading if reading is not None and reading.caster == player_id else None,
             )
-            if player_id == victim:
-                state.setdefault("alive", False)
+            if player_id == affected:
+                state.setdefault("alive", target_alive)
             state["team_id"] = team_id
             fields, charges = event_effects(event, player_id, delta)
             cast_id = player_cast.ability_id if player_cast else None

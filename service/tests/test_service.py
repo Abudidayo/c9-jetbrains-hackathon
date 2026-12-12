@@ -1162,6 +1162,27 @@ def test_a_full_report_with_another_change_of_the_ability_leaves_its_count_unkno
     assert replayed_charges(steps) == [3, 1]
 
 
+@pytest.mark.parametrize(
+    "kind,alive",
+    [("player-killed-player", False), ("player-respawned-player", True), ("game-respawned-player", True)],
+)
+def test_a_kill_or_respawn_says_whether_its_target_is_alive(kind, alive):
+    def fern(**report):
+        return [{"id": "red", "players": [{"id": "fern", **report}]}]
+
+    def statuses(*steps):
+        timeline = replay_charge_steps([(UPDATE, True, fern(alive=not alive), []), *steps])
+        return [player.alive for player in timeline.players]
+
+    event = {"type": kind, "actor": KITE, "target": {"type": "player", "id": "fern"}}
+    undo = {**event, "type": kind.replace("-", "-!", 1)}
+    assert statuses((event, True, [], [])) == [not alive, alive]
+    assert statuses((event, True, [], []), (undo, True, [], [])) == [not alive]
+    # A full report that doesn't give the status leaves it to the event. A report that gives another one decides.
+    assert statuses(({**event, "includesFullState": True}, True, fern(name="Fern"), [])) == [not alive, alive]
+    assert statuses((event, True, fern(alive=not alive), [])) == [not alive]
+
+
 GAIN = {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}}
 UNDO_GAIN = {"type": "player-!gained-charge", "actor": KITE}
 REFUND = ability_event("player-!used-ability", stateDelta=1)
