@@ -25,6 +25,7 @@ from .models import (
 )
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .score import running_score
+from .weapons import SIDEARMS, carried_gun
 
 
 def records(path: Path):
@@ -356,6 +357,30 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
     return state, increments
 
 
+def listed_items(record) -> list | None:
+    """Everything a record says its player carries. Items that aren't a list count as no list."""
+    items = as_object(record.get("inventory")).get("items")
+    return items if isinstance(items, list) else None
+
+
+def reported_guns(event, full_reports) -> dict[str, str | None]:
+    """The gun each player carries after an event that lists everything they carry.
+
+    A full report can do that, and so can the event's own record of its actor or target. A partial report names only
+    the items that changed. After a player buys, picks up or drops an item without such a list, their gun is unknown.
+    """
+    guns, lists = {}, []
+    for role in ("actor", "target"):
+        player_id = text_id(event_object(event, role))
+        if event_object(event, role).get("type") == "player" and player_id is not None:
+            lists.append((player_id, listed_items(as_object(event_object(event, role, "state").get("game")))))
+            if role == "actor" and event["type"].endswith("-item"):
+                guns[player_id] = None
+    lists += [(player_id, listed_items(report)) for player_id, (_, report) in full_reports]
+    # The last list of a player decides. A later record of them without a list hides nothing.
+    return guns | {player_id: carried_gun(items) for player_id, items in lists if items is not None}
+
+
 def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | None]]:
     """Identify which replay fields this action owns inside a broader player observation.
 
@@ -549,6 +574,7 @@ class RoundData:
             deltas[player_id] = team_id, delta
             if not full or player_id not in posts:
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
+        guns = reported_guns(event, team_players(teams) if full else [])
         action = None if reverse else reported_event(event, moment, supplement, recorded_at is not None)
         cast = action if isinstance(action, Cast) else None
         reading, cost, measured, listed = None, None, False, []
@@ -605,10 +631,12 @@ class RoundData:
                 undone.get(player_id, {}),
                 reading if reading is not None and reading.caster == player_id else None,
             )
-            if player_id == affected:
-                state.setdefault("alive", target_alive)
+            if player_id == affected and state.get("alive") is None:
+                state["alive"] = target_alive
             if team_id is not MISSING:
                 state["team_id"] = team_id
+            if player_id in guns:
+                state["weapon"] = guns.pop(player_id)
             fields, charges = event_effects(event, player_id, delta)
             changes = listed_changes(delta)
             # Where the change an action made isn't given or can't be read, the counts before and after it can say it.
@@ -634,6 +662,9 @@ class RoundData:
             edits_by_player.setdefault(player_id, []).extend(
                 edits_for_player(old, state, increments, fields, charges, mixed, changes, reported)
             )
+        for player_id, gun in guns.items():  # The event names these players without a report of them.
+            if gun != self.states.get(player_id, {}).get("weapon"):
+                edits_by_player.setdefault(player_id, []).append(Edit("weapon", None, gun))
         players = [PlayerUpdate(pid, tuple(edits)) for pid, edits in edits_by_player.items() if edits]
         for update in players:
             update.apply(self.states)
@@ -644,7 +675,9 @@ class RoundData:
             for update in players:
                 self.history.setdefault(update.player_id, []).append((frame, update))
         if not reverse:
-            self.reversals.setdefault(key, []).append(frame)
+            # An undo takes no gun back, so an event that changed only guns leaves nothing to undo.
+            undoable = action or any(edit.field != "weapon" for update in players for edit in update.edits)
+            self.reversals.setdefault(key, []).append(frame if undoable else None)
 
     def summary(self, game, score_after):
         teams = []
@@ -675,7 +708,7 @@ class RoundData:
         gives the team of anyone else, such as a player whom only a kill names.
         """
         teams = {player.player_id: player.team_id for player in self.roster if player.team_id} if every_player else {}
-        states = {}
+        states, alive, guns = {}, {}, {}
         for frame in self.frames:
             samples = []
             for change in frame.players:
@@ -683,7 +716,18 @@ class RoundData:
                 if state is not None and "team_id" not in state and change.player_id in teams:
                     state = state | {"team_id": teams[change.player_id]}
                 if state is not None and "team_id" in state:
-                    samples.append(change.sample(frame.at, frame.previous_event_at, state))
+                    sample = change.sample(frame.at, frame.previous_event_at, state)
+                    if sample.alive is not None:
+                        alive[sample.player_id] = sample.alive
+                    known = guns.get(sample.player_id)
+                    # A dead player can't pick anything up, so a main gun listed now is one they had when they died. A
+                    # sidearm alone can be what was left after they dropped it, so that only replaces a sidearm.
+                    if alive.get(sample.player_id) is False and (
+                        sample.weapon is None or (sample.weapon in SIDEARMS and known not in SIDEARMS)
+                    ):
+                        sample.weapon = known
+                    guns[sample.player_id] = sample.weapon
+                    samples.append(sample)
             yield samples, frame.action if frame.action and not frame.reversed_action else None
 
     def timeline(self, game_id, *, every_player=False):

@@ -8,7 +8,7 @@ import { agentDisplayName, getAgentByName, getMapByName } from "./catalog";
 import { emptyFrame, indexRound } from "./frame";
 import type { RoundFrame, Timeline } from "./frame";
 import type { Side } from "./orientation";
-import { playerName, weaponUnavailable } from "./playerDisplay";
+import { playerName, weaponName } from "./playerDisplay";
 import { MAP_SIZE, mapProjection } from "./projection";
 import type { MapProjection } from "./projection";
 import { SpikeIcon } from "./SpikeIcon";
@@ -52,7 +52,7 @@ function Portrait({ player, coach, carrier, x, y, broken, onError, onHover, onFo
 }) {
   const agent = agentDisplayName(player.agent);
   const url = agentPortraitUrl(player.agent);
-  const label = [playerName(player.name), agent || "Unknown agent", weaponUnavailable,
+  const label = [playerName(player.name), agent || "Unknown agent", weaponName(player.weapon),
     player.alive === false && "Dead", player.alive === null && "Unknown whether this player was alive",
     carrier && "Carrying the spike"].filter(Boolean).join(", ");
   return (
@@ -168,7 +168,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       </svg>
       {showPlayers && selected && <div className="map-tip" role="tooltip">
         <strong>{playerName(selected.name)}</strong><span>{agentDisplayName(selected.agent) ?? "Unknown agent"}</span>
-        <small>{weaponUnavailable}</small>
+        <small>{weaponName(selected.weapon)}</small>
         {selected.alive === false && <small>Dead</small>}
         {selected.alive === null && <small>Unknown whether this player was alive</small>}
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}

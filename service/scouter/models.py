@@ -160,6 +160,7 @@ class PlayerSample(Observation):
     agent: str | None
     position: Position | None
     alive: bool | None
+    weapon: str | None = Field(description="No gun was recorded for this player.")
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
 
 

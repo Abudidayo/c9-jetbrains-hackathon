@@ -169,7 +169,7 @@ hosted team choice lives in tab memory.
   player before their first sample, Replay shows them from that event onward if their team is known. Their status,
   position and equipment are unavailable until their own samples begin.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
-  `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
+  `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
   time, `previous_event_at` is the last earlier event time in the round, even if that event changed nothing. It is
   null when there was no earlier event. The map starts interpolating after that earlier time. If Replay moves an event
@@ -178,10 +178,24 @@ hosted team choice lives in tab memory.
   instant. Towards any other sample, a player moves only when both it and the one before show them alive with a
   position. They still do when a later sample at that same instant shows them dead or is one they jump to.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
-  A kill leaves its victim dead and a respawn brings its player back, even with no report of that player. When the
-  player's own report with that event gives another status, the report decides. A player whom only kills, respawns or
-  casts name gets samples too, with the team from `roster`, or none when that team is unknown. Only this route adds
-  them. The stats read players whose team the round's own records give.
+  A kill leaves its victim dead and a respawn brings its player back, even when no report gives that player's status.
+  When the player's own report with that event gives another status, the report decides. A player whom only kills,
+  respawns, casts or an event's own list with their gun name gets samples too, with the team from `roster`, or none
+  when that team is unknown. Only this route adds them. The stats read players whose team the round's own records give.
+  `weapon` is the gun the player carries: their main gun, or their sidearm when they have no main gun. It is a name
+  from Riot's list of guns. Only a list of everything the player carries gives it. A full report of the player can
+  hold that list, and so can an event's own record of its actor or target. When an event gives more than one list for
+  the same player, the full report's decides, then the target's, then the actor's. If that report lists the player
+  twice, their last list in it counts. Items that aren't a list count as no list, and an item with a `quantity` of 0
+  isn't carried. A partial report names only the items that changed, so the gun stays as it was. `weapon` is null,
+  with the reason in `missing`, before the first such list, when the list names no gun, when a full report covers the
+  player but neither it nor the event's own record holds such a list, and after the player buys, picks up or drops
+  something without a new one. Undoing one of those follows the same rule, so without a new list the gun is unknown.
+  From a player's death until they are alive again, `weapon` is the gun they had when they died. A dead player can't
+  pick anything up, so a list from their death or later can still name it: `weapon` becomes the main gun in that list.
+  A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
+  dropped their main gun when they died. Otherwise `weapon` stays as it was, known or not. Once they are alive again,
+  it follows the rules above, also for what was reported in between.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
   delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
   doesn't bring its ability back.
@@ -215,7 +229,7 @@ hosted team choice lives in tab memory.
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
   that isn't a kill, respawn, cast or spike action can change the status and charges of its actor and target. What it
   changed is what its own record of that player lists (`stateDelta.game`), or what the player's report lists when that
-  record has neither a status nor a charge. A name, agent or position reported with it stays when it is undone.
+  record has neither a status nor a charge. A name, agent, position or gun reported with it stays when it is undone.
   A charge that only the action's own record gives, with no report listing it, isn't counted until a report includes
   it. An undo then leaves that count as it is until the next one.
   A charge count reported with an action, or between it and its undo, includes that action, so it is corrected by what

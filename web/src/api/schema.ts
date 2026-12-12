@@ -1374,6 +1374,11 @@ export interface components {
             previous_event_at: string | null;
             /** Team Id */
             team_id: string;
+            /**
+             * Weapon
+             * @description No gun was recorded for this player.
+             */
+            weapon: string | null;
         };
         /** Position */
         Position: {

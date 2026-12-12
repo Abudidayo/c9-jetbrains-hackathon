@@ -16,7 +16,7 @@ const view = mapProjection(getMapByName("Ascent")!, "attacker");
 const at = (seconds: number) => `2030-01-01T12:00:${String(seconds).padStart(2, "0")}Z`;
 const sample = (seconds: number, name: string, team_id: string, place: Point | null, alive = true): Player => ({
   player_id: name, team_id, name, agent: null, at: at(seconds), previous_event_at: at(seconds),
-  position: place && view.unproject(place), alive, abilities: null, missing: {},
+  position: place && view.unproject(place), alive, weapon: null, abilities: null, missing: {},
 });
 const kill = (seconds: number, killer_id: string, victim_id: string) =>
   ({ kind: "kill" as const, time_recorded: true, at: at(seconds), killer_id, victim_id });

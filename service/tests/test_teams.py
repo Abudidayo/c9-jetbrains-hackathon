@@ -819,6 +819,7 @@ def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():
                 name=None,
                 position=None,
                 alive=None,
+                weapon=None,
                 abilities=None,
             )
             return Timeline(game_id=game_id, round_number=1, players=[player], events=None)
