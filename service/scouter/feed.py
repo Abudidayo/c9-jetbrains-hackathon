@@ -3,6 +3,7 @@ from collections.abc import Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from itertools import takewhile
 from pathlib import Path
 
 import orjson
@@ -207,8 +208,10 @@ def player_patches(teams, delta_teams, target_reading, caster_team, target_chang
         # Explicit null and empty inventories take precedence. If the inventory reports
         # a charge change, ability_changes can resolve it alongside the cast reading.
         accepts_target_count = "abilities" not in report or bool(report["abilities"])
-        has_charge_delta = any(a["id"] == ability_id and "charges" in a for a in delta.get("abilities") or [])
-        if team and accepts_target_count and not has_charge_delta:
+        changes = [a["charges"] for a in delta.get("abilities") or [] if a["id"] == ability_id and "charges" in a]
+        # A full report is read without its changes, so there the cast's own cost doesn't outrank the count after it.
+        only_the_cast = full and charges_left is not None and changes == [target_change]
+        if team and accepts_target_count and (not changes or only_the_cast):
             if caster not in posts:
                 # A reading only on the ability does not replace the rest of its owner's state.
                 target_only_player = caster
@@ -343,70 +346,6 @@ def cast_charge_increment(event, supplement, earlier, cast) -> tuple[int | None,
 
 
 @dataclass
-class SkippedAction:
-    """Fields and ability charges owned by an action before the first readable time."""
-
-    effects: dict[str, tuple[set[str], set[str]]]
-    cast_ability: str | None = None
-    cast_change: int | None = None
-
-    @classmethod
-    def from_event(cls, event, delta_teams, supplement):
-        actor, target = event_object(event, "actor"), event_object(event, "target")
-        kind = event["type"]
-        if kind == "player-used-ability":
-            return cls({text_id(actor): (set(), set())}, text_id(target), measured_cast_change(event, supplement))
-
-        effects = {}
-        deltas = {player["id"]: player for _, player in readable_player_reports(delta_teams)}
-        for entity in (actor, target):
-            player_id = text_id(entity)
-            if not player_id or entity.get("type") != "player":
-                continue
-            fields, charges = effects.setdefault(player_id, (set(), set()))
-            entity_delta = as_object(entity.get("stateDelta"))
-            for changed in (deltas.get(player_id, {}), entity_delta, as_object(entity_delta.get("game"))):
-                fields.update(changed.keys() & {"name", "alive", "position", "character"})
-                if "abilities" in changed and not changed["abilities"]:
-                    fields.add("abilities")
-                charges.update(
-                    a["id"]
-                    for a in changed.get("abilities") or []
-                    if isinstance(a, dict) and isinstance(a.get("id"), str) and "charges" in a and a["charges"] != 0
-                )
-        if kind in KILL_EVENTS or kind in {"game-respawned-player", "player-respawned-player"}:
-            fields, _ = effects.setdefault(text_id(target), (set(), set()))
-            fields.add("alive")
-        return cls(effects)
-
-    def independent_delta(self, player_id, delta):
-        fields, charges = self.effects[player_id]
-        kept = {key: value for key, value in delta.items() if key not in fields}
-        abilities = kept.get("abilities")
-        if not abilities:
-            return kept
-        others = []
-        cast_amounts = []
-        for ability in abilities:
-            key = ability["id"]
-            if key == self.cast_ability and "charges" in ability:
-                cast_amounts.append(charge_change(ability["charges"]))
-            elif key not in charges or "charges" not in ability:
-                others.append(ability)
-        if cast_amounts:
-            # The undo's net change includes the refund. Remove just that measured amount once.
-            rest = None if self.cast_change is None or None in cast_amounts else sum(cast_amounts) + self.cast_change
-            if rest != 0:
-                others.append({"id": self.cast_ability, "charges": rest})
-        if others:
-            kept["abilities"] = others
-        else:
-            # An empty list is a real inventory clear. Removing a refund must not create one.
-            del kept["abilities"]
-        return kept
-
-
-@dataclass
 class ReplayFrame:
     at: datetime
     previous_event_at: datetime | None
@@ -415,6 +354,19 @@ class ReplayFrame:
     cast_increment: int | None
     measured_cost: bool
     reversed_action: bool = False
+
+    def own_charge_changes(self) -> dict[str, dict[str, int | None]]:
+        """What this action itself did to each player's charges, by ability. None is an amount the feed doesn't give."""
+        if isinstance(self.action, Cast):
+            return {self.action.player_id: {self.action.ability_id: self.cast_increment}}
+        return {
+            update.player_id: {
+                edit.key: edit.value if edit.operation == "add" else None
+                for edit in update.edits
+                if edit.owner == "action" and edit.field == "abilities" and edit.key is not None
+            }
+            for update in self.players
+        }
 
 
 @dataclass
@@ -456,7 +408,7 @@ class RoundData:
     roster: list[ReplayPlayer] = field(default_factory=list)
     states: dict = field(default_factory=dict)
     frames: list[ReplayFrame] = field(default_factory=list)
-    reversals: dict[tuple, list[ReplayFrame | SkippedAction | None]] = field(default_factory=dict)
+    reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
     history: dict[str, list[tuple[ReplayFrame, PlayerUpdate]]] = field(default_factory=dict)
     event_at: datetime | None = None
     previous_event_at: datetime | None = None
@@ -492,11 +444,17 @@ class RoundData:
     def reverse_frame(self, frame):
         frame.reversed_action = True
         self.states = self.states.copy()
-        for player in frame.players:
-            if any(edit.owner != "observation" for edit in player.edits):
-                self.states.pop(player.player_id, None)
-                for recorded, update in self.history[player.player_id]:
-                    update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
+        changed = {update.player_id for update in frame.players if any(e.owner != "observation" for e in update.edits)}
+        own_changes = frame.own_charge_changes()
+        for later in takewhile(lambda other: other is not frame, reversed(self.frames)):
+            for update in later.players:
+                for ability_id, change in own_changes.get(update.player_id, {}).items():
+                    update.take_out(ability_id, change)
+                    changed.add(update.player_id)
+        for player_id in changed:
+            self.states.pop(player_id, None)
+            for recorded, update in self.history[player_id]:
+                update.apply(self.states, recorded.reversed_action, recorded.cast_increment)
 
     def observe_event(
         self, event, moment: datetime | None, teams, delta_teams, supplement, *, recorded_at: datetime | None
@@ -520,14 +478,10 @@ class RoundData:
         key = (kind.replace("-!", "-"), text_id(actor), text_id(target))
         reverse = "-!" in kind
         if moment is None:
+            # Before the feed clock starts, there is nowhere to put this event. Every report shown after it already
+            # includes it, so a later undo of it applies like any report. The round is then missing an event, so Stats
+            # leave it out.
             self.times_unusable = True
-            # Before the feed clock starts, there is nowhere to put this event. Reserve its place in the
-            # pairing stack so a later undo cannot remove a different action, and let an undo here take the action
-            # it undoes off the stack, as a timed undo does. The round is then missing an event, so Stats leave it out.
-            if not reverse:
-                self.reversals.setdefault(key, []).append(SkippedAction.from_event(event, delta_teams, supplement))
-            elif self.reversals.get(key):
-                self.reversals[key].pop()
             return
         if moment != self.event_at:
             # Events reported together share the same previous event time.
@@ -538,7 +492,6 @@ class RoundData:
             self.previous_event_at = moment
         feed_states = self.states
         matched = self.reversals[key].pop() if reverse and self.reversals.get(key) else None
-        skipped = matched if isinstance(matched, SkippedAction) else None
 
         for player_id, (team_id, report) in team_players(teams):
             self.reported_teams.setdefault(player_id, set()).add(team_id)
@@ -566,15 +519,12 @@ class RoundData:
             actor_state = event_object(event, "actor", "state")
             caster, ability_id = text_id(actor), text_id(target)
             count = charge_count(reading.get("charges"))
-            # A matched timed undo already uses the target's change in resolve_cast_refund.
-            if (
-                caster is not None
-                and ability_id is not None
-                and (count is not None or (skipped and ("charges" in reading or "charges" in change)))
-            ):
+            # An undo matched with its cast already uses the target's change in resolve_cast_refund. With no cast to
+            # match, the undo gives back an amount that only its own report can give.
+            if caster is not None and ability_id is not None and (count is not None or matched is None):
                 caster_team = state_team_id(actor_state) or self.states.get(caster, {}).get("team_id")
                 target_reading = (caster, ability_id, count)
-                target_change = charge_change(change.get("charges")) if skipped else None
+                target_change = charge_change(change.get("charges")) if matched is None or count is not None else None
 
         patches = player_patches(
             teams,
@@ -584,7 +534,7 @@ class RoundData:
             target_change,
             full=full,
         )
-        if isinstance(matched, ReplayFrame):
+        if matched is not None:
             patches = list(patches)
             self.resolve_cast_refund(matched, event, patches)
             self.reverse_frame(matched)
@@ -594,12 +544,6 @@ class RoundData:
             # Every kill owns a death, including a second kill of an already reported dead player.
             edits_by_player[victim] = [Edit("alive", None, False, owner="action")]
         for team_id, player_id, post, delta, full_player in patches:
-            # The skipped action had no effect to undo. Keep absolute readings and unrelated deltas,
-            # including those for another field or ability on the same player.
-            if skipped is not None and player_id in skipped.effects:
-                delta = skipped.independent_delta(player_id, delta)
-                if not post and not (delta.keys() - {"id"}):
-                    continue
             if full_player and not post:
                 continue
             old = self.states.get(player_id, {})
@@ -619,7 +563,7 @@ class RoundData:
             if player_id == victim:
                 state.setdefault("alive", False)
             state["team_id"] = team_id
-            fields, charges = (set(), set()) if skipped is not None else event_effects(event, player_id, delta)
+            fields, charges = event_effects(event, player_id, delta)
             cast_id = player_cast.ability_id if player_cast else None
             # The abilities whose count the player's report gives, not only a change.
             reported = {ability["id"] for ability in post.get("abilities") or [] if "charges" in ability}
@@ -749,15 +693,19 @@ def game_events(envelopes: Iterable, entry: Entry):
 ROUND_UNDOS = {"game-!started-round", "game-!ended-round"}
 
 
-def ignored_undo(event, round_order) -> bool:
+def ignored_boundary(event, round_order) -> bool:
     """Rounds are played in order, so an undo for any round but the latest, or for no round, changes nothing.
 
-    `round_order` holds the started round numbers, the latest last.
+    Nor does an end that names an earlier round. `round_order` holds the started round numbers, the latest last.
     """
-    if event["type"] not in ROUND_UNDOS:
+    kind = event["type"]
+    if kind not in ROUND_UNDOS and kind != "game-ended-round":
         return False
     number = round_number(event.get("target") or {})
-    return number is None or number != next(reversed(round_order), None)
+    latest = next(reversed(round_order), None)
+    if kind == "game-ended-round":
+        return number in round_order and number != latest
+    return number is None or number != latest
 
 
 def follow_round_order(round_order: list[int], event) -> None:
@@ -769,7 +717,7 @@ def follow_round_order(round_order: list[int], event) -> None:
             if number in round_order:
                 round_order.remove(number)
             round_order.append(number)
-    elif kind == "game-!started-round" and not ignored_undo(event, round_order):
+    elif kind == "game-!started-round" and not ignored_boundary(event, round_order):
         round_order.pop()
 
 
@@ -787,7 +735,7 @@ class GameEventStream:
         return self.buffer.popleft() if self.buffer else next(self.events)
 
     def next_readable_time(self, rounds) -> datetime | None:
-        """The time of the next event that counts. An undo the reader will ignore is passed over like no event."""
+        """The time of the next event that counts. An undo or end the reader will ignore is passed over."""
         round_order = list(rounds)
         index = 0
         while True:
@@ -798,7 +746,7 @@ class GameEventStream:
                 self.buffer.append(item)
             recorded_at, event, _, _ = self.buffer[index]
             index += 1
-            if ignored_undo(event, round_order):
+            if ignored_boundary(event, round_order):
                 continue
             if recorded_at is not None:
                 return recorded_at
@@ -863,6 +811,8 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
     rounds = {}
     current = None
     final_segments = []
+    # The rounds whose start or end was undone since those results were reported.
+    undone_results = set()
     ended = set()
     latest_time = None
     clock_before_round = {}
@@ -877,7 +827,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         target = event.get("target") or {}
         if check_rounds:
             check_round_boundary(kind, target, rounds, current, ended)
-        if ignored_undo(event, rounds):
+        if ignored_boundary(event, rounds):
             # It changes no round and not the clock, so the round in progress keeps its events, their times and its
             # own end.
             continue
@@ -890,6 +840,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         record_roster(roster, event, teams, delta_teams)
         if full and "segments" in game:
             final_segments = game["segments"] or []
+            undone_results.clear()
+        elif kind in ROUND_UNDOS:
+            undone_results.add(round_number(target))
         if kind in {"game-started-round", "series-started-game", "series-ended-game"} or (
             kind == "game-!started-round" and closed is not None and closed.number == round_number(target)
         ):
@@ -958,12 +911,14 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
                 raise InvalidRounds("The file contains two results for the same round.")
             result_numbers.add(number)
         if number not in rounds:
+            if number in undone_results:
+                continue
             rounds[number] = RoundData(number)
         result = rounds[number]
         for team in segment.get("teams") or []:
             if team.get("side"):
                 result.sides[team["id"]] = team["side"]
-            if team.get("won"):
+            if team.get("won") and number not in undone_results:
                 if check_rounds and (result.winner is not None or team["id"] not in team_ids):
                     raise InvalidRounds("A round result must name a single winning team from this game.")
                 result.winner = team["id"]

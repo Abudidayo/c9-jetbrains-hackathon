@@ -170,7 +170,9 @@ hosted team choice lives in tab memory.
   `previous_event_at` equal to `at`. The map holds the earlier position until that instant, then jumps.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. A cast target can
-  also supply the remaining count for that ability when the player's own report gives none, in a full report too.
+  also supply the remaining count for that ability when the player's own report gives none. A full report is read
+  without its changes, so there the target's count is used even when the player's report lists that cast's or undo's
+  own change. When it lists any other change of that ability, the count is unknown.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
   A charge count that isn't a whole number of 0 or more, or a charge change that isn't a whole number, can't be
@@ -185,7 +187,9 @@ hosted team choice lives in tab memory.
   or returns null. Only casts linked to round events are included. There is no landing field.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
-  skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order.
+  skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. A charge
+  count reported between an action and its undo includes that action, so it is corrected by what the action changed.
+  If the feed doesn't say how much that was, the count is unknown until a new one is reported.
   An event with a missing or unreadable time, including a date without a clock time, takes the latest time already
   read, like an event that arrives with an earlier timestamp. Its player updates, charge changes and reversals
   apply in feed order.
@@ -206,7 +210,9 @@ hosted team choice lives in tab memory.
   the last feed time before that start, and undoing its end reopens it. An undo for an earlier round, for a round
   that never started or for a round whose number can't be read changes nothing, not even the clock, and Replay
   places every other event as if it weren't there: the round in progress keeps its events, their times and its own
-  end. Add a game is stricter: there, a round start, end or undo whose number can't be read stops the game.
+  end. The same goes for an end that names an earlier round. Any other end closes the round in progress. Undoing a
+  round's start or end also takes back its result until the feed reports the results again. Add a game is stricter:
+  there, a round start, end or undo whose number can't be read stops the game, and so does a second end for a round.
   When a round end is undone, its changes apply first, then the undo's changes. Each keeps its own time when it
   fits. Neither can precede the last time before the end, and the undo cannot pass the next readable event after
   it. The end cannot pass its undo. An unreadable time uses the last time before the end. If there is no earlier
@@ -216,17 +222,13 @@ hosted team choice lives in tab memory.
   The usual `times_unusable` rule applies. If the next round starts, or the game starts again or ends, before the
   undo, those events are discarded.
   Playback continues from the undo's placement.
-  Before the first readable time, the replay skips the event but remembers it for reversal pairing. An undo
-  there also skips and takes the action it undoes out of the pairing, as a timed undo does, so a later undo pairs
-  with the action before it. Undoing such an event skips only changes that reverse that action. For a skipped cast, Replay subtracts its measured
-  refund from the undo's total charge change. Any remaining spend or gain applies, including one on the same
-  ability. If the cast's cost was not recorded and the undo changes that ability's charges, its balance is
-  unknown until a new balance is reported.
-  For any cast undo, whether the cast was timed or skipped, a remaining count on the ability target supplies
-  a balance when the player inventory supplies neither a count nor a charge change for that ability.
-  The player inventory takes precedence, as it does for a cast. A charge change on the target describes the
-  refund and is accounted for once. An undo whose caster, ability or ability readings can't be read supplies no
-  balance, and Replay goes on.
+  Before the first readable time, Replay skips the event. Everything it shows was reported later and already
+  includes that event, so an undo of it applies like any other report, changes included.
+  For any cast undo, a remaining count on the ability target supplies a balance when the player inventory supplies
+  neither a count nor a charge change for that ability. The player inventory takes precedence, as it does for a cast.
+  A charge change on the target describes the refund and is accounted for once. When Replay has no cast to match and
+  the undo gives neither a count nor a change for the ability, that count is unknown until a new one is reported. An
+  undo whose caster, ability or ability readings can't be read supplies no balance, and Replay goes on.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
   actor and target, and their states and changes, only as objects, and their IDs only as text. A team ID in their
   state counts only as nonblank text, so a caster keeps the team already known for them. Anything else can't

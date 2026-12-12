@@ -1,6 +1,6 @@
-"""Ordered player observations. Undo skips only edits attributed to the matched action."""
+"""Ordered player observations. Undo skips the matched action's own edits and takes them out of the counts after it."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from .models import Ability, PlayerSample, Position
@@ -94,10 +94,26 @@ def edits_for_player(before, after, increments, effect_fields, effect_charges, c
         yield Edit(field, None, None, "remove", owner)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class PlayerUpdate:
     player_id: str
     edits: tuple[Edit, ...]
+
+    def take_out(self, ability_id, change):
+        """A count the feed reports after an action includes it, so undoing the action changes that count too."""
+
+        def without(count):
+            # A count that would fall below 0 can't be right, so it is unknown.
+            return count - change if None not in (count, change) and count >= change else None
+
+        def corrected(edit):
+            if (edit.field, edit.key) != ("abilities", ability_id):
+                return edit
+            # The value of an "add" is a change, so only its reading is a count that includes the action.
+            value = without(edit.value) if edit.operation == "set" else edit.value
+            return replace(edit, value=value, reading=without(edit.reading))
+
+        self.edits = tuple(map(corrected, self.edits))
 
     def apply(self, states, reversed_action=False, cast_increment=None):
         previous = states.get(self.player_id, {})

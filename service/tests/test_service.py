@@ -4,6 +4,7 @@ import shutil
 from compression import zstd
 from copy import deepcopy
 from datetime import datetime
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -479,9 +480,14 @@ def test_undone_end_restores_the_preceding_clock(starter, corrected, expected):
     ]
 
 
-@pytest.mark.parametrize("kind", ["game-!ended-round", "game-!started-round"])
-@pytest.mark.parametrize("undone", ["round-1", "no-round", "unreadable-id"])
-def test_an_undo_for_a_round_before_the_latest_changes_nothing(starter, kind, undone):
+@pytest.mark.parametrize(
+    "kind, named",
+    [
+        *product(["game-!ended-round", "game-!started-round"], ["round-1", "no-round", "unreadable-id"]),
+        ("game-ended-round", "round-1"),
+    ],
+)
+def test_an_undo_or_end_for_a_round_before_the_latest_changes_nothing(starter, kind, named):
     root, envelopes = starter
 
     def readings():
@@ -491,17 +497,17 @@ def test_an_undo_for_a_round_before_the_latest_changes_nothing(starter, kind, un
         timelines = {number: round_.timeline(entry.game.id) for number, round_ in rounds.items()}
         return entry, detail, timelines, {number: round_.times_unusable for number, round_ in rounds.items()}
 
-    _, *without_undo = readings()
+    _, *without_it = readings()
     end = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-ended-round")
     # Round 1's start or end, that of a round that never started, or that of a round whose number can't be read, is
-    # undone after round 2 has started. The undo is stamped after round 2's next event, so moving the clock would
-    # move that event too.
+    # undone after round 2 has started, or round 1's end comes again. It is stamped after round 2's next event, so
+    # moving the clock would move that event too.
     target = {
         "round-1": end["target"],
         "no-round": {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}},
         "unreadable-id": {"type": "round", "id": 7},
-    }[undone]
-    undo = {
+    }[named]
+    late = {
         "occurredAt": "2026-01-01T12:01:40Z",
         "events": [{"type": kind, "actor": end["actor"], "target": target}],
     }
@@ -510,17 +516,63 @@ def test_an_undo_for_a_round_before_the_latest_changes_nothing(starter, kind, un
         for index, env in enumerate(envelopes)
         if env["events"][0]["type"] == "game-started-round" and env["events"][0]["target"]["id"] == "drill-2"
     )
-    envelopes.insert(second_start + 1, undo)
-    entry, *with_undo = readings()
+    envelopes.insert(second_start + 1, late)
+    entry, *with_it = readings()
 
     # Both rounds keep their events, times, starts and ends, and round 2 still counts.
-    assert with_undo == without_undo
-    if undone == "unreadable-id":
-        # Adding the game still needs a readable number on every round boundary.
-        with pytest.raises(PickError, match="valid round number"):
+    assert with_it == without_it
+    # Adding the game still needs a readable number on every round boundary, and one end for each start.
+    refused = {"unreadable-id": "valid round number", "round-1": "ends the same round more than once"}
+    if named == "unreadable-id" or kind == "game-ended-round":
+        with pytest.raises(PickError, match=refused[named]):
             validate_replay(entry)
     else:
         validate_replay(entry)
+
+
+@pytest.mark.parametrize("kind", ["game-!ended-round", "game-!started-round"])
+@pytest.mark.parametrize("results", ["never", "with-the-undo", "with-the-next-end"])
+def test_an_undone_round_has_no_result_until_the_feed_reports_one(starter, kind, results):
+    root, envelopes = starter
+    write_feed(root, envelopes)
+    before = signed_in_client(root).get(GAME).json()["rounds"]
+    undo = deepcopy(envelopes[-1])
+    undo["occurredAt"] = "2026-01-01T12:01:47Z"
+    (event,) = undo["events"]
+    assert event["type"] == "game-ended-round" and event["includesFullState"]
+    event["type"] = kind
+    if results != "with-the-undo":
+        del event["includesFullState"], event["seriesState"]
+    next_end = [{**envelopes[-1], "occurredAt": "2026-01-01T12:01:50Z"}] if results == "with-the-next-end" else []
+    write_feed(root, [*envelopes, undo, *next_end])
+    first, *rest = signed_in_client(root).get(GAME).json()["rounds"]
+
+    assert first == before[0]
+    if results != "never":
+        assert rest[0]["winner_team_id"] == before[1]["winner_team_id"] == "red"
+    elif kind == "game-!started-round":
+        assert rest == []
+    else:
+        (second,) = rest
+        assert second["winner_team_id"] is second["end_reason"] is second["ended_at"] is second["score_after"] is None
+        assert [team["side"] for team in second["teams"]] == [team["side"] for team in before[1]["teams"]]
+
+
+@pytest.mark.parametrize(
+    "target", [{"type": "round", "id": "drill-9"}, {"type": "round", "id": 7}], ids=["no-round", "unreadable-id"]
+)
+def test_an_end_that_names_no_started_round_ends_the_round_in_progress(starter, target):
+    root, envelopes = starter
+
+    def ends():
+        write_feed(root, envelopes)
+        _, rounds = read_game(catalog(root).entries["practice.1.ascent"])
+        return {number: round_.ended_at for number, round_ in rounds.items()}
+
+    named = ends()
+    first_end = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "game-ended-round")
+    first_end["target"] = target
+    assert ends() == named and named[1] is not None
 
 
 def test_an_undo_naming_another_map_changes_nothing_here(starter):
@@ -544,9 +596,14 @@ def test_an_undo_naming_another_map_changes_nothing_here(starter):
     assert with_undo == readings(envelopes)
 
 
-@pytest.mark.parametrize("kind", ["game-!ended-round", "game-!started-round"])
-@pytest.mark.parametrize("undone", ["round-1", "no-round"])
-def test_an_ignored_undo_does_not_bound_the_undo_before_it(starter, kind, undone):
+@pytest.mark.parametrize(
+    "kind, named",
+    [
+        *product(["game-!ended-round", "game-!started-round"], ["round-1", "no-round"]),
+        ("game-ended-round", "round-1"),
+    ],
+)
+def test_an_ignored_undo_or_end_does_not_bound_the_undo_before_it(starter, kind, named):
     root, envelopes = starter
 
     def readings(*extra):
@@ -561,10 +618,10 @@ def test_an_ignored_undo_does_not_bound_the_undo_before_it(starter, kind, undone
         "occurredAt": "2026-01-01T12:01:50Z",
         "events": [{"type": "game-!ended-round", "actor": second["actor"], "target": second["target"]}],
     }
-    # Then an undo for round 1, or for a round that never started, stamped before round 2's undo. It changes
-    # nothing, so it can't limit where round 2's undo goes either.
+    # Then an undo for round 1, or for a round that never started, or round 1's end again, stamped before round 2's
+    # undo. It changes nothing, so it can't limit where round 2's undo goes either.
     target = (
-        first["target"] if undone == "round-1" else {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}}
+        first["target"] if named == "round-1" else {"type": "round", "id": "drill-9", "state": {"sequenceNumber": 9}}
     )
     ignored = {
         "occurredAt": "2026-01-01T12:01:47Z",
@@ -724,7 +781,7 @@ def test_unreadable_boundaries_do_not_borrow_the_previous_time(starter, at):
     assert (first.started_at, first.barriers_dropped_at, first.ended_at) == (None, None, None)
 
 
-def test_cast_before_first_readable_time_reserves_its_reversal(starter):
+def test_undoing_a_cast_from_before_the_first_readable_time_gives_its_charge_back(starter):
     _, envelopes = starter
     for env in envelopes:
         env["occurredAt"] = ""
@@ -752,118 +809,12 @@ def test_cast_before_first_readable_time_reserves_its_reversal(starter):
     kite = [p for p in replay["players"] if p["player_id"] == "kite"]
     assert [(p["at"], p["abilities"][0]["charges"]) for p in kite] == [
         ("2026-01-01T12:00:15Z", 2),
-        ("2026-01-01T12:00:16Z", None),
+        ("2026-01-01T12:00:16Z", 3),
     ]
-
-
-def replay_undo_of_skipped_action(kind, target, before, undo, actor_delta=None, supplement=None):
-    # Invented events in feed order: an action before the clock, a known state, then the timed undo.
-    record = RoundData(1)
-    actor = {"type": "player", "id": "kite"}
-    original = {
-        "id": "invented-action",
-        "type": kind,
-        "actor": {**actor, "stateDelta": {"game": actor_delta or {}}},
-        "target": target,
-    }
-    record.observe_event(original, None, [], [], supplement or {}, recorded_at=None)
-    first = datetime.fromisoformat("2030-01-01T12:00:01Z")
-    record.observe_event(
-        {"type": "player-updated-player"}, first, [{"id": "blue", "players": before}], [], {}, recorded_at=first
-    )
-    second = datetime.fromisoformat("2030-01-01T12:00:02Z")
-    reversal = {"type": kind.replace("-", "-!", 1), "actor": actor, "target": target}
-    record.observe_event(reversal, second, [], [{"id": "blue", "players": undo}], {}, recorded_at=second)
-    return {p.player_id: p for p in record.timeline("invented-test").players}
-
-
-def test_left_out_cast_undo_keeps_the_casters_other_charge_change():
-    charges = [{"id": "C", "charges": 1}, {"id": "Q", "charges": 2}]
-    changes = [{"id": "C", "charges": 1}, {"id": "Q", "charges": -1}]
-    players = replay_undo_of_skipped_action(
-        "player-used-ability",
-        {"type": "ability", "id": "C"},
-        [{"id": "kite", "abilities": charges}],
-        [{"id": "kite", "abilities": changes}],
-    )
-    assert {a.id: a.charges for a in players["kite"].abilities} == {"C": None, "Q": 1}
-
-
-@pytest.mark.parametrize(
-    "source_cost,supplement_cost,changes,expected",
-    [(1, None, [1, -1], 1), (1, None, [1], 2), (None, None, [1], None), (1, 2, [2, -1], 1), (1, None, [0], 1)],
-    ids=["refund-and-spend", "plain-refund", "unknown-cost", "supplement-wins", "net-change"],
-)
-def test_skipped_cast_undo_removes_only_the_measured_refund(source_cost, supplement_cost, changes, expected):
-    target = {"type": "ability", "id": "C"}
-    if source_cost is not None:
-        target["stateDelta"] = {"charges": -source_cost}
-    players = replay_undo_of_skipped_action(
-        "player-used-ability",
-        target,
-        [{"id": "kite", "abilities": [{"id": "C", "charges": 2}]}],
-        [{"id": "kite", "abilities": [{"id": "C", "charges": change} for change in changes]}],
-        supplement={"invented-action": (None, supplement_cost)},
-    )
-    assert players["kite"].abilities[0].charges == expected
-
-
-def test_skipped_cast_target_only_refund_stays_unknown_until_a_new_reading():
-    record = RoundData(1)
-    actor = {"type": "player", "id": "kite"}
-    target = {"type": "ability", "id": "C"}
-    cast = {"id": "invented-cast", "type": "player-used-ability", "actor": actor, "target": target}
-    record.observe_event(cast, None, [], [], {}, recorded_at=None)
-    undo = {**cast, "type": "player-!used-ability", "target": {**target, "stateDelta": {"charges": 1}}}
-    update = {"type": "player-updated-player"}
-
-    def reading(charges):
-        return [{"id": "blue", "players": [{"id": "kite", "abilities": [{"id": "C", "charges": charges}]}]}]
-
-    for second, (event, post, delta) in enumerate(
-        [(update, reading(2), []), (undo, [], []), (update, [], reading(-1)), (update, reading(3), [])]
-    ):
-        moment = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
-        record.observe_event(event, moment, post, delta, {}, recorded_at=moment)
-    assert [p.abilities[0].charges for p in record.timeline("invented-test").players] == [2, None, 3]
 
 
 def kite_charges(charges):
     return [{"id": "blue", "players": [{"id": "kite", "abilities": [{"id": "C", "charges": charges}]}]}]
-
-
-def test_an_undo_before_the_clock_pairs_with_the_cast_it_undoes():
-    # Invented: two casts and an undo of the second before the first readable time, then a timed undo of the first.
-    record = RoundData(1)
-    actor = {"type": "player", "id": "kite"}
-
-    def cast(kind, cost=None):
-        target = {"type": "ability", "id": "C"} | ({"stateDelta": {"charges": -cost}} if cost else {})
-        return {"type": kind, "actor": actor, "target": target}
-
-    for event in (cast("player-used-ability", 1), cast("player-used-ability", 2), cast("player-!used-ability")):
-        record.observe_event(event, None, [], [], {}, recorded_at=None)
-    for second, (event, post, delta) in enumerate(
-        [({"type": "player-updated-player"}, kite_charges(1), []), (cast("player-!used-ability"), [], kite_charges(1))],
-        start=1,
-    ):
-        moment = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
-        record.observe_event(event, moment, post, delta, {}, recorded_at=moment)
-    # The first cast's one-charge refund is all the timed undo changes, so the balance stays at the reading.
-    assert [p.abilities[0].charges for p in record.timeline("invented-test").players] == [1]
-
-
-def test_a_left_out_cast_undo_reads_a_count_given_only_on_the_ability():
-    record = RoundData(1)
-    actor = {"type": "player", "id": "kite"}
-    target = {"type": "ability", "id": "C"}
-    cast = {"type": "player-used-ability", "actor": actor, "target": {**target, "stateDelta": {"charges": -1}}}
-    record.observe_event(cast, None, [], [], {}, recorded_at=None)
-    undo = {**cast, "type": "player-!used-ability", "target": {**target, "state": {"charges": 2}}}
-    for second, (event, post) in enumerate([({"type": "player-updated-player"}, kite_charges(1)), (undo, [])], start=1):
-        moment = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
-        record.observe_event(event, moment, post, [], {}, recorded_at=moment)
-    assert [p.abilities[0].charges for p in record.timeline("invented-test").players] == [1, 2]
 
 
 @pytest.mark.parametrize(
@@ -912,6 +863,7 @@ def test_timed_cast_undo_reads_the_target_without_counting_a_refund_twice(
     assert last.name == "Kite"
 
 
+@pytest.mark.parametrize("spend", [None, -1], ids=["no-change", "change"])
 @pytest.mark.parametrize(
     "report,charges_left,expected",
     [
@@ -923,8 +875,9 @@ def test_timed_cast_undo_reads_the_target_without_counting_a_refund_twice(
     ],
     ids=["no-inventory", "caster-not-reported", "no-count-in-inventory", "player-count-wins", "no-count-at-all"],
 )
-def test_a_full_report_takes_the_casts_count_where_the_player_gives_none(report, charges_left, expected):
-    # Invented: Kite has two charges of C and one of Q, then casts C in an event marked as a full report.
+def test_a_full_report_takes_the_casts_count_where_the_player_gives_none(report, charges_left, expected, spend):
+    # Invented: Kite has two charges of C and one of Q, then casts C in an event marked as a full report. A full report
+    # is read without its changes, so one listed there doesn't stand in for the cast's count.
     record = RoundData(1)
     known = [{"id": "C", "charges": 2}, {"id": "Q", "charges": 1}]
     cast = {
@@ -934,12 +887,15 @@ def test_a_full_report_takes_the_casts_count_where_the_player_gives_none(report,
         "target": {"type": "ability", "id": "C", "state": {"charges": charges_left}},
         "includesFullState": True,
     }
-    for second, (event, players) in enumerate(
-        [({"type": "player-updated-player"}, [{"abilities": known}]), (cast, report)]
+    changes = [{"abilities": [{"id": "C", "charges": spend}]}] if spend else []
+    for second, (event, *reports) in enumerate(
+        [({"type": "player-updated-player"}, [{"abilities": known}], []), (cast, report, changes)]
     ):
         at = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
-        teams = [{"id": "blue", "players": [{"id": "kite", **player} for player in players]}]
-        record.observe_event(event, at, teams, [], {}, recorded_at=at)
+        teams, delta_teams = (
+            [{"id": "blue", "players": [{"id": "kite", **player} for player in players]}] for players in reports
+        )
+        record.observe_event(event, at, teams, delta_teams, {}, recorded_at=at)
     last = record.timeline("invented-test").players[-1]
     assert {ability.id: ability.charges for ability in last.abilities} == expected
 
@@ -1081,6 +1037,89 @@ def replay_charge_steps(steps):
     return record.timeline("invented-test")
 
 
+@pytest.mark.parametrize("left_out", [[MEASURED_CAST], [MEASURED_CAST, CAST, UNDO]], ids=["cast", "two-casts-and-undo"])
+@pytest.mark.parametrize(
+    "ability_report,player_report,player_change,expected",
+    [
+        ({}, [], kite_charges(1), 2),
+        (
+            {},
+            [],
+            [{"id": "blue", "players": [{"id": "kite", "abilities": [{"id": "C", "charges": n} for n in (1, -1)]}]}],
+            1,
+        ),
+        ({"stateDelta": 1}, [], [], 2),
+        ({"state": 2}, [], [], 2),
+        ({"state": 2}, kite_charges(3), [], 3),
+        ({}, [], [], None),
+    ],
+    ids=["player-change", "refund-and-spend", "change-on-ability", "count-on-ability", "player-count-wins", "nothing"],
+)
+def test_undoing_a_cast_from_before_the_first_readable_time_applies_like_any_report(
+    left_out, ability_report, player_report, player_change, expected
+):
+    # Invented: Replay has no place for the cast, but Kite's count after it already includes it.
+    steps = [
+        *((event, False, [], []) for event in left_out),
+        (UPDATE, True, kite_charges(1), []),
+        (ability_event("player-!used-ability", **ability_report), True, player_report, player_change),
+    ]
+    assert replay_charge_steps(steps).players[-1].abilities[0].charges == expected
+
+
+def test_undoing_a_kill_from_before_the_first_readable_time_applies_like_any_report():
+    def fern(alive):
+        return [{"id": "red", "players": [{"id": "fern", "alive": alive}]}]
+
+    # Invented: Replay has no place for the kill, but the report after it already shows Fern dead.
+    kill = {"type": "player-killed-player", "actor": KITE, "target": {"type": "player", "id": "fern"}}
+    undo = {**kill, "type": "player-!killed-player"}
+    timeline = replay_charge_steps(
+        [(kill, False, [], []), (UPDATE, True, fern(False), []), (undo, True, [], fern(True))]
+    )
+    assert [player.alive for player in timeline.players] == [False, True]
+    assert timeline.events == []
+
+
+def test_a_full_report_takes_an_undone_casts_count_where_the_player_lists_only_the_refund():
+    # Invented: the cast's charges weren't recorded, so only the undo's own count can give them.
+    undo = {**ability_event("player-!used-ability", state=2, stateDelta=1), "includesFullState": True}
+    steps = [(ability_event("player-used-ability"), True, [], []), (undo, True, [], kite_charges(1))]
+    assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == [None, 2]
+
+
+def test_a_full_report_with_another_change_of_the_ability_leaves_its_count_unknown():
+    # Invented: the cast leaves one charge, but the same full report says Kite lost two and gives no count after both.
+    cast = {**ability_event("player-used-ability", state=1, stateDelta=-1), "includesFullState": True}
+    no_count = [{"id": "blue", "players": [{"id": "kite", "abilities": [{"id": "C"}]}]}]
+    steps = [(UPDATE, True, kite_charges(3), []), (cast, True, no_count, kite_charges(-2))]
+    assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == [3, None]
+
+
+GAIN = {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}}
+UNDO_GAIN = {"type": "player-!gained-charge", "actor": KITE}
+UNKNOWN_CAST = ability_event("player-used-ability")
+
+
+@pytest.mark.parametrize(
+    "start,action,change,count,undo,expected",
+    [
+        (2, MEASURED_CAST, [], 1, UNDO, [2]),
+        (2, UNKNOWN_CAST, [], 1, ability_event("player-!used-ability", stateDelta=1), [2, None, 2]),
+        (2, UNKNOWN_CAST, [], 1, UNDO, [2, None]),
+        (0, GAIN, kite_charges(1), 2, UNDO_GAIN, [0, 1]),
+        (0, GAIN, kite_charges(1), 0, UNDO_GAIN, [0, None]),
+        (None, GAIN, kite_charges(1), 0, UNDO_GAIN, [None]),
+    ],
+    ids=["cast", "cost-from-the-undo", "cost-never-given", "gain", "below-zero", "below-zero-from-unknown"],
+)
+def test_an_undone_action_comes_out_of_the_count_reported_after_it(start, action, change, count, undo, expected):
+    # Invented: an action, a count that includes it, then its undo. Each expected count is without the action.
+    steps = [(UPDATE, True, kite_charges(start), []), (action, True, [], change)]
+    steps += [(UPDATE, True, kite_charges(count), []), (undo, True, [], [])]
+    assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == expected
+
+
 @pytest.mark.parametrize(
     "source,value",
     [
@@ -1181,14 +1220,9 @@ def test_an_actor_or_target_that_cannot_be_read_counts_as_missing(source, value)
         (
             [
                 (UPDATE, True, kite_charges(0), []),
-                (
-                    {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}},
-                    True,
-                    [],
-                    kite_charges(1),
-                ),
+                (GAIN, True, [], kite_charges(1)),
                 (UPDATE, True, [], kite_charges(-1)),
-                ({"type": "player-!gained-charge", "actor": KITE}, True, [], []),
+                (UNDO_GAIN, True, [], []),
             ],
             # Replay shows the corrected history, without the undone gain.
             [0, None],
@@ -1201,35 +1235,26 @@ def test_an_actor_or_target_that_cannot_be_read_counts_as_missing(source, value)
             ],
             [None],
         ),
-        # A count the feed reports after that sets the balance again.
+        # A count the feed reports after that sets the balance again, less the undone gain it includes.
         (
             [
                 (UPDATE, True, kite_charges(0), []),
-                (
-                    {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}},
-                    True,
-                    [],
-                    kite_charges(1),
-                ),
+                (GAIN, True, [], kite_charges(1)),
                 (UPDATE, True, [], kite_charges(-1)),
                 (UPDATE, True, kite_charges(2), []),
-                ({"type": "player-!gained-charge", "actor": KITE}, True, [], []),
+                (UNDO_GAIN, True, [], []),
             ],
-            [0, None, 2],
+            [0, None, 1],
         ),
         # So does a count that matched the balance when it was reported.
         (
             [
                 (UPDATE, True, kite_charges(0), []),
-                (
-                    {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}},
-                    True,
-                    [],
-                    kite_charges(1),
-                ),
+                (GAIN, True, [], kite_charges(1)),
                 (UPDATE, True, [], kite_charges(-1)),
-                (UPDATE, True, kite_charges(0), []),
-                ({"type": "player-!gained-charge", "actor": KITE}, True, [], []),
+                (UPDATE, True, [], kite_charges(1)),
+                (UPDATE, True, kite_charges(1), []),
+                (UNDO_GAIN, True, [], []),
             ],
             [0, None, 0],
         ),
@@ -1253,24 +1278,6 @@ def test_a_supplement_spend_that_cannot_be_read_is_unknown(tmp_path, consumed):
     cast = {"game_id": "invented", "grid_event_id": "invented-cast", "in_grid": True, "charges_consumed": consumed}
     casts.write_text(json.dumps([cast]))
     assert supplement_casts(SimpleNamespace(supplement=casts, grid_id="invented")) == {"invented-cast": (None, None)}
-
-
-def test_left_out_kill_undo_keeps_independent_changes_to_both_players():
-    players = replay_undo_of_skipped_action(
-        "player-killed-player",
-        {"type": "player", "id": "fern"},
-        [{"id": "kite", "name": "Kite"}, {"id": "fern", "alive": False}],
-        [
-            {"id": "kite", "name": "Old name", "position": {"x": 3, "y": 8}},
-            {"id": "fern", "alive": True, "name": "Fern"},
-        ],
-        actor_delta={"name": "Kite during the kill"},
-    )
-    assert players["kite"].position is not None
-    assert (players["kite"].position.x, players["kite"].position.y) == (3, 8)
-    assert players["kite"].name == "Kite"
-    assert players["fern"].alive is False
-    assert players["fern"].name == "Fern"
 
 
 def test_untimed_kill_reversal_removes_the_timed_kill_and_death(starter):

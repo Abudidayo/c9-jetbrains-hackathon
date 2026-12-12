@@ -983,6 +983,25 @@ it("shows a recorded defuse on the end mark in Replay and hides it in Economy", 
   expect(screen.getByTitle("1:30 Round over")).toHaveAttribute("data-kind", "end");
 });
 
+it("hides a defuse from the event list in Economy and keeps the plant", async () => {
+  // Invented round with a defuse at its end.
+  const round = { ...detail.rounds[0], end_reason: "defuse" };
+  const spike = (at: string, action: string) => (
+    { kind: "spike" as const, time_recorded: true, at, action, player_id: "fern", missing: {} });
+  const user = openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [],
+    events: [spike("2030-01-01T12:00:30Z", "player-completed-plantBomb"), spike(round.ended_at, "player-completed-defuseBomb")],
+  } satisfies components["schemas"]["Timeline"]));
+  expect(await screen.findByTitle("1:30 Spike defused")).toHaveAttribute("data-kind", "defused");
+
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  expect(screen.getByTitle("1:30 Spike defused")).toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(screen.queryByTitle("1:30 Spike defused")).not.toBeInTheDocument();
+  expect(screen.getByTitle("0:30 Spike planted")).toBeInTheDocument();
+  expect(screen.getByTitle("1:30 Round over")).toHaveAttribute("data-kind", "end");
+});
+
 it("paints a team-coloured last kill above the taller end tick at the same moment", async () => {
   const [round] = detail.rounds;
   openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({

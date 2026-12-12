@@ -52,7 +52,7 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], start: number
       const victim = players.get(event.victim_id);
       marks.push({ kind: "kill", percent, team: killer && colours.get(killer.team),
         label: `${time} ${playerName(killer?.name)} killed ${playerName(victim?.name)}` });
-    } else if (spikeKind === "planted" || spikeKind === "defused") {
+    } else if (spikeKind === "planted" || (spikeKind === "defused" && showResult)) {
       marks.push({ kind: spikeKind, percent, label: `${time} Spike ${spikeKind}` });
     }
   }
