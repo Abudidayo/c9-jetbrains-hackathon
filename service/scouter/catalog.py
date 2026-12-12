@@ -53,9 +53,6 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
             rounds_won = int(score) if score and (row["finished"] or "").lower() == "true" else None
         except ValueError:
             raise InvalidScore from None
-        if rounds_won is not None and rounds_won < 0:
-            # Rounds won can't be below zero, so such a score can't be read either.
-            raise InvalidScore
         teams.append(
             Team(
                 id=row[f"{prefix}_id"],

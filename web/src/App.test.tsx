@@ -752,7 +752,7 @@ it("lets a coach pick a Library team on first open and restores that choice on r
   const user = await openApp("/", true);
   expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: blue.name! }));
-  expect(await screen.findByRole("heading", { name: blue.name! })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: blue.name! })).toHaveFocus();
   expect(await screen.findByRole("heading", { name: "Practice Player" })).toBeVisible();
   expect(screen.getByText("K/D over 1 game")).toHaveAttribute("title", "2 kills, 1 death");
 
@@ -793,6 +793,7 @@ it("browses another team and makes it the saved team from the screen", async () 
 
   await user.click(screen.getByRole("button", { name: "Make this my team" }));
   expect(await screen.findByRole("button", { name: red.name!, pressed: true })).toBeVisible();
+  expect(screen.getByRole("heading", { name: red.name! })).toHaveFocus();
   const games = await screen.findByRole("list", { name: "Games" });
   expect(within(games).getByText(red.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
 });
@@ -918,14 +919,17 @@ it("numbers team names that display the same after spaces collapse", async () =>
   expect(screen.getByRole("button", { name: /^Practice Red\s*\(2\)$/ })).toBeVisible();
 });
 
-it("numbers team names that differ only in case", async () => {
+it.each([
+  ["in case", "Practice", "PRACTICE"],
+  ["in how an accent is stored", "\u00c9quipe", "E\u0301quipe"],
+])("numbers team names that differ only %s", async (_, first, second) => {
   // Invented team names that display identically in uppercase headings.
-  respondWithTeams([{ ...blue, name: "Practice" }, { ...red, name: "PRACTICE" }]);
+  respondWithTeams([{ ...blue, name: first }, { ...red, name: second }]);
 
   await openApp("/", true);
   expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^Practice\s*\(1\)$/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^PRACTICE\s*\(2\)$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: new RegExp(`^${first}\\s*\\(1\\)$`) })).toBeVisible();
+  expect(screen.getByRole("button", { name: new RegExp(`^${second}\\s*\\(2\\)$`) })).toBeVisible();
 });
 
 it("skips a picker number already used in a recorded team name", async () => {
@@ -1156,6 +1160,13 @@ it("numbers opponents that would otherwise read the same", async () => {
     { id: "invented-unnamed-b", name: null, games: 1, missing: { name: "Team name not recorded." } },
     { ...red, games: 1 },
   ];
+  overview.recent = {
+    games: overview.opponents.map(({ id, name, missing }) => ({
+      game_id: `invented-against-${id}`, started_at: "2030-01-02T12:00:00Z", opponent: { id, name, missing },
+      outcome: "win", missing: {},
+    })),
+    shown_games: 3, dated_games: 3, undated_games: 0, total_games: 3, missing: {},
+  };
   overview.game_list.total_games = 3;
   respondWithTeam(overview);
   respond("/teams/games?team_id=invented-blue&source=invented&opponent=invented-unnamed-b&result=all&order=newest", {
@@ -1163,6 +1174,12 @@ it("numbers opponents that would otherwise read the same", async () => {
   });
 
   const user = await openApp("/", true);
+  const results = within(await screen.findByRole("list", { name: "Recent results" })).getAllByRole("link");
+  expect(results.map((link) => link.getAttribute("aria-label"))).toEqual([
+    "Won · Unknown opponent (1) · 2 Jan 2030",
+    "Won · Unknown opponent (2) · 2 Jan 2030",
+    "Won · Practice Red · 2 Jan 2030",
+  ]);
   await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
   expect(screen.getByRole("button", { name: /^Unknown opponent\s*\(1\)\s*1\s*game$/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();

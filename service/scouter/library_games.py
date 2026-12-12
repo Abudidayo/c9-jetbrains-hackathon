@@ -4,10 +4,17 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .catalog import Catalog, Entry
-from .feed import nonblank_text
 from .models import Game, Observation, UnreadableGame
 from .store import CoachStore, EvaluationStatus
-from .teams import GameOrder, OpponentGames, Source, game_date_key, named_teams, normalized_map_name
+from .teams import (
+    GameOrder,
+    OpponentGames,
+    Source,
+    game_date_key,
+    named_teams,
+    nonblank_text,
+    normalized_map_name,
+)
 
 
 class LibraryQuery(BaseModel):

@@ -12,14 +12,19 @@ from pydantic import BaseModel, Field
 
 from .agents import agent_name
 from .catalog import Catalog, Entry
-from .feed import GameReplay, RoundData, nonblank_text
-from .library import READ_ERRORS
+from .feed import RoundData
+from .library import READ_ERRORS, FileVersion, file_version
 from .models import Game, Observation
+from .totals import PlayerTotals
 
 type Source = Literal["invented", "local"]
 type Outcome = Literal["win", "loss", "draw"]
 type ResultFilter = Literal["all", "win", "loss", "draw"]
 type GameOrder = Literal["newest", "oldest"]
+
+
+def nonblank_text(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
 
 
 class LibraryTeam(Observation):
@@ -110,12 +115,13 @@ class PlayerGame:
     deaths: int | None = None
 
 
-def game_players(
-    game_id: str, rounds: Iterable[RoundData], reported_teams: dict[str, set[str]]
-) -> dict[str, PlayerGame]:
+def game_players(game_id: str, rounds: Iterable[RoundData], totals: dict[str, PlayerTotals]) -> dict[str, PlayerGame]:
     players: dict[str, PlayerGame] = {}
+    # As in Duels and Utility, a player reported on two teams in the game's rounds counts for neither.
     teams_by_player: dict[str, set[str]] = defaultdict(set)
     for round_data in rounds:
+        for player_id, team_ids in round_data.reported_teams.items():
+            teams_by_player[player_id] |= team_ids
         for sample in round_data.timeline(game_id).players or ():
             if not sample.player_id.strip():
                 continue  # A blank ID can't be matched to a player.
@@ -124,11 +130,11 @@ def game_players(
             player.name = nonblank_text(sample.name) or player.name
             if sample.agent and (agent := agent_name(sample.agent)):
                 player.agents.add(agent)
-    return {
-        player_id: player
-        for player_id, player in players.items()
-        if len(teams_by_player[player_id] | reported_teams.get(player_id, set())) == 1
-    }
+    for player_id, player in players.items():
+        total = totals.get(player_id)
+        if total is not None and total.team_id == player.team_id:
+            player.kills, player.deaths = total.kills, total.deaths
+    return {player_id: player for player_id, player in players.items() if len(teams_by_player[player_id]) == 1}
 
 
 def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
@@ -329,30 +335,24 @@ class EntryVersion:
     summary: str
     grid_id: str
     session: int
-    feed: tuple[str, int, int, int] | None
+    feed: FileVersion
 
 
 def entry_version(entry: Entry) -> EntryVersion:
     # My team reads players and K/D from the match feed alone, so the ability file plays no part.
-    try:
-        status = entry.feed.stat()
-    except FileNotFoundError, NotADirectoryError:
-        feed = None
-    else:
-        feed = (str(entry.feed), status.st_size, status.st_mtime_ns, status.st_ino)
-    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, feed)
+    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, file_version(entry.feed))
 
 
 def teams_router(
     get_catalog: Callable[..., Catalog],
-    read_entry: Callable[[Entry], GameReplay],
+    read_entry: Callable[[Entry], tuple[dict[int, RoundData], dict[str, PlayerTotals]]],
     read_lock: AbstractContextManager,
 ) -> APIRouter:
     router = APIRouter(prefix="/teams")
     players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame]]] = {}
 
-    def source_entries(source: Source, *, refresh: bool = False) -> list[Entry]:
-        return [entry for entry in get_catalog(refresh=refresh).entries.values() if entry.game.source == source]
+    def source_entries(source: Source) -> list[Entry]:
+        return [entry for entry in get_catalog(refresh=True).entries.values() if entry.game.source == source]
 
     def read_players(entry: Entry) -> dict[str, PlayerGame]:
         game_id = entry.game.id
@@ -365,24 +365,19 @@ def teams_router(
             players_by_game.pop(game_id, None)
 
         try:
-            replay = read_entry(entry)
-            _, rounds = replay
-            players = game_players(game_id, rounds.values(), replay.reported_teams)
+            rounds, totals = read_entry(entry)
+            players = game_players(game_id, rounds.values(), totals)
         except OSError:
             # A temporary I/O failure must be retried on the next visit.
             raise
         except READ_ERRORS:
             players = {}
-        else:
-            for player_id, player in players.items():
-                if (totals := replay.player_totals.get(player_id)) is not None:
-                    player.kills, player.deaths = totals.kills, totals.deaths
         players_by_game[game_id] = (version, players)
         return players
 
     @router.get("", operation_id="listLibraryTeams")
     def list_teams(source: Source) -> TeamDirectory:
-        teams = named_teams(source_entries(source, refresh=True))
+        teams = named_teams(source_entries(source))
         return TeamDirectory(teams=sorted(teams.values(), key=lambda team: ((team.name or "").casefold(), team.id)))
 
     # A team ID can hold any text, such as a slash or "..", so both routes take it as a query parameter. In the
@@ -390,7 +385,7 @@ def teams_router(
     @router.get("/overview", operation_id="getTeamOverview")
     def overview(team_id: str, source: Source) -> TeamOverview:
         with read_lock:
-            listing = get_catalog().entries
+            listing = get_catalog(refresh=True).entries
             # Forget the readings of games that have left the Library, so the cache can't outgrow it.
             for game_id in players_by_game.keys() - listing.keys():
                 players_by_game.pop(game_id, None)

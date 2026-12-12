@@ -1,11 +1,16 @@
+import type { components } from "../api/schema";
+import { teamKey } from "./teamKey";
+
+type Opponent = components["schemas"]["LibraryTeam"];
 export type TeamLabel = { name: string; note?: string };
 
 export function labelText({ name, note }: TeamLabel) {
   return note ? `${name} (${note})` : name;
 }
 
-export function normalizeLabel(text: string) {
-  return text.replace(/\s+/g, " ").trim().toUpperCase();
+// Names that look the same on the page, where headings are in capitals and an accent can be stored in two ways.
+function normalizeLabel(text: string) {
+  return text.replace(/\s+/g, " ").trim().toUpperCase().normalize();
 }
 
 // Teams that would still read the same, such as two teams with no recorded name, are numbered in
@@ -29,5 +34,20 @@ export function numberedLabels<T>(items: T[], key: (item: T) => string, label: (
     } while (used.has(candidate));
     used.add(candidate);
     return [key(item), numbered];
+  }));
+}
+
+// A team with an ID and a team recorded by the same name only find different games, so the
+// name-only one says so.
+function nameOnly(team: Opponent, opponents: Opponent[]) {
+  if (team.id || !team.name) return false;
+  const name = normalizeLabel(team.name);
+  return name !== "" && opponents.some((other) => other.id && normalizeLabel(other.name ?? "") === name);
+}
+
+export function opponentLabels(opponents: Opponent[]) {
+  return numberedLabels(opponents, teamKey, (team) => ({
+    name: team.name?.trim() || "Unknown opponent",
+    note: nameOnly(team, opponents) ? "name only" : undefined,
   }));
 }
