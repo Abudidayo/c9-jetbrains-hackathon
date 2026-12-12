@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
-import { labelText, type TeamLabel as PageLabel } from "./teamLabels";
+import { labelText, nameLabel, type TeamLabel as PageLabel } from "./teamLabels";
 import "./games.css";
 
 interface GameCardProps {
@@ -53,11 +53,10 @@ function CardPicture({ src }: { src: string | undefined }) {
 
 function TeamLabel({ team, coachTeamId, labelOf }: { team?: Team } & Pick<GameCardProps, "coachTeamId" | "labelOf">) {
   const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
-  const recorded = team?.name?.trim();
-  const label = labelOf?.(team) ?? { name: recorded || "Unknown team" };
+  const label = labelOf?.(team) ?? nameLabel(team);
   return (
     <span className="game-team" data-side={side}>
-      <Monogram name={recorded && label.name} />
+      <Monogram name={label.unnamed ? null : label.name} />
       <span className="game-team-label" title={labelText(label)}>
         <span className="game-team-name">{label.name}</span>
         {label.note && <small> ({label.note})</small>}

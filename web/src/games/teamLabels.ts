@@ -1,7 +1,8 @@
 import type { components } from "../api/schema";
 
 type LibraryTeam = components["schemas"]["LibraryTeam"];
-export type TeamLabel = { name: string; note?: string };
+// `unnamed` marks words that stand in for a missing name, so a badge shows "?" and not their initials.
+export type TeamLabel = { name: string; note?: string; unnamed?: boolean };
 
 export function labelText({ name, note }: TeamLabel) {
   return note ? `${name} (${note})` : name;
@@ -51,23 +52,24 @@ export function teamKey(team: LibraryTeam) {
   return team.id.trim() ? `id:${team.id}` : `name:${team.name ?? ""}`;
 }
 
-function teamName(team: LibraryTeam) {
-  return team.name?.trim() || "Unknown team";
+export function nameLabel(team?: { name: string | null }): TeamLabel {
+  const name = team?.name?.trim();
+  return name ? { name } : { name: "Unknown team", unnamed: true };
 }
 
 // What My team calls each team. A team on the Library's list has the same label everywhere on the page, so its label
 // never depends on the opponents. An opponent recorded without an ID says so when it has the name of a team on the list,
 // as the two find different games.
 export function teamLabels(teams: LibraryTeam[], opponents: LibraryTeam[] = []) {
-  const listed = numberedLabels(teams, teamKey, (team) => ({ name: teamName(team) }));
-  const names = new Set(teams.map((team) => normalizeLabel(teamName(team))));
+  const listed = numberedLabels(teams, teamKey, nameLabel);
+  const names = new Set(teams.map((team) => normalizeLabel(nameLabel(team).name)));
   const others = numberedLabels(
     opponents.filter((team) => !listed.has(teamKey(team))),
     teamKey,
-    (team) => ({
-      name: teamName(team),
-      note: !team.id.trim() && names.has(normalizeLabel(teamName(team))) ? "name only" : undefined,
-    }),
+    (team) => {
+      const label = nameLabel(team);
+      return { ...label, note: !team.id.trim() && names.has(normalizeLabel(label.name)) ? "name only" : undefined };
+    },
     [...listed.values()],
   );
   return new Map([...listed, ...others]);
@@ -76,6 +78,6 @@ export function teamLabels(teams: LibraryTeam[], opponents: LibraryTeam[] = []) 
 // What My team calls a team in one of its games. A game that names no opponent differs from one against a team whose
 // name is missing. A game added since the page opened can bring a team with no label yet.
 export function labelFor(labels: Map<string, TeamLabel>, team?: LibraryTeam | null): TeamLabel {
-  if (!team || (!team.id.trim() && !team.name?.trim())) return { name: "Opponent not recorded" };
-  return labels.get(teamKey(team)) ?? { name: teamName(team) };
+  if (!team || (!team.id.trim() && !team.name?.trim())) return { name: "Opponent not recorded", unnamed: true };
+  return labels.get(teamKey(team)) ?? nameLabel(team);
 }

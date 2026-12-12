@@ -130,9 +130,9 @@ async function openApp(path = "/", sampleDataLoaded = false, hosted = false) {
   return user;
 }
 
-async function cardOpponents() {
+async function cardOpponents(part = ".game-team-label") {
   const cards = within(await screen.findByRole("list", { name: "Games" })).getAllByRole("link");
-  return cards.map((card) => card.querySelector(".game-team:last-child .game-team-label")?.textContent);
+  return cards.map((card) => card.querySelector(`.game-team:last-child ${part}`)?.textContent);
 }
 
 it("opens the invented game list with both notices on the hosted site", async () => {
@@ -1117,6 +1117,8 @@ it("names each kind of opponent on a My team card, and says when a game recorded
 
   await openApp("/", true);
   expect(await cardOpponents()).toEqual(["Practice Red", "Unknown team", "Opponent not recorded", "Opponent not recorded"]);
+  // The badge has the initials of the name shown, even when another game gave it.
+  expect(await cardOpponents(".game-monogram")).toEqual(["PR", "?", "?", "?"]);
 });
 
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
