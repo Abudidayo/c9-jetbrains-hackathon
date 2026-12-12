@@ -275,19 +275,6 @@ def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_fil
     assert (draws.matching_games, draws.total_games) == (1, 2)
 
 
-@pytest.mark.parametrize("scores", [(13, -1), (-1, 13), (-1, -1)], ids=["opponent", "team", "both"])
-def test_a_score_below_zero_counts_as_not_recorded(scores):
-    sample = catalog(SAMPLE).entries[SAMPLE_ID]
-    teams = [
-        team.model_copy(update={"rounds_won": score}) for team, score in zip(sample.game.teams, scores, strict=True)
-    ]
-    entry = replace(sample, game=sample.game.model_copy(update={"teams": teams}))
-    (match,) = team_games([entry], "blue")
-    assert match.outcome is None
-    overview = summarize_team(LibraryTeam(id="blue", name="Cloud9"), [match], lambda entry: {})
-    assert (overview.record.wins, overview.record.scored_games) == (None, 0)
-
-
 def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
     matches = make_matches()
     selected = filter_games(matches, "red", "Haven", "loss", "oldest")

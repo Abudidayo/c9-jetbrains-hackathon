@@ -57,7 +57,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
-  this game. An unfinished game has an unknown final score.
+  this game. An unfinished game has an unknown final score. A score below zero can't be read, so its game is
+  listed under `unreadable`.
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason`, `teams` and `score_after`. The
   winner and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to
   this round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
@@ -103,11 +104,10 @@ take it as the `team_id` query parameter. In the path, an encoded slash would be
 would be dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's
 hosted team choice lives in tab memory.
 
-- The record counts wins, losses and draws over cards with both final scores. A score below zero counts as not
-  recorded. A tie has outcome `draw` and counts only as a draw. With no scored games, all three values are null.
-  Recent form includes up to ten dated games, oldest shown first, including games with unknown results. Undated
-  games are excluded from form. `shown_games`, `dated_games`, `undated_games` and `total_games` say what the form
-  covers out of all of the team's games.
+- The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
+  only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
+  shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
+  `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
 - Players, their names and their agents come from the rounds as Replay reads them. A blank name or agent counts as
   absent. As in Duels and Utility, a player reported on two teams in a game's rounds counts for neither in that game.
   Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID
