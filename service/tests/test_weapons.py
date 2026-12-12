@@ -62,6 +62,7 @@ def guns(*steps):
         ([{"id": "operator"}], "Operator"),
         ([{"id": "invented-1", "name": " oPERATOR "}], "Operator"),
         ([None, 5, {"id": 5, "name": ["Vandal"]}, {"id": "phantom", "name": None}], "Phantom"),
+        ([{"name": "Vandal", "quantity": 0}, {"name": "Ghost", "quantity": 1}], "Ghost"),
         (carrying("Melee", "Light Armor", "Invented gun")["items"], None),
         ([], None),
     ],
@@ -72,6 +73,7 @@ def guns(*steps):
         "id-only",
         "other-spelling",
         "unreadable-items",
+        "none-left",
         "no-gun",
         "empty",
     ],
@@ -105,6 +107,11 @@ def test_only_a_report_that_lists_everything_a_player_carries_gives_their_gun():
     # A full report is all the feed knows at that time, so what it leaves out is unknown.
     unknown = replayed(start, full_report(alive=True))[-1]
     assert (unknown.weapon, unknown.missing["weapon"]) == (None, "No gun was recorded for this player.")
+    # It can list the same player twice. The last list of what they carry decides, wherever it stands.
+    event, listed = start
+    bare, sidearm = kite(alive=True), kite(alive=True, inventory=carrying("Ghost"))
+    for teams in (listed + bare, bare + listed, sidearm + listed):
+        assert guns((event, teams)) == ["Vandal"]
 
 
 @pytest.mark.parametrize("kind", ["player-purchased-item", "player-pickedUp-item", "player-dropped-item"])
@@ -164,9 +171,10 @@ def test_an_events_own_record_gives_the_gun_of_its_actor_and_target():
     assert guns(start, (report, kite(alive=True, inventory=carrying("Ghost")))) == ["Vandal", "Ghost"]
     assert guns(start, (report, kite(alive=True))) == ["Vandal", "Phantom"]
     # An event can name the same player twice. Then their list as its target decides, if it has one.
-    both = damage | {"target": own_record(carrying("Operator"))}
-    assert guns(start, (both, [])) == ["Vandal", "Operator"]
-    assert guns(start, (both | {"target": own_record()}, [])) == ["Vandal", "Phantom"]
+    for kind in ("player-damaged-player", "player-dropped-item"):
+        both = damage | {"type": kind, "target": own_record(carrying("Operator"))}
+        assert guns(start, (both, [])) == ["Vandal", "Operator"]
+        assert guns(start, (both | {"target": own_record()}, [])) == ["Vandal", "Phantom"]
 
 
 def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
@@ -224,9 +232,17 @@ def test_an_event_that_says_nothing_about_a_players_items_leaves_their_gun(recor
     assert guns(start, ({"type": "player-damaged-player", "actor": record, "target": record}, [])) == ["Vandal"]
 
 
-def test_an_item_with_the_same_id_as_a_player_is_not_that_player():
-    other, item = {"type": "player", "id": "fern"}, {"type": "item", "id": "kite"}
-    pickup = {"type": "player-pickedUp-item", "actor": other, "target": item}
+@pytest.mark.parametrize(
+    "actor,target",
+    [
+        ({"type": "player", "id": "fern"}, {"type": "item", "id": "kite"}),
+        ({"type": "player", "id": "fern"}, own_record()),
+        ({"type": "team", "id": "kite"}, {"type": "item", "id": "operator"}),
+    ],
+    ids=["item-with-the-same-id", "player-as-target", "team-with-the-same-id"],
+)
+def test_an_item_event_leaves_the_gun_of_anyone_but_the_player_who_acts(actor, target):
+    pickup = {"type": "player-pickedUp-item", "actor": actor, "target": target}
     assert guns(full_report(inventory=RIFLE), (pickup, [])) == ["Vandal"]
 
 

@@ -369,21 +369,16 @@ def reported_guns(event, full_reports) -> dict[str, str | None]:
     A full report can do that, and so can the event's own record of its actor or target. A partial report names only
     the items that changed. After a player buys, picks up or drops an item without such a list, their gun is unknown.
     """
-    guns = {}
+    guns, lists = {}, []
     for role in ("actor", "target"):
         player_id = text_id(event_object(event, role))
-        if event_object(event, role).get("type") != "player" or player_id is None:
-            continue
-        items = listed_items(as_object(event_object(event, role, "state").get("game")))
-        if items is not None:
-            guns[player_id] = carried_gun(items)
-        elif event["type"].endswith("-item"):
-            guns[player_id] = None
-    for player_id, (_, report) in full_reports.items():
-        items = listed_items(report)
-        if items is not None:
-            guns[player_id] = carried_gun(items)
-    return guns
+        if event_object(event, role).get("type") == "player" and player_id is not None:
+            lists.append((player_id, listed_items(as_object(event_object(event, role, "state").get("game")))))
+            if role == "actor" and event["type"].endswith("-item"):
+                guns[player_id] = None
+    lists += [(player_id, listed_items(report)) for player_id, (_, report) in full_reports]
+    # The last list of a player decides. A later record of them without a list hides nothing.
+    return guns | {player_id: carried_gun(items) for player_id, items in lists if items is not None}
 
 
 def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | None]]:
@@ -579,7 +574,7 @@ class RoundData:
             deltas[player_id] = team_id, delta
             if not full or player_id not in posts:
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
-        guns = reported_guns(event, posts if full else {})
+        guns = reported_guns(event, team_players(teams) if full else [])
         action = None if reverse else reported_event(event, moment, supplement, recorded_at is not None)
         cast = action if isinstance(action, Cast) else None
         reading, cost, measured, listed = None, None, False, []

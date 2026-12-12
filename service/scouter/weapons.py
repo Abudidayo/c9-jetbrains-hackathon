@@ -12,11 +12,14 @@ SIDEARMS = ("Bandit", "Classic", "Frenzy", "Ghost", "Sheriff", "Shorty")
 
 
 def carried_gun(items: list) -> str | None:
-    """The main gun in a list of everything the player carries, or else the sidearm. None when it names neither."""
+    """The main gun in a list of everything the player carries, or else the sidearm. None when it names neither.
+
+    The match data can give a quantity with each item. At 0, the player has none of it.
+    """
     names = {
         name_key(text)
         for item in items
-        if isinstance(item, dict)
+        if isinstance(item, dict) and item.get("quantity") != 0
         for text in (item.get("name"), item.get("id"))
         if isinstance(text, str)
     }
