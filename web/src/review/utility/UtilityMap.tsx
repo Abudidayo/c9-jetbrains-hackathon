@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { components } from "../../api/schema";
 import { getMapByName, MapView, type MapLayer } from "../../map";
+import { AppearanceContext, iconScale } from "../../map/appearance";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 import { useScreenUnit } from "../../map/useScreenUnit";
 import { watchLeadSeconds } from "../stats/duelsGrid";
@@ -12,10 +13,8 @@ import "./utility.css";
 
 type Team = components["schemas"]["Team"];
 
-// The prototype's 30px mark on a map about 700px tall, in the map's 1024 units.
+// The prototype's 30px mark on a map about 700px tall, in the map's 1024 units. It is the medium icon size.
 export const MARK_SIZE = 44;
-// Marks closer than this cover most of one another, so they are drawn as one mark that lists its uses.
-const STACK_DISTANCE = MARK_SIZE / 3;
 // The list of a stack's uses, in screen pixels. Longer than its most rows, it scrolls inside its box.
 const LIST_WIDTH = 250;
 const LIST_ROW = 30;
@@ -51,11 +50,13 @@ interface Stack {
   uses: { use: AbilityUse; index: number }[];
 }
 
-function stacksOf(placed: { use: AbilityUse; index: number }[], projection: MapProjection) {
+function stacksOf(placed: { use: AbilityUse; index: number }[], projection: MapProjection, size: number) {
+  // Marks closer than this cover most of one another, so they are drawn as one mark that lists its uses.
+  const stackDistance = size / 3;
   const stacks: Stack[] = [];
   for (const item of placed) {
     const { x, y } = projection.project(item.use.cast_position!);
-    const near = stacks.find((stack) => Math.hypot(stack.x - x, stack.y - y) < STACK_DISTANCE);
+    const near = stacks.find((stack) => Math.hypot(stack.x - x, stack.y - y) < stackDistance);
     if (near) near.uses.push(item);
     else stacks.push({ key: item.index, x, y, uses: [item] });
   }
@@ -68,10 +69,10 @@ function stacksOf(placed: { use: AbilityUse; index: number }[], projection: MapP
  * or below it, wherever there is more room. A list taller than its most rows or than the room it has scrolls inside
  * its box, so every use stays reachable.
  */
-function stackListBox(stack: { x: number; y: number }, count: number, unit: number) {
+function stackListBox(stack: { x: number; y: number }, markSize: number, count: number, unit: number) {
   const side = MAP_SIZE / unit;
   const centre = { x: stack.x / unit, y: stack.y / unit };
-  const radius = MARK_SIZE / 2 / unit;
+  const radius = markSize / 2 / unit;
   const width = Math.min(LIST_WIDTH, side - 2 * LIST_GAP);
   const rows = Math.min(count * LIST_ROW, LIST_MOST_ROWS * LIST_ROW) + LIST_BORDER;
   const within = (start: number, size: number) => Math.max(LIST_GAP, Math.min(start, side - LIST_GAP - size));
@@ -99,8 +100,8 @@ const stackId = (key: number) => `utility-stack-${key}`;
 const stackLabel = (ability: AbilityChoice, stack: Stack) => `${ability.info.name}, ${stack.uses.length} uses here`;
 
 /** The uses of one stack, each a way into the Replay, beside the mark at the size it has on screen. */
-function StackList({ stack, ability, watch, close }: {
-  stack: Stack; ability: AbilityChoice; watch: Watch; close: () => void;
+function StackList({ stack, size, ability, watch, close }: {
+  stack: Stack; size: number; ability: AbilityChoice; watch: Watch; close: () => void;
 }) {
   const anchor = useRef<SVGGElement>(null);
   const first = useRef<HTMLButtonElement>(null);
@@ -108,7 +109,7 @@ function StackList({ stack, ability, watch, close }: {
   useEffect(() => {
     first.current?.focus();
   }, []);
-  const box = stackListBox(stack, stack.uses.length, unit);
+  const box = stackListBox(stack, size, stack.uses.length, unit);
   return (
     <g ref={anchor} transform={`translate(${stack.x} ${stack.y}) scale(${unit})`}>
       <foreignObject x={box.x} y={box.y} width={box.width} height={box.height} overflow="visible">
@@ -139,6 +140,7 @@ interface UtilityMapProps {
 
 /** Each use of the chosen ability, drawn where the player stood when they used it. */
 export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, children }: UtilityMapProps) {
+  const size = MARK_SIZE * iconScale[useContext(AppearanceContext).icons];
   const stats = state.shown;
   const view = stats ? utilityView(stats, state, opponentTeam?.id ?? coachTeam?.id) : undefined;
   const ability = view?.ability;
@@ -159,7 +161,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
 
   function marks(projection: MapProjection) {
     if (!ability) return null;
-    const stacks = stacksOf(placed, projection);
+    const stacks = stacksOf(placed, projection, size);
     const opened = open?.row === ability.row ? stacks.find((stack) => stack.key === open.key && stack.uses.length > 1) : undefined;
     return (
       <g className="utility-marks" data-stale={state.stale || undefined}>
@@ -168,8 +170,8 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
           const many = stack.uses.length > 1;
           const expanded = stack === opened;
           return (
-            <foreignObject key={stack.key} x={stack.x - MARK_SIZE / 2} y={stack.y - MARK_SIZE / 2}
-              width={MARK_SIZE} height={MARK_SIZE} overflow="visible">
+            <foreignObject key={stack.key} x={stack.x - size / 2} y={stack.y - size / 2}
+              width={size} height={size} overflow="visible">
               {many ? (
                 <button id={stackId(stack.key)} type="button" className="utility-mark" data-team={team}
                   aria-label={`${stackLabel(ability, stack)}. Show them`} title={`${stackLabel(ability, stack)}. Show them`}
@@ -188,7 +190,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
             </foreignObject>
           );
         })}
-        {opened && <StackList stack={opened} ability={ability} watch={watch} close={() => closeList(opened.key)} />}
+        {opened && <StackList stack={opened} size={size} ability={ability} watch={watch} close={() => closeList(opened.key)} />}
       </g>
     );
   }

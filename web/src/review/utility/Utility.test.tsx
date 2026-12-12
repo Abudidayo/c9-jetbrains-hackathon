@@ -659,6 +659,33 @@ it.each([
   expect(parseFloat(list.style.maxHeight)).toBeLessThanOrEqual(400);
 });
 
+it("draws the marks in the icon size the coach picks, and gathers the uses that larger marks would cover", async () => {
+  // Invented: two uses 16 map units apart are two medium marks, and one large one.
+  const { unproject } = mapProjection(getMapByName("Ascent")!, "attacker");
+  const uses = [500, 516].map((x, i) => castAt(12 + i, 10, 0, unproject({ x, y: 500 }), "A Site"));
+  const { user } = await openUtilityTab(() => Response.json(withSmoke((row) => ({ ...row, uses }))));
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  const placeOf = (mark: HTMLElement) =>
+    ["x", "y", "width", "height"].map((name) => Number(mark.closest("foreignObject")!.getAttribute(name)));
+  const around = (x: number, size: number) =>
+    [x - size / 2, 500 - size / 2, size, size].map((number) => expect.closeTo(number, 5));
+  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE), around(516, MARK_SIZE)]);
+
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  const appearance = within(screen.getByRole("dialog", { name: "Appearance" }));
+  await user.click(appearance.getByRole("button", { name: "Small" }));
+  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE * 22 / 30), around(516, MARK_SIZE * 22 / 30)]);
+
+  await user.click(appearance.getByRole("button", { name: "Large" }));
+  expect(marks()).toHaveLength(0);
+  const stack = screen.getByRole("button", { name: "Dark Cover, 2 uses here. Show them" });
+  const large = MARK_SIZE * 40 / 30;
+  expect(placeOf(stack)).toEqual(around(500, large));
+  // The list opens clear of the larger mark.
+  await user.click(stack);
+  expect(listBounds(screen.getByRole("group", { name: "Dark Cover, 2 uses here" })).left).toBeGreaterThan(500 + large / 2);
+});
+
 it("has no view of combinations or set throws anywhere in the review", async () => {
   const { user } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });

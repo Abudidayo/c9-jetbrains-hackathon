@@ -1,6 +1,7 @@
-import { useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { agentPortraitUrl, getMapByName, mapImageUrl } from "../../map";
+import { AppearanceContext } from "../../map/appearance";
 import { MAP_SIZE, mapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import type { TeamColours } from "../useCoachTeam";
@@ -145,7 +146,8 @@ export function HeatmapPanel({ game, colours, state }: HeatmapPanelProps) {
  */
 function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState; players: HeatPlayer[] }) {
   const map = getMapByName(game.map);
-  const view = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const { viewFrom } = useContext(AppearanceContext);
+  const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
   const art = useMapImage(mapImageUrl(game.map));
   const { data, stale, waitingForPicks } = state.answer;
   const cellSize = data?.grid.cell_size ?? 400;
@@ -191,7 +193,7 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
               <svg viewBox={viewBox} aria-hidden="true">
                 {art.image && view && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
                   transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
-                {view && art.image && <HeatSpots layerKey={pictureKey(data, { ...state, playerId: player.player_id })}
+                {view && art.image && <HeatSpots key={view.rotation} layerKey={pictureKey(data, { ...state, playerId: player.player_id })}
                   spots={spots} mask={{ href: art.image.src, rotation: view.rotation }} />}
               </svg>
               {missing && <span className="heat-mini-missing">Not recorded</span>}

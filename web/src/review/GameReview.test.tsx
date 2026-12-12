@@ -303,6 +303,8 @@ it.each([{ players: null }, { players: [] }, { players: [{
   expect(replay.getByText("No player positions for this round.")).toBeVisible();
   expect(replay.getByText("The teams for this round are unknown.")).toBeVisible();
   expect(replay.getByText("Map name unavailable.")).toBeVisible();
+  // With no map there is nothing to change the look of.
+  expect(replay.queryByRole("button", { name: "Appearance" })).not.toBeInTheDocument();
 });
 
 it("keeps the chosen round and time across every view, including keyboard navigation", async () => {
@@ -1547,6 +1549,118 @@ function lastSave(work: { mock: { calls: [options?: RequestInit][] } }) {
   const write = work.mock.calls.filter(([options]) => options?.method === "PUT").at(-1);
   return write ? JSON.parse(String(write[0]?.body)) as WorkDocument : undefined;
 }
+
+const appearancePanel = () => screen.queryByRole("dialog", { name: "Appearance" });
+
+/** What the open Appearance panel shows as chosen: icons, icon background, nameplates, area names and side. */
+function chosenAppearance() {
+  const panel = within(appearancePanel()!);
+  const chosen = (name: string) => within(panel.getByRole("group", { name })).getByRole("button", { pressed: true }).textContent;
+  const on = (name: string) => panel.getByRole("switch", { name }).getAttribute("aria-checked") === "true";
+  return [chosen("Agent icons"), chosen("Icon background"), on("Nameplates"), on("Area names"), chosen("View from")];
+}
+
+it("changes how the map looks from the Appearance panel, the same on every tab with a map", async () => {
+  // Invented: one player, at one place.
+  const lark = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: -2000 },
+    at: detail.rounds[0].started_at, previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {},
+  };
+  const user = openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [lark], events: [],
+  } satisfies components["schemas"]["Timeline"]));
+  const player = await screen.findByRole("button", { name: /^Lark/ });
+  const map = () => screen.getByRole("figure", { name: "Ascent round map" });
+  const press = (role: "button" | "switch", name: string) =>
+    user.click(within(appearancePanel()!).getByRole(role, { name }));
+  const placeFrom = (side: "attacker" | "defender") => {
+    const { x, y } = mapProjection(getMapByName("Ascent")!, side).project(lark.position);
+    return `translate(${x} ${y})`;
+  };
+
+  // It starts as the prototype does.
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  expect(chosenAppearance()).toEqual(["Medium", "Light", false, true, "Attacker side"]);
+  expect(player.closest("g")).toHaveAttribute("transform", placeFrom("attacker"));
+
+  await press("button", "Large");
+  expect(player.closest("foreignObject")).toHaveAttribute("width", "64");
+  await press("button", "Solid");
+  expect(map()).toHaveAttribute("data-icon-background", "solid");
+  await press("button", "Defender side");
+  expect(player.closest("g")).toHaveAttribute("transform", placeFrom("defender"));
+  await press("switch", "Nameplates");
+  expect(map().querySelector(".map-names")).toHaveTextContent("Lark");
+  await press("switch", "Area names");
+  expect(map().querySelector(".map-areas")).toBeNull();
+
+  for (const name of ["Utility", "Stats", "Heatmap", "Replay"]) {
+    await user.click(screen.getByRole("tab", { name }));
+    expect(map()).toHaveAttribute("data-icon-background", "solid");
+    expect(map().querySelector(".map-areas")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Appearance" }));
+    expect(chosenAppearance()).toEqual(["Large", "Solid", true, false, "Defender side"]);
+  }
+  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
+  expect(screen.queryByRole("button", { name: "Appearance" })).not.toBeInTheDocument();
+});
+
+it("closes the Appearance panel with its button, its X, Escape or a click elsewhere, which still does its job", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  const button = screen.getByRole("button", { name: "Appearance" });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  await user.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(appearancePanel()).toHaveFocus();
+  await user.click(button);
+  expect(appearancePanel()).toBeNull();
+
+  await user.click(button);
+  await user.click(within(appearancePanel()!).getByRole("button", { name: "Close" }));
+  expect(appearancePanel()).toBeNull();
+  expect(button).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  expect(appearancePanel()).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(appearancePanel()).toBeNull();
+  expect(button).toHaveFocus();
+
+  await choose("Line");
+  await user.click(button);
+  drag(surface, [100, 100], [200, 200]);
+  expect(appearancePanel()).toBeNull();
+  expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(1);
+
+  // Escape closes the panel wherever the focus is, and nothing else with it.
+  await choose("Text");
+  drag(surface, [150, 150]);
+  await user.click(button);
+  screen.getByRole("textbox", { name: "Map text" }).focus();
+  await user.keyboard("{Escape}");
+  expect(appearancePanel()).toBeNull();
+  expect(button).toHaveFocus();
+  expect(screen.getByRole("textbox", { name: "Map text" })).toBeVisible();
+});
+
+it("keeps drawings on their place on the map when the coach turns it, and draws on the turned map", async () => {
+  const { choose, layer, surface, user, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [120, 110], [220, 210]);
+  const line = () => layer.querySelectorAll('[data-drawing="Line"]');
+  expect(line()[0]).toHaveAttribute("points", "256,256 512,512");
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  await user.click(within(appearancePanel()!).getByRole("button", { name: "Defender side" }));
+  expect(line()[0]).toHaveAttribute("points", "768,768 512,512");
+
+  // The same stroke on the turned map is at the opposite place in the game.
+  drag(surface, [120, 110], [220, 210]);
+  const view = mapProjection(getMapByName("Ascent")!, "defender");
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([
+    {}, { points: [view.unproject({ x: 256, y: 256 }), view.unproject({ x: 512, y: 512 })] },
+  ]));
+  expect(line()[1]).toHaveAttribute("points", "256,256 512,512");
+});
 
 it.each([
   ["Pen", "polyline", 3], ["Line", "polyline", 2], ["Arrow", "polyline", 2],
