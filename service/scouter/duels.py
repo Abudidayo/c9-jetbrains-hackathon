@@ -65,6 +65,9 @@ def collect_duel_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
     for number in sorted(rounds):
         timeline = rounds[number].timeline(game.id)
         players = round_players[number] = set()
+        # One observation can list a player on both teams. The replayed state keeps only one, so read every report.
+        for player_id, found in rounds[number].reported_teams.items():
+            memberships[player_id] |= found
         round_kills[number] = (
             [event for event in timeline.events if isinstance(event, Kill)] if timeline.events is not None else None
         )
@@ -96,9 +99,13 @@ def collect_duel_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
     )
 
     for number, kills in round_kills.items():
-        if kills is None:
+        if kills is None or rounds[number].times_unusable:
             game_evidence.excluded_rounds.append(
-                DuelExcludedRound(game_id=game.id, round_number=number, reason="no_timeline")
+                DuelExcludedRound(
+                    game_id=game.id,
+                    round_number=number,
+                    reason="times_unusable" if rounds[number].times_unusable else "no_timeline",
+                )
             )
             continue
 

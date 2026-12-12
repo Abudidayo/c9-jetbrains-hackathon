@@ -1,91 +1,136 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
 import type { components } from "../api/schema";
+import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
+import { HeaderSlot } from "../headerSlot";
 import { getMapByName } from "../map";
+import type { MapLayer } from "../map";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
-import { useDrawingEditor } from "./draw/useDrawingEditor";
+import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
+import { HeatmapMap } from "./heatmap/HeatmapMap";
+import { HeatmapPanel } from "./heatmap/HeatmapPanel";
+import { useHeatmapState } from "./heatmap/useHeatmapState";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
-import { roundDuration } from "./roundClock";
+import { roundResult } from "./roundResult";
+import { RoundRoster } from "./RoundRoster";
+import { clockLabel } from "./roundClock";
 import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
+import { useRoundPlayback } from "./useRoundPlayback";
+import { UtilityMap } from "./utility/UtilityMap";
+import { UtilityPanel } from "./utility/UtilityPanel";
+import { useUtilityState } from "./utility/useUtilityState";
 import "./review.css";
 
-type Game = components["schemas"]["Game"];
 type GameDetail = components["schemas"]["GameDetail"];
+type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
+
+const StableTabs = memo(ReviewTabs);
+const StableDrawingTools = memo(DrawingTools);
+const StableCoachDrawings = memo(CoachDrawings);
 
 const matchDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
+const recorded = (count: number) => `${count} round${count === 1 ? "" : "s"} recorded`;
+
+// The match sits in the app's top bar, after the logo. Without the app shell (in a test) it heads the review instead.
+const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamColours }) {
+  const slot = useContext(HeaderSlot);
+  const { game, rounds } = detail;
   const [first, second] = game.teams;
   const event = game.event?.trim();
   const stage = game.stage?.trim();
-  return (
-    <header className="review-match">
+  const eventTitle = `${event || "Tournament unavailable"}, ${stage || "Stage unavailable"}`;
+  const match = (
+    <div className="review-match">
       <h1 className="review-scoreline">
         <TeamName team={first} colours={colours} />{" "}
         <span className="review-score" title={game.score_scope}>
-          <span className="review-score-label">Rounds won</span>{" "}
-          <span>
-            <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
-            {" - "}
-            <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
-          </span>
+          <span className="sr-only">Rounds won</span>{" "}
+          <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
+          {" - "}
+          <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
         </span>{" "}
         <TeamName team={second} colours={colours} />
       </h1>
+      {game.source === "invented" && <span className="review-sample">Invented game</span>}
       <p className="review-metadata">
-        <strong title={game.missing.map}>{game.map ?? "Map unknown"}</strong>
-        {game.started_at
-          ? <time dateTime={game.started_at}>{matchDate.format(new Date(game.started_at))}</time>
-          : <span title={game.missing.started_at}>Date unknown</span>}
-        <span className="review-event">
-          <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{" "}
+        <span>
+          <span title={game.missing.map}>{game.map ?? "Map unknown"}</span>,{" "}
+          {game.started_at
+            ? <time dateTime={game.started_at}>{matchDate.format(apiDate(game.started_at))}</time>
+            : <span title={game.missing.started_at}>Date unknown</span>}
+        </span>
+        {/* The service gives no match total. Saying "recorded" keeps a missing round summary from passing as a shorter game. */}
+        {rounds ? <span title={recorded(rounds.length)}>{recorded(rounds.length)}</span> : <span title={detail.missing.rounds}>Rounds unknown</span>}
+        {/* The tournament and stage shorten to fit. Hovering shows them in full. */}
+        <span className="review-event" title={eventTitle}>
+          <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{", "}
           <span title={stage ? undefined : game.missing.stage}>{stage || "Stage unavailable"}</span>
         </span>
       </p>
-      {game.source === "invented" && <span className="review-sample">Invented game</span>}
-    </header>
+    </div>
   );
-}
+  return slot ? createPortal(match, slot) : <header className="review-match-bar">{match}</header>;
+});
 
-function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<typeof useCoachTeam> }) {
+function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }: ReviewProps & {
+  editor: DrawingEditor; tab: ReviewTab; setTab: (tab: ReviewTab) => void;
+  stats: ReturnType<typeof useStatsState>; utility: ReturnType<typeof useUtilityState>; heat: ReturnType<typeof useHeatmapState>;
+}) {
   const { colours, blueTeamId, error: teamError } = team;
-  const [tab, setTab] = useState<ReviewTab>("Replay");
-  const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
-  const round = detail.rounds?.find((item) => item.number === position.roundNumber);
+  const active = tab === "Replay";
+  const playback = useRoundPlayback(detail.game.id, detail.rounds);
+  const { round, index, seconds, duration, request, start, pause } = playback;
   const drawingSurface = useRef<SVGRectElement>(null);
-  const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
-  const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
+  const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
+  const drawingLayer = useCallback<MapLayer>(view =>
+    <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />, [editor]);
+  const selectTab = useCallback((next: ReviewTab) => {
+    if (next !== "Replay") pause();
+    setTab(next);
+  }, [pause, setTab]);
+  // Replay, Utility, Stats and Heatmap show the map with the coach's drawings. Utility, Stats and Heatmap use the side panel.
+  const mapTab = tab === "Replay" || tab === "Utility" || tab === "Stats" || tab === "Heatmap";
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
-  // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
-  const stats = useStatsState(detail.game.id, tab === "Stats");
+  // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
+  const picking = tab === "Heatmap" && heat.picking;
   const focusReplayTab = useRef(false);
+  const statsPanel = useRef<HTMLElement>(null);
+  const heatPanel = useRef<HTMLElement>(null);
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
   const showWinner = !(tab === "Stats" && stats.view === "Economy");
 
+  const spikeEnding = showWinner && round && duration !== null && seconds >= duration
+    ? roundResult(round, detail.game.teams).spikeEnding
+    : undefined;
+  const frame = spikeEnding ? { ...playback.frame, spike: { kind: spikeEnding } } : playback.frame;
+
   // Open the Replay at a moment in a round, never past the recorded end of that round.
   function watch(roundNumber: number, seconds: number) {
-    const target = detail.rounds?.find((item) => item.number === roundNumber);
-    const duration = roundDuration(target?.started_at, target?.ended_at);
-    setPosition({ roundNumber, seconds: duration === null ? seconds : Math.min(seconds, duration) });
+    playback.jumpTo(detail.rounds?.findIndex((item) => item.number === roundNumber) ?? -1, seconds);
     focusReplayTab.current = true;
     setTab("Replay");
   }
 
-  // The one way to choose a round: the round bar and the Economy chart both use it.
-  function selectRound(roundNumber: number) {
-    setPosition({ roundNumber, seconds: 0 });
-  }
+  // The Economy chart picks a round by its number. It goes through the playback, as the round bar does, so both
+  // choose rounds the same way.
+  const { selectRound: selectRoundIndex } = playback;
+  const selectRound = useCallback((roundNumber: number) => {
+    selectRoundIndex(detail.rounds?.findIndex((item) => item.number === roundNumber) ?? -1);
+  }, [detail.rounds, selectRoundIndex]);
 
   // The button that was pressed is gone. Land on the Replay tab, so the next Tab key reaches the map.
   useEffect(() => {
@@ -94,39 +139,121 @@ function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<ty
     document.getElementById("tab-Replay")?.focus();
   }, [tab]);
 
+  function onPlaybackKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
+    const target = event.target instanceof Element ? event.target : null;
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (target?.closest(typingFields) || event.defaultPrevented || nativeEvent.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey) return;
+    // The review tabs, the round buttons and the time slider use the arrow keys themselves. Space has nothing to do there,
+    // because the tab or the round with the focus is the chosen one already, so it plays and pauses like anywhere else.
+    const ownArrows = target?.closest("input, [role='tab']");
+    switch (event.key) {
+      case " ": case "Spacebar":
+        if (!ownArrows && target?.closest("button, a, [role='button'], [role='link']")) return;
+        if (!event.repeat) playback.toggle();
+        break;
+      case "ArrowLeft": case "ArrowRight": {
+        if (ownArrows) return;
+        const step = event.shiftKey ? 5 : 1;
+        playback.seek(seconds + (event.key === "ArrowRight" ? step : -step));
+        break;
+      }
+      case "[": playback.selectRound(index - 1); break;
+      case "]": playback.selectRound(index + 1); break;
+      default: return;
+    }
+    event.preventDefault();
+  }
+
+  function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
+    // On every tab with a map the drawing shortcuts work from the whole page: the time slider, the rounds, the tabs, and
+    // while nothing has the focus. Only keys pressed in the Stats or Heatmap panel are the panel's own.
+    if (event.target instanceof Node
+      && (statsPanel.current?.contains(event.target) || heatPanel.current?.contains(event.target))) return;
+    editor.onKeyDown(event);
+    if (active) onPlaybackKeyDown(event);
+  }
+
+  const onBodyKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.target === document.body) onKeyDown(event);
+  });
+  useEffect(() => {
+    if (!mapTab) return;
+    const listener = (event: globalThis.KeyboardEvent) => onBodyKeyDown(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [mapTab]);
+
   return (
-    <div className="game-review">
-      <MatchHeader game={detail.game} colours={colours} />
-      <ReviewTabs active={tab} select={setTab} />
-      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid"
-        onKeyDown={tab === "Replay" ? editor.onKeyDown : undefined}>
-        <aside className={tab === "Replay" ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
-          {tab === "Replay"
-            ? <DrawingTools editor={editor} returnToMap={() => drawingSurface.current?.focus()} />
+    <div className="game-review" onKeyDown={mapTab ? onKeyDown : undefined}>
+      <MatchHeader detail={detail} colours={colours} />
+      <StableTabs active={tab} select={selectTab} />
+      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
+        <aside className={mapTab ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
+          {mapTab
+            ? <StableDrawingTools editor={editor} returnToMap={returnToMap} />
             : <h2>Tools</h2>}
         </aside>
-        {tab === "Stats" ? (
-          <StatsPanel gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
-            opponentTeam={opponentTeam} selectedRound={position.roundNumber} selectRound={selectRound}
-            watch={watch} state={stats} />
-        ) : tab === "Replay" ? (
-          <section className="review-map" aria-label="Replay map">
-            <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId}>
-              {view => <CoachDrawings view={view} editor={editor} surface={drawingSurface} />}
-            </ReplayMap>
+        {tab === "Heatmap" ? (
+          <section className="review-map" aria-label="Heat map">
+            <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
+              {drawingLayer}
+            </HeatmapMap>
+          </section>
+        ) : mapTab ? (
+          <section className="review-map" aria-label={`${tab} map`}>
+            {tab === "Utility" ? (
+              <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
+                watch={watch}>
+                {drawingLayer}
+              </UtilityMap>
+            ) : (
+              <ReplayMap game={detail.game} round={round} frame={frame} hasStart={Number.isFinite(start)}
+                request={request} blueTeamId={blueTeamId} glide={playback.glide}>
+                {drawingLayer}
+              </ReplayMap>
+            )}
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
-        <aside className="review-side" aria-label="Round details">
-          <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-          {round && showWinner && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
-        </aside>
+        {tab === "Heatmap" ? (
+          <aside ref={heatPanel} className="review-heat-side" aria-label="Heatmap filters">
+            <HeatmapPanel game={detail.game} colours={colours} state={heat} />
+          </aside>
+        ) : tab === "Utility" ? (
+          <UtilityPanel coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} />
+        ) : tab === "Stats" ? (
+          <StatsPanel ref={statsPanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
+            opponentTeam={opponentTeam} selectedRound={round?.number} selectRound={selectRound}
+            watch={watch} state={stats} />
+        ) : (
+          <aside className="review-side" aria-label="Round details">
+            {active ? <RoundRoster round={round} frame={frame} teams={detail.game.teams} colours={colours}
+              seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
+              : <div className="review-side-head">
+                <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
+                {round && duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
+              </div>}
+          </aside>
+        )}
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-      <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds}
-        selectRound={selectRound}
-        seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
+      <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab}
+        showResult={showWinner} pick={picking ? heat : undefined} />
     </div>
   );
+}
+
+function ReviewWithDrawings({ detail, team }: ReviewProps) {
+  // The playback clock updates the child without re-running the drawing editor or the other tabs' filters.
+  const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
+  const [tab, setTab] = useState<ReviewTab>("Replay");
+  // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
+  const stats = useStatsState(detail.game.id, tab === "Stats");
+  const utility = useUtilityState(detail.game.id, tab === "Utility");
+  // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
+  const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap");
+  return <ReviewFrame detail={detail} team={team} editor={editor} tab={tab} setTab={setTab}
+    stats={stats} utility={utility} heat={heat} />;
 }
 
 export function GameReview() {
@@ -139,7 +266,7 @@ export function GameReview() {
       <title>Game review | Team Scouter</title>
       {!error && (loading || team.loading) && <p role="status">Loading game...</p>}
       {error && <p role="alert">{error.message}</p>}
-      {data && !team.loading && <ReviewFrame key={gameId} detail={data} team={team} />}
+      {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
     </>
   );
 }

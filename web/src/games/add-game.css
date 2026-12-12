@@ -1,0 +1,137 @@
+.add-game-pick {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 660px);
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  background: #111b25;
+}
+
+.add-game-pick label {
+  font-weight: 600;
+}
+
+.add-game-path-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.add-game-path-row input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-header);
+}
+
+.add-game-path-row input[aria-invalid="true"] {
+  border-color: #ff8390;
+}
+
+.add-game-button {
+  min-height: 36px;
+  padding: 0 14px;
+  background: var(--color-accent);
+  color: var(--color-canvas);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-game-button:hover {
+  background: var(--color-accent-hover);
+}
+
+.add-game-button:disabled,
+.add-game-text-link:disabled {
+  background: var(--color-header);
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.add-game-error {
+  color: #ff8390;
+}
+
+.add-game-results-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+
+.add-game-results-header > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.add-game-card-actions {
+  display: grid;
+  justify-items: start;
+  padding: 12px 0;
+}
+
+.add-game-card-actions [role="status"] {
+  width: 100%;
+}
+
+.add-game-card-actions [role="status"]:not(:empty) + * {
+  margin-top: 8px;
+}
+
+.add-game-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+.add-game-text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--color-accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.add-game-path-progress {
+  width: min(100%, 320px);
+}
+
+.add-game-path-progress:not(:empty) {
+  margin-top: 20px;
+}
+
+.add-game-progress {
+  display: grid;
+  gap: 8px;
+}
+
+.add-game-progress-bar {
+  height: 4px;
+  overflow: hidden;
+  background: var(--color-border-strong);
+}
+
+.add-game-progress-bar::after {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: var(--color-accent);
+  content: "";
+  animation: add-game-progress 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes add-game-progress {
+  to { transform: translateX(185%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .add-game-progress-bar::after {
+    animation: none;
+  }
+}

@@ -9,12 +9,12 @@
   min-width: 0;
 }
 
-/* D-027: the coach's team is Cloud9 blue, the opponent is red, for the whole game. */
+/* D-027: the coach's team is teal, the opponent is red, for the whole game. */
 .economy-view [data-team="coach"] { --team-colour: var(--color-team-coach); }
 .economy-view [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
 .economy-view .review-team[data-team] { color: var(--team-colour); }
 
-.economy-sub, .economy-hint { margin: 2px 0 12px; color: var(--color-muted); font-size: 13px; }
+.economy-sub, .economy-hint { margin: 0 0 12px; color: var(--color-muted); font-size: 13px; }
 .economy-hint { margin-top: 8px; }
 
 .economy-legend {
@@ -22,10 +22,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 16px;
+  font-size: 13px;
   font-weight: 600;
 }
 .economy-legend li { display: flex; align-items: center; gap: 8px; }
-.economy-legend-note { color: var(--color-muted); font-size: 13px; font-weight: 400; }
+.economy-legend-note { color: var(--color-muted); font-size: 12px; font-weight: 400; }
 .economy-legend-note:first-of-type { margin-left: auto; }
 .economy-key-sample line { stroke: var(--team-colour); stroke-width: 2.5; }
 .economy-key-sample circle, .economy-key-sample rect { fill: var(--team-colour); }
@@ -204,7 +205,7 @@
 .economy-tip-row span { color: var(--team-colour); font-weight: 600; }
 .economy-tip-row em { color: var(--color-ink); font-style: normal; }
 
-.economy-rule { margin: 12px 0 0; color: var(--color-muted); font-size: 13px; }
+.economy-rule { margin: 12px 0 0; color: var(--color-muted); font-size: 12.5px; }
 .economy-rule summary { width: max-content; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .economy-rule summary:hover { color: var(--color-ink); }
 .economy-rule p { max-width: 70ch; margin: 6px 0 0; }
@@ -212,8 +213,8 @@
 .economy-round-title {
   margin: 22px 0 0;
   color: var(--color-muted);
-  font: 600 15px/1 var(--font-display);
-  letter-spacing: .12em;
+  font: 600 12.5px/1.2 var(--font-display);
+  letter-spacing: .14em;
   text-transform: uppercase;
 }
 .economy-teams {
@@ -243,9 +244,9 @@
   grid-template-columns: max-content minmax(0, 1fr);
   margin: 0;
 }
-.economy-facts dt, .economy-facts dd { padding: 8px 0; border-bottom: 1px solid var(--color-border); }
+.economy-facts dt, .economy-facts dd { padding: 7px 0; border-bottom: 1px solid var(--color-border); font-size: 13.5px; }
 .economy-facts dt { color: var(--color-muted); }
 .economy-facts dd { margin: 0; padding-left: 20px; text-align: right; }
 .economy-facts small { display: block; color: var(--color-muted); font-size: 12px; }
-.economy-players { margin: 10px 0 0; color: var(--color-muted); font-size: 13px; }
+.economy-players { margin: 10px 0 0; color: var(--color-muted); font-size: 12.5px; }
 .economy-players b { color: var(--color-ink); font-weight: 600; }

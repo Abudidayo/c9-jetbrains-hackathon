@@ -174,6 +174,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/stats/heatmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Game Heatmap */
+        get: operations["getGameHeatmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/games/{game_id}/stats/utility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Game Utility */
+        get: operations["getGameUtility"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/check": {
         parameters: {
             query?: never;
@@ -185,6 +219,23 @@ export interface paths {
         put?: never;
         /** Check Game */
         post: operations["checkLibraryGame"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List Library Games */
+        post: operations["listLibraryGames"];
         delete?: never;
         options?: never;
         head?: never;
@@ -251,6 +302,91 @@ export interface paths {
         };
         /** Get Duels */
         get: operations["getDuels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/heatmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Heatmap */
+        get: operations["getHeatmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stats/utility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Utility */
+        get: operations["getUtility"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Teams */
+        get: operations["listLibraryTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Games */
+        get: operations["listTeamGames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["getTeamOverview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -380,6 +516,77 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /**
+         * AbilityUse
+         * @description One cast. The position is where the player stood when casting, never where the ability landed.
+         *
+         *     `seconds_after_buy_phase` is `seconds` less the time the buy phase ended (the barriers dropped), the in-game timer.
+         *     A negative number is a cast during the buy phase.
+         */
+        AbilityUse: {
+            /** Ability Id */
+            ability_id: string;
+            /**
+             * Agent
+             * @description The round did not record which agent this player had.
+             */
+            agent: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** @description No caster position was recorded for this cast. */
+            cast_position: components["schemas"]["Position"] | null;
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "before_plant" | "after_plant";
+            /**
+             * Place
+             * @description No named place is within reach of where the player stood (`place_status` is `elsewhere`), no position was recorded (`no_position`), or the map has no named places (`no_named_places`).
+             */
+            place: string | null;
+            /** @description `named`: `place` is the nearest named place on the map to where the player stood, within the radius in `place_rule`. `elsewhere`: no named place is that close. `no_position`: no position was recorded. `no_named_places`: the map has no named places. */
+            place_status: components["schemas"]["PlaceStatus"];
+            /** Player Id */
+            player_id: string;
+            /**
+             * Position Source
+             * @description No caster position was recorded for this cast.
+             */
+            position_source: ("supplement" | "feed") | null;
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds
+             * @description Seconds since the round started, the same clock as the Replay. It includes the buy phase.
+             */
+            seconds: number;
+            /**
+             * Seconds After Buy Phase
+             * @description The round did not record when the buy phase ended.
+             */
+            seconds_after_buy_phase: number | null;
+            /** @description The round did not record this team's side as attacker or defender. */
+            side: components["schemas"]["Side"] | null;
+            /** Team Id */
+            team_id: string;
+        };
+        /** AgentGames */
+        AgentGames: {
+            /** Agent */
+            agent: string;
+            /** Games */
+            games: number;
+        };
         /** @enum {string} */
         BuyKind: "pistol" | "full buy" | "half buy" | "eco";
         /**
@@ -424,6 +631,11 @@ export interface components {
              * @description No caster position was recorded.
              */
             position_source: ("supplement" | "feed") | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
         };
         /** Coach */
         Coach: {
@@ -473,7 +685,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_opposing_players";
+            reason: "no_timeline" | "times_unusable" | "no_opposing_players";
             /** Round Number */
             round_number: number;
         };
@@ -656,10 +868,20 @@ export interface components {
         GameCheck: {
             /** Already In Library */
             already_in_library: boolean;
+            /**
+             * Can Retry
+             * @default true
+             */
+            can_retry: boolean;
             /** Choices */
             choices?: components["schemas"]["LibraryChoice"][];
+            game?: components["schemas"]["Game"] | null;
             /** Game Id */
             game_id?: string | null;
+            /** Library Copy Problem */
+            library_copy_problem?: string | null;
+            /** Library Records Missing */
+            library_records_missing?: string | null;
             /** Message */
             message: string;
             /** Readable */
@@ -685,6 +907,8 @@ export interface components {
             /** Unreadable */
             unreadable: components["schemas"]["UnreadableGame"][];
         };
+        /** @enum {string} */
+        GameOrder: "newest" | "oldest";
         /** GamePick */
         GamePick: {
             /** Game Id */
@@ -697,8 +921,219 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HeatBounds
+         * @description Edges of the cells that hold any recorded position of the selected games, in game coordinates.
+         *
+         *     They do not change with the filters or the layers asked for. They are only where data exists, not the map's
+         *     edges.
+         */
+        HeatBounds: {
+            /** Max X */
+            max_x: number;
+            /** Max Y */
+            max_y: number;
+            /** Min X */
+            min_x: number;
+            /** Min Y */
+            min_y: number;
+        };
+        /** HeatCell */
+        HeatCell: {
+            /** Cell X */
+            cell_x: number;
+            /** Cell Y */
+            cell_y: number;
+            /** Count */
+            count: number;
+        };
+        /** HeatExcludedRound */
+        HeatExcludedRound: {
+            /** Game Id */
+            game_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_timeline" | "times_unusable" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
+            /** Round Number */
+            round_number: number;
+            /** Team Id */
+            team_id: string | null;
+        };
+        /**
+         * HeatFilters
+         * @description What the counts were limited to. A null filter means no limit.
+         */
+        HeatFilters: {
+            /** Part */
+            part: ("before_plant" | "after_plant") | null;
+            /** Player Ids */
+            player_ids: string[] | null;
+            /** Rounds */
+            rounds: number[] | null;
+            /** Show */
+            show: components["schemas"]["HeatLayerKind"][];
+            side: components["schemas"]["Side"] | null;
+            /** Team Id */
+            team_id: string | null;
+        };
+        /** HeatGameScope */
+        HeatGameScope: {
+            /** Game Id */
+            game_id: string;
+            /** Round Numbers */
+            round_numbers: number[];
+        };
+        /**
+         * HeatGrid
+         * @description Cell (cell_x, cell_y) covers game x from cell_x * cell_size and game y from cell_y * cell_size.
+         */
+        HeatGrid: {
+            /** @description No position of the selected games could be placed on the map. */
+            bounds: components["schemas"]["HeatBounds"] | null;
+            /** Cell Size */
+            cell_size: number;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * HeatLayer
+         * @description One layer of counts. `counted_over` is the rounds this layer was counted over, which for positions can be fewer
+         *     than the rounds of the team or player: a round with no barrier time counts for kills and deaths only.
+         */
+        HeatLayer: {
+            /** Cells */
+            cells: components["schemas"]["HeatCell"][];
+            counted_over: components["schemas"]["HeatScope"];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Total
+             * @description No round that matched these filters could count this layer.
+             */
+            total: number | null;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "moments" | "kills" | "deaths";
+            /**
+             * Unplaced
+             * @description No round that matched these filters could count this layer.
+             */
+            unplaced: number | null;
+        };
+        /** @enum {string} */
+        HeatLayerKind: "positions" | "kills" | "deaths";
+        /** HeatPlayer */
+        HeatPlayer: {
+            /** Agent */
+            agent: string | null;
+            counted_over: components["schemas"]["HeatScope"];
+            /** @description Deaths were not asked for. */
+            deaths: components["schemas"]["HeatLayer"] | null;
+            /** @description Kills were not asked for. */
+            kills: components["schemas"]["HeatLayer"] | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /** @description Positions were not asked for. */
+            positions: components["schemas"]["HeatLayer"] | null;
+            /** Team Id */
+            team_id: string;
+        };
+        /**
+         * HeatRule
+         * @description What a heat count is, and how the map is cut into cells.
+         */
+        HeatRule: {
+            /** Cell Size */
+            cell_size: number;
+            /** Lead Seconds */
+            lead_seconds: number;
+            /** Summary */
+            summary: string;
+            /**
+             * Unit
+             * @constant
+             */
+            unit: "moments";
+        };
+        /** HeatScope */
+        HeatScope: {
+            /** Games */
+            games: components["schemas"]["HeatGameScope"][];
+            /** Round Count */
+            round_count: number;
+        };
+        /** HeatStats */
+        HeatStats: {
+            counted_over: components["schemas"]["HeatScope"];
+            /** Excluded Rounds */
+            excluded_rounds: components["schemas"]["HeatExcludedRound"][];
+            filters: components["schemas"]["HeatFilters"];
+            /** Game Ids */
+            game_ids: string[];
+            grid: components["schemas"]["HeatGrid"];
+            /** Map */
+            map: string;
+            rule: components["schemas"]["HeatRule"];
+            /** Teams */
+            teams: components["schemas"]["HeatTeam"][];
+            /** Unassigned */
+            unassigned: number;
+            /** Unassigned By Kind */
+            unassigned_by_kind: components["schemas"]["HeatUnassigned"][];
+        };
+        /** HeatTeam */
+        HeatTeam: {
+            counted_over: components["schemas"]["HeatScope"];
+            /** @description Deaths were not asked for. */
+            deaths: components["schemas"]["HeatLayer"] | null;
+            /** @description Kills were not asked for. */
+            kills: components["schemas"]["HeatLayer"] | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Players */
+            players: components["schemas"]["HeatPlayer"][];
+            /** @description Positions were not asked for. */
+            positions: components["schemas"]["HeatLayer"] | null;
+            /** Team Id */
+            team_id: string;
+        };
+        /**
+         * HeatUnassigned
+         * @description Kills or deaths of players with no recorded team in their round, so on neither team's map.
+         */
+        HeatUnassigned: {
+            /** Count */
+            count: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "kills" | "deaths";
+            rounds: components["schemas"]["HeatScope"];
+        };
         /** ImportJob */
         ImportJob: {
+            /**
+             * Can Retry
+             * @default true
+             */
+            can_retry: boolean;
             /** Game Id */
             game_id?: string | null;
             /** Job Id */
@@ -726,6 +1161,11 @@ export interface components {
              * @enum {string}
              */
             kind: "kill";
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
             /** Victim Id */
             victim_id: string;
         };
@@ -734,6 +1174,70 @@ export interface components {
             /** Already In Library */
             already_in_library: boolean;
             game: components["schemas"]["Game"];
+            /** Library Copy Problem */
+            library_copy_problem?: string | null;
+            /** Library Records Missing */
+            library_records_missing?: string | null;
+        };
+        /** LibraryGame */
+        LibraryGame: {
+            game: components["schemas"]["Game"];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** @description The saved evaluation could not be read. */
+            status: components["schemas"]["EvaluationStatus"] | null;
+        };
+        /** LibraryGames */
+        LibraryGames: {
+            /** Games */
+            games: components["schemas"]["LibraryGame"][];
+            /** Maps */
+            maps: string[];
+            /** Matching Games */
+            matching_games: number;
+            /** Teams */
+            teams: components["schemas"]["OpponentGames"][];
+            /** Total Games */
+            total_games: number;
+            /** Unreadable */
+            unreadable: components["schemas"]["UnreadableGame"][];
+            /** Unreadable Games */
+            unreadable_games: number;
+        };
+        /** LibraryQuery */
+        LibraryQuery: {
+            evaluation?: components["schemas"]["EvaluationStatus"] | null;
+            /** Map Name */
+            map_name?: string | null;
+            /** @default newest */
+            order: components["schemas"]["GameOrder"];
+            /**
+             * Search
+             * @default
+             */
+            search: string;
+            source: components["schemas"]["Source"];
+            /** Statuses */
+            statuses?: {
+                [key: string]: components["schemas"]["EvaluationStatus"];
+            } | null;
+            /** Team Id */
+            team_id?: string | null;
+            /** Team Name */
+            team_name?: string | null;
+        };
+        /** LibraryTeam */
+        LibraryTeam: {
+            /** Id */
+            id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
         };
         /** MyTeam */
         MyTeam: {
@@ -744,6 +1248,99 @@ export interface components {
         Notice: {
             /** Message */
             message: string;
+        };
+        /** OpponentGames */
+        OpponentGames: {
+            /** Games */
+            games: number;
+            /** Id */
+            id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+        };
+        /** @enum {string} */
+        Outcome: "win" | "loss" | "draw";
+        /**
+         * PartRule
+         * @description The one rule that names the part of a round (DECISIONS D-033).
+         */
+        PartRule: {
+            /** Parts */
+            parts: ("before_plant" | "after_plant")[];
+            /** Plant Event */
+            plant_event: string;
+            /** Summary */
+            summary: string;
+        };
+        /** PartUsage */
+        PartUsage: {
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "before_plant" | "after_plant";
+            /**
+             * Rounds Played
+             * @description The rounds this part is counted over. Before the plant it is every round played on this side. After the plant it is only the rounds in which the spike was planted. An empty list means there is nothing to count over, not zero.
+             */
+            rounds_played: components["schemas"]["RoundRef"][];
+            /** Rounds Used */
+            rounds_used: components["schemas"]["RoundRef"][];
+            /** Use Count */
+            use_count: number;
+        };
+        /**
+         * PlaceRule
+         * @description How a use is given a place (`AbilityUse.place`).
+         */
+        PlaceRule: {
+            /**
+             * Radius
+             * @description Game units (centimetres) from where the player stood to the named place.
+             */
+            radius: number;
+            /** Summary */
+            summary: string;
+        };
+        /** @enum {string} */
+        PlaceStatus: "named" | "elsewhere" | "no_position" | "no_named_places";
+        /**
+         * PlaceUsage
+         * @description Uses at one place: the nearest named place within reach, or elsewhere, or no place and why (`place_status`).
+         */
+        PlaceUsage: {
+            /** Place */
+            place: string | null;
+            /**
+             * Rounds Used
+             * @description The rounds with at least one use here. A round with uses at two places is in both.
+             */
+            rounds_used: components["schemas"]["RoundRef"][];
+            status: components["schemas"]["PlaceStatus"];
+            /** Use Count */
+            use_count: number;
+        };
+        /** PlayerRatio */
+        PlayerRatio: {
+            /** Deaths */
+            deaths: number;
+            /** Games */
+            games: number;
+            /** Kills */
+            kills: number;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Ratio
+             * @description A ratio needs at least one recorded death in the games counted.
+             */
+            ratio: number | null;
         };
         /** PlayerSample */
         PlayerSample: {
@@ -770,6 +1367,11 @@ export interface components {
             /** Player Id */
             player_id: string;
             position: components["schemas"]["Position"] | null;
+            /**
+             * Previous Event At
+             * @description No feed event was recorded earlier in this round.
+             */
+            previous_event_at: string | null;
             /** Team Id */
             team_id: string;
         };
@@ -779,6 +1381,45 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /** RecentGame */
+        RecentGame: {
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** @description The opposing team was not recorded. */
+            opponent: components["schemas"]["LibraryTeam"] | null;
+            /** @description The final result was not recorded. */
+            outcome: components["schemas"]["Outcome"] | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /**
+         * RefusedRequest
+         * @description A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read.
+         */
+        RefusedRequest: {
+            /** Detail */
+            detail: string | components["schemas"]["ValidationIssue"][];
+        };
+        /** ReplayPlayer */
+        ReplayPlayer: {
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /** Team Id */
+            team_id: string | null;
         };
         /** Round */
         Round: {
@@ -792,6 +1433,11 @@ export interface components {
             };
             /** Number */
             number: number;
+            /**
+             * Score After
+             * @description The score after this round cannot be counted: an earlier round, or the winner of this round or an earlier one, was not recorded.
+             */
+            score_after: components["schemas"]["TeamScore"][] | null;
             /** Started At */
             started_at: string | null;
             /** Teams */
@@ -800,6 +1446,13 @@ export interface components {
             winner_team_id: string | null;
         };
         RoundEvent: components["schemas"]["Cast"] | components["schemas"]["Kill"] | components["schemas"]["Spike"];
+        /** RoundRef */
+        RoundRef: {
+            /** Game Id */
+            game_id: string;
+            /** Round Number */
+            round_number: number;
+        };
         /** RoundTeam */
         RoundTeam: {
             /**
@@ -821,6 +1474,23 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        /** @enum {string} */
+        Side: "attacker" | "defender";
+        /** SideUsage */
+        SideUsage: {
+            /** Parts */
+            parts: components["schemas"]["PartUsage"][];
+            /**
+             * Rounds Played
+             * @description The rounds this player played on this side, narrowed to the rounds that have the part when a `part` filter is set. Every count here is over these. An empty list means there is nothing to count over, not zero.
+             */
+            rounds_played: components["schemas"]["RoundRef"][];
+            /** Rounds Used */
+            rounds_used: components["schemas"]["RoundRef"][];
+            side: components["schemas"]["Side"];
+            /** Use Count */
+            use_count: number;
+        };
         /** SignIn */
         SignIn: {
             /** Email */
@@ -831,6 +1501,8 @@ export interface components {
              */
             password: string;
         };
+        /** @enum {string} */
+        Source: "invented" | "local";
         /** Spike */
         Spike: {
             /** Action */
@@ -854,6 +1526,11 @@ export interface components {
              * @description No player was identified for this spike event.
              */
             player_id: string | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
         };
         /** Team */
         Team: {
@@ -896,6 +1573,130 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        /** TeamDirectory */
+        TeamDirectory: {
+            /** Teams */
+            teams: components["schemas"]["LibraryTeam"][];
+        };
+        /** TeamForm */
+        TeamForm: {
+            /** Dated Games */
+            dated_games: number;
+            /**
+             * Games
+             * @description No games with a recorded date are available.
+             */
+            games: components["schemas"]["RecentGame"][] | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Shown Games */
+            shown_games: number;
+            /** Total Games */
+            total_games: number;
+            /** Undated Games */
+            undated_games: number;
+        };
+        /** TeamGameResult */
+        TeamGameResult: {
+            game: components["schemas"]["Game"];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** @description The final result was not recorded. */
+            outcome: components["schemas"]["Outcome"] | null;
+        };
+        /** TeamGames */
+        TeamGames: {
+            /** Games */
+            games: components["schemas"]["TeamGameResult"][];
+            /** Matching Games */
+            matching_games: number;
+            /** Total Games */
+            total_games: number;
+        };
+        /** TeamOverview */
+        TeamOverview: {
+            game_list: components["schemas"]["TeamGames"];
+            /** Games With Players */
+            games_with_players: number;
+            /** Maps */
+            maps: string[];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Opponents */
+            opponents: components["schemas"]["OpponentGames"][];
+            /**
+             * Players
+             * @description No players could be read from this team's games.
+             */
+            players: components["schemas"]["TeamPlayer"][] | null;
+            recent: components["schemas"]["TeamForm"];
+            record: components["schemas"]["TeamRecord"];
+            team: components["schemas"]["LibraryTeam"];
+        };
+        /** TeamPlayer */
+        TeamPlayer: {
+            /**
+             * Agents
+             * @description No agent was recorded for this player.
+             */
+            agents: components["schemas"]["AgentGames"][] | null;
+            /** Games With Agent */
+            games_with_agent: number;
+            /** Id */
+            id: string;
+            /** @description No game has complete kill and death totals for this player. */
+            kd: components["schemas"]["PlayerRatio"] | null;
+            /**
+             * Main Agent
+             * @description No agent was recorded for this player.
+             */
+            main_agent: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Observed Games */
+            observed_games: number;
+        };
+        /** TeamRecord */
+        TeamRecord: {
+            /**
+             * Draws
+             * @description None of this team's Library games has a recorded final score.
+             */
+            draws: number | null;
+            /**
+             * Losses
+             * @description None of this team's Library games has a recorded final score.
+             */
+            losses: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Scored Games */
+            scored_games: number;
+            /**
+             * Wins
+             * @description None of this team's Library games has a recorded final score.
+             */
+            wins: number | null;
+        };
+        /** TeamScore */
+        TeamScore: {
+            /** Rounds Won */
+            rounds_won: number;
+            /** Team Id */
+            team_id: string;
+        };
         /** Timeline */
         Timeline: {
             /**
@@ -914,6 +1715,8 @@ export interface components {
              * @description No timed player observations were recorded for this round.
              */
             players: components["schemas"]["PlayerSample"][] | null;
+            /** Roster */
+            roster?: components["schemas"]["ReplayPlayer"][];
             /** Round Number */
             round_number: number;
         };
@@ -936,6 +1739,196 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * UsualTime
+         * @description When an ability is usually used, as time after the barriers dropped (the in-game timer).
+         *
+         *     With fewer than four timed uses the range covers all of them. With four or more it covers the middle half (the
+         *     25th to the 75th percentile, nearest rank). The bounds are widened to whole five-second steps, so the range always
+         *     holds the uses it says it covers. A negative bound is before the barriers dropped.
+         */
+        UsualTime: {
+            /**
+             * Covers
+             * @enum {string}
+             */
+            covers: "all" | "middle_half";
+            /** From Seconds */
+            from_seconds: number;
+            /** To Seconds */
+            to_seconds: number;
+            /**
+             * Uses In Range
+             * @description The timed uses between `from_seconds` and `to_seconds`.
+             */
+            uses_in_range: number;
+            /**
+             * Uses Timed
+             * @description The uses with a recorded time after the buy phase.
+             */
+            uses_timed: number;
+        };
+        /** UtilityAbility */
+        UtilityAbility: {
+            /** Ability Id */
+            ability_id: string;
+            /**
+             * Agent
+             * @description The agent the player had. Counts are over the rounds on this agent.
+             */
+            agent: string | null;
+            overall: components["schemas"]["UtilityCount"];
+            /** Player Id */
+            player_id: string;
+            /** Sides */
+            sides: components["schemas"]["SideUsage"][];
+            /** Team Id */
+            team_id: string;
+            /** Uses */
+            uses: components["schemas"]["AbilityUse"][];
+        };
+        /**
+         * UtilityCount
+         * @description The count a screen shows for one ability: over the rounds the filters select.
+         *
+         *     Without a side filter it is over every round the player played on this agent, also rounds with no recorded side.
+         *     With `part` set to `after_plant` it is over the rounds with a plant (D-033).
+         */
+        UtilityCount: {
+            /** Parts */
+            parts: components["schemas"]["PartUsage"][];
+            /**
+             * Places
+             * @description Uses by place, most rounds first, then elsewhere, then no position, then no named places. Empty when there is no use.
+             */
+            places: components["schemas"]["PlaceUsage"][];
+            /**
+             * Rounds Played
+             * @description The rounds every count here is over.
+             */
+            rounds_played: components["schemas"]["RoundRef"][];
+            /**
+             * Rounds Unknown
+             * @description The rounds in `rounds_played` with no use here whose inventory was not recorded, so whether the ability was used there is not known. Only the other rounds with no use are rounds it was not used in.
+             */
+            rounds_unknown: components["schemas"]["RoundRef"][];
+            /** Rounds Used */
+            rounds_used: components["schemas"]["RoundRef"][];
+            /** Use Count */
+            use_count: number;
+            /**
+             * Uses Untimed
+             * @description The uses whose round did not record when the buy phase ended, also when `usual_time` is null.
+             */
+            uses_untimed: number;
+            /** @description No use with a recorded time after the buy phase. */
+            usual_time: components["schemas"]["UsualTime"] | null;
+        };
+        /** UtilityExcludedRound */
+        UtilityExcludedRound: {
+            /** Game Id */
+            game_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_timeline" | "times_unusable" | "no_side";
+            /** Round Number */
+            round_number: number;
+            /**
+             * Team Id
+             * @description Set for `no_side`: the team whose side the round did not record. Null for any other reason.
+             */
+            team_id?: string | null;
+        };
+        /** UtilityExcludedUse */
+        UtilityExcludedUse: {
+            /** Ability Id */
+            ability_id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Game Id */
+            game_id: string;
+            /** Player Id */
+            player_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "ambiguous_team" | "unknown_team";
+            /** Round Number */
+            round_number: number;
+        };
+        /** UtilityFilters */
+        UtilityFilters: {
+            /** Ability */
+            ability: string | null;
+            /** Part */
+            part: ("before_plant" | "after_plant") | null;
+            /** Player Id */
+            player_id: string | null;
+            side: components["schemas"]["Side"] | null;
+            /** Team Id */
+            team_id: string | null;
+        };
+        /** UtilityGameScope */
+        UtilityGameScope: {
+            /** Game Id */
+            game_id: string;
+            /** Round Numbers */
+            round_numbers: number[];
+        };
+        /**
+         * UtilityPlayer
+         * @description One player on one agent. A player who changed agent between games has one row for each agent.
+         */
+        UtilityPlayer: {
+            /** Agent */
+            agent: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /**
+             * Rounds Without Inventory
+             * @description Rounds this player played on this agent where their ability inventory was not recorded. An ability they did not cast in those rounds is unknown, not zero, and may have no row at all.
+             */
+            rounds_without_inventory: components["schemas"]["RoundRef"][];
+            /** Team Id */
+            team_id: string;
+        };
+        /** UtilityScope */
+        UtilityScope: {
+            /** Games */
+            games: components["schemas"]["UtilityGameScope"][];
+        };
+        /** UtilityStats */
+        UtilityStats: {
+            /** Abilities */
+            abilities: components["schemas"]["UtilityAbility"][];
+            counted_over: components["schemas"]["UtilityScope"];
+            /** Excluded Rounds */
+            excluded_rounds: components["schemas"]["UtilityExcludedRound"][];
+            /**
+             * Excluded Use Rounds
+             * @description The rounds with at least one use in `excluded_uses`, each once, in the order of `excluded_uses`.
+             */
+            excluded_use_rounds: components["schemas"]["RoundRef"][];
+            /** Excluded Uses */
+            excluded_uses: components["schemas"]["UtilityExcludedUse"][];
+            filters: components["schemas"]["UtilityFilters"];
+            place_rule: components["schemas"]["PlaceRule"];
+            /** Players */
+            players: components["schemas"]["UtilityPlayer"][];
+            rule: components["schemas"]["PartRule"];
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -947,6 +1940,18 @@ export interface components {
             /** Message */
             msg: string;
             /** Error Type */
+            type: string;
+        };
+        /**
+         * ValidationIssue
+         * @description One query value the service could not read.
+         */
+        ValidationIssue: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
             type: string;
         };
         /** WorkDocument */
@@ -1508,6 +2513,146 @@ export interface operations {
             };
         };
     };
+    getGameHeatmap: {
+        parameters: {
+            query?: {
+                /** @description Only this side. A team's side is read for each round. */
+                side?: components["schemas"]["Side"] | null;
+                /** @description Only before or only after the spike is planted. */
+                part?: ("before_plant" | "after_plant") | null;
+                /** @description Only these round numbers. They apply to every game asked for. */
+                round?: number[] | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+                /** @description Only these players. */
+                player_id?: string[] | null;
+                /** @description Which layers to return. All three when empty. */
+                show?: components["schemas"]["HeatLayerKind"][] | null;
+            };
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeatStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Games on different maps, or a filter that could not be read */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusedRequest"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getGameUtility: {
+        parameters: {
+            query?: {
+                /** @description Only uses by a team on this side. */
+                side?: components["schemas"]["Side"] | null;
+                /** @description Only uses in this part of the round. */
+                part?: ("before_plant" | "after_plant") | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+                /** @description Only this player. */
+                player_id?: string | null;
+                /** @description Only this ability. */
+                ability?: string | null;
+            };
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilityStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     checkLibraryGame: {
         parameters: {
             query?: never;
@@ -1528,6 +2673,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GameCheck"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLibraryGames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryGames"];
                 };
             };
             /** @description Sign in to use Team Scouter. */
@@ -1766,6 +2962,298 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getHeatmap: {
+        parameters: {
+            query: {
+                game_id: string[];
+                /** @description Only this side. A team's side is read for each round. */
+                side?: components["schemas"]["Side"] | null;
+                /** @description Only before or only after the spike is planted. */
+                part?: ("before_plant" | "after_plant") | null;
+                /** @description Only these round numbers. They apply to every game asked for. */
+                round?: number[] | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+                /** @description Only these players. */
+                player_id?: string[] | null;
+                /** @description Which layers to return. All three when empty. */
+                show?: components["schemas"]["HeatLayerKind"][] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeatStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Games on different maps, or a filter that could not be read */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusedRequest"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getUtility: {
+        parameters: {
+            query: {
+                game_id: string[];
+                /** @description Only uses by a team on this side. */
+                side?: components["schemas"]["Side"] | null;
+                /** @description Only uses in this part of the round. */
+                part?: ("before_plant" | "after_plant") | null;
+                /** @description Only this team. */
+                team_id?: string | null;
+                /** @description Only this player. */
+                player_id?: string | null;
+                /** @description Only this ability. */
+                ability?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilityStats"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLibraryTeams: {
+        parameters: {
+            query: {
+                source: "invented" | "local";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDirectory"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTeamGames: {
+        parameters: {
+            query: {
+                team_id: string;
+                source: "invented" | "local";
+                opponent?: string | null;
+                opponent_name?: string | null;
+                map_name?: string | null;
+                result?: "all" | "win" | "loss" | "draw";
+                order?: "newest" | "oldest";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamGames"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTeamOverview: {
+        parameters: {
+            query: {
+                team_id: string;
+                source: "invented" | "local";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamOverview"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

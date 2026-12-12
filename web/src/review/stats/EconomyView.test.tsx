@@ -67,7 +67,8 @@ function open(response: Economy | Error | "loading", options: Options = {}) {
   const props = (selected: number | undefined) => ({
     gameId: inventedGame.id,
     rounds: roundNumbers.map((number) => ({
-      number, started_at: null, ended_at: null, winner_team_id: null, end_reason: null, teams: [], missing: {},
+      number, started_at: null, ended_at: null, winner_team_id: null, end_reason: null, teams: [], score_after: null,
+      missing: {},
     })),
     coachTeam: coach, opponentTeam: opponent, selectedRound: selected, selectRound, watch: vi.fn(),
     state: {
@@ -321,7 +322,7 @@ it("says nothing was recorded for a chosen round that is past the last one", () 
   expect(screen.getByText("Nothing was recorded for round 9.")).toBeVisible();
 });
 
-it("colours the coach's team blue and the other team red, and shows each one's line and point in the key", () => {
+it("gives the coach's team and the opponent their own colours, and shows each one's line and point in the key", () => {
   open(economy(buys), { coach: south, opponent: north });
   const key = screen.getByRole("list", { name: "Team colours" });
   const southItem = within(key).getByText("South").closest("li")!;

@@ -12,6 +12,7 @@ from test_service import observation, write_feed
 from test_service import starter as starter
 
 from scouter import app as scouter_app
+from scouter import library as scouter_library
 from scouter.catalog import SAMPLE
 
 GAME = "practice.1.ascent"
@@ -53,7 +54,9 @@ def test_duels_link_the_sample_kill_to_the_replay():
         "player_ids": ["fern", "kite"],
         "fight_count": 1,
         "wins_by_player": {"fern": 1, "kite": 0},
-        "fights": [{"game_id": GAME, "round_number": 2, **{k: v for k, v in kill.items() if k != "kind"}}],
+        "fights": [
+            {"game_id": GAME, "round_number": 2, **{key: kill[key] for key in ("at", "killer_id", "victim_id")}}
+        ],
         "counted_over": scope,
         "missing": {},
     }
@@ -248,8 +251,10 @@ def test_classifies_a_replay_kill_without_a_round_sample(starter, membership):
     assert kill["killer_id"] == "fern"
     assert all(player["player_id"] != "fern" for player in replay["players"])
     stats = get_stats(client)
-    fight = {"game_id": GAME, "round_number": 2, **{key: value for key, value in kill.items() if key != "kind"}}
+    fight = {"game_id": GAME, "round_number": 2, **{key: kill[key] for key in ("at", "killer_id", "victim_id")}}
     if membership == "known":
+        fern = next(p for p in replay["roster"] if p["player_id"] == "fern")
+        assert (fern["name"], fern["team_id"]) == ("Fern", "red")
         (pair,) = stats["pairs"]
         assert pair["fight_count"] == 1 and pair["fights"] == [fight]
         assert pair["counted_over"] == stats["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": [1, 2]}]}
@@ -382,7 +387,8 @@ def test_reuses_per_game_evidence_and_combines_outside_the_library_lock(starter,
     library = scouter_app.Library(root, tmp_path / "library")
     monkeypatch.setattr(scouter_app, "Library", lambda *_args: library)
     read_ids = []
-    read_game = scouter_app.read_game
+    # Saved and original games are read through the Library's replay reader.
+    read_game = scouter_library.read_game
     count_duels = scouter_app.count_duels
 
     def library_lock_is_free():
@@ -396,11 +402,11 @@ def test_reuses_per_game_evidence_and_combines_outside_the_library_lock(starter,
             assert pool.submit(library_lock_is_free).result()
         return count_duels(*args)
 
-    def tracked_read(entry):
+    def tracked_read(entry, **options):
         read_ids.append(entry.game.id)
-        return read_game(entry)
+        return read_game(entry, **options)
 
-    monkeypatch.setattr(scouter_app, "read_game", tracked_read)
+    monkeypatch.setattr(scouter_library, "read_game", tracked_read)
     monkeypatch.setattr(scouter_app, "count_duels", combine_unlocked)
     client = signed_in_client(root)
     first = get_stats(client, MULTI_PATH, params={"game_id": [GAME, SECOND_GAME]})
@@ -435,3 +441,24 @@ def test_duplicate_player_filters_return_422():
     assert response.status_code == 422
     (error,) = response.json()["detail"]
     assert error["loc"] == ["query", "player_id"]
+
+
+def test_a_player_on_both_teams_in_one_snapshot_is_ambiguous(starter):
+    root, envelopes = starter
+    # Fern appears in one snapshot only, the start of round 2, listed for blue and for red. She kills Kite there.
+    for envelope in envelopes:
+        for game in event(envelope).get("seriesState", {}).get("games", []):
+            for team in game.get("teams", []):
+                if team["id"] == "red":
+                    team.pop("players", None)
+    second = find_event(envelopes, "game-started-round", last=True)
+    fern = {"id": "fern", "name": "Fern", "character": {"name": "Sage"}}
+    for team in event(envelopes[second])["seriesState"]["games"][0]["teams"]:
+        team.setdefault("players", []).append(deepcopy(fern))
+    write_feed(root, envelopes)
+
+    stats = get_stats(signed_in_client(root))
+    assert stats["pairs"] == []
+    assert [(k["killer_id"], k["victim_id"], k["reason"]) for k in stats["excluded_kills"]] == [
+        ("fern", "kite", "ambiguous_team")
+    ]
