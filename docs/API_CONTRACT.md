@@ -171,13 +171,19 @@ hosted team choice lives in tab memory.
   instant. Towards any other sample, a player moves only when both it and the one before show them alive with a
   position. They still do when a later sample at that same instant shows them dead or is one they jump to.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
-  An explicit empty inventory in post-event state or a player delta clears the recorded abilities. A cast target can
-  also supply the remaining count for that ability when the player's own report gives none. A full report is read
-  without its changes, so there the target's count is used even when the player's report lists that cast's or undo's
-  own change. An undo that doesn't give its change uses the cost of its cast. When the player's report lists any
-  other change of that ability, the count is unknown.
+  An explicit empty inventory in post-event state or a player delta clears the recorded abilities.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
+  A full report covers only the players it lists and is read without their changes. A player it leaves out is read by
+  their changes, as in a partial update.
+  The target of a cast or its undo can also supply the count left after that action, when the player's own report
+  gives no count. A charge increment from a known count takes precedence over it. From an unknown count, the target's
+  count is used, and any other change the report lists is added to it. For a player in a full report, it is used only
+  when the report lists no change of that ability or when the changes listed add up to the action's own.
+  What the action changed itself is the change given with it, on the target or in the cast supplement. Without one, a
+  cast's is the difference between the known counts before and after it, and an undo's is the cost of its cast. If
+  that isn't known either, the player's report decides: when it lists just one change of that ability, down for a cast
+  or up for an undo, that change is the action's own. Otherwise it is unknown, and so is a count that depends on it.
   A charge count that isn't a whole number of 0 or more, or a charge change that isn't a whole number, can't be
   read. That count is unknown, wherever it arrives: a player report, a cast or undo target, or the cast supplement.
   A count worked out from changes that would fall below 0 is unknown too, until a new count is reported. That
@@ -231,8 +237,6 @@ hosted team choice lives in tab memory.
   Playback continues from the undo's placement.
   Before the first readable time, Replay skips the event. Everything it shows was reported later and already
   includes that event, so an undo of it applies like any other report, changes included.
-  For any cast undo, a remaining count on the ability target supplies a balance when the player inventory supplies
-  neither a count nor a charge change for that ability. The player inventory takes precedence, as it does for a cast.
   A charge change on the target describes the refund and is accounted for once. When Replay has no cast to match and
   the undo gives neither a count nor a change for the ability, that count is unknown until a new one is reported. An
   undo whose caster, ability or ability readings can't be read supplies no balance, and Replay goes on.
