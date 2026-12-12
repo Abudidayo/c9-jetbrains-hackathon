@@ -17,11 +17,13 @@ function normalizeLabel(text: string) {
 }
 
 // Teams or players that would still read the same, such as two teams with no recorded name, are numbered in
-// list order, so each can be told apart from the others.
-export function numberedLabels<T>(items: T[], key: (item: T) => string, label: (item: T) => TeamLabel) {
+// list order, so each can be told apart from the others and from the labels already taken.
+export function numberedLabels<T>(
+  items: T[], key: (item: T) => string, label: (item: T) => TeamLabel, taken: TeamLabel[] = [],
+) {
   const labels = items.map(label);
   const displayText = (item: TeamLabel) => normalizeLabel(labelText(item));
-  const texts = labels.map(displayText);
+  const texts = [...labels, ...taken].map(displayText);
   const used = new Set(texts);
   return new Map(items.map((item, index): [string, TeamLabel] => {
     const own = labels[index];
@@ -49,13 +51,20 @@ function teamName(team: LibraryTeam) {
   return team.name?.trim() || "Unknown team";
 }
 
-// What My team calls each team. The Library's teams come first, in list order, so each keeps its number everywhere on
-// the page. An opponent recorded without an ID says so when it reads like a team with one, as the two find different games.
+// What My team calls each team. A team on the Library's list has the same label everywhere on the page, so its label
+// never depends on the opponents. An opponent recorded without an ID says so when it has the name of a team on the list,
+// as the two find different games.
 export function teamLabels(teams: LibraryTeam[], opponents: LibraryTeam[] = []) {
-  const all = [...teams, ...opponents.filter((team) => !teams.some(({ id }) => id === team.id))];
-  const withId = new Set(all.filter(({ id }) => id.trim()).map((team) => normalizeLabel(teamName(team))));
-  return numberedLabels(all, teamKey, (team) => ({
-    name: teamName(team),
-    note: !team.id.trim() && withId.has(normalizeLabel(teamName(team))) ? "name only" : undefined,
-  }));
+  const listed = numberedLabels(teams, teamKey, (team) => ({ name: teamName(team) }));
+  const names = new Set(teams.map((team) => normalizeLabel(teamName(team))));
+  const others = numberedLabels(
+    opponents.filter((team) => !listed.has(teamKey(team))),
+    teamKey,
+    (team) => ({
+      name: teamName(team),
+      note: !team.id.trim() && names.has(normalizeLabel(teamName(team))) ? "name only" : undefined,
+    }),
+    [...listed.values()],
+  );
+  return new Map([...listed, ...others]);
 }

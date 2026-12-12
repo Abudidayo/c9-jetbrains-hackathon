@@ -1007,6 +1007,29 @@ it("marks the name-only opponent when names differ in spacing and capitals", asy
   expect(await screen.findByText("1 of 2 games")).toBeVisible();
 });
 
+it("keeps a team's number when an opponent without an ID was recorded with that number", async () => {
+  // Invented team names: two alike on the list, and an opponent that reads like one of them.
+  const [team, twin] = [{ ...blue, name: "Practice" }, { ...red, name: "Practice" }];
+  const opponents = [twin, { id: "", name: "Practice (1)", missing: {} }];
+  respond("/work/my-team", { team_id: team.id });
+  respondWithTeams([team, twin]);
+  const overview = teamOverview(team, opponents.map((opponent) => ({
+    ...blueGame,
+    game: {
+      ...inventedGame, id: `invented-against-${opponent.id}`,
+      teams: [{ ...inventedGame.teams[0], ...team }, { ...inventedGame.teams[1], ...opponent }],
+    },
+  })));
+  overview.opponents = opponents.map((opponent) => ({ ...opponent, games: 1 }));
+  respondWithTeam(overview);
+
+  await openApp("/", true);
+  expect(await cardOpponents()).toEqual(["Practice (2)", "Practice (1) (1)"]);
+  expect(screen.getByRole("heading", { level: 1, name: "Practice (1)" })).toBeVisible();
+  const ownNames = [...document.querySelectorAll(".game-team:first-child .game-team-label")];
+  expect(ownNames.map((name) => name.textContent)).toEqual(["Practice (1)", "Practice (1)"]);
+});
+
 it("gives opponents that would otherwise read the same their number from the list of teams", async () => {
   const unnamed = (id: string): LibraryTeam => ({ id, name: null, missing: { name: "Team name not recorded." } });
   const [first, second] = [unnamed("invented-unnamed-a"), unnamed("invented-unnamed-b")];
