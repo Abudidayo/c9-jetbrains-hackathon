@@ -189,6 +189,29 @@ it("interpolates toward the last player sample at a shared time", () => {
   expect(frame(moved.at).players[0]?.abilities).toEqual(moved.abilities);
 });
 
+it("keeps a recorded move when Replay places a later event at that same time", () => {
+  // Invented round: Wren moves at 0:10. The next event has no time of its own, so it takes 0:10 and follows the move.
+  const start = { ...first, at: "2030-01-01T11:00:00Z" };
+  const moved = { ...start, at: "2030-01-01T11:00:10Z", previous_event_at: start.at, position: next.position };
+  const placed = { ...moved, previous_event_at: moved.at, position: { x: 50, y: 60 } };
+  const frame = fromSamples(start, moved, placed);
+
+  expect(frame("2030-01-01T11:00:05Z").players[0]?.position).toEqual({ x: 20, y: 15 });
+  expect(frame(moved.at).players[0]).toBe(placed);
+});
+
+it("moves a player to where they were last seen alive when they die at that same time", () => {
+  // Invented round: two reports at 0:10. One moves Wren, and the next one reports Wren dead there.
+  const start = { ...first, at: "2030-01-01T11:00:00Z" };
+  const moved = { ...next, at: "2030-01-01T11:00:10Z", previous_event_at: start.at };
+  const dead = { ...moved, alive: false };
+  const frame = fromSamples(start, moved, dead);
+
+  expect(frame("2030-01-01T11:00:05Z").players[0]).toEqual({ ...start, position: { x: 20, y: 15 } });
+  expect(frame(dead.at).players[0]).toBe(dead);
+  expect(frame("2030-01-01T11:00:11Z").players[0]).toBe(dead);
+});
+
 it.each([
   { description: "into a death", from: first, to: { ...next, alive: false } },
   { description: "from a death", from: { ...first, alive: false }, to: next },

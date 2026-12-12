@@ -167,12 +167,15 @@ hosted team choice lives in tab memory.
   time, `previous_event_at` is the last earlier event time in the round, even if that event changed nothing. It is
   null when there was no earlier event. The map starts interpolating after that earlier time. If Replay moves an event
   earlier or later, or gives it a borrowed time, its samples and all subsequent samples at that instant have
-  `previous_event_at` equal to `at`. The map holds the earlier position until that instant, then jumps.
+  `previous_event_at` equal to `at`. The map never moves a player towards such a sample. They jump to it at that
+  instant. Towards any other sample, a player moves only when both it and the one before show them alive with a
+  position. They still do when a later sample at that same instant shows them dead or is one they jump to.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. A cast target can
   also supply the remaining count for that ability when the player's own report gives none. A full report is read
   without its changes, so there the target's count is used even when the player's report lists that cast's or undo's
-  own change. When it lists any other change of that ability, the count is unknown.
+  own change. An undo that doesn't give its change uses the cost of its cast. When the player's report lists any
+  other change of that ability, the count is unknown.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
   A charge count that isn't a whole number of 0 or more, or a charge change that isn't a whole number, can't be
@@ -190,6 +193,10 @@ hosted team choice lives in tab memory.
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. A charge
   count reported between an action and its undo includes that action, so it is corrected by what the action changed.
   If the feed doesn't say how much that was, the count is unknown until a new one is reported.
+  A cast that left no count is skipped when it is undone, so the count before it comes back. If the player's report
+  with that cast also lists a change of the ability, the count stays unknown, because that change can hold more than
+  the cast. A report after the cast that gives the count as null, or a full report that lists the ability without a
+  count, also keeps it unknown from then on.
   An event with a missing or unreadable time, including a date without a clock time, takes the latest time already
   read, like an event that arrives with an earlier timestamp. Its player updates, charge changes and reversals
   apply in feed order.

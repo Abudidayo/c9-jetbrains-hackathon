@@ -233,9 +233,13 @@ def charge_after(previous, increment):
     return previous + increment if previous is not None and increment is not None else None
 
 
-def ability_changes(previous, feed_charges, post, delta, full, *, cast=None, measured_cast_increment=None):
+def ability_changes(previous, feed_charges, post, delta, full, undone, *, cast=None, measured_cast_increment=None):
     charges = {} if full else previous.copy()
     increments = {}
+    for key, change in undone.items():
+        if feed_charges.get(key) is None:
+            # The undone action left no count. The count without it and its own change give the one before this undo.
+            feed_charges = feed_charges | {key: charge_after(previous.get(key), change)}
     # Resolve feed deltas on the balance *before* any historical correction.
     # A single reversal frame can include a refund and another spend of the same ability.
     for ability in delta.get("abilities") or []:
@@ -273,10 +277,13 @@ def ability_changes(previous, feed_charges, post, delta, full, *, cast=None, mea
     for key in list(increments):
         if previous.get(key) != feed_charges.get(key):
             del increments[key]
+        elif key in undone:
+            # With neither balance known, this change still holds the undone action's own, which is already gone.
+            increments[key] = charge_after(increments[key], undone[key])
     return charges, increments
 
 
-def player_state(old, post, delta, full, feed_state, *, cast=None, measured_cast_increment=None):
+def player_state(old, post, delta, full, feed_state, undone, *, cast=None, measured_cast_increment=None):
     state = {} if full else old.copy()
     patch = delta | post
     for key in ("name", "alive"):
@@ -299,7 +306,14 @@ def player_state(old, post, delta, full, feed_state, *, cast=None, measured_cast
         previous = old.get("abilities") or {}
         feed_charges = feed_state.get("abilities") or {}
         state["abilities"], increments = ability_changes(
-            previous, feed_charges, post, delta, full, cast=cast, measured_cast_increment=measured_cast_increment
+            previous,
+            feed_charges,
+            post,
+            delta,
+            full,
+            undone,
+            cast=cast,
+            measured_cast_increment=measured_cast_increment,
         )
     return state, increments
 
@@ -432,7 +446,7 @@ class RoundData:
             if player_id != cast.player_id:
                 continue
             old = self.states.get(player_id, {})
-            state, increments = player_state(old, post, delta, full, old)
+            state, increments = player_state(old, post, delta, full, old, {})
             before = (old.get("abilities") or {}).get(cast.ability_id)
             after = (state.get("abilities") or {}).get(cast.ability_id)
             refund = after - before if after is not None and before is not None else increments.get(cast.ability_id)
@@ -524,7 +538,9 @@ class RoundData:
             if caster is not None and ability_id is not None and (count is not None or matched is None):
                 caster_team = state_team_id(actor_state) or self.states.get(caster, {}).get("team_id")
                 target_reading = (caster, ability_id, count)
-                target_change = charge_change(change.get("charges")) if matched is None or count is not None else None
+                target_change = charge_change(change.get("charges"))
+                if target_change is None and matched is not None and matched.cast_increment is not None:
+                    target_change = -matched.cast_increment
 
         patches = player_patches(
             teams,
@@ -534,10 +550,12 @@ class RoundData:
             target_change,
             full=full,
         )
+        undone = {}
         if matched is not None:
             patches = list(patches)
             self.resolve_cast_refund(matched, event, patches)
             self.reverse_frame(matched)
+            undone = matched.own_charge_changes()
         edits_by_player = {}
         victim = action.victim_id if isinstance(action, Kill) else None
         if victim is not None:
@@ -557,6 +575,7 @@ class RoundData:
                 {} if full_player else delta,
                 full_player,
                 feed_states.get(player_id, {}),
+                undone.get(player_id, {}),
                 cast=player_cast,
                 measured_cast_increment=cost if measured else None,
             )
@@ -565,10 +584,12 @@ class RoundData:
             state["team_id"] = team_id
             fields, charges = event_effects(event, player_id, delta)
             cast_id = player_cast.ability_id if player_cast else None
-            # The abilities whose count the player's report gives, not only a change.
-            reported = {ability["id"] for ability in post.get("abilities") or [] if "charges" in ability}
+            # The abilities whose count the player's report gives, not only a change. A full report gives every count it
+            # has, so there an ability without one is reported as unknown.
+            reported = {a["id"] for a in post.get("abilities") or [] if full_player or "charges" in a}
+            changed = {a["id"] for a in delta.get("abilities") or [] if "charges" in a}
             edits_by_player.setdefault(player_id, []).extend(
-                edits_for_player(old, state, increments, fields, charges, cast_id, reported)
+                edits_for_player(old, state, increments, fields, charges, cast_id, reported, changed)
             )
         players = [PlayerUpdate(pid, tuple(edits)) for pid, edits in edits_by_player.items() if edits]
         for update in players:

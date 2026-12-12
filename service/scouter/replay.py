@@ -14,6 +14,10 @@ def position(value: dict | None) -> Position | None:
     return None
 
 
+def without(count, change):
+    return count - change if None not in (count, change) else None
+
+
 @dataclass(frozen=True, slots=True)
 class Edit:
     field: str
@@ -26,7 +30,6 @@ class Edit:
 
     def apply(self, state, reversed_action, cast_increment):
         value, reading = self.value, self.reading
-        worked_out = self.operation == "add"
         if reversed_action:
             if self.owner == "action":
                 return
@@ -34,9 +37,7 @@ class Edit:
                 if self.operation == "remove":
                     return
                 # Remove just the cast's signed change from this recorded total.
-                value = value - cast_increment if value is not None and cast_increment is not None else None
-                reading = reading - cast_increment if reading is not None and cast_increment is not None else None
-                worked_out = True
+                value, reading = without(value, cast_increment), without(reading, cast_increment)
         target = state
         key = self.field
         if self.key is not None:
@@ -51,10 +52,12 @@ class Edit:
             # A count the feed reported sets a balance that the changes before it can't give.
             value = reading if before is None else None if value is None else before + value
         # A count worked out below 0 can't be right, so it is unknown.
-        target[key] = None if worked_out and value is not None and value < 0 else value
+        target[key] = None if self.field == "abilities" and isinstance(value, int) and value < 0 else value
 
 
-def edits_for_player(before, after, increments, effect_fields, effect_charges, cast_id, reported=frozenset()):
+def edits_for_player(
+    before, after, increments, effect_fields, effect_charges, cast_id, reported=frozenset(), changed=frozenset()
+):
     for field, value in after.items():
         previous = before.get(field, MISSING)
         owner = "action" if field in effect_fields else "observation"
@@ -86,7 +89,12 @@ def edits_for_player(before, after, increments, effect_fields, effect_charges, c
                     if movement != 0 or prior is MISSING or source == "cast" or key in reported:
                         yield Edit(field, key, movement, "add", source, reading if key in reported else None)
                     continue
-            if reading != prior or source == "cast":
+            # A missing count is kept even when the one before it is missing too, as an undo can bring that one back.
+            if reading != prior or source == "cast" or (field == "abilities" and key in reported):
+                if source == "cast" and reading is None and key not in changed:
+                    # The player reports no other change of this ability, so the missing count is all the cast's doing.
+                    # Undoing the cast brings the count before it back.
+                    source = "action"
                 yield Edit(field, key, reading, owner=source)
 
     for field in before.keys() - after.keys():
@@ -102,16 +110,12 @@ class PlayerUpdate:
     def take_out(self, ability_id, change):
         """A count the feed reports after an action includes it, so undoing the action changes that count too."""
 
-        def without(count):
-            # A count that would fall below 0 can't be right, so it is unknown.
-            return count - change if None not in (count, change) and count >= change else None
-
         def corrected(edit):
             if (edit.field, edit.key) != ("abilities", ability_id):
                 return edit
             # The value of an "add" is a change, so only its reading is a count that includes the action.
-            value = without(edit.value) if edit.operation == "set" else edit.value
-            return replace(edit, value=value, reading=without(edit.reading))
+            value = without(edit.value, change) if edit.operation == "set" else edit.value
+            return replace(edit, value=value, reading=without(edit.reading, change))
 
         self.edits = tuple(map(corrected, self.edits))
 

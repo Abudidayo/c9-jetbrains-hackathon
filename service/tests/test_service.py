@@ -1037,6 +1037,10 @@ def replay_charge_steps(steps):
     return record.timeline("invented-test")
 
 
+def replayed_charges(steps):
+    return [player.abilities[0].charges for player in replay_charge_steps(steps).players]
+
+
 @pytest.mark.parametrize("left_out", [[MEASURED_CAST], [MEASURED_CAST, CAST, UNDO]], ids=["cast", "two-casts-and-undo"])
 @pytest.mark.parametrize(
     "ability_report,player_report,player_change,expected",
@@ -1081,11 +1085,16 @@ def test_undoing_a_kill_from_before_the_first_readable_time_applies_like_any_rep
     assert timeline.events == []
 
 
-def test_a_full_report_takes_an_undone_casts_count_where_the_player_lists_only_the_refund():
-    # Invented: the cast's charges weren't recorded, so only the undo's own count can give them.
-    undo = {**ability_event("player-!used-ability", state=2, stateDelta=1), "includesFullState": True}
-    steps = [(ability_event("player-used-ability"), True, [], []), (undo, True, [], kite_charges(1))]
-    assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == [None, 2]
+@pytest.mark.parametrize(
+    "cast,undo_readings",
+    [(ability_event("player-used-ability"), {"state": 2, "stateDelta": 1}), (MEASURED_CAST, {"state": 2})],
+    ids=["refund-on-the-undo", "cost-on-the-cast"],
+)
+def test_a_full_report_takes_an_undone_casts_count_where_the_player_lists_only_the_refund(cast, undo_readings):
+    # Invented: Kite's charges weren't recorded before, so only the undo's own count can give them.
+    undo = {**ability_event("player-!used-ability", **undo_readings), "includesFullState": True}
+    steps = [(UPDATE, True, kite_charges(None), []), (cast, True, [], []), (undo, True, [], kite_charges(1))]
+    assert replayed_charges(steps) == [None, 2]
 
 
 def test_a_full_report_with_another_change_of_the_ability_leaves_its_count_unknown():
@@ -1093,19 +1102,22 @@ def test_a_full_report_with_another_change_of_the_ability_leaves_its_count_unkno
     cast = {**ability_event("player-used-ability", state=1, stateDelta=-1), "includesFullState": True}
     no_count = [{"id": "blue", "players": [{"id": "kite", "abilities": [{"id": "C"}]}]}]
     steps = [(UPDATE, True, kite_charges(3), []), (cast, True, no_count, kite_charges(-2))]
-    assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == [3, None]
+    assert replayed_charges(steps) == [3, None]
+    # Undoing the cast doesn't give back the other charge Kite lost.
+    assert replayed_charges([*steps, (UNDO, True, [], [])]) == [3, None]
 
 
 GAIN = {"type": "player-gained-charge", "actor": {**KITE, "stateDelta": {"abilities": [{"id": "C"}]}}}
 UNDO_GAIN = {"type": "player-!gained-charge", "actor": KITE}
 UNKNOWN_CAST = ability_event("player-used-ability")
+REFUND = ability_event("player-!used-ability", stateDelta=1)
 
 
 @pytest.mark.parametrize(
     "start,action,change,count,undo,expected",
     [
         (2, MEASURED_CAST, [], 1, UNDO, [2]),
-        (2, UNKNOWN_CAST, [], 1, ability_event("player-!used-ability", stateDelta=1), [2, None, 2]),
+        (2, UNKNOWN_CAST, [], 1, REFUND, [2]),
         (2, UNKNOWN_CAST, [], 1, UNDO, [2, None]),
         (0, GAIN, kite_charges(1), 2, UNDO_GAIN, [0, 1]),
         (0, GAIN, kite_charges(1), 0, UNDO_GAIN, [0, None]),
@@ -1117,7 +1129,49 @@ def test_an_undone_action_comes_out_of_the_count_reported_after_it(start, action
     # Invented: an action, a count that includes it, then its undo. Each expected count is without the action.
     steps = [(UPDATE, True, kite_charges(start), []), (action, True, [], change)]
     steps += [(UPDATE, True, kite_charges(count), []), (undo, True, [], [])]
-    assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == expected
+    assert replayed_charges(steps) == expected
+
+
+@pytest.mark.parametrize(
+    "steps,expected",
+    [
+        ([(UPDATE, True, [], kite_charges(1)), (REFUND, True, [], [])], [2, 3]),
+        ([(UPDATE, True, [], kite_charges(1)), (UNDO, True, [], kite_charges(1))], [2, 3]),
+        ([(REFUND, True, [], kite_charges(2))], [2, 3]),
+    ],
+    ids=["refund-on-the-ability", "refund-on-the-player", "gain-with-the-refund"],
+)
+def test_undoing_a_cast_that_left_no_count_brings_back_the_count_before_it(steps, expected):
+    start = [(UPDATE, True, kite_charges(2), []), (UNKNOWN_CAST, True, [], [])]
+    assert replayed_charges(start + steps) == expected
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_a_report_without_a_count_still_stands_when_the_cast_before_it_is_undone(full):
+    # Invented: Kite's count is already unknown when the next report says it isn't known.
+    ability = {"id": "C"} if full else {"id": "C", "charges": None}
+    report = [{"id": "blue", "players": [{"id": "kite", "abilities": [ability]}]}]
+    steps = [(UPDATE, True, kite_charges(3), []), (UNKNOWN_CAST, True, [], [])]
+    steps += [({**UPDATE, "includesFullState": full}, True, report, []), (REFUND, True, [], [])]
+    assert replayed_charges(steps) == [3, None]
+
+
+def test_a_cast_that_left_no_count_still_counts_when_the_gain_before_it_is_undone():
+    # Invented: neither the gain nor the cast says how many charges it changed.
+    steps = [(UPDATE, True, kite_charges(2), []), (GAIN, True, [], kite_charges(None))]
+    steps += [(UNKNOWN_CAST, True, [], []), (UNDO_GAIN, True, [], [])]
+    assert replayed_charges(steps) == [2, None]
+
+
+@pytest.mark.parametrize(
+    "start,cast,count,cast_undo,expected",
+    [(1, UNKNOWN_CAST, [], REFUND, [1]), (None, MEASURED_CAST, kite_charges(0), UNDO, [None, 0])],
+    ids=["no-count-from-the-cast", "gained-charge-already-spent"],
+)
+def test_undoing_a_gain_and_then_the_cast_after_it_gives_the_count_before_both(start, cast, count, cast_undo, expected):
+    steps = [(UPDATE, True, kite_charges(start), []), (GAIN, True, [], kite_charges(1)), (cast, True, count, [])]
+    steps += [(UNDO_GAIN, True, [], kite_charges(-1)), (cast_undo, True, [], [])]
+    assert replayed_charges(steps) == expected
 
 
 @pytest.mark.parametrize(
@@ -1269,7 +1323,7 @@ def test_an_actor_or_target_that_cannot_be_read_counts_as_missing(source, value)
     ],
 )
 def test_a_balance_worked_out_below_zero_is_unknown_until_a_new_count(steps, expected):
-    assert [player.abilities[0].charges for player in replay_charge_steps(steps).players] == expected
+    assert replayed_charges(steps) == expected
 
 
 @pytest.mark.parametrize("consumed", UNREADABLE_COUNTS)

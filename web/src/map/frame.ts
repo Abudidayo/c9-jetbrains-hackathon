@@ -10,7 +10,9 @@ type SpikeState =
   | { kind: "carried"; playerId: string | null };
 
 type Entry<T> = { time: number; value: T };
-type PlayerEntry = Entry<Player> & { previousEventTime: number | null };
+// `arrival` is where a move up to this time ends, and the last event time before it. Null means no move ends here.
+type Arrival = { position: NonNullable<Player["position"]>; previousEventTime: number | null };
+type PlayerEntry = Entry<Player> & { arrival: Arrival | null };
 export type RoundFrame = { players: Player[]; spike: SpikeState };
 export const emptyFrame: RoundFrame = { players: [], spike: { kind: "unknown" } };
 
@@ -45,15 +47,15 @@ export function spikeChange(event: Spike): SpikeState | undefined {
 
 function interpolate(from: PlayerEntry, to: PlayerEntry | undefined, time: number): Player {
   const current = from.value;
-  const next = to?.value;
-  if (time === from.time || !current.position || !current.alive || !to || !next?.position || !next.alive) return current;
-  if (current.position.x === next.position.x && current.position.y === next.position.y) return current;
-  const start = Math.max(from.time, to.previousEventTime ?? from.time);
+  if (time === from.time || !current.position || !current.alive || !to?.arrival) return current;
+  const { position, previousEventTime } = to.arrival;
+  if (current.position.x === position.x && current.position.y === position.y) return current;
+  const start = Math.max(from.time, previousEventTime ?? from.time);
   if (time <= start) return current;
   const fraction = (time - start) / (to.time - start);
   return { ...current, position: {
-    x: current.position.x + (next.position.x - current.position.x) * fraction,
-    y: current.position.y + (next.position.y - current.position.y) * fraction,
+    x: current.position.x + (position.x - current.position.x) * fraction,
+    y: current.position.y + (position.y - current.position.y) * fraction,
   } };
 }
 
@@ -72,13 +74,17 @@ export function indexRound(timeline: Timeline) {
   for (const sample of timeline.players ?? []) {
     const track = tracks.get(sample.player_id) ?? [];
     if (!track.length) tracks.set(sample.player_id, track);
-    const entry = {
-      time: timestampMicros(sample.at),
-      previousEventTime: sample.previous_event_at === null ? null : timestampMicros(sample.previous_event_at),
-      value: named(sample),
-    };
+    const time = timestampMicros(sample.at);
+    const previousEventTime = sample.previous_event_at === null ? null : timestampMicros(sample.previous_event_at);
+    const last = track.at(-1);
+    const sameTime = last?.time === time ? last : undefined;
+    // A living player moves to the last place recorded for them at this time. They still do when they also die at this
+    // time, or when Replay then places an event here that happened at another time.
+    const arrival = sample.alive && sample.position && previousEventTime !== time
+      ? { position: sample.position, previousEventTime } : sameTime?.arrival ?? null;
+    const entry = { time, arrival, value: named(sample) };
     // The last sample holds the player's state after all changes at this time.
-    if (track.at(-1)?.time === entry.time) track[track.length - 1] = entry;
+    if (sameTime) track[track.length - 1] = entry;
     else track.push(entry);
   }
   // An event identifies its players from that instant until each player's own observations begin: the killer and
@@ -116,7 +122,7 @@ export function indexRound(timeline: Timeline) {
         : [...known, reading];
       delete value.missing.abilities;
     }
-    const entry = { time, previousEventTime: null, value };
+    const entry = { time, arrival: null, value };
     if (track) track.push(entry);
     else beforeSamples.set(id, [entry]);
   }
