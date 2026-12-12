@@ -646,7 +646,7 @@ it("treats a name made only of spaces as no name in the picker and heading", asy
   const user = await openApp("/", true);
   expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Unknown team" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "My team" })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 1, name: "Unknown team" })).toBeVisible();
 });
 
 it("numbers teams that would otherwise read the same in the team picker and Other teams", async () => {
@@ -670,7 +670,7 @@ it("numbers teams that would otherwise read the same in the team picker and Othe
   expect(screen.getByRole("button", { name: /^Unknown team\s*\(1\)$/ })).toBeVisible();
   await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(2\)$/ }));
   expect(await screen.findByRole("button", { name: /^Unknown team\s*\(2\)$/, pressed: true })).toBeVisible();
-  expect(screen.getByRole("heading", { level: 1, name: "My team" })).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "Unknown team (2)" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Other teams" }));
   expect(screen.getByRole("button", { name: red.name! })).toBeVisible();
   await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(1\)$/ }));
@@ -875,7 +875,7 @@ it("points to the Library from a team with no games on the hosted site", async (
   expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
 });
 
-it("shows player coverage for a saved team with no games in the Library", async () => {
+it("calls a saved team that has left the Library My team, and shows its player coverage", async () => {
   const removed = { id: "invented-removed", name: null, missing: { name: "Team unavailable." } };
   respond("/work/my-team", { team_id: removed.id });
   respondWithTeam(teamOverview(removed), "local");
@@ -883,6 +883,8 @@ it("shows player coverage for a saved team with no games in the Library", async 
   await openApp("/");
   const players = await screen.findByRole("region", { name: "Players" });
   expect(within(players).getByText(/Players recorded in 0 of 0 games\./)).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1, name: "My team" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "My team", pressed: true })).toBeVisible();
 });
 
 it("filters by an opponent recorded by name only", async () => {
