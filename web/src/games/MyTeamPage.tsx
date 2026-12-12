@@ -57,7 +57,7 @@ function TeamHeader({ team, label, coach, overview, heading, children }: {
         <TeamInitials team={team} />
         <div>
           <h1 ref={heading} tabIndex={-1} className="page-title">
-            {coach && !team.name?.trim() ? "My team" : labelText(label)}
+            {labelText(label)}
           </h1>
           <p className="text-muted">
             {overview ? `${gameCount(overview.game_list.total_games)} in your Library` : "Games in your Library"}
@@ -271,7 +271,8 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = fal
   });
   const others = teams.filter((team) => team.id !== coachTeamId);
   const labels = numberedLabels(teams, (team) => team.id, (team) => ({ name: team.name?.trim() || "Unknown team" }));
-  const labelOf = (team: LibraryTeam) => labels.get(team.id) ?? { name: team.name?.trim() || "Unknown team" };
+  // Only a saved team that has left the Library isn't on the list.
+  const labelOf = (team: LibraryTeam) => labels.get(team.id) ?? { name: "My team" };
   const isLoading = directory.loading || savedTeam.loading;
   const loadError = directory.error ?? savedTeam.error;
 
