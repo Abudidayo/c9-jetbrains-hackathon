@@ -931,9 +931,10 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(larkRow.getByText("Sheriff")).toBeVisible();
   expect(marker).toHaveAccessibleName("Lark, Sage, Sheriff, Carrying the spike");
   expect(larkRow.getByRole("img", { name: "Has the spike" })).toBeVisible();
-  expect(larkRow.getByTitle("Slow Orb, 2 charges left")).toHaveTextContent("Slow Orb 2");
-  expect(larkRow.getByTitle("Healing Orb, 0 charges left")).toHaveAttribute("data-spent");
-  expect(larkRow.getByTitle("Unknown ability, unknown charges left")).toHaveTextContent("Unknown ability unknown");
+  expect(larkRow.getByText("Slow Orb, 2 left")).toBeVisible();
+  expect(larkRow.getByText("Healing Orb, used or not bought")).toBeVisible();
+  // One recorded under a name the catalog doesn't have, and one that isn't recorded at all.
+  expect(larkRow.getAllByText("Unknown ability, not recorded")).toHaveLength(2);
   expect(larkRow.queryByText(lark.abilities[2].id, { exact: false })).not.toBeInTheDocument();
 
   const slider = scrubber();
@@ -943,14 +944,14 @@ it("updates the map and roster together while scrubbing and labels the events in
   const coordinates = marker.closest("g")!.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
   expect(coordinates[0]).toBeCloseTo(point.x);
   expect(coordinates[1]).toBeCloseTo(point.y);
-  expect(larkRow.getByTitle("Slow Orb, 2 charges left")).toBeVisible();
+  expect(larkRow.getByText("Slow Orb, 2 left")).toBeVisible();
   fireEvent.change(slider, { target: { value: 5 } });
   fireEvent.pointerUp(window, { pointerId: 1 });
   expect(slider).toHaveAttribute("aria-valuetext", "0:05 of 0:10");
   expect(roster.getByText("0:05 of 0:10")).toBeVisible();
   expect(roster.getByText("Spike planted")).toBeVisible();
   expect(larkRow.queryByRole("img", { name: "Has the spike" })).not.toBeInTheDocument();
-  expect(larkRow.getByTitle("Slow Orb, 1 charge left")).toBeVisible();
+  expect(larkRow.getByText("Slow Orb, 1 left")).toBeVisible();
   expect(larkRow.getByText("Operator")).toBeVisible();
   expect(map.getByRole("button", { name: "Lark, Sage, Operator" })).toBeVisible();
   expect(map.getByRole("button", { name: /^Fern/ })).toHaveAttribute("data-dead", "true");
@@ -1042,11 +1043,11 @@ it.each([
 });
 
 it.each([
-  ["gRe-NaDe", "C ability"],
-  ["ABILITY_1", "Q ability"],
-  ["Ability-2", "E ability"],
-  ["ULTI_MATE", "Ultimate"],
-  ["bright_flash", "Unknown ability"],
+  ["gRe-NaDe", "C ability, 2 left"],
+  ["ABILITY_1", "Q ability, 2 left"],
+  ["Ability-2", "E ability, 2 left"],
+  ["ULTI_MATE", "Ultimate, 2 left"],
+  ["bright_flash", "Unknown ability, 2 left"],
 ])("labels the ability %s when the catalog has no name", async (id, label) => {
   openReview(Response.json(detail), undefined, number => Response.json({
     game_id: inventedGame.id, round_number: number, events: [], missing: {},
@@ -1057,7 +1058,7 @@ it.each([
     }],
   } satisfies components["schemas"]["Timeline"]));
   const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
-  expect(await roster.findByTitle(`${label}, 2 charges left`)).toHaveTextContent(`${label} 2`);
+  expect(await roster.findByText(label)).toBeVisible();
 });
 
 it("explains missing kills and spike events beside the slider only when events are null", async () => {
@@ -1195,10 +1196,10 @@ it("shows the two kill-only players in the roster from the kill on without drawi
   const opponent = within(roster.getByRole("list", { name: "South players" }));
   const coach = within(roster.getByRole("list", { name: "North players" }));
   expect(opponent.getByText("Fern")).toBeVisible();
-  expect(opponent.getByText("Status unknown")).toBeVisible();
+  expect(opponent.getByText("status unknown")).toBeVisible();
   expect(coach.getByText("Kite")).toBeVisible();
   expect(coach.getByText("Dead")).toBeVisible();
-  for (const label of ["Unknown agent", "Weapon unavailable", "Abilities unavailable"]) {
+  for (const label of ["Unknown agent", "weapon unavailable", "Abilities unavailable"]) {
     expect(coach.getByText(label)).toBeVisible();
     expect(opponent.getByText(label)).toHaveAttribute("title", "No record of this player in this round.");
   }

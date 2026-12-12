@@ -58,7 +58,7 @@ it("puts each face and both layer slots on the same rotated map", () => {
   expect(board).toHaveAttribute("preserveAspectRatio", "xMidYMid meet");
   expect(board).toHaveAttribute("viewBox", "0 0 1024 1024");
   expect(screen.getByText("A Main")).toBeInTheDocument();
-  const dots = container.querySelectorAll("circle");
+  const dots = container.querySelectorAll('circle[r="2"]');
   expect(dots).toHaveLength(2);
   const wren = screen.getByRole("button", { name: /^Wren/ });
   for (const mark of dots) {
