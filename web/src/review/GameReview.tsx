@@ -207,7 +207,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, stats, utility, heat }
               </UtilityMap>
             ) : (
               <ReplayMap game={detail.game} round={round} frame={frame} hasStart={Number.isFinite(start)}
-                request={request} blueTeamId={blueTeamId} glide={playback.playing && !playback.scrubbing}>
+                request={request} blueTeamId={blueTeamId} glide={playback.glide}>
                 {drawingLayer}
               </ReplayMap>
             )}

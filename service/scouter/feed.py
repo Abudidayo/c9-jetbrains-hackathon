@@ -444,6 +444,8 @@ class RoundData:
     number: int
     started_at: datetime | None = None
     ended_at: datetime | None = None
+    # Whether the feed reported the round's end, even when that end's time can't be read.
+    ended: bool = False
     winner: str | None = None
     reason: str | None = None
     sides: dict = field(default_factory=dict)
@@ -554,8 +556,10 @@ class RoundData:
             caster_team = state_team_id(event_object(event, "actor", "state")) or previous.get("team_id")
             previous_cast_charges = (previous.get("abilities") or {}).get(cast.ability_id)
             cost, measured = cast_charge_increment(event, supplement, previous_cast_charges, cast)
-            target_reading = (cast.player_id, cast.ability_id, cast.charges_left)
-            target_change = cost
+            # A full report lists what the player has, so a cast adds only a count it gives.
+            if not full or cast.charges_left is not None:
+                target_reading = (cast.player_id, cast.ability_id, cast.charges_left)
+                target_change = cost
         elif kind == "player-!used-ability":
             # An undo whose caster, ability or readings can't be read gives no reading, and Replay goes on.
             reading, change = event_object(event, "target", "state"), event_object(event, "target", "stateDelta")
@@ -575,7 +579,7 @@ class RoundData:
         patches = player_patches(
             teams,
             delta_teams,
-            target_reading if reverse or not full else None,
+            target_reading,
             caster_team,
             target_change,
             full=full,
@@ -903,7 +907,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         if kind == "game-!ended-round":
             # The undo is for the latest round, so it reopens that round.
             current = rounds[round_number(target)]
-            current.ended_at = None
+            current.ended, current.ended_at = False, None
             if current.pending_end:
                 end = current.pending_end
                 next_time = events.next_readable_time(rounds) if recorded_at is not None else None
@@ -929,7 +933,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> tuple[GameDetail, 
         if kind == "game-ended-round":
             # A later undo may move this end earlier. Keep its original time until its placement is settled.
             current.pending_end = RoundEnd(before_event, recorded_at, event, teams, delta_teams)
-            current.ended_at = boundary_time
+            current.ended, current.ended_at = True, boundary_time
             closed = current
             after_end.clear()
             current = None

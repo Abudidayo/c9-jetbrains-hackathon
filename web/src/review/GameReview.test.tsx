@@ -1040,6 +1040,56 @@ it("labels and colours a kill from the game roster when the killer has no round 
     events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "fern", victim_id: "kite" }],
   } satisfies components["schemas"]["Timeline"]));
   expect(await screen.findByTitle("1:30 Fern killed Kite")).toHaveAttribute("data-team", "opponent");
+  // The roster names Kite as the mark does, although Kite's own record has no name.
+  expect(within(screen.getByRole("list", { name: "North players" })).getByText("Kite")).toBeVisible();
+});
+
+it("puts crowded portraits in place at once when the coach goes to another time while playing", async () => {
+  // Invented: Moth steps next to Wren at 0:02, so their portraits are pushed apart from then on.
+  const view = mapProjection(getMapByName("Ascent")!, "attacker");
+  const sample = (name: string, second: number, x: number) => ({
+    player_id: name.toLowerCase(), name, agent: "Sage", team_id: "a", alive: true, abilities: [], missing: {},
+    at: `2030-01-01T12:00:0${second}Z`, previous_event_at: `2030-01-01T12:00:0${second}Z`,
+    position: view.unproject({ x, y: 400 }),
+  });
+  openReview(Response.json({ ...detail, rounds: [detail.rounds[0]] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, events: [], missing: {},
+    players: [sample("Wren", 0, 300), sample("Moth", 0, 349), sample("Moth", 2, 347)],
+  } satisfies components["schemas"]["Timeline"]));
+  await screen.findByRole("button", { name: /^Wren/ });
+  const place = () => screen.getByRole("button", { name: /^Wren/ }).closest("g")!.getAttribute("transform");
+  const frame = mockFrames();
+  const apart = place();
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(50);
+  expect(place()).toBe(apart);
+
+  for (let step = 0; step < 2; step++) fireEvent.keyDown(document.body, { key: "ArrowRight" });
+  expect(scrubber()).toHaveValue("2.2");
+  const crowded = place();
+  expect(crowded).not.toBe(apart);
+  await frame(50);
+  expect(place()).toBe(crowded);
+
+  fireEvent.click(screen.getByRole("radio", { name: "Round 12, North" }));
+  expect(scrubber()).toHaveValue("0");
+  expect(place()).toBe(apart);
+
+  // When the clock runs past the same moment by itself, the portraits ease apart instead.
+  fireEvent.change(scrubber(), { target: { value: 1.9 } });
+  await frame(50);
+  expect(scrubber()).toHaveValue("2.1");
+  expect([apart, crowded]).not.toContain(place());
+
+  // The clock runs to the end of the only round and stops. Play then starts that round again.
+  fireEvent.change(scrubber(), { target: { value: 89.9 } });
+  await frame(50);
+  expect(scrubber()).toHaveValue("90");
+  expect(place()).toBe(crowded);
+  fireEvent.click(playbackButton("Play"));
+  expect(scrubber()).toHaveValue("0");
+  expect(place()).toBe(apart);
 });
 
 it("places marks with unrecorded times at their feed position and labels the missing time", async () => {

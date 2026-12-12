@@ -1700,6 +1700,28 @@ def test_blank_scores_cannot_hide_malformed_rounds(client, unscored_game, damage
     assert client.get("/games/" + ADDED).status_code == 404
 
 
+@pytest.mark.parametrize("end", ["recorded", "unreadable-time", "undone"])
+def test_a_round_needs_a_winner_or_an_end_whose_time_may_be_unreadable(client, unscored_game, end):
+    # Invented game without scores, whose last round names no winner.
+    feed = unscored_game / "val/practice.json"
+    frames = json.loads(feed.read_bytes())
+    for team in frames[-1]["events"][0]["seriesState"]["games"][0]["segments"][-1]["teams"]:
+        team["won"] = False
+    if end == "unreadable-time":
+        frames[-1]["occurredAt"] = "unknown"
+    elif end == "undone":
+        frames.append(deepcopy(frames[-1]))
+        frames[-1]["events"][0]["type"] = "game-!ended-round"
+    feed.write_text(json.dumps(frames))
+
+    result = check(client, unscored_game)
+    if end == "undone":
+        assert result["message"] == "The file is missing a round result."
+    else:
+        assert result["readable"]
+        assert start(client, unscored_game)["status"] == "done"
+
+
 def test_one_missing_score_still_checks_the_other_team(client, unscored_game):
     index = unscored_game / "meta/games.csv"
     index.write_text(index.read_text().replace("Cloud9,,", "Cloud9,0,"))

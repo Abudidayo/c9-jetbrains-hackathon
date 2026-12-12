@@ -12,10 +12,12 @@ const speeds = [1, 2, 4, 8] as const;
 const maxElapsedSeconds = 0.25;
 
 export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
-  const [position, setPosition] = useState({ index: 0, seconds: 0, playing: false });
+  // `jumped` stays true until the clock next moves on by itself, so crowded portraits snap into place wherever the
+  // coach goes, at the start of a round and on Play.
+  const [position, setPosition] = useState({ index: 0, seconds: 0, playing: false, jumped: false });
   const [speed, setSpeed] = useState<(typeof speeds)[number]>(4);
   const [scrubbing, setScrubbing] = useState(false);
-  const { index, seconds, playing } = position;
+  const { index, seconds, playing, jumped } = position;
   const round = rounds?.[index];
   const number = round?.number;
   const clocks = useMemo(() => rounds?.map(({ started_at, ended_at }) => ({
@@ -49,20 +51,20 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
     if (!duration || failed || document.hidden) return;
     setPosition(current => current.playing
       ? { ...current, playing: false }
-      : { ...current, playing: true, seconds: current.seconds >= duration ? 0 : current.seconds });
+      : { ...current, playing: true, seconds: current.seconds >= duration ? 0 : current.seconds, jumped: true });
   }
 
   const selectRound = useCallback((next: number) => {
     if (!clocks[next]) return;
     setScrubbing(false);
     setPosition(current => ({
-      index: next, seconds: 0, playing: current.playing && Boolean(clocks[next].duration),
+      index: next, seconds: 0, playing: current.playing && Boolean(clocks[next].duration), jumped: true,
     }));
   }, [clocks]);
 
   function seek(next: number) {
     if (duration === null || !Number.isFinite(next)) return;
-    setPosition(current => ({ ...current, seconds: Math.max(0, Math.min(duration, next)) }));
+    setPosition(current => ({ ...current, seconds: Math.max(0, Math.min(duration, next)), jumped: true }));
   }
 
   // Open a round at a moment, paused, never past that round's recorded end.
@@ -70,7 +72,8 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
     const clock = clocks[next];
     if (!clock || !Number.isFinite(at)) return;
     setScrubbing(false);
-    setPosition({ index: next, seconds: Math.max(0, clock.duration === null ? at : Math.min(clock.duration, at)), playing: false });
+    setPosition({ index: next, seconds: Math.max(0, clock.duration === null ? at : Math.min(clock.duration, at)),
+      playing: false, jumped: true });
   }
 
   useEffect(() => {
@@ -106,10 +109,10 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
           const next = clocks[index + 1];
           // Keep the round's last frame before starting the next at 0:00.
           if (current.seconds >= end && next) {
-            return { index: index + 1, seconds: 0, playing: Boolean(next.duration) };
+            return { index: index + 1, seconds: 0, playing: Boolean(next.duration), jumped: true };
           }
           const seconds = Math.min(Math.round((current.seconds + step) * 1_000_000) / 1_000_000, end);
-          return { index, seconds, playing: Boolean(next) || seconds < end };
+          return { index, seconds, playing: Boolean(next) || seconds < end, jumped: false };
         });
       }
       previous = now;
@@ -121,6 +124,8 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
 
   return {
     index, round, start, duration, seconds, playing, speed, scrubbing, frame, request,
+    // Crowded portraits ease into place only while the clock runs on by itself.
+    glide: playing && !scrubbing && !jumped,
     pause, toggle, selectRound, seek, jumpTo, setScrubbing,
     cycleSpeed: () => setSpeed(current => speeds[(speeds.indexOf(current) + 1) % speeds.length]),
   };

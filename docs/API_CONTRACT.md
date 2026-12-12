@@ -155,11 +155,12 @@ hosted team choice lives in tab memory.
 
 - `roster` lists every player identified in the game, including players without a sample in this round. Each entry
   has `player_id`, the last known `name` and `team_id`, with a missing value reported as null. Replay uses this list
-  to fill gaps in kill labels and team colours. When an event names a player with a known team before their first
-  sample, Replay shows them from that event onward: the killer and victim of a kill, the player in a spike action,
-  or the caster of an ability. A kill's victim is dead, and anyone else's status is unknown unless already recorded
-  dead. Their position and equipment are unavailable until their own samples begin, except that a cast giving the
-  caster's remaining charges shows that ability's count.
+  to fill gaps in players' names, kill labels and team colours. When an event names a player with a known team before
+  their first sample, Replay shows them from that event onward: the killer and victim of a kill, the player in a spike
+  action, or the caster of an ability. A kill's victim is dead, and anyone else's status is unknown unless already
+  recorded dead. Their position and equipment are unavailable until their own samples begin, except that a cast giving
+  the caster's remaining charges shows that ability's count. A later cast of it that doesn't give them makes the count
+  unknown.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
@@ -169,7 +170,7 @@ hosted team choice lives in tab memory.
   `previous_event_at` equal to `at`. The map holds the earlier position until that instant, then jumps.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. A cast target can
-  also supply the remaining count for that ability.
+  also supply the remaining count for that ability when the player's own report gives none, in a full report too.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
   A charge count that isn't a whole number of 0 or more, or a charge change that isn't a whole number, can't be
@@ -205,7 +206,7 @@ hosted team choice lives in tab memory.
   the last feed time before that start, and undoing its end reopens it. An undo for an earlier round, for a round
   that never started or for a round whose number can't be read changes nothing, not even the clock, and Replay
   places every other event as if it weren't there: the round in progress keeps its events, their times and its own
-  end.
+  end. Add a game is stricter: there, a round start, end or undo whose number can't be read stops the game.
   When a round end is undone, its changes apply first, then the undo's changes. Each keeps its own time when it
   fits. Neither can precede the last time before the end, and the undo cannot pass the next readable event after
   it. The end cannot pass its undo. An unreadable time uses the last time before the end. If there is no earlier
@@ -687,7 +688,8 @@ ability file on its own before deciding whether to try the rounds without it.
 A complete game has a finished index entry, the listed feed and any listed ability file, and readable rounds
 numbered from one with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
-checks apply even when both scores are blank.
+checks apply even when both scores are blank. Each round needs a winner or a recorded end, even one whose time can't
+be read.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. The web app accepts a progress reply only
 when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also

@@ -913,6 +913,38 @@ def test_timed_cast_undo_reads_the_target_without_counting_a_refund_twice(
 
 
 @pytest.mark.parametrize(
+    "report,charges_left,expected",
+    [
+        ([{}], 1, {"C": 1}),
+        ([], 1, {"C": 1, "Q": 1}),
+        ([{"abilities": [{"id": "C"}, {"id": "Q", "charges": 1}]}], 1, {"C": 1, "Q": 1}),
+        ([{"abilities": [{"id": "C", "charges": 0}, {"id": "Q", "charges": 1}]}], 1, {"C": 0, "Q": 1}),
+        ([{"abilities": [{"id": "Q", "charges": 1}]}], None, {"Q": 1}),
+    ],
+    ids=["no-inventory", "caster-not-reported", "no-count-in-inventory", "player-count-wins", "no-count-at-all"],
+)
+def test_a_full_report_takes_the_casts_count_where_the_player_gives_none(report, charges_left, expected):
+    # Invented: Kite has two charges of C and one of Q, then casts C in an event marked as a full report.
+    record = RoundData(1)
+    known = [{"id": "C", "charges": 2}, {"id": "Q", "charges": 1}]
+    cast = {
+        "id": "invented-cast",
+        "type": "player-used-ability",
+        "actor": {"type": "player", "id": "kite", "state": {"teamId": "blue"}},
+        "target": {"type": "ability", "id": "C", "state": {"charges": charges_left}},
+        "includesFullState": True,
+    }
+    for second, (event, players) in enumerate(
+        [({"type": "player-updated-player"}, [{"abilities": known}]), (cast, report)]
+    ):
+        at = datetime.fromisoformat(f"2030-01-01T12:00:0{second}Z")
+        teams = [{"id": "blue", "players": [{"id": "kite", **player} for player in players]}]
+        record.observe_event(event, at, teams, [], {}, recorded_at=at)
+    last = record.timeline("invented-test").players[-1]
+    assert {ability.id: ability.charges for ability in last.abilities} == expected
+
+
+@pytest.mark.parametrize(
     "actor_id,ability",
     [
         ("kite", {"id": "C", "state": [2]}),

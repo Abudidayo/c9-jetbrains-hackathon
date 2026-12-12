@@ -4,6 +4,7 @@ import lateMove from "./fixtures/invented-late-move.json";
 import { indexRound } from "./frame";
 
 type Player = components["schemas"]["PlayerSample"];
+type Cast = components["schemas"]["Cast"];
 
 // Invented observations at unequal offsets on the same round clock.
 const first: Player = { player_id: "wren", name: "Wren", team_id: "north", agent: "Sage",
@@ -138,6 +139,39 @@ it("shows a caster's recorded charges from their casts until their first sample"
   expect(wren(4)).toMatchObject({ alive: null, abilities: [orb(0), slow] });
   expect(wren(5)).toMatchObject({ alive: false, abilities: [orb(0), slow] });
   expect(wren(6)).toEqual({ ...first, at: at(6) });
+});
+
+it("makes a caster's charges unknown when a later cast doesn't give them, until the next count", () => {
+  const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
+  const cast = (s: number, ability_id: string, charges_left: number | null): Cast => ({
+    kind: "cast", at: at(s), time_recorded: true, player_id: "wren", ability_id, charges_left,
+    cast_position: null, position_source: null, missing: charges_left === null ? { charges_left: "Not recorded." } : {},
+  });
+  const frame = indexRound({
+    game_id: "invented-test", round_number: 1, missing: {}, players: [],
+    roster: [{ player_id: "wren", name: "Wren", team_id: "north", missing: {} }],
+    events: [cast(1, "barrier_orb", 1), cast(2, "slow_orb", null), cast(3, "barrier_orb", null), cast(4, "barrier_orb", 0)],
+  });
+  const charges = (s: number) => frame(at(s)).players[0].abilities?.map(ability => [ability.id, ability.charges]);
+  expect(charges(1)).toEqual([["barrier_orb", 1]]);
+  expect(charges(2)).toEqual([["barrier_orb", 1]]);
+  expect(charges(3)).toEqual([["barrier_orb", null]]);
+  expect(frame(at(3)).players[0].abilities?.[0].missing).toEqual({ charges: "Not recorded." });
+  expect(charges(4)).toEqual([["barrier_orb", 0]]);
+});
+
+it("gives a sample without a name the last name the game recorded for that player", () => {
+  const frame = indexRound({
+    game_id: "invented-test", round_number: 1, events: [], missing: {},
+    players: [{ ...first, name: null, missing: { name: "Not recorded.", position: "Invented reason." } },
+      { ...first, player_id: "moth", name: " " }],
+    roster: [{ player_id: "wren", name: "Wren", team_id: "north", missing: {} },
+      { player_id: "moth", name: null, team_id: "north", missing: {} }],
+  });
+  const [wren, moth] = frame(first.at).players;
+  expect(wren).toMatchObject({ name: "Wren", missing: { position: "Invented reason." } });
+  expect(wren.missing).not.toHaveProperty("name");
+  expect(moth.name).toBe(" ");
 });
 
 it("interpolates toward the last player sample at a shared time", () => {

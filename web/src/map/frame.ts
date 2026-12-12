@@ -2,6 +2,7 @@ import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
 
 type Player = components["schemas"]["PlayerSample"];
+type Ability = components["schemas"]["Ability"];
 type Spike = components["schemas"]["Spike"];
 export type Timeline = components["schemas"]["Timeline"];
 type SpikeState =
@@ -58,6 +59,15 @@ function interpolate(from: PlayerEntry, to: PlayerEntry | undefined, time: numbe
 
 /** Index one round once. The service delivers changes in chronological order. */
 export function indexRound(timeline: Timeline) {
+  const roster = new Map(timeline.roster?.map(player => [player.player_id, player]));
+  // A sample without a name takes the last name the game gave that player, as the slider's marks do.
+  function named(sample: Player): Player {
+    const name = !sample.name?.trim() && roster.get(sample.player_id)?.name;
+    if (!name) return sample;
+    const missing = { ...sample.missing };
+    delete missing.name;
+    return { ...sample, name, missing };
+  }
   const tracks = new Map<string, PlayerEntry[]>();
   for (const sample of timeline.players ?? []) {
     const track = tracks.get(sample.player_id) ?? [];
@@ -65,7 +75,7 @@ export function indexRound(timeline: Timeline) {
     const entry = {
       time: timestampMicros(sample.at),
       previousEventTime: sample.previous_event_at === null ? null : timestampMicros(sample.previous_event_at),
-      value: sample,
+      value: named(sample),
     };
     // The last sample holds the player's state after all changes at this time.
     if (track.at(-1)?.time === entry.time) track[track.length - 1] = entry;
@@ -73,10 +83,9 @@ export function indexRound(timeline: Timeline) {
   }
   // An event identifies its players from that instant until each player's own observations begin: the killer and
   // victim of a kill, the player in a spike action and the caster of an ability. A cast also gives the caster's
-  // remaining charges of that ability.
-  const roster = new Map(timeline.roster?.map(player => [player.player_id, player]));
+  // remaining charges of that ability. One that doesn't give them makes a count from an earlier cast unknown.
   const beforeSamples = new Map<string, PlayerEntry[]>();
-  function addParticipant(id: string, at: string, alive: false | null, charges?: { id: string; charges: number }) {
+  function addParticipant(id: string, at: string, alive: false | null, cast?: Ability) {
     const time = timestampMicros(at);
     const firstSample = tracks.get(id)?.[0];
     if (firstSample && time >= firstSample.time) return;
@@ -86,7 +95,9 @@ export function indexRound(timeline: Timeline) {
     const track = beforeSamples.get(id);
     const last = track?.at(-1)?.value;
     const dies = alive === false && last?.alive !== false;
-    if (last && !dies && !charges) return;
+    const listed = last?.abilities?.some(ability => ability.id === cast?.id);
+    const reading = cast && (cast.charges !== null || listed) ? cast : null;
+    if (last && !dies && !reading) return;
     const reason = firstSample ? "No record of this player yet in this round." : "No record of this player in this round.";
     const earlier: Player = last ?? { player_id: id, team_id: teamId, name: player?.name ?? firstSample?.value.name ?? null,
       at, alive: null, position: null, agent: null, abilities: null, previous_event_at: null,
@@ -97,12 +108,11 @@ export function indexRound(timeline: Timeline) {
       value.alive = false;
       delete value.missing.alive;
     }
-    if (charges) {
+    if (reading) {
       // Only the cast ability's count is known. The player's other abilities stay unlisted until a sample gives them.
-      const reading = { id: charges.id, charges: charges.charges, missing: {} };
       const known = earlier.abilities ?? [];
-      value.abilities = known.some(ability => ability.id === charges.id)
-        ? known.map(ability => ability.id === charges.id ? reading : ability)
+      value.abilities = known.some(ability => ability.id === reading.id)
+        ? known.map(ability => ability.id === reading.id ? reading : ability)
         : [...known, reading];
       delete value.missing.abilities;
     }
@@ -117,8 +127,10 @@ export function indexRound(timeline: Timeline) {
     if (event.kind === "kill") {
       addParticipant(event.killer_id, event.at, null);
       addParticipant(event.victim_id, event.at, false);
-    } else if (event.kind === "cast" && event.charges_left !== null) {
-      addParticipant(event.player_id, event.at, null, { id: event.ability_id, charges: event.charges_left });
+    } else if (event.kind === "cast") {
+      const { ability_id, charges_left, missing } = event;
+      addParticipant(event.player_id, event.at, null,
+        { id: ability_id, charges: charges_left, missing: charges_left === null ? { charges: missing.charges_left } : {} });
     } else if (event.player_id) {
       addParticipant(event.player_id, event.at, null);
     }

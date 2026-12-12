@@ -205,7 +205,7 @@ def validate_rounds(entry: Entry, rounds: dict[int, RoundData]):
         if team.rounds_won is not None and wins[team.id] != team.rounds_won:
             raise PickError("The round winners do not match the recorded team scores.", can_retry=False)
     for record in rounds.values():
-        if not (record.ended_at or record.winner):
+        if not (record.ended or record.winner):
             raise PickError("The file is missing a round result.", can_retry=False)
 
 
