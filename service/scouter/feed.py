@@ -238,8 +238,6 @@ def player_patches(posts, deltas, reading: AbilityReading | None, *, full):
     if reading is not None:
         delta_team, delta = deltas.get(reading.caster, (reading.team, {}))
         team, post = posts.get(reading.caster, (delta_team, {}))
-        # A full report is read without its changes.
-        report = post if reading.caster in covered else delta | post
         changes = listed_changes(delta).get(reading.ability_id, [])
         if reading.caster in covered:
             # The ability's count stands only if nothing else changed it.
@@ -248,11 +246,12 @@ def player_patches(posts, deltas, reading: AbilityReading | None, *, full):
         else:
             # ability_changes resolves a listed change alongside the ability's count.
             supplies_count = not changes
-        # Explicit null and empty inventories take precedence.
-        if supplies_count and ("abilities" not in report or report["abilities"]):
+        # Explicit null and empty inventories take precedence. A full report is read without its changes.
+        sent = [post] if reading.caster in covered else [delta, post]
+        if supplies_count and all(part.get("abilities", True) for part in sent):
             if reading.charges_left is None and reading.change is not None:
                 ability = {"id": reading.ability_id, "charges": reading.change}
-                deltas[reading.caster] = team, delta | {"abilities": [*(delta.get("abilities") or []), ability]}
+                deltas[reading.caster] = team, delta | {"abilities": [*delta.get("abilities", []), ability]}
             else:
                 ability = {"id": reading.ability_id, "charges": reading.charges_left}
                 posts[reading.caster] = team, post | {"abilities": [ability, *post.get("abilities", [])]}
@@ -615,7 +614,8 @@ class RoundData:
                     own_changes[player_id] = {ability_id: spent}
             # The abilities whose reported change can hold more than the action's own.
             mixed = {k for k in charges.keys() & changes.keys() if charges[k] not in (None, net_change(changes[k]))}
-            if player_cast:
+            # Changes that clear the abilities aren't the cast's doing, so an undo doesn't bring its ability back.
+            if player_cast and (full_player or ability_id in after):
                 mixed = {ability_id}
             # The abilities whose count the player's report gives, not only a change. A full report gives every count it
             # has, so there an ability without one is reported as unknown.

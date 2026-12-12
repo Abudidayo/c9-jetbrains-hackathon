@@ -1232,27 +1232,36 @@ it("groups nearby marks with the defuse and round end in one time-ordered tip", 
   ]);
 });
 
-it("clears the round-end tooltip when switching to Stats Economy by keyboard", async () => {
+it("labels the marks on every tab, without the result on Stats Economy", async () => {
   const user = openReview(Response.json(detail));
   const label = "1:30 Round over, how it ended unavailable";
-  const tip = () => screen.queryByText(label, { selector: ".review-mark-tip span" });
+  const tip = () => document.querySelector(".review-mark-tip")?.textContent;
   const track = (await screen.findByTitle(label)).parentElement!;
   await waitForTimeline();
   vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 0, 300, 10));
-  fireEvent.pointerMove(track.parentElement!, { clientX: 320, pointerType: "mouse" });
-  expect(tip()).toBeVisible();
+  const hoverEnd = () => fireEvent.pointerMove(track.parentElement!, { clientX: 320, pointerType: "mouse" });
+  hoverEnd();
+  expect(tip()).toBe(label);
 
   screen.getByRole("tab", { name: "Replay" }).focus();
   await user.keyboard("{ArrowRight}{ArrowRight}");
   screen.getByRole("tab", { name: "Duels", selected: true }).focus();
+  expect(tip()).toBe(label);
+  fireEvent.pointerDown(scrubber(), { button: 0 });
+  expect(tip()).toBeUndefined();
+  hoverEnd();
+  expect(tip()).toBe(label);
+
   await user.keyboard("{ArrowRight}");
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toHaveFocus();
-  expect(tip()).not.toBeInTheDocument();
+  expect(tip()).toBeUndefined();
+  hoverEnd();
+  expect(tip()).toBe("1:30 Round over");
 
   screen.getByRole("tab", { name: "Stats" }).focus();
   await user.keyboard("{ArrowLeft}{ArrowLeft}");
   expect(screen.getByRole("tab", { name: "Replay", selected: true })).toHaveFocus();
-  expect(tip()).not.toBeInTheDocument();
+  expect(tip()).toBeUndefined();
 });
 
 it.each([

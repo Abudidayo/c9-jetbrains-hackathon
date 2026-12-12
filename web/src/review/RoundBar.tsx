@@ -86,7 +86,6 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
   const slider = useRef<HTMLInputElement>(null);
   const [hovered, setHovered] = useState<[Mark, ...Mark[]]>();
   const replay = tab === "Replay" && duration > 0;
-  if (!replay && hovered) setHovered(undefined);
 
   useLayoutEffect(() => {
     const input = slider.current;
@@ -127,7 +126,7 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
 
   // The marks are pointer-transparent so a drag can start or continue through any of them.
   function showMark(event: PointerEvent<HTMLDivElement>) {
-    if (!replay || event.pointerType === "touch" || event.buttons) return;
+    if (event.pointerType === "touch" || event.buttons) return;
     const track = event.currentTarget.firstElementChild;
     const box = track?.getBoundingClientRect();
     if (!box?.width) return;
@@ -156,8 +155,12 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
       <input ref={slider} id="review-time" type="range" aria-label="Time in round" aria-valuetext={label} aria-describedby={describedBy}
         min={0} max={duration} step="any" value={seconds} disabled={picking || duration === 0}
         onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={onKeyDown}
-        onPointerDown={event => { if (replay && event.button === 0) { setHovered(undefined); setScrubbing(true); } }} />
-      {replay && !scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
+        onPointerDown={event => {
+          if (event.button !== 0) return;
+          setHovered(undefined);
+          if (replay) setScrubbing(true);
+        }} />
+      {!scrubbing && hovered && hovered.every(mark => marks.includes(mark)) && <span className="review-mark-tip" aria-hidden="true"
         style={{ "--mark-position": `${hovered[0].percent}%` } as CSSProperties}>
         {[...hovered].sort((a, b) => a.percent - b.percent).map((mark, index) =>
           <span className="block" key={index}>{mark.label}</span>)}

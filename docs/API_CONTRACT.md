@@ -173,7 +173,8 @@ hosted team choice lives in tab memory.
   casts name gets samples too, with the team from `roster`, or none when that team is unknown. Only this route adds
   them. The stats read players whose team the round's own records give.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
-  delta, only the counts the post-event state gives are left.
+  delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
+  doesn't bring its ability back.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
   A full report covers only the players it lists and is read without their changes. A player it leaves out is read by
@@ -204,6 +205,8 @@ hosted team choice lives in tab memory.
   that isn't a kill, respawn, cast or spike action can change the status and charges of its actor and target. What it
   changed is what its own record of that player lists (`stateDelta.game`), or what the player's report lists when that
   record has neither a status nor a charge. A name, agent or position reported with it stays when it is undone.
+  A charge that only the action's own record gives, with no report listing it, isn't counted until a report includes
+  it. An undo then leaves that count as it is until the next one.
   A charge count reported with an action, or between it and its undo, includes that action, so it is corrected by what
   the action changed. If the feed doesn't say how much that was, the count is unknown until a new one is reported.
   A cast that left no count is skipped when it is undone, so the count before it comes back. If the player's report
@@ -263,13 +266,14 @@ hosted team choice lives in tab memory.
 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503 with "The local match feed could not be read.", on every game route and for every failure that Find
-games reports as records that could not be read. That includes a player position that isn't a finite number (such as
-`"NaN"`), which counts as unreadable like a position given as text. A time that can't be read or is out of order is
-not such a failure: Replay keeps the round, and the Heatmap, Utility and Duels leave it out with `times_unusable`. The
-round timeline checks the round it returns, and the Heatmap, Utility and Duels routes check every round they read,
-including when counting across games, for an original game as for an added copy. An original game's
-details and Economy still open when its round summaries can be read, as on `main`. After changing the contract, update this document, export the schema and regenerate existing
-web types in the same pull request.
+games reports as records that could not be read. That includes a player's report with a value of the wrong type, such
+as a name that isn't text, an ability without a text ID or a position that isn't a finite number (such as `"NaN"`).
+A charge count or change that can't be read is not such a failure, only an unknown count. Nor is a time that can't be
+read or is out of order: Replay keeps the round, and the Heatmap, Utility and Duels leave it out with
+`times_unusable`. The round timeline checks the round it returns, and the Heatmap, Utility and Duels routes check
+every round they read, including when counting across games, for an original game as for an added copy. An original
+game's details and Economy still open when its round summaries can be read, as on `main`. After changing the
+contract, update this document, export the schema and regenerate existing web types in the same pull request.
 
 ## Duels
 

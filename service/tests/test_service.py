@@ -1200,6 +1200,22 @@ def test_changes_that_clear_the_inventory_outrank_the_casts_count_only_in_a_part
     changes = kite_report(abilities=inventory)
     assert replay_charge_steps([(CAST, True, kite_report(), changes)]).players[-1].abilities == inventory
     assert replayed_charges([({**CAST, "includesFullState": True}, True, kite_report(), changes)]) == [1]
+    # Neither a count of another ability in the report nor the cast's undo brings C back.
+    steps = [(UPDATE, True, kite_charges(2), [])]
+    steps.append((CAST, True, kite_report(abilities=[{"id": "Q", "charges": 2}]), changes))
+    for undo in ([], [(UNDO, True, [], [])]):
+        last = replay_charge_steps([*steps, *undo]).players[-1]
+        assert {ability.id: ability.charges for ability in last.abilities} == {"Q": 2}
+
+
+def test_undoing_a_cast_brings_back_an_ability_the_full_report_after_it_no_longer_lists():
+    # Invented: Kite's last charge of C is used, and the full report sent with that cast lists only Q.
+    cast = {**UNKNOWN_CAST, "includesFullState": True}
+    steps = [(UPDATE, True, kite_report(abilities=C_AND_Q), [])]
+    steps.append((cast, True, kite_report(abilities=[{"id": "Q", "charges": 1}]), []))
+    for undo, expected in ([], {"Q": 1}), ([(UNDO, True, [], [])], {"C": 1, "Q": 1}):
+        last = replay_charge_steps([*steps, *undo]).players[-1]
+        assert {ability.id: ability.charges for ability in last.abilities} == expected
 
 
 @pytest.mark.parametrize("inventory", [[], None], ids=["empty", "null"])
