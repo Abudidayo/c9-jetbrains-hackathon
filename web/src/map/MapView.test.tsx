@@ -359,6 +359,7 @@ it("writes each player's name under their icon with Nameplates on, and above it 
     { ...player, player_id: "moth", name: "Moth", alive: false, position: unproject({ x: 300, y: 1010 }) },
     { ...player, player_id: "long", name: "InventedLongName", position: unproject({ x: 1000, y: 200 }) },
     { ...player, player_id: "unnamed", name: null, position: unproject({ x: 700, y: 300 }) },
+    { ...player, player_id: "square", name: "山海星光風雨雷電", position: unproject({ x: 1000, y: 800 }) },
   ];
   const map = <MapView {...props} timeline={{ ...props.timeline, players }} />;
   const { container, rerender } = render(looking({}, map));
@@ -366,15 +367,17 @@ it("writes each player's name under their icon with Nameplates on, and above it 
 
   rerender(looking({ nameplates: true }, map));
   const names = [...container.querySelectorAll<SVGTextElement>(".map-names text")];
-  expect(names.map(name => name.textContent)).toEqual(["Wren", "Moth", "InventedLongName", "Unknown player"]);
-  const [wren, moth, long] = names.map(name => ({ x: Number(name.getAttribute("x")), y: Number(name.getAttribute("y")) }));
+  expect(names.map(name => name.textContent)).toEqual(["Wren", "Moth", "InventedLongName", "Unknown player", "山海星光風雨雷電"]);
+  const [wren, moth, long, , square] = names.map(name => ({ x: Number(name.getAttribute("x")), y: Number(name.getAttribute("y")) }));
   expect(wren).toEqual({ x: expect.closeTo(500, 5), y: expect.closeTo(500 + 24 + 4 + 19 / 2, 5) });
   const portrait = screen.getByRole("button", { name: /^Moth/ }).closest("g")!;
   const [, portraitY] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
   expect(moth.y).toBeCloseTo(portraitY - 24 - 4 - 19 / 2);
   // A long name moves in from the side of the map, so that even 16 of the widest letters fit.
   expect(long.x + 16 * 19 * .7 / 2).toBeCloseTo(1024);
-  expect(names.map(name => name.dataset.dead)).toEqual(["false", "true", "false", "false"]);
+  // Chinese characters are as wide as they are tall.
+  expect(square.x + 8 * 19 / 2).toBeCloseTo(1024);
+  expect(names.map(name => name.dataset.dead)).toEqual(["false", "true", "false", "false", "false"]);
   rerender(looking({ nameplates: true, icons: "large" }, map));
   expect(Number(names[0].getAttribute("y"))).toBeCloseTo(500 + 32 + 4 + 19 / 2);
   // The portraits' own labels give the names to screen readers.

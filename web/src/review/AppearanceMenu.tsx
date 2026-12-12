@@ -47,7 +47,8 @@ export function AppearanceMenu({ change }: { change: (value: Appearance) => void
     toggle.current?.focus();
   }
 
-  // A click outside closes it and still does what it was for. Escape closes it from anywhere.
+  // As in the prototype, a click outside closes it and still does what it was for, and Escape closes it from anywhere.
+  // Moving the keyboard focus out of it leaves it open.
   useEffect(() => {
     if (!open) return;
     panel.current?.focus();
