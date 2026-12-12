@@ -1,10 +1,10 @@
 """Each player's kills and deaths over a whole game, for K/D. They are the feed's own totals, never counted here."""
 
+from collections import Counter
 from dataclasses import dataclass
 
-from .feed import KILL_EVENTS, team_players
+from .feed import team_players
 
-COUNTS = {"kills", "deaths"}
 # After any of these the game goes on: a start, or the undo of a start or an end.
 GAME_GOES_ON = {
     "series-started-game",
@@ -23,51 +23,33 @@ class PlayerTotals:
     deaths: int
 
 
-def reported_totals(game: dict) -> dict[str, PlayerTotals | None]:
-    """The totals a full report gives. They are None for a player it lists twice, or without both counts."""
-    totals: dict[str, PlayerTotals | None] = {}
-    for player_id, (team_id, player) in team_players(game.get("teams") or []):
+def reported_totals(game: dict) -> dict[str, PlayerTotals]:
+    """The totals a full report gives, without any player it lists twice or without both counts."""
+    listed = list(team_players(game["teams"]))
+    times = Counter(player_id for player_id, _ in listed)
+    totals = {}
+    for player_id, (team_id, player) in listed:
         kills, deaths = player.get("kills"), player.get("deaths")
-        readable = player_id not in totals and all(type(count) is int and count >= 0 for count in (kills, deaths))
-        totals[player_id] = PlayerTotals(team_id, kills, deaths) if readable else None
+        if times[player_id] == 1 and all(type(count) is int and count >= 0 for count in (kills, deaths)):
+            totals[player_id] = PlayerTotals(team_id, kills, deaths)
     return totals
 
 
-def may_change_totals(event: dict, game: dict, delta: dict) -> bool:
-    """Whether an event is a kill or the undo of one, or it gives anyone's kills or deaths."""
-    players = [player for report in (game, delta) for _, (_, player) in team_players(report.get("teams") or [])]
-    for role in ("actor", "target"):
-        players.append(((event.get(role) or {}).get("stateDelta") or {}).get("game") or {})
-    return event["type"].replace("-!", "-") in KILL_EVENTS or not all(map(COUNTS.isdisjoint, players))
-
-
 class GameTotals:
-    """Follows one game's events to its final totals: those in its last full report of them after the last round.
-
-    A kill, or another change to a total, after that report calls for a newer one. The totals count only when the feed
-    also reports the game's end, since a feed that stops before it may be missing play that changed them.
-    """
+    """Follows one game's events to the totals in its last full report once the game has ended."""
 
     def __init__(self):
-        self.playing = True
         self.ended = False
-        self.reported: dict[str, PlayerTotals | None] = {}
+        self.final: dict[str, PlayerTotals] = {}
 
-    @property
-    def final(self) -> dict[str, PlayerTotals]:
-        return {player_id: total for player_id, total in self.reported.items() if self.ended and total is not None}
-
-    def observe(self, event: dict, game: dict, delta: dict):
+    def observe(self, event: dict, game: dict):
         kind = event["type"]
         if kind in GAME_GOES_ON:
-            self.playing, self.ended, self.reported = True, False, {}
-        elif kind in {"game-ended-round", "series-ended-game"}:
-            self.playing = False
-            self.ended = self.ended or kind == "series-ended-game"
-        if self.playing:
-            return
-        try:
-            if may_change_totals(event, game, delta):
-                self.reported = reported_totals(game) if event.get("includesFullState") is True else {}
-        except AttributeError, KeyError, TypeError, ValueError:
-            self.reported = {}  # A report that can't be read may hold a newer total.
+            self.ended, self.final = False, {}
+        elif kind == "series-ended-game":
+            self.ended = True
+        if self.ended and event.get("includesFullState") and game.get("teams"):
+            try:
+                self.final = reported_totals(game)
+            except KeyError, TypeError, ValueError:
+                self.final = {}  # A report that can't be read may hold newer totals.
