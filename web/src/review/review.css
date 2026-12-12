@@ -274,25 +274,6 @@
   background: var(--color-ink);
   opacity: var(--alive, 1);
 }
-/* Screen readers always read it. The mouse shows it. */
-.review-ability-tip {
-  position: absolute;
-  z-index: 2;
-  top: calc(100% + 6px);
-  right: -6px;
-  padding: 4px 8px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-selected);
-  color: var(--color-ink);
-  font-size: 12px;
-  font-weight: 500;
-  /* The first ability has the least room to its left. */
-  width: max-content;
-  max-width: calc(100cqw - 100px);
-  clip-path: inset(50%);
-  pointer-events: none;
-}
-.review-abilities li:hover .review-ability-tip { clip-path: none; }
 
 .review-roster-player[data-dead="true"] { --alive: .25; }
 .review-roster-player[data-dead="true"] .review-roster-portrait {

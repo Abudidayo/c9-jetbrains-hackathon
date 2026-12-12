@@ -94,12 +94,13 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, weapon, ab
           {shown.map(ability => {
             const { id, info, left } = ability;
             const badge = left === null ? "?" : left > 1 ? left : undefined;
+            const text = `${info.name}, ${leftText(ability)}`;
             return (
-              <li key={id} data-left={left === null ? "unknown" : left > 0}
+              <li key={id} title={text} data-left={left === null ? "unknown" : left > 0}
                 data-ultimate={info.slot === "Ultimate" || undefined}>
                 <AbilityIcon info={info} letters />
                 {badge && <b aria-hidden="true">{badge}</b>}
-                <span className="review-ability-tip">{info.name}, {leftText(ability)}</span>
+                <span className="sr-only">{text}</span>
               </li>
             );
           })}

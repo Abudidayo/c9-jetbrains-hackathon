@@ -47,7 +47,11 @@ function showAbilities(counts: Record<string, number | null>, agent: string | nu
   return within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem");
 }
 /** What a screen reader says, which is also what the mouse shows. The number on the picture is only to look at. */
-const said = (items: HTMLElement[]) => items.map(item => item.lastElementChild?.textContent);
+function said(items: HTMLElement[]) {
+  const texts = items.map(item => item.querySelector(".sr-only")?.textContent);
+  expect(items.map(item => item.title)).toEqual(texts);
+  return texts;
+}
 const badges = (items: HTMLElement[]) => items.map(item => item.querySelector("[aria-hidden] + b, img + b")?.textContent);
 
 it("shows what is left of each ability in the order of its key", () => {
