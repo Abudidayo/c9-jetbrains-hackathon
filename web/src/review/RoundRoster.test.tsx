@@ -1,52 +1,163 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import { abilityInfo } from "../map/abilities";
+import type { RoundFrame } from "../map/frame";
 import { RoundRoster } from "./RoundRoster";
 
 // Invented installed game data from before ability names were installed: it names Jett, by the ID the bundled catalog
-// uses, but has no abilities for her.
+// uses, but has no abilities for her. Her portrait and one of her ability pictures are installed.
 vi.mock(import("../map/installedAssets"), () => ({
   installedCatalog: { maps: [], agents: [{ id: "add6443a-41bd-e414-f6ad-e58d267f4e95", name: "Jett" }] },
-  installedImages: {},
+  installedImages: {
+    "./game-assets/ability/add6443a-41bd-e414-f6ad-e58d267f4e95-ability1.png": "/updraft.png",
+    "./game-assets/portrait/add6443a-41bd-e414-f6ad-e58d267f4e95.png": "/jett.png",
+  },
 }));
 
 afterEach(cleanup);
 
-// An invented round with one invented player.
+// An invented round with invented players.
+type Player = components["schemas"]["PlayerSample"];
 const team: components["schemas"]["Team"] = { id: "a", name: "South", rounds_won: null, missing: {} };
 const round: components["schemas"]["Round"] = {
   number: 1, started_at: "2030-01-01T12:00:00Z", ended_at: "2030-01-01T12:00:10Z", end_reason: null,
   winner_team_id: null, score_after: null, missing: {},
   teams: [{ team_id: "a", side: "attacker", credits: null, loadout_value: null, missing: {} }],
 };
-const lark: components["schemas"]["PlayerSample"] = {
+const lark: Player = {
   player_id: "lark", name: "Lark", agent: "Jett", team_id: "a", position: null, at: "2030-01-01T12:00:00Z",
-  previous_event_at: null, alive: true, weapon: null, abilities: [{ id: "cloudburst", charges: 2, missing: {} }], missing: {},
+  previous_event_at: null, alive: true, weapon: "Vandal", abilities: null, missing: {},
 };
+const uses = (counts: Record<string, number | null>) => Object.entries(counts)
+  .map(([id, charges]) => ({ id, charges, missing: {} }));
 
-function showAbilities(...ids: string[]) {
-  const abilities = ids.map(id => ({ id, charges: 2, missing: {} }));
-  render(<RoundRoster round={round} frame={{ players: [{ ...lark, abilities }], spike: { kind: "unknown" } }} teams={[team]}
-    colours={new Map([["a", "coach"]])} seconds={0} duration={10} hasSamples loading={false} />);
-  return within(screen.getByRole("list", { name: "Ability charges for Lark" }));
+type Props = Partial<ComponentProps<typeof RoundRoster>> & { spike?: RoundFrame["spike"] };
+function showWith({ spike = { kind: "unknown" }, ...props }: Props, ...players: Partial<Player>[]) {
+  render(<RoundRoster round={round} teams={[team]} colours={new Map([["a", "coach"]])} seconds={0} duration={10}
+    frame={{ players: players.map((player, i) => ({ ...lark, player_id: `player-${i}`, ...player })), spike }}
+    hasSamples loading={false} {...props} />);
 }
+const show = (...players: Partial<Player>[]) => showWith({}, ...players);
+
+function showAbilities(counts: Record<string, number | null>, agent: string | null = "Jett") {
+  show({ agent, abilities: uses(counts) });
+  return within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem");
+}
+/** What a screen reader says, which is also what the mouse shows. The number on the picture is only to look at. */
+const said = (items: HTMLElement[]) => items.map(item => item.lastElementChild?.textContent);
+const badges = (items: HTMLElement[]) => items.map(item => item.querySelector("[aria-hidden] + b, img + b")?.textContent);
+
+it("shows what is left of each ability in the order of its key", () => {
+  const items = showAbilities({ blade_storm: 1, tailwind: 0, updraft: 1, cloudburst: 2 });
+  expect(said(items)).toEqual(["Cloudburst, 2 left", "Updraft, 1 left", "Tailwind, used or not bought", "Blade Storm, ready"]);
+  expect(badges(items)).toEqual(["2", undefined, undefined, undefined]);
+  expect(items.map(item => item.dataset.left)).toEqual(["true", "true", "false", "true"]);
+  expect(items.map(item => item.dataset.ultimate)).toEqual([undefined, undefined, undefined, "true"]);
+  // The installed picture, or letters until it is installed.
+  expect(items[1].querySelector("img")).toHaveAttribute("src", "/updraft.png");
+  expect(items[3]).toHaveTextContent(/^BS/);
+});
+
+it("says an ultimate without a use left isn't ready, not that it wasn't bought", () => {
+  expect(said(showAbilities({ ultimate: 0 })).at(-1)).toBe("Blade Storm, not ready");
+});
 
 it("names an ability from the bundled catalog when the installed game data has none, as Utility does", () => {
-  const roster = showAbilities("cloudburst");
   expect(abilityInfo("Jett", "cloudburst").name).toBe("Cloudburst");
-  expect(roster.getByTitle("Cloudburst, 2 charges left")).toHaveTextContent("Cloudburst 2");
+  expect(said(showAbilities({ cloudburst: 2 }))[0]).toBe("Cloudburst, 2 left");
 });
 
 it.each([
-  ["some, by name", ["cloudburst"], "No record: Updraft, Tailwind, Blade Storm"],
-  ["some, by key", ["ability2", "Ultimate"], "No record: Cloudburst, Updraft"],
-  ["all", ["grenade", "updraft", "tailwind", "blade_storm"], undefined],
-  // The unknown ability could be any of the others.
-  ["one the catalog doesn't have", ["cloudburst", "mystery"], undefined],
-])("names the agent's abilities without a record when the match data has %s", (_, ids, expected) => {
-  const items = showAbilities(...ids).getAllByRole("listitem").map(item => item.textContent);
-  expect(items).toHaveLength(ids.length + (expected ? 1 : 0));
-  if (expected) expect(items.at(-1)).toBe(expected);
+  ["some, by name", { tailwind: 1 },
+    ["Cloudburst, not recorded", "Updraft, not recorded", "Tailwind, 1 left", "Blade Storm, not recorded"]],
+  ["some, by key", { ability2: 1, Ultimate: 1 },
+    ["Cloudburst, not recorded", "Updraft, not recorded", "Tailwind, 1 left", "Blade Storm, ready"]],
+  ["a count it can't give", { grenade: null, updraft: 1, tailwind: 1, blade_storm: 1 },
+    ["Cloudburst, not recorded", "Updraft, 1 left", "Tailwind, 1 left", "Blade Storm, ready"]],
+  // The unknown ability could be any of the others, so none of them is called missing.
+  ["one the catalog doesn't have", { mystery: 1, cloudburst: 1 }, ["Cloudburst, 1 left", "Unknown ability, 1 left"]],
+])("marks an ability the match data leaves out instead of showing it as used, when it has %s", (_, counts, expected) => {
+  const items = showAbilities(counts);
+  expect(said(items)).toEqual(expected);
+  expect(badges(items)).toEqual(expected.map(text => text.endsWith("not recorded") ? "?" : undefined));
+  expect(items.map(item => item.dataset.left === "unknown")).toEqual(expected.map(text => text.endsWith("not recorded")));
+});
+
+it("names an unknown agent's abilities by their keys, and puts those it can't name last", () => {
+  expect(said(showAbilities({ constructor: 1, ultimate: 1, "ability-1": 0, Grenade: 3 }, null)))
+    .toEqual(["C ability, 3 left", "Q ability, used or not bought", "Ultimate, ready", "Unknown ability, 1 left"]);
+});
+
+it.each([
+  ["3 alive", [true, false, true, true, false]],
+  ["0 alive", [false, false]],
+  ["2 alive, 1 unknown", [true, null, true, false]],
+  ["2 unknown", [null, false, null]],
+])("counts who is alive: %s", (text, statuses) => {
+  show(...statuses.map(alive => ({ alive })));
+  expect(screen.getByText(/alive$|unknown$/, { selector: ".review-roster-team-head > span" }).textContent).toBe(text);
+});
+
+it("counts nobody for a team without players, and says why a side is unknown", () => {
+  const north = { id: "b", name: "North", rounds_won: null, missing: {} };
+  const unsided = { team_id: "b", side: null, credits: null, loadout_value: null, missing: { side: "No side was recorded." } };
+  showWith({ teams: [team, north], round: { ...round, teams: [...round.teams, unsided] } }, {});
+  expect(screen.getAllByText(/ alive$/).map(count => count.textContent)).toEqual(["1 alive"]);
+  expect(screen.getByTitle("No side was recorded.")).toHaveTextContent("Side unknown");
+});
+
+it("lights the row of the player with the spike until they die", () => {
+  const spike = { kind: "carried", playerId: "player-1" } as const;
+  showWith({ spike }, { name: "Fern" }, { name: "Kite" });
+  const [fern, kite] = screen.getAllByRole("listitem");
+  expect(within(kite).getByRole("img", { name: "Has the spike" })).toBeVisible();
+  expect(kite).toHaveAttribute("data-carrier");
+  expect(fern).not.toHaveAttribute("data-carrier");
+  cleanup();
+  showWith({ spike }, { name: "Fern" }, { name: "Kite", alive: false });
+  expect(screen.queryByRole("img", { name: "Has the spike" })).not.toBeInTheDocument();
+});
+
+it("shows letters in place of a portrait that is missing or doesn't load", () => {
+  show({}, { agent: "Sage" }, { agent: null });
+  const [jett, sage, nobody] = screen.getAllByRole("listitem").map(row => row.querySelector(".review-roster-portrait")!);
+  expect(sage).toHaveTextContent(/^Sa$/);
+  expect(nobody).toHaveTextContent(/^\?$/);
+  expect(jett.querySelector("img")).toHaveAttribute("src", "/jett.png");
+  fireEvent.error(jett.querySelector("img")!);
+  expect(jett).toHaveTextContent(/^Je$/);
+});
+
+it("says when there is nobody to show, but not while the round loads", () => {
+  showWith({});
+  expect(screen.getByText("No player details yet.")).toBeVisible();
+  cleanup();
+  showWith({ hasSamples: false });
+  expect(screen.getByText("Player details unavailable.")).toBeVisible();
+  cleanup();
+  showWith({ loading: true });
+  expect(screen.queryByText(/^(No player|Player) details/)).not.toBeInTheDocument();
+});
+
+it("gives each player's agent and weapon, and says who is dead or of unknown status", () => {
+  show({ name: "Fern", alive: false }, { name: "Kite", alive: null, weapon: null, agent: null });
+  const [fern, kite] = screen.getAllByRole("listitem");
+  expect(fern).toHaveTextContent("Fern DeadJett, Vandal");
+  expect(fern).toHaveAttribute("data-dead", "true");
+  expect(kite).toHaveTextContent("Kite Unknown agent, weapon unavailable, status unknown");
+  expect(kite).toHaveAttribute("data-dead", "false");
+});
+
+it("explains the abilities only when there are some", () => {
+  const key = /^Bright: left to use/;
+  show({}, { abilities: [] });
+  expect(screen.queryByText(key)).not.toBeInTheDocument();
+  expect(screen.getByText("Abilities unavailable")).toBeVisible();
+  expect(screen.getByText("No abilities recorded")).toBeVisible();
+  cleanup();
+  show({}, { abilities: uses({ updraft: 1 }) });
+  expect(screen.getByText(key)).toBeVisible();
 });
