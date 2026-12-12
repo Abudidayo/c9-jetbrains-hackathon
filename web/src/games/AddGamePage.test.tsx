@@ -45,6 +45,15 @@ const reviewPath = `/games/${encodeURIComponent(game.id)}`;
 const replies = new Map<string, () => Response | Promise<Response>>();
 const fetchApi = vi.fn<typeof fetch>();
 const reason = "The file is missing rounds from the recorded game score.";
+const emptyLibrary = {
+  games: [],
+  unreadable: [],
+  unreadable_games: 0,
+  matching_games: 0,
+  total_games: 0,
+  teams: [],
+  maps: [],
+} satisfies components["schemas"]["LibraryGames"];
 
 function respond(path: string, body: unknown, status = 200) {
   replies.set(`/api${path}`, () => Response.json(body, { status }));
@@ -76,6 +85,7 @@ beforeEach(() => {
   respond("/work/my-team", { detail: "No saved work here yet." }, 404);
   respond("/work/evaluation-statuses", {});
   respond("/games", { games: [], unreadable: [] });
+  respond("/library/games", emptyLibrary);
   respond("/library/imports", job("checking"), 202);
   respond(reviewPath, importedDetail);
   respond(`${reviewPath}/rounds/1`, {
@@ -292,7 +302,12 @@ it.each(["Open game", "Go to Library"])("shows checking, copying and success, th
 
   expect(screen.getByText("Checking the game...")).toBeVisible();
   expect(await screen.findByText("Copying it into your Library...")).toBeVisible();
-  respond("/games", { games: [importedGame], unreadable: [] });
+  respond("/library/games", {
+    ...emptyLibrary,
+    games: [{ game: importedGame, status: "Not started", missing: {} }],
+    matching_games: 1,
+    total_games: 1,
+  } satisfies components["schemas"]["LibraryGames"]);
   respond(jobPath, job("done"));
   expect(await screen.findByText("Added to your Library")).toBeVisible();
 
@@ -307,7 +322,8 @@ it.each(["Open game", "Go to Library"])("shows checking, copying and success, th
   }
 
   expect(await screen.findByRole("link", { name: /Ascent/ })).toHaveAttribute("href", `/library${reviewPath}`);
-  expect(requestsFor("/games")).toHaveLength(1);
+  expect(screen.getByRole("link", { name: /Add a game/ })).toHaveTextContent("From a file or folder on this computer");
+  expect(requestsFor("/library/games")).toHaveLength(1);
 });
 
 it("shows the job failure and starts a new job on Try again", async () => {
