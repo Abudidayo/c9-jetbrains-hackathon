@@ -7,8 +7,9 @@ export function labelText({ name, note }: TeamLabel) {
   return note ? `${name} (${note})` : name;
 }
 
+// Names that look the same on the page, where headings are in capitals and an accent can be stored in two ways.
 function normalizeLabel(text: string) {
-  return text.replace(/\s+/g, " ").trim().toUpperCase();
+  return text.replace(/\s+/g, " ").trim().toUpperCase().normalize();
 }
 
 // Teams that would still read the same, such as two teams with no recorded name, are numbered in

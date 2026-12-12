@@ -277,10 +277,21 @@ def total_reports(report, selected_game) -> dict:
     return selected_players
 
 
+def merged_players(teams) -> dict[str, tuple]:
+    """Each reported player's team and entry. A player listed twice keeps what either entry gives, the later first."""
+    players = {}
+    for player_id, (team_id, player) in team_players(teams):
+        if player_id in players:
+            _, earlier = players[player_id]
+            player = earlier | {key: value for key, value in player.items() if value is not None or key not in earlier}
+        players[player_id] = team_id, player
+    return players
+
+
 def player_patches(teams, delta_teams, cast=None, caster_team=None, cast_increment=None):
     """Pair player reports by identity. A cast target can also report the caster's remaining charges."""
-    posts = dict(team_players(teams))
-    deltas = dict(team_players(delta_teams))
+    posts = merged_players(teams)
+    deltas = merged_players(delta_teams)
     if cast:
         delta_team, delta = deltas.get(cast.player_id, (caster_team, {}))
         team, post = posts.get(cast.player_id, (delta_team, {}))
@@ -706,6 +717,11 @@ def round_number(target: object) -> int | None:
     return number if number > 0 else None
 
 
+def gives_round_number(entity: dict) -> bool:
+    """Whether an event gives a round's number itself, rather than only an ID that may end with one."""
+    return as_object(entity.get("state")).get("sequenceNumber") is not None
+
+
 class InvalidRounds(ValueError):
     """A round record that prevents importing a complete game."""
 
@@ -948,9 +964,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     # The rounds being played when the results in use were reported. They can't give those rounds a result.
     reported_during: set[int] = set()
     ended = set()
-    # Every round number a round event of this attempt names, even one Replay can't use, such as an end without its
-    # start or an undone start.
-    shown_rounds: set[int] = set()
     # The rounds whose own end report names their winner.
     end_results: set[int] = set()
     unmatched_ends = set()
@@ -966,7 +979,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
     # The rounds the game end's own full report names a winner for.
     game_end_results: set[int] = set()
     game_ended = False
-    player_totals: dict[str, PlayerTotals] | None = {}
+    player_totals: dict[str, PlayerTotals] = {}
     # Each round's player totals as of its start, so undoing the start can tell which totals the round changed.
     start_totals: dict[int, dict[str, PlayerTotals]] = {}
     reported_teams: dict[str, set[str]] = defaultdict(set)
@@ -996,7 +1009,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             reported_during = set()
             game_ended = False
             ended.clear()
-            shown_rounds.clear()
             end_results.clear()
             unmatched_ends.clear()
             round_ids.clear()
@@ -1021,6 +1033,9 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             # event does, even when it is ignored below.
             if matched is not None and matched.round_id is None and round_id is not None:
                 round_id_numbers[round_id] = matched.number
+            if matched is not None and number is not None and not gives_round_number(target):
+                # An ID on its own names the round it was given to, whatever number it ends with.
+                number = matched.number
             reported_play = True
             if round_id is not None:
                 attempt_ids.add(round_id)
@@ -1046,8 +1061,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 # report from that attempt, so nothing it reports counts here, not even its teams. Adding a game rejects
                 # it above.
                 continue
-            if number is not None:
-                shown_rounds.add(number)
         # An event's type names its actor's and target's types, as round-ended-freezetime names a round as the actor
         # whose buy phase ended, so an actor or target that gives no type of its own has the one its place names.
         place_types = {"actor": kind.split("-")[0], "target": kind.split("-")[-1]}
@@ -1072,16 +1085,16 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                 replay_teams(game, check_rounds=True)
                 replay_teams(delta, check_rounds=True)
             continue
-        # Any other event that names a round, such as the end of its buy phase, also shows that round, and an ID it
-        # gives names a round of this attempt, so a late report naming it after a restart can be told apart.
+        # An ID that any other event gives, such as the end of a buy phase, names a round of this attempt, so a late
+        # report naming it after a restart can be told apart.
         attempt_ids |= named_ids
-        for entity in named_rounds:
-            if (named := round_number(entity)) is not None:
-                shown_rounds.add(named)
-                # For adding a game, a round ID names one round in an attempt, whichever event gives it.
-                named_id = nonblank_text(entity.get("id"))
-                if check_rounds and named_id is not None and round_ids.setdefault(named_id, named) != named:
-                    raise InvalidRounds("A round ID names more than one round in this map attempt.")
+        for entity in named_rounds if check_rounds else ():
+            # For adding a game, a round ID names one round in an attempt, whichever event gives it with a number.
+            named, named_id = round_number(entity), nonblank_text(entity.get("id"))
+            if named is None or named_id is None or not gives_round_number(entity):
+                continue
+            if round_ids.setdefault(named_id, named) != named:
+                raise InvalidRounds("A round ID names more than one round in this map attempt.")
         # A player reported on more than one team anywhere in the attempt counts for neither, so the teams in every
         # report of the attempt count, even in one whose totals and results are left out below.
         for report in (game, delta):
@@ -1160,7 +1173,7 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
                     if kind == "game-ended-round" and matched is None:
                         unmatched_ends.add(number)
                 if late_end:
-                    # It still shows that its round ended.
+                    # For adding a game, its round has ended, so another end for it is a repeat.
                     ended.add(matched.number)
                 if observed != {}:
                     doubt_totals(player_totals)
@@ -1322,15 +1335,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
         raise InvalidRounds("A round ends without a matching start or result.")
     scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
     summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
-    final_scores = [team.rounds_won for team in entry.game.teams]
-    scored_rounds = sum(final_scores) if None not in final_scores else 0
-    # Without a game end, the final score must show at least one round, all those rounds must have ended, and the
-    # feed must show no round after them, not even in a round event Replay can't use.
-    if not game_ended and not (
-        scored_rounds > 0
-        and all(number in ended for number in range(1, scored_rounds + 1))
-        and all(number <= scored_rounds for number in shown_rounds.union(rounds))
-    ):
-        player_totals = None
     detail = GameDetail(game=entry.game, rounds=summaries or None)
-    return GameReplay(detail, rounds, player_totals or {}, reported_teams)
+    # Without the game's end, play that changed the totals may be missing from the feed.
+    return GameReplay(detail, rounds, player_totals if game_ended else {}, reported_teams)

@@ -702,14 +702,17 @@ it("numbers team names that display the same after spaces collapse", async () =>
   expect(screen.getByRole("button", { name: /^Practice Red\s*\(2\)$/ })).toBeVisible();
 });
 
-it("numbers team names that differ only in case", async () => {
+it.each([
+  ["in case", "Practice", "PRACTICE"],
+  ["in how an accent is stored", "\u00c9quipe", "E\u0301quipe"],
+])("numbers team names that differ only %s", async (_, first, second) => {
   // Invented team names that display identically in uppercase headings.
-  respondWithTeams([{ ...blue, name: "Practice" }, { ...red, name: "PRACTICE" }]);
+  respondWithTeams([{ ...blue, name: first }, { ...red, name: second }]);
 
   await openApp("/", true);
   expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^Practice\s*\(1\)$/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^PRACTICE\s*\(2\)$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: new RegExp(`^${first}\\s*\\(1\\)$`) })).toBeVisible();
+  expect(screen.getByRole("button", { name: new RegExp(`^${second}\\s*\\(2\\)$`) })).toBeVisible();
 });
 
 it("skips a picker number already used in a recorded team name", async () => {

@@ -354,16 +354,18 @@ def game_end(kind="series-ended-game"):
     return {"occurredAt": "2026-01-01T12:02:00Z", "events": [event]}
 
 
-def blue_player(tmp_path, records, *, unfinished=False):
+def bind_end():
+    end = game_end()
+    end["occurredAt"] = "2026-01-01T13:02:00Z"
+    end["events"][0]["target"]["id"] = "bind"
+    return end
+
+
+def blue_player(tmp_path, records, *, ended=True):
+    """Kite, Blue's only player, as My team shows them. The feed ends the map after the records unless told not to."""
     games = tmp_path / "games"
     local_copy(games, dirs_exist_ok=True)
-    (games / "val/practice.json").write_text(json.dumps(records))
-    if unfinished:
-        # An unfinished game has no final score in the index.
-        index = games / "meta/games.csv"
-        text = index.read_text()
-        assert text.count(",ascent,1,true,true,") == 1
-        index.write_text(text.replace(",ascent,1,true,true,", ",ascent,1,true,false,"))
+    (games / "val/practice.json").write_text(json.dumps([*records, game_end()] if ended else records))
     api = signed_in_client(games, tmp_path / "work")
     response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
     assert response.status_code == 200
@@ -556,6 +558,30 @@ def test_kd_reads_totals_from_either_entry_of_a_player_listed_twice(tmp_path, re
     else:
         # A change alone leaves the totals unknown.
         assert kd is None
+
+
+@pytest.mark.parametrize("later", [{}, {"name": None, "character": None}], ids=["totals-only", "null-name-and-agent"])
+def test_a_player_listed_twice_keeps_the_name_and_agent_either_entry_gives(tmp_path, later):
+    # Invented practice feed: one full report near the end of round 2 is the only one to give Kite's name and agent. It
+    # lists Kite twice, first with them and then with the kill and death totals.
+    records = practice_records()
+    for record in records:
+        for game in record["events"][0].get("seriesState", {}).get("games", []):
+            for player in (player for team in game.get("teams", []) for player in team["players"]):
+                if player["id"] == "kite":
+                    player.pop("name", None)
+                    player.pop("character", None)
+    report = game_update(post={})
+    report["occurredAt"] = "2026-01-01T12:01:45Z"
+    report["events"][0]["seriesState"]["games"][0]["teams"][0]["players"] = [
+        {"id": "kite", "name": "Kite", "character": {"name": "Jett"}},
+        {"id": "kite", "kills": 4, "deaths": 2, **later},
+    ]
+    without = blue_player(tmp_path / "without", records)
+    assert (without["name"], without["main_agent"]) == (None, None)
+
+    kite = blue_player(tmp_path / "with", [*records[:-1], report, records[-1]])
+    assert (kite["name"], kite["main_agent"], kite["kd"]["ratio"]) == ("Kite", "Jett", 2.0)
 
 
 def test_whole_numbers_written_with_a_decimal_point_read_the_same(tmp_path):
@@ -760,7 +786,8 @@ def test_kd_recovers_only_players_with_both_totals_in_a_later_full_report(tmp_pa
     recovery = game_update(post={"kills": 4, "deaths": 2})
     if other_player is not None:
         recovery["events"][0]["seriesState"]["games"][0]["teams"][0]["players"].append(other_player)
-    records = [*practice_records(), initial, game_update(post={"kills": "four", "deaths": 2}), recovery]
+    unreadable = game_update(post={"kills": "four", "deaths": 2})
+    records = [*practice_records(), initial, unreadable, recovery, game_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
 
     totals = read_game(catalog(games).entries[PRACTICE_ID]).player_totals
@@ -802,19 +829,20 @@ def test_kd_stays_unknown_after_an_explicit_null_until_both_totals_are_reported(
     assert blue_player(tmp_path, records)["kd"] is None
 
 
-def test_kd_without_a_final_score_needs_the_game_end_in_the_feed(tmp_path):
+def test_kd_needs_the_game_end_in_the_feed(tmp_path):
+    # Both rounds of the 1-1 final score end and a full report gives both totals, but play may still be missing.
     records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
-    player = blue_player(tmp_path, records, unfinished=True)
+    player = blue_player(tmp_path, records, ended=False)
     assert player["kd"] is None
     assert player["missing"]["kd"]
 
     records.append(game_end())
     expected = {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
-    assert blue_player(tmp_path, records, unfinished=True)["kd"] == expected
+    assert blue_player(tmp_path, records, ended=False)["kd"] == expected
 
     # A reversed game end means the feed no longer shows the game ended.
     records.append(game_end("series-!ended-game"))
-    assert blue_player(tmp_path, records, unfinished=True)["kd"] is None
+    assert blue_player(tmp_path, records, ended=False)["kd"] is None
 
 
 def records_with_mid_round_map_restart(restart, *before_next_round):
@@ -1000,7 +1028,7 @@ def test_a_late_buy_phase_report_from_an_abandoned_attempt_counts_for_nothing(
     buy = late_buy_phase_end(player_report({"kills": 1, "deaths": 2}))
     buy["occurredAt"] = "2026-01-01T12:03:05Z"
     buy["events"][0]["actor"]["id"] = round_id
-    (games / "val/practice.json").write_text(json.dumps([*records, start, totals, buy, end]))
+    (games / "val/practice.json").write_text(json.dumps([*records, start, totals, buy, end, game_end()]))
     api = signed_in_client(games, tmp_path / "work")
 
     (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
@@ -1024,7 +1052,8 @@ def test_a_round_id_any_event_of_an_abandoned_attempt_gives_marks_its_late_repor
     final = game_update(post={"kills": 3, "deaths": 1})
     final["occurredAt"] = "2026-01-01T12:03:20Z"
     buy = late_buy_phase_end(player_report({"kills": 1, "deaths": 2}))
-    (games / "val/practice.json").write_text(json.dumps([*opening, restart, start, end, final, buy]))
+    feed = [*opening, restart, start, end, final, buy, game_end()]
+    (games / "val/practice.json").write_text(json.dumps(feed))
     api = signed_in_client(games, tmp_path / "work")
 
     (kite,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
@@ -1059,7 +1088,7 @@ def test_a_late_start_from_an_abandoned_attempt_leaves_the_new_attempts_round_al
     final = game_update(post={"kills": 3, "deaths": 1})
     final["occurredAt"] = "2026-01-01T12:03:20Z"
     played = [start, delayed, end] if arrives == "round-open" else [start, end, delayed]
-    (games / "val/practice.json").write_text(json.dumps([*records, *played, final]))
+    (games / "val/practice.json").write_text(json.dumps([*records, *played, final, game_end()]))
     entry = catalog(games).entries[PRACTICE_ID]
 
     replay = read_game(entry)
@@ -1117,6 +1146,31 @@ def test_adding_a_game_needs_a_round_id_from_any_event_to_name_one_round(tmp_pat
 
     with pytest.raises(PickError, match="names more than one round") if second_id == "shared" else nullcontext():
         validate_replay(entry)
+
+
+@pytest.mark.parametrize("without_number", ["round-ended-freezetime", "game-ended-round"])
+def test_a_round_id_on_its_own_names_the_round_it_was_given_to(tmp_path, without_number):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    # Round 2's ID ends with another number. Its start gives its own number too, but the end of its buy phase, or its
+    # own end, gives only the ID.
+    for record in records:
+        event = record["events"][0]
+        for role in ("actor", "target"):
+            if event[role]["id"] == "drill-2":
+                event[role]["id"] = "drill-42"
+                if event["type"] == without_number:
+                    del event[role]["state"]
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    # Adding the game accepts it, and Replay reads both events as round 2's.
+    validate_replay(entry)
+    detail, rounds = read_game(entry)
+    assert list(rounds) == [1, 2]
+    assert (rounds[2].barriers_dropped_at, rounds[2].ended_at) == ("2026-01-01T12:01:35Z", "2026-01-01T12:01:46Z")
+    assert [round_.winner_team_id for round_ in detail.rounds] == ["blue", "red"]
 
 
 def test_a_late_start_for_an_earlier_round_leaves_the_rounds_as_they_were(tmp_path):
@@ -1232,7 +1286,7 @@ def test_a_late_report_from_an_abandoned_attempt_reports_no_teams(tmp_path, rest
     event["seriesStateDelta"] = {"games": [{"id": "ascent", "teams": [{"id": "red", "players": [{"id": "kite"}]}]}]}
     totals = game_update(post={"kills": 4, "deaths": 2})
     totals["occurredAt"] = "2026-01-01T12:03:13Z"
-    (games / "val/practice.json").write_text(json.dumps([*records, start, end, delayed, totals]))
+    (games / "val/practice.json").write_text(json.dumps([*records, start, end, delayed, totals, game_end()]))
     api = signed_in_client(games, tmp_path / "work")
 
     blue = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
@@ -1282,18 +1336,6 @@ def test_a_restart_after_an_undone_round_start_still_keeps_old_results_out(tmp_p
     detail, rounds = read_game(catalog(games).entries[PRACTICE_ID])
     assert rounds == {}
     assert detail.rounds is None
-
-
-def test_kd_waits_for_a_round_played_after_the_final_score(tmp_path):
-    records = practice_records()
-    # The index gives a final score of 1-1, but the feed goes on to start round 3 and report its totals.
-    third = copy.deepcopy(next(record for record in records if record["events"][0]["target"].get("id") == "drill-2"))
-    third["occurredAt"] = "2026-01-01T12:01:50Z"
-    third["events"][0]["target"].update(id="drill-3", state={"sequenceNumber": 3})
-    totals = game_update(post={"kills": 4, "deaths": 2})
-    totals["occurredAt"] = "2026-01-01T12:01:55Z"
-    assert blue_player(tmp_path / "before", [*records, totals])["kd"]["kills"] == 4
-    assert blue_player(tmp_path / "after", [*records, third, totals])["kd"] is None
 
 
 @pytest.mark.parametrize("report", ["round-start", "mid-round"])
@@ -1871,16 +1913,16 @@ def test_a_repeated_round_end_changes_nothing_in_replay(tmp_path):
     assert (rounds[1].ended_at, rounds[2].ended_at) == ("2026-01-01T12:01:01Z", "2026-01-01T12:01:46Z")
 
 
-def test_a_late_end_of_an_unended_round_counts_for_kd_but_changes_nothing_in_replay(tmp_path):
+def test_a_late_end_of_an_unended_round_changes_nothing_in_replay(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
     records = practice_records()
     late = round_end(records, 1)
     records.remove(late)
     late["occurredAt"] = "2026-01-01T12:01:50Z"
-    records += [late, game_update(post={"kills": 3, "deaths": 1})]
-    player = blue_player(tmp_path, records)
-    assert player["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
+    (games / "val/practice.json").write_text(json.dumps([*records, late]))
 
-    _, rounds = read_game(catalog(tmp_path / "games").entries[PRACTICE_ID])
+    _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
     assert (rounds[1].ended_at, rounds[2].ended_at) == (None, "2026-01-01T12:01:46Z")
 
 
@@ -1967,15 +2009,13 @@ def test_a_round_end_gives_its_id_to_a_round_started_without_one(tmp_path):
             {"type": "game-!ended-round", "actor": end["actor"], "target": {"type": "round", "id": "final-round"}}
         ],
     }
-    records += [reversal, game_update(post={"kills": 4, "deaths": 2})]
+    records.append(reversal)
     games = tmp_path / "games"
     local_copy(games)
     (games / "val/practice.json").write_text(json.dumps(records))
 
     _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
     assert (rounds[2].round_id, rounds[2].ended_at) == ("final-round", None)
-    # The last round is open again and no game end follows, so K/D can't be known.
-    assert blue_player(tmp_path / "kd", records)["kd"] is None
 
 
 def test_a_repeated_round_end_keeps_newer_results(tmp_path):
@@ -2055,6 +2095,19 @@ def test_import_checks_the_reports_of_an_ignored_round_end(tmp_path, restarted_o
     feed.write_text(json.dumps(records))
     with pytest.raises(PickError, match="could not be read|unreadable player"):
         validate_replay(catalog(games).entries[PRACTICE_ID])
+
+
+def test_adding_a_game_rejects_a_late_round_end_sent_twice(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    end = round_end(records, 1)
+    records.remove(end)
+    late = [{**end, "occurredAt": at} for at in ("2026-01-01T12:01:50Z", "2026-01-01T12:01:51Z")]
+    (games / "val/practice.json").write_text(json.dumps([*records, *late]))
+
+    with pytest.raises(InvalidRounds, match="ends the same round more than once"):
+        read_game(catalog(games).entries[PRACTICE_ID], check_rounds=True)
 
 
 def test_a_round_id_names_one_round_in_an_attempt(tmp_path):
@@ -2236,47 +2289,20 @@ def test_my_team_keeps_the_invented_samples_first_map_attempt(tmp_path):
     assert player["kd"] == {"ratio": 2.0, **totals, "games": 1, "missing": {}}
 
 
-@pytest.mark.parametrize("has_final_score", [False, True], ids=["game-end", "round-ends"])
-def test_kd_requires_the_current_map_attempt_to_finish(tmp_path, has_final_score):
-    rounds = practice_records()
-    before = [*rounds, game_update(post={"kills": 9, "deaths": 1})]
-    if not has_final_score:
-        before.append(game_end())
-
+def test_kd_requires_the_current_map_attempt_to_finish(tmp_path):
+    before = [*practice_records(), game_update(post={"kills": 9, "deaths": 1}), game_end()]
     totals = {"kills": 4, "deaths": 2}
-    start = game_update(kind="series-started-game", post=None if has_final_score else totals)
+    start = game_update(kind="series-started-game", post=totals)
     start["occurredAt"] = "2026-01-01T12:03:00Z"
     start["events"][0]["target"] = {"id": "ascent"}
-    records = [*before, start]
-    if has_final_score:
-        report = game_update(post=totals)
-        report["occurredAt"] = "2026-01-01T12:03:01Z"
-        records.append(report)
-
-    records.append(first_round_of_restarted_map())
-    unfinished = not has_final_score
-    player = blue_player(tmp_path / "open-attempt", records, unfinished=unfinished)
+    records = [*before, start, first_round_of_restarted_map()]
+    player = blue_player(tmp_path / "open-attempt", records, ended=False)
     assert player["kd"] is None
     assert player["missing"]["kd"]
 
-    if has_final_score:
-        boundaries = [
-            record["events"][0]
-            for record in rounds
-            if record["events"][0]["type"] in {"game-started-round", "game-ended-round"}
-        ]
-        second_attempt = [
-            {"occurredAt": f"2026-01-01T12:03:{i:02}Z", "events": [event]}
-            for i, event in enumerate(boundaries[1:], start=3)
-        ]
-        assert blue_player(tmp_path / "one-round-ended", [*records, second_attempt[0]])["kd"] is None
-        records.extend(second_attempt)
-    else:
-        end = game_end()
-        end["occurredAt"] = "2026-01-01T12:03:10Z"
-        records.append(end)
-
-    player = blue_player(tmp_path / "ended-attempt", records, unfinished=unfinished)
+    end = game_end()
+    end["occurredAt"] = "2026-01-01T12:03:10Z"
+    player = blue_player(tmp_path / "ended-attempt", [*records, end], ended=False)
     assert player["kd"] == {"ratio": 2.0, **totals, "games": 1, "missing": {}}
 
 
@@ -2295,17 +2321,17 @@ def test_kd_cannot_use_totals_from_an_earlier_map_attempt(tmp_path):
         end,
     ]
 
-    player = blue_player(tmp_path, records, unfinished=True)
+    player = blue_player(tmp_path, records, ended=False)
     assert player["kd"] is None
     assert player["missing"]["kd"]
 
 
 @pytest.mark.parametrize("target", [{"id": 42}, {"id": None}, {}], ids=["number-id", "null-id", "missing-id"])
-def test_kd_needs_a_game_end_that_names_the_map_when_the_final_score_is_missing(tmp_path, target):
+def test_kd_needs_a_game_end_that_names_the_map(tmp_path, target):
     end = game_end()
     end["events"][0]["target"] = target
     records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), end]
-    player = blue_player(tmp_path, records, unfinished=True)
+    player = blue_player(tmp_path, records, ended=False)
 
     assert player["observed_games"] == 1
     assert player["kd"] is None
@@ -2316,12 +2342,12 @@ def test_kd_applies_a_game_end_reversal_without_a_map_id(tmp_path):
     totals = {"kills": 3, "deaths": 1}
     records = [*practice_records(), game_update(post=totals), game_end()]
     expected = {"ratio": 3.0, **totals, "games": 1, "missing": {}}
-    assert blue_player(tmp_path / "before-reversal", records, unfinished=True)["kd"] == expected
+    assert blue_player(tmp_path / "before-reversal", records, ended=False)["kd"] == expected
 
     reversal = game_end("series-!ended-game")
     del reversal["events"][0]["target"]["id"]
     records.append(reversal)
-    player = blue_player(tmp_path, records, unfinished=True)
+    player = blue_player(tmp_path, records, ended=False)
     assert (player["name"], player["observed_games"]) == ("Kite", 1)
     assert player["kd"] is None
 
@@ -2345,7 +2371,7 @@ def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):
     assert api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).status_code == 200
     assert reads == first
 
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), game_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
     (player,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
     assert reads == [*first, PRACTICE_ID]
@@ -2357,7 +2383,7 @@ def test_a_feed_changed_in_place_is_read_again_even_when_it_keeps_its_old_time(t
     local_copy(games)
     feed = games / "val/practice.json"
     records = practice_records()
-    feed.write_text(json.dumps([*records, game_update(post={"kills": 3, "deaths": 1})]))
+    feed.write_text(json.dumps([*records, game_update(post={"kills": 3, "deaths": 1}), game_end()]))
     api = signed_in_client(games, tmp_path / "work")
 
     def kills():
@@ -2366,7 +2392,7 @@ def test_a_feed_changed_in_place_is_read_again_even_when_it_keeps_its_old_time(t
 
     assert kills() == 3
     before = feed.stat()
-    feed.write_text(json.dumps([*records, game_update(post={"kills": 8, "deaths": 1})]))
+    feed.write_text(json.dumps([*records, game_update(post={"kills": 8, "deaths": 1}), game_end()]))
     os.utime(feed, ns=(before.st_atime_ns, before.st_mtime_ns))
     while (after := feed.stat()).st_ctime_ns == before.st_ctime_ns:
         # A coarse file clock can give both versions the same change time, so set the times until it has moved on.
@@ -2489,14 +2515,14 @@ def test_kd_refreshes_when_an_original_game_feed_changes(tmp_path):
     local_copy(games)
     feed = games / "val/practice.json"
     records = practice_records()
-    feed.write_text(json.dumps([*records, game_update(post={"kills": 3, "deaths": 1})]))
+    feed.write_text(json.dumps([*records, game_update(post={"kills": 3, "deaths": 1}), game_end()]))
     api = signed_in_client(games, tmp_path / "work")
     local = {"source": "local"}
 
     (player,) = api.get("/teams/overview", params={"team_id": "blue"} | local).json()["players"]
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (3, 1)
 
-    feed.write_text(json.dumps([*records, game_update(post={"kills": 12, "deaths": 2})]))
+    feed.write_text(json.dumps([*records, game_update(post={"kills": 12, "deaths": 2}), game_end()]))
     assert api.get("/teams", params=local).status_code == 200
     (player,) = api.get("/teams/overview", params={"team_id": "blue"} | local).json()["players"]
     assert (player["kd"]["kills"], player["kd"]["deaths"]) == (12, 2)
@@ -2525,7 +2551,7 @@ def test_replay_skips_unattributed_observations_but_import_rejects_them(tmp_path
         if damage in {"null-team-id", "blank-team-id", "whitespace-team-id"}:
             team["id"] = {"null-team-id": None, "blank-team-id": "", "whitespace-team-id": "  "}[damage]
         teams.append(team)
-    records.append(game_update(post={"kills": 4, "deaths": 2}))
+    records += [game_update(post={"kills": 4, "deaths": 2}), game_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
@@ -2553,7 +2579,7 @@ def test_import_rejects_a_null_player_reported_after_the_last_round(tmp_path):
     local_copy(games)
     update = game_update(delta={})
     update["events"][0]["seriesStateDelta"]["games"][0]["teams"][0]["players"].append(None)
-    records = [*practice_records(), game_update(post={"kills": 4, "deaths": 2}), update]
+    records = [*practice_records(), game_update(post={"kills": 4, "deaths": 2}), update, game_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
 
     entry = catalog(games).entries[PRACTICE_ID]
@@ -2588,7 +2614,7 @@ def test_team_overview_includes_players_whatever_happened_to_the_supplement(tmp_
         (games / "val/casts.json").unlink()
     else:
         (games / "val/casts.json").write_text("not a list of casts")
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), game_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
@@ -2609,7 +2635,7 @@ def test_team_overview_includes_players_when_the_supplement_folder_cannot_be_ope
     (games / "val/casts.json").rename(locked / "casts.json")
     series = games / "val/series.csv"
     series.write_text(series.read_text().replace("val/casts.json", "locked/casts.json"))
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1}), game_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
     locked.chmod(0)
@@ -2780,7 +2806,7 @@ def test_a_round_end_with_an_unreadable_actor_ends_the_round_and_keeps_the_revie
     records = practice_records()
     # Round 2's own end, while the round is open.
     round_end(records, 2)["events"][0]["actor"] = actor
-    records.append(game_update(post={"kills": 3, "deaths": 1}))
+    records += [game_update(post={"kills": 3, "deaths": 1}), game_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
@@ -2841,7 +2867,7 @@ def test_late_round_end_with_an_unreadable_number_keeps_the_review(tmp_path, tar
     end = game_update(kind="game-ended-round")
     end["events"][0].update(actor={"id": "ascent"}, target=target)
     totals = {"kills": 3, "deaths": 1}
-    records = [*practice_records(), game_update(post=totals), end]
+    records = [*practice_records(), game_update(post=totals), end, game_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
 
@@ -2993,7 +3019,7 @@ def test_unreadable_round_summary_entries_keep_the_review_but_fail_import(tmp_pa
     report["events"][0]["seriesState"]["games"][0]["segments"] = segments
     records.append(report)
     del records[-2]["events"][0]["seriesState"]["games"][0]["segments"]
-    (games / "val/practice.json").write_text(json.dumps(records))
+    (games / "val/practice.json").write_text(json.dumps([*records, game_end()]))
     api = signed_in_client(games, tmp_path / "work")
 
     review = api.get(f"/games/{PRACTICE_ID}")
@@ -3147,42 +3173,13 @@ def test_kd_omits_a_feed_that_ends_short_of_the_indexed_final_score(tmp_path):
     records = practice_records()
     first_round_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
     records = [*records[: first_round_end + 1], game_update(post={"kills": 1, "deaths": 1})]
-    player = blue_player(tmp_path, records)
+    player = blue_player(tmp_path, records, ended=False)
     assert player["kd"] is None
     assert player["missing"]["kd"]
     assert player["main_agent"] == "Jett"
 
 
-def test_kd_requires_the_final_round_to_remain_ended(tmp_path):
-    # The invented two-round drill keeps the last winner snapshot when the end is reversed.
-    records = practice_records()
-    last_round = records[-1]["events"][0]
-    target = last_round["target"]
-    actor = last_round["actor"]
-    records.extend(
-        [
-            game_update(post={"kills": 3, "deaths": 1}),
-            {
-                "occurredAt": "2026-01-01T12:01:48Z",
-                "events": [{"type": "game-!ended-round", "actor": actor, "target": target}],
-            },
-        ]
-    )
-
-    player = blue_player(tmp_path, records)
-    assert player["kd"] is None
-    assert player["missing"]["kd"]
-
-    records.append(
-        {
-            "occurredAt": "2026-01-01T12:01:49Z",
-            "events": [{"type": "game-ended-round", "actor": actor, "target": target}],
-        }
-    )
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
-
-
-def test_kd_requires_a_restarted_round_to_end_again(tmp_path):
+def test_a_round_that_starts_again_after_its_end_is_open_until_it_ends_again(tmp_path):
     games = tmp_path / "games"
     local_copy(games)
     records = practice_records()
@@ -3192,28 +3189,12 @@ def test_kd_requires_a_restarted_round_to_end_again(tmp_path):
         "occurredAt": "2026-01-01T12:01:47Z",
         "events": [{"type": "game-started-round", "actor": actor, "target": target}],
     }
-    totals = {"kills": 4, "deaths": 2}
-    report = game_update(post=totals)
-    report["occurredAt"] = "2026-01-01T12:01:48Z"
-    records.extend([restart, report])
-    (games / "val/practice.json").write_text(json.dumps(records))
-    api = signed_in_client(games, tmp_path / "work")
+    ends = {"occurredAt": "2026-01-01T12:01:49Z", "events": [previous_end]}
 
-    review = api.get(f"/games/{PRACTICE_ID}")
-    assert review.status_code == 200
-    assert review.json()["rounds"][1]["ended_at"] is None
-    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
-    (kite,) = overview["players"]
-    assert kite["kd"] is None
-    assert kite["missing"]["kd"] == "No game has complete kill and death totals for this player."
-
-    records.append({"occurredAt": "2026-01-01T12:01:49Z", "events": [previous_end]})
-    assert blue_player(tmp_path / "ended-again", records)["kd"] == {
-        "ratio": 2.0,
-        **totals,
-        "games": 1,
-        "missing": {},
-    }
+    for feed, ended_at in (([*records, restart], None), ([*records, restart, ends], ends["occurredAt"])):
+        (games / "val/practice.json").write_text(json.dumps(feed))
+        _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
+        assert (rounds[2].started_at, rounds[2].ended_at) == (restart["occurredAt"], ended_at)
 
 
 @pytest.mark.parametrize(
@@ -3292,109 +3273,24 @@ def test_starting_a_round_again_takes_back_the_totals_reported_in_its_first_play
         assert player["missing"]["kd"] == "No game has complete kill and death totals for this player."
 
 
-@pytest.mark.parametrize(
-    "extra", ["end-without-start", "undone-start", "buy-phase-end", "untyped-buy-phase-end", "repeated-last-end"]
-)
-def test_kd_without_a_game_end_needs_the_feed_to_show_no_round_after_the_final_score(tmp_path, extra):
-    records = practice_records()
-    second_end = round_end(records, 2)
-    later = copy.deepcopy(second_end)
-    later["occurredAt"] = "2026-01-01T12:01:50Z"
-    if extra in {"buy-phase-end", "untyped-buy-phase-end"}:
-        # The feed ends a round 3 buy phase, naming round 3 as the event's actor, with no start for it. The actor may
-        # give no type, and only its ID may give its round number, since the event's type names a round as its actor.
-        buy = copy.deepcopy(
-            next(
-                record
-                for record in records
-                if record["events"][0]["type"] == "round-ended-freezetime"
-                and record["events"][0]["actor"]["id"] == "drill-2"
-            )
-        )
-        buy["occurredAt"] = "2026-01-01T12:01:50Z"
-        buy["events"][0]["actor"].update(id="drill-3", state={"sequenceNumber": 3})
-        if extra == "untyped-buy-phase-end":
-            del buy["events"][0]["actor"]["type"], buy["events"][0]["actor"]["state"]
-        records.append(buy)
-    elif extra == "end-without-start":
-        # The index says 1-1, and the feed then ends a round 3 that never started.
-        later["events"][0]["target"].update(id="drill-3", state={"sequenceNumber": 3})
-        records.append(later)
-    elif extra == "undone-start":
-        third = copy.deepcopy(
-            next(record for record in records if record["events"][0]["target"].get("id") == "drill-2")
-        )
-        third["occurredAt"] = "2026-01-01T12:01:50Z"
-        third["events"][0]["target"].update(id="drill-3", state={"sequenceNumber": 3})
-        undo = game_update(kind="game-!started-round")
-        undo["occurredAt"] = "2026-01-01T12:01:52Z"
-        undo["events"][0].update(actor=third["events"][0]["actor"], target=third["events"][0]["target"])
-        records.extend([third, undo])
-    else:
-        # A repeated end for the last scored round shows nothing after the final score.
-        records.append(later)
-    report = game_update(post={"kills": 3, "deaths": 1})
-    report["occurredAt"] = "2026-01-01T12:01:55Z"
-    records.append(report)
+def test_a_round_end_reversal_goes_to_the_map_its_change_names_or_the_one_in_progress(tmp_path):
+    games = tmp_path / "games"
+    local_copy(games)
 
-    player = blue_player(tmp_path, records)
-    if extra == "repeated-last-end":
-        assert player["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
-    else:
-        assert player["kd"] is None
-        assert player["missing"]["kd"] == "No game has complete kill and death totals for this player."
+    def last_round_end(reversal):
+        (games / "val/practice.json").write_text(json.dumps([*practice_records(), reversal]))
+        return read_game(catalog(games).entries[PRACTICE_ID])[1][2].ended_at
 
-
-def test_kd_requires_every_round_to_remain_ended_without_a_game_end(tmp_path):
-    records = practice_records()
-    totals = {"kills": 3, "deaths": 1}
-    records.append(game_update(post=totals))
-    expected = {"ratio": 3.0, **totals, "games": 1, "missing": {}}
-    assert blue_player(tmp_path / "before-reversal", records)["kd"] == expected
-
-    # Round 1's end can't be undone once round 2 has started, so round 1 still counts as ended.
-    records.append(end_reversal(records, 1))
-    assert blue_player(tmp_path / "late-reversal", records)["kd"] == expected
-
-    # Undoing the last round's end reopens it.
-    records.append(end_reversal(records, 2))
-    player = blue_player(tmp_path, records)
-    assert player["kd"] is None
-    assert player["missing"]["kd"]
-
-
-def test_kd_routes_a_round_end_reversal_by_its_change_then_by_the_map_in_progress(tmp_path):
-    records = practice_records()
-    target = records[-1]["events"][0]["target"]
-    totals = {"kills": 3, "deaths": 1}
-    records.append(game_update(post=totals))
-    expected = {"ratio": 3.0, **totals, "games": 1, "missing": {}}
-    assert blue_player(tmp_path / "before-reversal", records)["kd"] == expected
-
-    # The reversal names Bind in its changes, so Ascent still has its round end.
-    records.append(
-        {
-            "occurredAt": "2026-01-01T12:01:48Z",
-            "events": [
-                {
-                    "type": "game-!ended-round",
-                    "actor": {"type": "game"},
-                    "target": target,
-                    "seriesStateDelta": {"games": [{"id": "bind"}]},
-                }
-            ],
-        }
-    )
-    assert blue_player(tmp_path / "named-map", records)["kd"] == expected
-
+    reversal = end_reversal(practice_records(), 2)
+    reversal["events"][0].update(actor={"type": "game"}, seriesStateDelta={"games": [{"id": "bind"}]})
+    # The reversal names Bind in its changes, so Ascent's last round keeps its end.
+    assert last_round_end(reversal) == "2026-01-01T12:01:46Z"
     # With no named map, the reversal goes to Ascent, the map in progress.
-    del records[-1]["events"][0]["seriesStateDelta"]
-    player = blue_player(tmp_path / "current-map", records)
-    assert (player["name"], player["observed_games"]) == ("Kite", 1)
-    assert player["kd"] is None
+    del reversal["events"][0]["seriesStateDelta"]
+    assert last_round_end(reversal) is None
 
 
-def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
+def test_a_late_round_end_reversal_goes_to_the_map_it_names(tmp_path):
     # Invented two-map practice feed: Ascent's last round end is reversed after Bind has been played.
     games = tmp_path / "games"
     local_copy(games)
@@ -3404,14 +3300,11 @@ def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
 
     records = practice_records()
     ascent_end = records[-1]["events"][0]
-    records.extend(
-        [
-            game_update(post={"kills": 3, "deaths": 1}),
-            {
-                "occurredAt": "2026-01-01T13:00:00Z",
-                "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
-            },
-        ]
+    records.append(
+        {
+            "occurredAt": "2026-01-01T13:00:00Z",
+            "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
+        }
     )
     for record in practice_records():
         event = record["events"][0]
@@ -3422,26 +3315,23 @@ def test_kd_applies_a_late_round_end_reversal_to_the_map_it_names(tmp_path):
         record["occurredAt"] = record["occurredAt"].replace("T12:", "T13:")
         records.append(record)
 
-    bind_totals = game_update(post={"kills": 8, "deaths": 2})
-    bind_totals["occurredAt"] = "2026-01-01T13:01:47Z"
-    bind_totals["events"][0]["seriesState"]["games"][0]["id"] = "bind"
-    records.extend(
-        [
-            bind_totals,
-            {
-                "occurredAt": "2026-01-01T13:01:48Z",
-                "events": [{"type": "game-!ended-round", "actor": ascent_end["actor"], "target": ascent_end["target"]}],
-            },
-        ]
+    records.append(
+        {
+            "occurredAt": "2026-01-01T13:01:48Z",
+            "events": [{"type": "game-!ended-round", "actor": ascent_end["actor"], "target": ascent_end["target"]}],
+        }
     )
     (games / "val/practice.json").write_text(json.dumps(records))
 
-    api = signed_in_client(games, tmp_path / "work")
-    response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
-    assert response.status_code == 200
-    (player,) = response.json()["players"]
-    assert player["observed_games"] == 2
-    assert player["kd"] == {"ratio": 4.0, "kills": 8, "deaths": 2, "games": 1, "missing": {}}
+    entries = catalog(games).entries
+    ended = {
+        map_: [round_.ended_at for round_ in read_game(entries[game_id])[1].values()]
+        for map_, game_id in (("ascent", PRACTICE_ID), ("bind", "practice-copy.1.bind"))
+    }
+    assert ended == {
+        "ascent": ["2026-01-01T12:01:01Z", None],
+        "bind": ["2026-01-01T13:01:01Z", "2026-01-01T13:01:46Z"],
+    }
 
 
 @pytest.mark.parametrize(
@@ -3458,12 +3348,13 @@ def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path
     ascent_end = records[-1]["events"][0]
     if kind == "player-!killed-player":
         records.append(game_update(post={"kills": 3, "deaths": 1}))
-    records.append(
+    records += [
+        game_end(),
         {
             "occurredAt": "2026-01-01T13:00:00Z",
             "events": [{"type": "series-started-game", "target": {"id": "bind"}}],
-        }
-    )
+        },
+    ]
     for record in practice_records():
         event = record["events"][0]
         if event["type"] in {"game-started-round", "game-ended-round"}:
@@ -3489,7 +3380,7 @@ def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path
     bind_games = report["events"][0]["seriesState"]["games"]
     bind_games[0]["id"] = "bind"
     bind_games.insert(0, {"id": "ascent"})
-    records.append(report)
+    records += [report, bind_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
 
     api = signed_in_client(games, tmp_path / "work")
@@ -3504,14 +3395,13 @@ def test_kd_keeps_the_current_map_after_a_reversal_names_an_earlier_map(tmp_path
 def test_kd_keeps_the_current_map_after_a_late_event_names_an_earlier_map(tmp_path, late_kind):
     games = tmp_path / "games"
     local_copy(games)
-    index = games / "meta/games.csv"
-    index_text = index.read_text()
-    if late_kind == "series-ended-game":
-        # With no final score, Ascent only counts when it receives the late game end.
-        index_text = index_text.replace(",ascent,1,true,true,", ",ascent,1,true,false,")
-    index.write_text(index_text + BIND_ROW)
+    with (games / "meta/games.csv").open("a") as rows:
+        rows.write(BIND_ROW)
 
     records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    if late_kind != "series-ended-game":
+        # Otherwise Ascent only counts when it receives the late game end.
+        records.append(game_end())
     records.append(
         {
             "occurredAt": "2026-01-01T13:00:00Z",
@@ -3537,7 +3427,7 @@ def test_kd_keeps_the_current_map_after_a_late_event_names_an_earlier_map(tmp_pa
     bind_totals = player_report({"kills": 8, "deaths": 2})["games"][0]
     bind_totals["id"] = "bind"
     both_maps["events"][0]["seriesState"]["games"].append(bind_totals)
-    records.extend([bind_report, late_event, both_maps])
+    records.extend([bind_report, late_event, both_maps, bind_end()])
     (games / "val/practice.json").write_text(json.dumps(records))
 
     entries = catalog(games).entries
@@ -3586,7 +3476,7 @@ def test_a_late_start_for_an_earlier_map_leaves_the_next_maps_events_with_it(tmp
         ],
     }
     played = practice_records() if ascent == "played" else [practice_records()[0], game_end()]
-    records = [*played, bind_start, *bind_rounds[:3], bind_report, delayed, kill, bind_rounds[3]]
+    records = [*played, bind_start, *bind_rounds[:3], bind_report, delayed, kill, bind_rounds[3], bind_end()]
     (games / "val/practice.json").write_text(json.dumps(records))
 
     # The kill goes to Bind, the map in progress, so Kite's totals there are unknown after it.
@@ -3595,12 +3485,12 @@ def test_a_late_start_for_an_earlier_map_leaves_the_next_maps_events_with_it(tmp
 
 
 def ascent_and_blue_overview(tmp_path, records, folder):
-    """Read Ascent from an invented two-map practice feed, and Blue's My team overview."""
+    """Read Ascent from an invented two-map practice feed that ends it last, and Blue's My team overview."""
     games = tmp_path / folder
     local_copy(games)
     with (games / "meta/games.csv").open("a") as rows:
         rows.write(BIND_ROW)
-    (games / "val/practice.json").write_text(json.dumps(records))
+    (games / "val/practice.json").write_text(json.dumps([*records, game_end()]))
     replay = read_game(catalog(games).entries[PRACTICE_ID])
     api = signed_in_client(games, tmp_path / f"{folder}-work")
     return replay, api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
@@ -3802,8 +3692,8 @@ def test_a_round_started_without_an_id_takes_the_one_its_buy_phase_end_gives(tmp
 def test_a_round_id_keeps_naming_its_round_when_the_round_starts_again_without_one(tmp_path, given_by, again):
     # Invented practice feed: round 2's first play gets the ID round-alpha from its start, the end of its buy phase or
     # its own end. Round 2 then starts again without an ID, either straight away or after its start is undone, and the
-    # end of its buy phase and its end name it only by round-alpha. A full report after that end gives Kite's totals.
-    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+    # end of its buy phase and its end name it only by round-alpha.
+    records = practice_records()
     start = next(
         record
         for record in records
@@ -3859,16 +3749,13 @@ def test_a_round_id_keeps_naming_its_round_when_the_round_starts_again_without_o
         "2026-01-01T12:01:46Z",
         "red",
     )
-    # Both rounds of the 1-1 final score have ended, so the game counts for K/D.
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
 
 
 @pytest.mark.parametrize("given_by", ["end-undo", "start-undo", "repeated-end"])
 def test_an_id_that_a_round_end_or_undo_gives_a_round_without_one_names_it_for_a_later_end(tmp_path, given_by):
     # Invented practice feed: round 2 starts, its buy phase ends and it ends, all with only its number. Then an undo of
     # its end, an undo of its start or a repeated end names round 2 by its number and by round-alpha. Round 2 then ends
-    # again, after starting again when its start was undone, and later events name it only by round-alpha. A full
-    # report after the last end gives Kite's totals.
+    # again, after starting again when its start was undone, and later events name it only by round-alpha.
     records = practice_records()
     start = next(
         record
@@ -3908,9 +3795,7 @@ def test_an_id_that_a_round_end_or_undo_gives_a_round_without_one_names_it_for_a
         ]
     last_end = named(end, "2026-01-01T12:01:49Z", "game-ended-round", with_number=False)
     assert round_number(last_end["events"][0]["target"]) is None
-    report = game_update(post={"kills": 3, "deaths": 1})
-    report["occurredAt"] = "2026-01-01T12:01:50Z"
-    records += [*chain, last_end, report]
+    records += [*chain, last_end]
 
     games = tmp_path / "replay"
     local_copy(games)
@@ -3918,8 +3803,6 @@ def test_an_id_that_a_round_end_or_undo_gives_a_round_without_one_names_it_for_a
     _, rounds = read_game(catalog(games).entries[PRACTICE_ID])
     # round-alpha names round 2, so the last end is round 2's, and it gives round 2's result.
     assert (rounds[2].ended_at, rounds[2].winner) == ("2026-01-01T12:01:49Z", "red")
-    # Both rounds of the 1-1 final score have ended, so the game counts for K/D.
-    assert blue_player(tmp_path, records)["kd"] == {"ratio": 3.0, "kills": 3, "deaths": 1, "games": 1, "missing": {}}
 
 
 @pytest.mark.parametrize("then", ["nothing-more", "a-full-report"])
@@ -4036,15 +3919,13 @@ def test_kd_switches_to_the_map_a_start_names_even_when_its_changes_end_with_ano
     bind_totals = player_report({"kills": 8, "deaths": 2})["games"][0]
     bind_totals["id"] = "bind"
     both_maps["events"][0]["seriesState"]["games"].append(bind_totals)
-    bind_end = game_end()
-    bind_end["occurredAt"] = "2026-01-01T13:00:02Z"
-    bind_end["events"][0]["target"]["id"] = "bind"
     records = [
         *practice_records(),
         game_update(post={"kills": 3, "deaths": 1}),
+        game_end(),
         {"occurredAt": "2026-01-01T13:00:00Z", "events": [start]},
         both_maps,
-        bind_end,
+        bind_end(),
     ]
     (games / "val/practice.json").write_text(json.dumps(records))
 
@@ -4053,25 +3934,6 @@ def test_kd_switches_to_the_map_a_start_names_even_when_its_changes_end_with_ano
     bind = read_game(entries["practice-copy.1.bind"]).player_totals["kite"]
     assert (ascent.kills, ascent.deaths) == (3, 1)
     assert (bind.kills, bind.deaths) == (8, 2)
-
-
-def test_kd_needs_a_game_end_when_the_final_score_is_zero_zero(tmp_path):
-    # Invented practice feed with a 0-0 index score that stops during the first round.
-    games = tmp_path / "games"
-    local_copy(games)
-    index = games / "meta/games.csv"
-    index.write_text(index.read_text().replace(",1,red,Team Liquid,1", ",0,red,Team Liquid,0"))
-    records = practice_records()
-    first_round_end = next(i for i, record in enumerate(records) if record["events"][0]["type"] == "game-ended-round")
-    records = [*records[:first_round_end], game_update(post={"kills": 0, "deaths": 1})]
-    (games / "val/practice.json").write_text(json.dumps(records))
-    api = signed_in_client(games, tmp_path / "work")
-
-    overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
-    (player,) = overview["players"]
-    assert player["main_agent"] == "Jett"
-    assert player["kd"] is None
-    assert player["missing"]["kd"]
 
 
 @pytest.mark.parametrize("red_sample", [True, False], ids=["seen-in-replay", "report-only"])
@@ -4093,7 +3955,7 @@ def test_player_reported_on_two_teams_does_not_count_for_either_team(tmp_path, r
     totals["events"][0]["seriesState"]["games"][0]["teams"].append(
         {"id": "red", "players": [{"id": "fern", "kills": 4, "deaths": 2}]}
     )
-    (games / "val/practice.json").write_text(json.dumps([*records, totals]))
+    (games / "val/practice.json").write_text(json.dumps([*records, totals, game_end()]))
     api = signed_in_client(games, tmp_path / "work")
 
     entry = catalog(games).entries[PRACTICE_ID]
@@ -4133,7 +3995,7 @@ def test_player_reported_on_another_team_outside_rounds_does_not_count(tmp_path,
         change["occurredAt"] = "2026-01-01T12:01:00Z"
         change["events"][0]["seriesStateDelta"] = {"games": [red_report]}
         records.insert(first_end + 1, change)
-        records.append(game_update(post=totals))
+        records += [game_update(post=totals), game_end()]
     else:
         end = game_end()
         # The Ascent end can also carry a report for Bind. It doesn't affect Ascent's players.

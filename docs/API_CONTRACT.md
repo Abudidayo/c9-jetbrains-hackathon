@@ -69,7 +69,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   If an added copy no longer passes the add checks, game detail returns the rounds it can read with the
   reason in `missing.rounds`, including when the list still has rounds. A round
   start needs a readable round number. One without it is ignored along with its results and team and player
-  reports, and the round in progress stays open. A round keeps the ID from its start, or the first ID an end gives
+  reports, and the round in progress stays open. A round given no sequence number has the number its ID ends with,
+  such as 2 for `round-2`. Except in a start, an ID that already names a round stands for that round instead, whatever
+  number it ends with. A round keeps the ID from its start, or the first ID an end gives
   it when its start gave none. An ID that any other event, such as an undo or the end of a buy phase, gives along with
   the number of a round that has no ID of its own also names that round, even when the event is otherwise ignored.
   Each of these IDs keeps naming the round it was last given to for the rest of the attempt, even when that round
@@ -77,8 +79,7 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   number when either ID is missing, unless its own ID named a round before a map restart. An ID that more than one
   round has names the latest of them. A round ID that is given must be text. An end or reversal whose sequence number
   is given but can't be read matches no round. An end or reversal with no matching round is ignored along with its
-  results and team and player reports. So is an end for a round that is not open, which may repeat an earlier report,
-  but that round counts as ended.
+  results and team and player reports. So is an end for a round that is not open, which may repeat an earlier report.
   A game start that names its own map begins a new attempt and switches to that map, unless it is late. An event that
   names no map belongs to the map in progress. Only a game start or a round start with a readable number changes the
   map in progress, and never back to a map that was in progress earlier, since maps are played one after another; such
@@ -97,11 +98,13 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   round of the abandoned attempt and none of the new one, such as a round end, a reversal or the end of that round's
   buy phase, is a late report from the abandoned attempt, so nothing it reports counts, not even its teams. A round ID
   that any event of an attempt gives names a round of that attempt, even when only the end of the round's buy phase
-  gives it. A round start brings its round into the new attempt, and the new attempt's start for its next round can
-  give an ID the abandoned attempt used, so a start is such a late report only when the new attempt has already
-  started that round number or a later one. The start itself is outside a round. Replay skips player observations
-  while no round is open, and after a game end that stands, even when the last round never had an end of its own; the
-  game end's own report still counts for that round, as a round end's does, and so do round ends and undos. A round
+  gives it. An actor or target that gives no type is a round when the event's type names a round in its place, as
+  `round-ended-freezetime` does for its actor. A round start brings its round into the new attempt, and the new
+  attempt's start for its next round can give an ID the abandoned attempt used, so a start is such a late report only
+  when the new attempt has already started that round number or a later one. The start itself is outside a round.
+  Replay skips player observations while no round is open, and after a game end that stands, even when the last round
+  never had an end of its own; the game end's own report still counts for that round, as a round end's does, and so
+  do round ends and undos. A round
   start opens the round and clears its earlier end. Undoing a start removes the round from Replay, and undoing an end
   reopens it, unless a later round has started since and its start still stands. Rounds are played in order, so such a
   late undo is ignored along with its results and team and player reports, and its round stays as it was. So is a
@@ -179,6 +182,7 @@ invented game. The browser's hosted team choice lives in tab memory.
   If a name that isn't text leaves a player without a name, in a full report or with no earlier name to keep, the
   game's rounds can't be read.
   In a full report, name and agent observations come only from players listed in the state.
+  If a report lists a player more than once, its entries are read together, for K/D too, and a later value wins.
   Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's
   agent ID and the same agent recorded by name count as one agent, under its name. The main agent has the largest
   such count, with ties broken alphabetically.
@@ -212,7 +216,7 @@ invented game. The browser's hosted team choice lives in tab memory.
   nonblank text ID, and a game that reports any player needs a nonblank text map ID. Game IDs must be text when
   present. K/D does not use team IDs. Kill and death counts must be whole numbers when present, including in
   changes. A whole number may be written with a decimal point, such as `2.0`, as round numbers, credits and loadout
-  values may be. If a report lists a player more than once, its entries are read together and a later value wins.
+  values may be.
   An unreadable event or report, including a wrong type in a field K/D uses, leaves every player's totals
   in that game unknown. A round start without a readable round number, an unmatched round end or reversal, another
   event that names a round Replay can't match and not the latest one, an end for a round that is not open, or a
@@ -221,20 +225,15 @@ invented game. The browser's hosted team choice lives in tab memory.
   next full report. A later full report restores
   totals only for the players it gives both counts for. Valid changes alongside a complete full report do not
   change its totals. A game is left out rather than counted as zero when the last report does not give both totals
-  or the game has no confirmed finish. A game end must name this map in its own target record. A game-end
-  reversal routed to the map clears that end. A start that names this map in its own target record begins a new
-  attempt and clears the earlier game end, round ends and player totals, unless the feed has already moved on from
+  or the feed doesn't report the game's end. Without that end, later play may be missing from the feed, even when
+  the final score is known and all its rounds have ended. A game end must name this map in its own target record. A
+  game-end reversal routed to the map clears that end. A start that names this map in its own target record begins a
+  new attempt and clears the earlier game end and player totals, unless the feed has already moved on from
   this map to another. Such a late start gives no totals and leaves them as they were, even when its report can't be
   read. So does a round start for this map once the feed has moved on from it or after a game end that stands, an
   event that names only earlier rounds than the latest one the attempt has started, and the start or end of a buy
   phase, or an undo of either, for a round that is over. A full report on the start or later can establish player
-  totals for the new attempt. Without a confirmed end, the final score must be known and above
-  0-0, every round up to that score's last round must be closed, and the feed must show no round after it, not even
-  in an event Replay can't use, such as an end without its start, an undone start or the end of a later round's buy
-  phase. Any event whose actor or target is a round with a readable number shows that round, unless it is a late
-  report from an abandoned attempt. An actor or target that gives no type is a round when the event's type names a
-  round in its place, as `round-ended-freezetime` does for its actor.
-  A round that starts again or has its end reversed needs another end. Undoing a round's start, or starting the round
+  totals for the new attempt. Undoing a round's start, or starting the round
   again, takes back the play since it started, so each player whose totals changed since then has unknown totals until
   a full report gives both again, which may be that event's own. `kills` and `deaths` are the summed totals and
   `games` counts the games used. A player with no such game has a null K/D object. If the counted games have zero
