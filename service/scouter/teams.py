@@ -16,7 +16,7 @@ from .catalog import Catalog, Entry
 from .feed import RoundData
 from .library import READ_ERRORS, FileVersion, file_version
 from .models import Game, Observation
-from .totals import PlayerTotals
+from .totals import TotalsByPlayer
 
 type Source = Literal["invented", "local"]
 type Outcome = Literal["win", "loss", "draw"]
@@ -122,7 +122,7 @@ class PlayerGame:
     deaths: int | None = None
 
 
-def game_players(game_id: str, rounds: Iterable[RoundData], totals: dict[str, PlayerTotals]) -> dict[str, PlayerGame]:
+def game_players(game_id: str, rounds: Iterable[RoundData], totals: TotalsByPlayer) -> dict[str, PlayerGame]:
     players: dict[str, PlayerGame] = {}
     # As in Duels and Utility, a player reported on two teams in the game's rounds counts for neither.
     teams_by_player: dict[str, set[str]] = defaultdict(set)
@@ -366,7 +366,7 @@ def entry_version(entry: Entry) -> EntryVersion:
 
 def teams_router(
     get_catalog: Callable[..., Catalog],
-    read_entry: Callable[[Entry], tuple[dict[int, RoundData], dict[str, PlayerTotals]]],
+    read_entry: Callable[[Entry], tuple[dict[int, RoundData], TotalsByPlayer]],
     read_lock: AbstractContextManager,
 ) -> APIRouter:
     router = APIRouter(prefix="/teams")

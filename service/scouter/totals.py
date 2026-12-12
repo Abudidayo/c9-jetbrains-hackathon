@@ -1,6 +1,6 @@
 """Each player's kills and deaths over a whole game, for K/D. They are the feed's own totals, never counted here."""
 
-from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .feed import follow_round_order, ignored_boundary, readable_player_reports
@@ -23,24 +23,28 @@ class PlayerTotals:
     deaths: int
 
 
-def reported_totals(players: list) -> dict[str, PlayerTotals]:
-    """The totals a full report gives, without any player it lists twice or without both counts."""
-    times = Counter(player["id"] for _, player in players)
+# By player ID. None is a player whose totals can't be read.
+type TotalsByPlayer = dict[str, PlayerTotals | None]
+
+
+def reported_totals(players: Iterable) -> TotalsByPlayer:
+    """Each listed player's totals. They are unknown for a player listed twice or without both counts."""
     totals = {}
     for team_id, player in players:
         kills, deaths = player.get("kills"), player.get("deaths")
-        if times[player["id"]] == 1 and all(type(count) is int and count >= 0 for count in (kills, deaths)):
-            totals[player["id"]] = PlayerTotals(team_id, kills, deaths)
+        once = player["id"] not in totals
+        readable = all(type(count) is int and count >= 0 for count in (kills, deaths))
+        totals[player["id"]] = PlayerTotals(team_id, kills, deaths) if once and readable else None
     return totals
 
 
 class GameTotals:
-    """Follows a series to one game's totals: those in the last full report that lists its players once it has ended."""
+    """Follows a series to one game's totals: each player's in the last full report of them after the game ended."""
 
     def __init__(self):
         self.ended = False
         self.rounds: list[int] = []
-        self.final: dict[str, PlayerTotals] = {}
+        self.final: TotalsByPlayer = {}
 
     def observe(self, event: dict, game: dict, own: bool):
         if own:
@@ -53,7 +57,4 @@ class GameTotals:
                 self.ended = True
         # A full report during a later map lists this game's players too.
         if self.ended and event.get("includesFullState"):
-            reports = readable_player_reports(game.get("teams"))
-            players = [(team_id, player) for team_id, player in reports if player["id"].strip()]
-            if players:
-                self.final = reported_totals(players)
+            self.final |= reported_totals(readable_player_reports(game.get("teams")))

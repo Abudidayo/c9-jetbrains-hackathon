@@ -390,17 +390,23 @@ def test_kd_needs_a_full_report_once_the_game_has_ended(tmp_path, closing):
     assert player["missing"]["kd"]
 
 
-def test_kd_takes_the_last_full_report_of_the_game(tmp_path):
-    ended = [*practice_records(), game_end(kite_state({"kills": 4, "deaths": 2}))]
-    assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS))])["kd"] == KD
-    # A later report that lists none of the game's players says nothing about their totals.
-    for teams in ([], None, [{"id": "blue"}, {"id": "red", "players": []}], [{"id": "blue", "players": [{"id": " "}]}]):
-        empty = series_end({"games": [{"id": "ascent", "teams": teams}]})
-        assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS)), empty])["kd"] == KD
-    assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS)), series_end({"games": []})])["kd"] == KD
-    # One that lists a player but not Kite does.
-    fern = {"games": [{"id": "ascent", "teams": [{"id": "red", "players": [{"id": "fern", **TOTALS}]}]}]}
-    assert blue_player(tmp_path, [*ended, series_end(fern)])["kd"] is None
+@pytest.mark.parametrize(
+    "teams",
+    [
+        None,
+        [],
+        [{"id": "blue"}, {"id": "red", "players": []}],
+        [{"id": "blue", "players": [{"id": " "}]}],
+        [{"id": "blue", "players": [{"id": "reserve", "kills": 0, "deaths": 0}]}],
+    ],
+    ids=["no-teams", "empty", "no-players", "blank-id", "only-a-reserve"],
+)
+def test_kd_takes_the_last_full_report_that_lists_the_player(tmp_path, teams):
+    ended = [*practice_records(), game_end(kite_state({"kills": 4, "deaths": 2})), series_end(kite_state(TOTALS))]
+    assert blue_player(tmp_path, ended)["kd"] == KD
+    # A later report without Kite says nothing about Kite's totals.
+    later = series_end({"games": [{"id": "ascent", "teams": teams}]})
+    assert blue_player(tmp_path, [*ended, later])["kd"] == KD
 
 
 def test_kd_with_zero_deaths_has_a_game_count_and_a_missing_ratio(tmp_path):
