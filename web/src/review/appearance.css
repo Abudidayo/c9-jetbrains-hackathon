@@ -96,7 +96,8 @@
 .review-map .map-notices { padding-inline: 58px; }
 .review-map .heat-thin { margin-inline: 58px; }
 .review-map .map-tip { top: 52px; left: 16px; }
-.review-map:has(.appearance-panel) .map-tip { left: 332px; min-width: 8rem; }
+/* Beside the open panel, or over its edge on a map too narrow for both. */
+.review-map:has(.appearance-panel) .map-tip { z-index: 12; left: min(332px, 100% - 9rem); min-width: 8rem; }
 
 @media (prefers-reduced-motion: reduce) {
   .appearance * { animation: none; transition: none; }

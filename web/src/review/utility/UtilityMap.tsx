@@ -1,4 +1,5 @@
-import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useContext, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import type { components } from "../../api/schema";
 import { getMapByName, MapView, type MapLayer } from "../../map";
 import { AppearanceContext, iconScale } from "../../map/appearance";
@@ -104,11 +105,7 @@ function StackList({ stack, size, ability, watch, close }: {
   stack: Stack; size: number; ability: AbilityChoice; watch: Watch; close: () => void;
 }) {
   const anchor = useRef<SVGGElement>(null);
-  const first = useRef<HTMLButtonElement>(null);
   const unit = useScreenUnit(anchor);
-  useEffect(() => {
-    first.current?.focus();
-  }, []);
   const box = stackListBox(stack, size, stack.uses.length, unit);
   return (
     <g ref={anchor} transform={`translate(${stack.x} ${stack.y}) scale(${unit})`}>
@@ -116,8 +113,8 @@ function StackList({ stack, size, ability, watch, close }: {
         <div id={`${stackId(stack.key)}-list`} className="utility-uses" role="group" aria-label={stackLabel(ability, stack)}
           style={{ maxHeight: `${box.height}px` }}
           onKeyDown={(event) => event.key === "Escape" && close()}>
-          {stack.uses.map(({ use, index }, order) => (
-            <button key={index} ref={order === 0 ? first : undefined} type="button" aria-label={markLabel(ability, use)}
+          {stack.uses.map(({ use, index }) => (
+            <button key={index} type="button" aria-label={markLabel(ability, use)}
               title={markLabel(ability, use)} onClick={() => watchUse(watch, use)}>
               Round {use.round_number}, {whenText(use)}
             </button>
@@ -154,6 +151,13 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
     .filter(({ use }) => use.cast_position && (!active || placeOfUse(use) === active));
   const playerName = view?.player?.name?.trim() || "The player";
 
+  // Opening a list moves the focus into it. A list can also go and come back by itself, when the icon size or the place
+  // pointed at changes and changes back. Then the focus stays where the coach is.
+  function openList(row: UtilityAbility, key: number) {
+    flushSync(() => setOpen({ row, key }));
+    document.getElementById(`${stackId(key)}-list`)?.querySelector("button")?.focus();
+  }
+
   function closeList(key: number) {
     setOpen(undefined);
     document.getElementById(stackId(key))?.focus();
@@ -176,7 +180,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
                 <button id={stackId(stack.key)} type="button" className="utility-mark" data-team={team}
                   aria-label={`${stackLabel(ability, stack)}. Show them`} title={`${stackLabel(ability, stack)}. Show them`}
                   aria-expanded={expanded} aria-controls={expanded ? `${stackId(stack.key)}-list` : undefined}
-                  onClick={() => setOpen(expanded ? undefined : { row: ability.row, key: stack.key })}
+                  onClick={() => expanded ? setOpen(undefined) : openList(ability.row, stack.key)}
                   onKeyDown={(event: KeyboardEvent) => expanded && event.key === "Escape" && closeList(stack.key)}>
                   <AbilityIcon info={ability.info} letters />
                   <span className="utility-mark-count">{stack.uses.length}</span>
