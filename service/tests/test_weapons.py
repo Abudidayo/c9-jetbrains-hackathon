@@ -163,6 +163,10 @@ def test_an_events_own_record_gives_the_gun_of_its_actor_and_target():
     report = damage | {"includesFullState": True}
     assert guns(start, (report, kite(alive=True, inventory=carrying("Ghost")))) == ["Vandal", "Ghost"]
     assert guns(start, (report, kite(alive=True))) == ["Vandal", "Phantom"]
+    # An event can name the same player twice. Then their list as its target decides, if it has one.
+    both = damage | {"target": own_record(carrying("Operator"))}
+    assert guns(start, (both, [])) == ["Vandal", "Operator"]
+    assert guns(start, (both | {"target": own_record()}, [])) == ["Vandal", "Phantom"]
 
 
 def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
