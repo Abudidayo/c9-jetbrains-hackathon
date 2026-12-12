@@ -138,10 +138,10 @@ hosted team choice lives in tab memory.
   player, one pair per game, in the last full report that lists any of the game's players at or after the game's end.
   That can be a report from a later map of the series. The totals are never counted from kill events, so a kill
   missing from the feed doesn't change them. When a start, or the undo of a start or an end, follows the game's end,
-  the game went on, so K/D waits for its next end. An event that Replay ignores, such as an undo of an earlier round,
-  changes nothing here either, and the report it carries doesn't count. The report must list the player once, on the
-  team they played for, with both totals as whole numbers of 0 or more. A team or player in it that can't be read
-  doesn't affect the others. A game without such totals is left out of that player's K/D, never counted as zero.
+  the game went on, so K/D waits for its next end. An event of this game that Replay ignores, such as an undo of an
+  earlier round, changes nothing here either, and the report it carries doesn't count. The report must list the player
+  once, on the team they played for, with both totals as whole numbers of 0 or more. A team or player in it that can't
+  be read doesn't affect the others. A game without such totals is left out of that player's K/D, never counted as zero.
   `kills` and `deaths` are the sums and `games` counts the games used. A player with no such game has a null K/D
   object. If the counted games have zero deaths, the ratio is null and the kills still count.
 - Players and K/D come from the match feed alone, so a missing or unreadable ability file leaves them in. A game

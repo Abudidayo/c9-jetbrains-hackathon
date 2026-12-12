@@ -394,7 +394,7 @@ def test_kd_takes_the_last_full_report_of_the_game(tmp_path):
     ended = [*practice_records(), game_end(kite_state({"kills": 4, "deaths": 2}))]
     assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS))])["kd"] == KD
     # A later report that lists none of the game's players says nothing about their totals.
-    for teams in ([], None, [{"id": "blue"}, {"id": "red", "players": []}]):
+    for teams in ([], None, [{"id": "blue"}, {"id": "red", "players": []}], [{"id": "blue", "players": [{"id": " "}]}]):
         empty = series_end({"games": [{"id": "ascent", "teams": teams}]})
         assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS)), empty])["kd"] == KD
     assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS)), series_end({"games": []})])["kd"] == KD

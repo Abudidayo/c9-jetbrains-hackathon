@@ -53,6 +53,7 @@ class GameTotals:
                 self.ended = True
         # A full report during a later map lists this game's players too.
         if self.ended and event.get("includesFullState"):
-            players = list(readable_player_reports(game.get("teams")))
+            reports = readable_player_reports(game.get("teams"))
+            players = [(team_id, player) for team_id, player in reports if player["id"].strip()]
             if players:
                 self.final = reported_totals(players)
