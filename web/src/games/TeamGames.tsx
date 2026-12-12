@@ -4,7 +4,7 @@ import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../ap
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
-import { gameCount, labelText, opponentKey, type TeamLabel } from "./teamLabels";
+import { gameCount, labelText, teamKey, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -110,10 +110,9 @@ const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ["draw", "
 const resultTags = { win: "Wins only", loss: "Losses only", draw: "Draws only" } as const;
 const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
 
-export function TeamGames({ overview, teamLabel, opponentLabels, source, coachTeamId, canAddGames }: {
+export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }: {
   overview: TeamOverview;
-  teamLabel: TeamLabel;
-  opponentLabels: Map<string, TeamLabel>;
+  labels: Map<string, TeamLabel>;
   source: TeamGameQuery["source"];
   coachTeamId: string;
   canAddGames: boolean;
@@ -126,7 +125,7 @@ export function TeamGames({ overview, teamLabel, opponentLabels, source, coachTe
   const teamId = overview.team.id;
   const filtered = Boolean(opponent || map || result !== "all");
   const custom = filtered || order !== "newest";
-  const opponentTeam = overview.opponents.find((team) => opponentKey(team) === opponent);
+  const opponentTeam = overview.opponents.find((team) => teamKey(team) === opponent);
   const loadGames = useCallback((signal: AbortSignal) => (
     custom
       ? listTeamGames(teamId, {
@@ -143,7 +142,7 @@ export function TeamGames({ overview, teamLabel, opponentLabels, source, coachTe
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
   const loading = (custom && matches.loading) || evaluations.loading;
-  const opponentLabel = opponent && opponentLabels.get(opponent);
+  const opponentLabel = opponent && labels.get(opponent);
   const tags = [
     opponentLabel && { label: labelText(opponentLabel), remove: () => setOpponent(undefined) },
     map && { label: map, remove: () => setMap(undefined) },
@@ -158,11 +157,6 @@ export function TeamGames({ overview, teamLabel, opponentLabels, source, coachTe
     setMap(undefined);
     setResult("all");
     setOrder("newest");
-  }
-
-  // The cards call both teams what the heading and the filter call them.
-  function labelOf(team: LibraryTeam) {
-    return team.id === teamId ? teamLabel : opponentLabels.get(opponentKey(team));
   }
 
   // Removing a tag or resetting an empty list removes the button that did it, so the keyboard carries on from here.
@@ -212,8 +206,8 @@ export function TeamGames({ overview, teamLabel, opponentLabels, source, coachTe
                       <span>{overview.game_list.total_games}<span className="sr-only">{overview.game_list.total_games === 1 ? " game" : " games"}</span></span>
                     </button>
                     {overview.opponents.map((team) => {
-                      const key = opponentKey(team);
-                      const label = opponentLabels.get(key);
+                      const key = teamKey(team);
+                      const label = labels.get(key);
                       return (
                         <button
                           type="button" key={key} aria-pressed={key === opponent}
@@ -282,7 +276,7 @@ export function TeamGames({ overview, teamLabel, opponentLabels, source, coachTe
                 outcome={outcome}
                 status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
                 coachTeamId={coachTeamId}
-                labelOf={labelOf}
+                labelOf={(team) => labels.get(teamKey(team))}
               />
             </li>
           ))}

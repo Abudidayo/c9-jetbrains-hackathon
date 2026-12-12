@@ -995,16 +995,18 @@ it("filters by an opponent recorded by name only", async () => {
 it("tells apart a team recorded by name only from a team with an ID and the same name", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);
-  const overview = teamOverview(blue, [blueGame]);
+  const [coach, opponent] = blueGame.game.teams;
+  const noId = { ...blueGame.game, id: "invented-no-id", teams: [coach, { ...opponent, id: "  " }] };
+  const overview = teamOverview(blue, [blueGame, { ...blueGame, game: noId }]);
   overview.opponents = [{ id: "", name: red.name, games: 1, missing: {} }, { ...red, games: 1 }];
-  overview.game_list.total_games = 2;
   respondWithTeam(overview);
   respond("/teams/games?team_id=invented-blue&source=invented&opponent_name=Practice+Red&result=all&order=newest", {
     games: [blueGame], matching_games: 1, total_games: 2,
   });
 
   const user = await openApp("/", true);
-  await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
+  expect(await cardOpponents()).toEqual(["Practice Red", "Practice Red (name only)"]);
+  await user.click(screen.getByRole("button", { name: "Sort and filter" }));
   const nameOnly = screen.getByRole("button", { name: /^Practice Red\s*\(name only\)\s*1\s*game$/ });
   expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
   await user.click(nameOnly);
@@ -1035,9 +1037,9 @@ it("marks the name-only opponent when names differ in spacing and capitals", asy
 
 it("gives opponents that would otherwise read the same their number from the list of teams", async () => {
   const unnamed = (id: string): LibraryTeam => ({ id, name: null, missing: { name: "Team name not recorded." } });
-  const [other, first, second] = ["other", "a", "b"].map((id) => unnamed(`invented-unnamed-${id}`));
+  const [first, second] = [unnamed("invented-unnamed-a"), unnamed("invented-unnamed-b")];
   respond("/work/my-team", { team_id: blue.id });
-  respondWithTeams([other, first, second, blue, red]);
+  respondWithTeams([{ ...green, name: "Unknown Team" }, first, second, blue, red]);
   // The game against Practice Red was recorded under an older name, and one game has no map.
   const games = [first, second, { ...red, name: "Practice Crimson" }].map((team): TeamGames["games"][number] => ({
     ...blueGame,
@@ -1063,20 +1065,20 @@ it("gives opponents that would otherwise read the same their number from the lis
   const user = await openApp("/", true);
   const results = within(await screen.findByRole("list", { name: "Recent results" })).getAllByRole("link");
   expect(results.map((link) => link.getAttribute("aria-label"))).toEqual([
-    "Won · Unknown opponent (2) · Ascent · 2 Jan 2030",
-    "Won · Unknown opponent (3) · Unknown map · 2 Jan 2030",
+    "Won · Unknown team (2) · Ascent · 2 Jan 2030",
+    "Won · Unknown team (3) · Unknown map · 2 Jan 2030",
     "Won · Practice Red · Ascent · 2 Jan 2030",
   ]);
-  expect(await cardOpponents()).toEqual(["Unknown opponent (2)", "Unknown opponent (3)", "Practice Red"]);
+  expect(await cardOpponents()).toEqual(["Unknown team (2)", "Unknown team (3)", "Practice Red"]);
   await user.click(screen.getByRole("button", { name: "Other teams" }));
   expect(screen.getByRole("button", { name: /^Unknown team\s*\(2\)$/ })).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Sort and filter" }));
-  expect(screen.getByRole("button", { name: /^Unknown opponent\s*\(2\)\s*1\s*game$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Unknown team\s*\(2\)\s*1\s*game$/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /^Unknown opponent\s*\(3\)\s*1\s*game$/ }));
+  await user.click(screen.getByRole("button", { name: /^Unknown team\s*\(3\)\s*1\s*game$/ }));
   expect(await screen.findByText("1 of 3 games")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Remove Unknown opponent (3)" })).toBeVisible();
-  expect(await cardOpponents()).toEqual(["Unknown opponent (3)"]);
+  expect(screen.getByRole("button", { name: "Remove Unknown team (3)" })).toBeVisible();
+  expect(await cardOpponents()).toEqual(["Unknown team (3)"]);
 });
 
 it("gives an opponent with a blank name its known name on a My team card, and labels one with no ID either", async () => {
@@ -1089,7 +1091,7 @@ it("gives an opponent with a blank name its known name on a My team card, and la
   }))));
 
   await openApp("/", true);
-  expect(await cardOpponents()).toEqual(["Practice Red", "Unknown opponent"]);
+  expect(await cardOpponents()).toEqual(["Practice Red", "Unknown team"]);
 });
 
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
@@ -1192,7 +1194,7 @@ it("shows recent results oldest to newest, dated like the cards in any time zone
   const results = within(strip).getAllByRole("link");
   expect(results.map((link) => link.getAttribute("aria-label"))).toEqual([
     expect.stringMatching(/^Won · Practice Red · Ascent · 10 Sept? 2026$/),
-    "Draw · Unknown opponent · Haven · 2 Jan 2030",
+    "Draw · Unknown team · Haven · 2 Jan 2030",
   ]);
   expect(results.map((link) => link.getAttribute("href"))).toEqual([
     `/library/games/${encodeURIComponent(inventedGame.id)}`,
