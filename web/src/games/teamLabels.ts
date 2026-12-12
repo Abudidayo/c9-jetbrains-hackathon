@@ -7,13 +7,17 @@ export function labelText({ name, note }: TeamLabel) {
   return note ? `${name} (${note})` : name;
 }
 
+export function gameCount(count: number) {
+  return `${count} game${count === 1 ? "" : "s"}`;
+}
+
 // Names that look the same on the page, where headings are in capitals and an accent can be stored in two ways.
 function normalizeLabel(text: string) {
   return text.replace(/\s+/g, " ").trim().toUpperCase().normalize();
 }
 
-// Teams that would still read the same, such as two teams with no recorded name, are numbered in
-// list order, so each choice can be told apart from the others.
+// Teams or players that would still read the same, such as two teams with no recorded name, are numbered in
+// list order, so each can be told apart from the others.
 export function numberedLabels<T>(items: T[], key: (item: T) => string, label: (item: T) => TeamLabel) {
   const labels = items.map(label);
   const displayText = (item: TeamLabel) => normalizeLabel(labelText(item));
@@ -43,15 +47,17 @@ export function opponentKey(team: Opponent) {
 
 // A team with an ID and a team recorded by the same name only find different games, so the
 // name-only one says so.
-function nameOnly(team: Opponent, opponents: Opponent[]) {
+function nameOnly(team: Opponent, teams: Opponent[]) {
   if (team.id || !team.name) return false;
   const name = normalizeLabel(team.name);
-  return name !== "" && opponents.some((other) => other.id && normalizeLabel(other.name ?? "") === name);
+  return name !== "" && teams.some((other) => other.id && normalizeLabel(other.name ?? "") === name);
 }
 
-export function opponentLabels(opponents: Opponent[]) {
-  return numberedLabels(opponents, opponentKey, (team) => ({
+// Numbered along with every team in the Library, so a team keeps its number from the list of teams.
+export function opponentLabels(opponents: Opponent[], teams: Opponent[]) {
+  const all = [...teams, ...opponents.filter((team) => !teams.some(({ id }) => id === team.id))];
+  return numberedLabels(all, opponentKey, (team) => ({
     name: team.name?.trim() || "Unknown opponent",
-    note: nameOnly(team, opponents) ? "name only" : undefined,
+    note: nameOnly(team, all) ? "name only" : undefined,
   }));
 }
