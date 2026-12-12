@@ -6,7 +6,7 @@ import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentDisplayName, agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
-import { labelText, numberedLabels, opponentKey, opponentLabels, type TeamLabel } from "./teamLabels";
+import { countOf, gameCount, labelText, numberedLabels, opponentKey, opponentLabels, type TeamLabel } from "./teamLabels";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -24,14 +24,6 @@ const shortDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium", timeZone: "UTC",
 });
 
-function countOf(count: number, noun: string) {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
-function gameCount(count: number) {
-  return countOf(count, "game");
-}
-
 async function readTeamChoice(signal: AbortSignal) {
   try {
     return await getMyTeam(signal);
@@ -43,9 +35,10 @@ async function readTeamChoice(signal: AbortSignal) {
 
 type HeadingRef = RefObject<HTMLHeadingElement | null>;
 
-function TeamHeader({ team, label, coach, overview, heading, children }: {
+function TeamHeader({ team, label, opponents, coach, overview, heading, children }: {
   team: LibraryTeam;
   label: TeamLabel;
+  opponents: Map<string, TeamLabel>;
   coach: boolean;
   overview: TeamOverview | null;
   heading: HeadingRef;
@@ -53,7 +46,7 @@ function TeamHeader({ team, label, coach, overview, heading, children }: {
 }) {
   const record = overview?.record;
   const recent = overview?.recent;
-  const opponents = opponentLabels(overview?.opponents ?? []);
+  const maps = new Map(overview?.game_list.games.map(({ game }) => [game.id, game.map]));
 
   return (
     <header className="my-team-header">
@@ -101,7 +94,8 @@ function TeamHeader({ team, label, coach, overview, heading, children }: {
                     const date = shortDate.format(apiDate(started_at));
                     const listed = opponent && opponents.get(opponentKey(opponent));
                     const name = listed ? labelText(listed) : opponent?.name?.trim() || "Unknown opponent";
-                    const description = `${label} · ${name} · ${date}`;
+                    const map = maps.get(game_id)?.trim() || "Unknown map";
+                    const description = `${label} · ${name} · ${map} · ${date}`;
                     return (
                       <li key={game_id}>
                         <Link
@@ -158,13 +152,13 @@ function AgentFace({ agent, showName = false }: { agent: string | null; showName
   return <span className="my-team-initials" aria-hidden="true">{agentDisplayName(agent)?.slice(0, 2) ?? "?"}</span>;
 }
 
-function PlayerCard({ player }: { player: Player }) {
+function PlayerCard({ player, name }: { player: Player; name: string }) {
   const kd = player.kd;
   return (
     <li className="my-team-player">
       <div className="my-team-main-face"><AgentFace agent={player.main_agent} /></div>
       <div>
-        <h3>{player.name?.trim() || "Unknown player"}</h3>
+        <h3>{name}</h3>
         <p className="text-muted">{player.main_agent ? agentLabel(player.main_agent) : "Main agent unavailable"}</p>
       </div>
       <div className="my-team-kd">
@@ -196,9 +190,10 @@ function PlayerCard({ player }: { player: Player }) {
   );
 }
 
-function TeamView({ current, label, source, coachTeamId, canAddGames, heading, controls }: {
+function TeamView({ current, label, teams, source, coachTeamId, canAddGames, heading, controls }: {
   current: LibraryTeam;
   label: TeamLabel;
+  teams: LibraryTeam[];
   source: Source;
   coachTeamId: string;
   canAddGames: boolean;
@@ -209,10 +204,15 @@ function TeamView({ current, label, source, coachTeamId, canAddGames, heading, c
     (signal: AbortSignal) => getTeamOverview(current.id, source, signal), [current.id, source],
   );
   const { data, loading, error } = useApi(loadOverview);
+  const opponents = opponentLabels(data?.opponents ?? [], teams);
+  const players = numberedLabels(
+    data?.players ?? [], (player) => player.id, (player) => ({ name: player.name?.trim() || "Unknown player" }),
+  );
   return (
     <>
       <TeamHeader
-        team={data?.team ?? current} label={label} coach={current.id === coachTeamId} overview={data} heading={heading}
+        team={data?.team ?? current} label={label} opponents={opponents} coach={current.id === coachTeamId}
+        overview={data} heading={heading}
       >
         {controls}
       </TeamHeader>
@@ -220,7 +220,10 @@ function TeamView({ current, label, source, coachTeamId, canAddGames, heading, c
       {error && <p className="text-muted" role="alert">{error.message}</p>}
       {data && (
         <>
-          <TeamGames key={current.id} overview={data} source={source} coachTeamId={coachTeamId} canAddGames={canAddGames} />
+          <TeamGames
+            key={current.id} overview={data} opponentLabels={opponents} source={source}
+            coachTeamId={coachTeamId} canAddGames={canAddGames}
+          />
           <section className="my-team-roster" aria-labelledby="my-team-players">
             <h2 id="my-team-players" className="my-team-label">Players</h2>
             {data.players ? (
@@ -229,7 +232,9 @@ function TeamView({ current, label, source, coachTeamId, canAddGames, heading, c
                   Main agent and games played by agent. Players recorded in {data.games_with_players} of {gameCount(data.game_list.total_games)}.
                 </p>
                 <ul className="my-team-grid" aria-label="Players" role="list">
-                  {data.players.map((player) => <PlayerCard key={player.id} player={player} />)}
+                  {data.players.map((player) => (
+                    <PlayerCard key={player.id} player={player} name={labelText(players.get(player.id)!)} />
+                  ))}
                 </ul>
               </>
             ) : (
@@ -245,12 +250,11 @@ function TeamView({ current, label, source, coachTeamId, canAddGames, heading, c
   );
 }
 
-export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = false }: {
+export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   sampleDataLoaded: boolean;
-  hosted?: boolean;
   canAddGames?: boolean;
 }) {
-  const source = sampleDataLoaded || hosted ? "invented" : "local";
+  const source = sampleDataLoaded ? "invented" : "local";
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
   const directory = useApi(loadTeams);
   const savedTeam = useApi(readTeamChoice);
@@ -266,6 +270,11 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = fal
   useEffect(() => {
     if (choice) heading.current?.focus();
   }, [choice]);
+
+  function show(team?: LibraryTeam) {
+    setPreview(team);
+    setSaveError(false);
+  }
 
   async function choose(team: LibraryTeam) {
     setSaveError(false);
@@ -322,6 +331,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = fal
         <TeamView
           current={current}
           label={labelOf(current)}
+          teams={teams}
           coachTeamId={coachTeamId}
           source={source}
           canAddGames={canAddGames}
@@ -330,7 +340,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = fal
             <div className="my-team-switcher">
               <button
                 type="button" className="my-team-button"
-                aria-pressed={current.id === coachTeamId} onClick={() => setPreview(undefined)}
+                aria-pressed={current.id === coachTeamId} onClick={() => show()}
               >
                 {coachTeam && <TeamInitials team={coachTeam} />}
                 {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
@@ -350,7 +360,7 @@ export function MyTeamPage({ sampleDataLoaded, hosted = false, canAddGames = fal
                           <li key={team.id}>
                             <button type="button" aria-pressed={preview?.id === team.id} onClick={() => {
                               close();
-                              setPreview(team);
+                              show(team);
                             }}>
                               <TeamInitials team={team} />
                               <TeamName label={labelOf(team)} />
