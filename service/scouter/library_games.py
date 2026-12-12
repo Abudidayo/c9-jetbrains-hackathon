@@ -16,11 +16,18 @@ from .teams import (
     map_names,
     named_teams,
     nonblank_text,
+    plain_text,
     team_order,
 )
 
-# The words the game card shows for a recorded stage, such as "Playoffs" for "Play-Offs" (stageLabel in GameCard.tsx).
-CARD_STAGES = ("grand finals", "semifinals", "quarterfinals", "playoffs", "groups")
+# How the game card shortens a recorded stage, such as "Play-Offs" to "Playoffs" (stageLabel in GameCard.tsx).
+CARD_STAGES = {
+    r"\bgrand finals?\b": "grand finals",
+    r"\bsemi ?finals?\b": "semifinals",
+    r"\bquarter ?finals?\b": "quarterfinals",
+    r"\bplay ?offs?\b": "playoffs",
+    r"\bgroups?\b": "groups",
+}
 
 
 class LibraryQuery(BaseModel):
@@ -72,10 +79,10 @@ def plays(game: Game, team_id: str | None, team_name: str | None) -> bool:
 
 def searchable(game: Game) -> str:
     """What a search looks through: the names the game recorded, and its stage as the card shows it."""
-    stage = re.sub(r"[-\s]+", "", game.stage or "").casefold()
-    on_card = [word for word in CARD_STAGES if word.replace(" ", "").removesuffix("s") in stage]
-    names = [*(team.name for team in game.teams), game.map, game.event, game.stage, *on_card]
-    return " ".join(filter(None, names)).casefold()
+    stage = plain_text((game.stage or "").replace("-", " "))
+    on_card = next((word for pattern, word in CARD_STAGES.items() if re.search(pattern, stage)), None)
+    names = [*(team.name for team in game.teams), game.map, game.event, game.stage, on_card]
+    return plain_text(" ".join(filter(None, names)))
 
 
 def team_choices(entries: list[Entry]) -> list[OpponentGames]:
@@ -98,7 +105,7 @@ def team_choices(entries: list[Entry]) -> list[OpponentGames]:
 def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | None) -> LibraryGames:
     entries = [entry for entry in listing.entries.values() if entry.game.source == query.source]
     chosen_map = map_key(query.map_name)
-    words = query.search.casefold().split()
+    words = plain_text(query.search).split()
     matches = []
     for entry in entries:
         game = entry.game

@@ -206,8 +206,17 @@ def test_blank_ids_names_and_map_names_read_as_in_my_team():
 def test_both_pages_list_teams_in_one_order(monkeypatch, tmp_path):
     sample = catalog(SAMPLE).entries[PRACTICE_ID]
     blue, red = sample.game.teams
-    # From the oldest game to the newest, with two teams known only by a name that reads the same.
-    opponents = [("z", " Zulu"), ("", "Foxes"), ("", " Foxes"), ("u", None), ("a", "alpha")]
+    # A-Z by the names the pages show. Two teams are known only by a name that reads the same.
+    opponents = [
+        ("a", "alpha"),
+        ("e", "Éclair"),
+        ("", " Foxes"),
+        ("", "Foxes"),
+        ("p", "Red Pandas"),
+        ("r", "Red  Zebras"),
+        ("u", None),
+        ("z", " Zulu"),
+    ]
     games = [
         sample.game.model_copy(
             update={
@@ -216,7 +225,7 @@ def test_both_pages_list_teams_in_one_order(monkeypatch, tmp_path):
                 "teams": [blue, red.model_copy(update={"id": team_id, "name": name})],
             }
         )
-        for day, (team_id, name) in enumerate(opponents, start=1)
+        for day, (team_id, name) in enumerate(reversed(opponents), start=1)
     ]
     listing = Catalog({game.id: replace(sample, game=game) for game in games}, [])
     monkeypatch.setattr(Library, "catalog", lambda self, *, refresh=False: listing)
@@ -225,12 +234,12 @@ def test_both_pages_list_teams_in_one_order(monkeypatch, tmp_path):
     def listed(teams):
         return [(team["id"], team["name"]) for team in teams]
 
-    ordered = [("a", "alpha"), ("", " Foxes"), ("", "Foxes"), ("u", None), ("z", " Zulu")]
     source = {"source": "invented"}
-    assert listed(request(api)["teams"]) == [ordered[0], ("blue", blue.name), *ordered[1:]]
+    with_blue = [opponents[0], ("blue", blue.name), *opponents[1:]]
+    assert listed(request(api)["teams"]) == with_blue
     overview = api.get("/teams/overview", params={"team_id": "blue"} | source).json()
-    assert listed(overview["opponents"]) == ordered
-    with_ids = [ordered[0], ("blue", blue.name), *ordered[3:]]
+    assert listed(overview["opponents"]) == opponents
+    with_ids = [team for team in with_blue if team[0]]
     assert listed(api.get("/teams", params=source).json()["teams"]) == with_ids
 
 
@@ -249,10 +258,24 @@ def test_search_finds_a_stage_as_recorded_and_as_the_card_shows_it(recorded, on_
     sample = catalog(SAMPLE).entries[PRACTICE_ID]
     games = [
         sample.game.model_copy(update={"id": f"game-{number}", "stage": stage})
-        for number, stage in enumerate((recorded, "Swiss", None))
+        for number, stage in enumerate((recorded, "Swiss", "Grand Finale", None))
     ]
     listing = Catalog({game.id: replace(sample, game=game) for game in games}, [])
 
-    for search in (recorded, on_card):
+    def found(search):
         result = query_library(listing, LibraryQuery(source="invented", search=search, statuses={}), None)
-        assert [card.game.stage for card in result.games] == [recorded]
+        return [card.game.stage for card in result.games]
+
+    assert recorded in found(recorded)
+    assert found(on_card) == [recorded]
+
+
+@pytest.mark.parametrize(("recorded", "typed"), [("Éclair Océan", "ocean ECLAIR"), ("Eclair Ocean", "océan")])
+def test_search_ignores_accents(recorded, typed):
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    game = sample.game.model_copy(update={"id": "accents", "teams": [blue, red.model_copy(update={"name": recorded})]})
+    listing = Catalog({PRACTICE_ID: sample, game.id: replace(sample, game=game)}, [])
+
+    result = query_library(listing, LibraryQuery(source="invented", search=typed, statuses={}), None)
+    assert [card.game.id for card in result.games] == ["accents"]

@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
+from unicodedata import combining, normalize
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
@@ -24,6 +25,12 @@ type GameOrder = Literal["newest", "oldest"]
 
 def nonblank_text(value: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
+
+
+def plain_text(text: str) -> str:
+    """Text to compare by how it reads: in any letter case, without accents or extra spaces."""
+    letters = (char for char in normalize("NFKD", text) if not combining(char))
+    return " ".join("".join(letters).casefold().split())
 
 
 class LibraryTeam(Observation):
@@ -164,7 +171,7 @@ def named_teams(entries: Iterable[Entry]) -> dict[str, LibraryTeam]:
 
 def team_order(team: LibraryTeam) -> tuple[str, str, str]:
     """Lists teams A-Z by the name the pages show. Teams that read the same come in one order on every page."""
-    return (nonblank_text(team.name) or "Unknown team").strip().casefold(), team.id, team.name or ""
+    return plain_text(team.name or "") or "unknown team", team.id, team.name or ""
 
 
 @dataclass

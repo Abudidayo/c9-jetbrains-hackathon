@@ -91,13 +91,13 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 ## Library teams and My team
 
 `POST /library/games` takes a JSON `LibraryQuery` with a required `source` (`local` or `invented`). Optional `search`
-matches every whitespace-separated word, ignoring case, across both team names, the map, event and stage. A stage is
-found as recorded and as the game card shows it, such as `Playoffs` for `Play-Offs`. `team_id` matches either side.
-`team_name` matches a team recorded by that name without an ID; such a team is a choice of its own in `teams`, with
-an empty `id`, apart from any team with an ID and the same name. `map_name` and `evaluation` match the recorded map
-and evaluation status. Blank team IDs and names, and the letter case of map names and the spaces around them, are
-read as in My team (below). Omit a filter or send null to include all values. `order` is `newest` by default or
-`oldest`. Games without a recorded date appear last in either order.
+matches every whitespace-separated word, ignoring case and accents, across both team names, the map, event and stage.
+A stage is found as recorded and as the game card shows it, such as `Playoffs` for `Play-Offs`. `team_id` matches
+either side. `team_name` matches a team recorded by that name without an ID; such a team is a choice of its own in
+`teams`, with an empty `id`, apart from any team with an ID and the same name. `map_name` and `evaluation` match the
+recorded map and evaluation status. Blank team IDs and names, and the letter case of map names and the spaces around
+them, are read as in My team (below). Omit a filter or send null to include all values. `order` is `newest` by
+default or `oldest`. Games without a recorded date appear last in either order.
 
 The read-only response contains `games` (each with `game` and its evaluation `status`), `matching_games`, and
 `total_games`. `teams` and `maps` are the choices from all readable games in the selected source, A-Z. Each team
