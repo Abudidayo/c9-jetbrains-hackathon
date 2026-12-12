@@ -179,7 +179,8 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
   const marks = useMemo(() => playbackMarks(timeline, frameAt, start, duration, result, colours, showResult),
     [timeline, frameAt, start, duration, result, colours, showResult]);
   const playLabel = playing ? "Pause" : "Play";
-  const eventsUnavailable = timeline?.events === null;
+  // A round that failed to load, or came without its events, must not look like one where nothing happened.
+  const eventsUnavailable = request.error !== null || timeline?.events === null;
   const strip = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
@@ -221,7 +222,8 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
             ? <RoundScrubber playback={playback} duration={duration} marks={marks} tab={tab} picking={Boolean(pick)}
                 describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
             : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
-          {eventsUnavailable && <p id="review-events-unavailable" className="review-events-unavailable" title={timeline.missing.events}>
+          {eventsUnavailable && <p id="review-events-unavailable" className="review-events-unavailable"
+            title={request.error?.message ?? timeline?.missing.events}>
             Kills and spike events unavailable
           </p>}
         </div>

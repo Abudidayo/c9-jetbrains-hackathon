@@ -7,6 +7,7 @@ from itertools import takewhile
 from pathlib import Path
 
 import orjson
+from pydantic import ValidationError
 
 from .catalog import Entry
 from .models import (
@@ -14,6 +15,7 @@ from .models import (
     GameDetail,
     Kill,
     PlayerSample,
+    Position,
     ReplayPlayer,
     Round,
     RoundEvent,
@@ -56,9 +58,17 @@ def event_object(event, role, part=None):
 
 
 def text_id(entity):
-    """An actor's or target's ID when it is text. Any other ID can't be read and counts as missing."""
+    """The ID of an event, an actor or a target when it is text. Any other ID can't be read and counts as missing."""
     entity_id = entity.get("id")
     return entity_id if isinstance(entity_id, str) else None
+
+
+def own_position(value) -> Position | None:
+    """Where an event's own actor stood. A position that can't be read counts as missing."""
+    try:
+        return position(as_object(value))
+    except ValidationError:
+        return None
 
 
 def state_team_id(state):
@@ -121,8 +131,9 @@ def reported_event(event, at, supplement, time_recorded):
     actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind == "player-used-ability":
         state = event_object(event, "actor", "state")
-        precise, _ = supplement.get(event["id"], (None, None))
-        point = precise or position(state.get("position") or as_object(state.get("game")).get("position"))
+        precise, _ = supplement.get(text_id(event), (None, None))
+        in_game = as_object(state.get("game"))
+        point = precise or own_position(state.get("position")) or own_position(in_game.get("position"))
         return Cast(
             at=at,
             time_recorded=time_recorded,
@@ -372,7 +383,7 @@ def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | No
 
 
 def measured_cast_change(event, supplement) -> int | None:
-    _, consumed = supplement.get(event.get("id"), (None, None))
+    _, consumed = supplement.get(text_id(event), (None, None))
     if consumed is not None:
         return -consumed
     return charge_change(event_object(event, "target", "stateDelta").get("charges"))

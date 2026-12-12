@@ -1037,6 +1037,24 @@ it("explains missing kills and spike events beside the slider only when events a
   expect(scrubber()).not.toHaveAccessibleDescription();
 });
 
+it.each(["Replay", "Utility", "Stats", "Heatmap"])("says the kills and spike events are unavailable on %s once the round fails to load", async name => {
+  const reason = "The match data can't be read right now.";
+  let finishRequest!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finishRequest = resolve; });
+  const user = openReview(Response.json(detail), undefined, number => number === 12 ? pending : emptyTimeline(number));
+  await user.click(await screen.findByRole("tab", { name }));
+  expect(screen.queryByText("Kills and spike events unavailable")).not.toBeInTheDocument();
+
+  finishRequest(Response.json({ detail: reason }, { status: 503 }));
+  const notice = await screen.findByText("Kills and spike events unavailable");
+  expect(notice).toHaveAttribute("title", expect.stringContaining(reason));
+  expect(scrubber()).toHaveAccessibleDescription("Kills and spike events unavailable");
+
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  await waitFor(() => expect(notice).not.toBeInTheDocument());
+  expect(scrubber()).not.toHaveAccessibleDescription();
+});
+
 it("names each side in the roster in a coach's words, and a side code it doesn't know as unknown", async () => {
   const rounds = detail.rounds.map(round => ({
     ...round, teams: round.teams.map(team => ({ ...team, side: team.team_id === "a" ? "SIDE_UNSPECIFIED" : "defender" })),

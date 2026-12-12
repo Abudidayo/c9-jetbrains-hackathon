@@ -197,8 +197,9 @@ hosted team choice lives in tab memory.
   it was reported.
 - `events` contains recorded casts, kills and spike actions, ordered by `at`. A `cast` has `player_id`, `ability_id`,
   `charges_left`, `cast_position` and `position_source`. The point is where the caster stood. A matching ability
-  supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position
-  or returns null. Only casts linked to round events are included. There is no landing field.
+  supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position,
+  or returns null when the feed has none or it can't be read. A cast whose own event ID isn't text matches no
+  supplement. Only casts linked to round events are included. There is no landing field.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
@@ -255,7 +256,7 @@ hosted team choice lives in tab memory.
   An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
   actor and target, and their states and changes, only as objects, and their IDs only as text. A team ID in their
   state counts only as nonblank text, so a caster keeps the team already known for them. Anything else can't
-  be read and counts as missing.
+  be read and counts as missing. Only a cast or a kill can't do without its IDs (see the 503 answer below).
   The undo's reported state and independent changes to any player are kept.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
   When only balances are available, two known readings establish the net change. The reader pairs the observed
@@ -266,14 +267,23 @@ hosted team choice lives in tab memory.
 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
 feed returns 503 with "The local match feed could not be read.", on every game route and for every failure that Find
-games reports as records that could not be read. That includes a player's report with a value of the wrong type, such
-as a name that isn't text, an ability without a text ID or a position that isn't a finite number (such as `"NaN"`).
-A charge count or change that can't be read is not such a failure, only an unknown count. Nor is a time that can't be
-read or is out of order: Replay keeps the round, and the Heatmap, Utility and Duels leave it out with
-`times_unusable`. The round timeline checks the round it returns, and the Heatmap, Utility and Duels routes check
-every round they read, including when counting across games, for an original game as for an added copy. An original
-game's details and Economy still open when its round summaries can be read, as on `main`. After changing the
-contract, update this document, export the schema and regenerate existing web types in the same pull request.
+games reports as records that could not be read. As on `main`, these values make a feed unreadable when they have the
+wrong type:
+
+- a value in a player's or a team's report, such as a name that isn't text, an ability without a text ID, a position
+  that isn't a finite number (such as `"NaN"`) or a loadout value that isn't a whole number
+- a value in a round's results, such as a side or an end reason that isn't text
+- an event's `type`
+- the ID of a cast's player or ability, or of a kill's killer or victim
+
+A charge count or change that can't be read is only an unknown count, and a caster's position that can't be read is
+only missing. A time that can't be read or is out of order is no failure either: Replay keeps the round, and the
+Heatmap, Utility and Duels leave it out with `times_unusable`.
+
+The round timeline checks the round it returns, and the Heatmap, Utility and Duels routes check every round they read,
+including when counting across games, for an original game as for an added copy. An original game's details and Economy
+still open when its round summaries can be read, as on `main`. After changing the contract, update this document, export
+the schema and regenerate existing web types in the same pull request.
 
 ## Duels
 

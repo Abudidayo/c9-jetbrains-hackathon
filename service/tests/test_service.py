@@ -118,6 +118,49 @@ def test_missing_facts_are_explained_and_zero_charges_survive(starter, monkeypat
     assert set(cast["missing"]) == {"cast_position", "position_source"}
 
 
+@pytest.mark.parametrize(
+    "state,expected",
+    [
+        ({"position": "unknown"}, None),
+        ({"position": [24, 45]}, None),
+        ({"position": {"x": "unknown", "y": 45}}, None),
+        ({"position": {"x": 24, "y": "NaN"}}, None),
+        ({"game": {"position": "unknown"}}, None),
+        ({"position": "unknown", "game": {"position": {"x": 24, "y": 45}}}, {"x": 24, "y": 45}),
+        ({"position": {"x": [24], "y": 45}, "game": {"position": {"x": 24, "y": 45}}}, {"x": 24, "y": 45}),
+        ({"position": {"x": 24, "y": 45}, "game": {"position": {"x": 1, "y": 2}}}, {"x": 24, "y": 45}),
+    ],
+    ids=["text", "list", "text-x", "nan-y", "in-game", "readable-in-game", "list-x-readable-in-game", "both-readable"],
+)
+def test_a_cast_position_that_cannot_be_read_counts_as_missing(starter, monkeypatch, state, expected):
+    root, events = starter
+    (root / "val/casts.json").unlink()
+    for envelope in events:
+        (event,) = envelope["events"]
+        if event["type"] == "player-used-ability":
+            event["actor"]["state"] = state
+    write_feed(root, events)
+    monkeypatch.setenv("STL_DATA_DIR", str(root))
+    response = signed_in_client().get(ROUND + "1")
+    assert response.status_code == 200
+    cast = response.json()["events"][0]
+    assert (cast["cast_position"], cast["position_source"]) == (expected, "feed" if expected else None)
+
+
+def test_a_cast_whose_own_id_cannot_be_read_has_no_record_in_the_ability_file(starter, monkeypatch):
+    root, events = starter
+    for envelope in events:
+        (event,) = envelope["events"]
+        if event["type"] == "player-used-ability":
+            event["id"] = [event["id"]]
+    write_feed(root, events)
+    monkeypatch.setenv("STL_DATA_DIR", str(root))
+    response = signed_in_client().get(ROUND + "1")
+    assert response.status_code == 200
+    cast = response.json()["events"][0]
+    assert (cast["cast_position"], cast["position_source"]) == ({"x": 24, "y": 45}, "feed")
+
+
 def test_keeps_only_selected_session_round_attempt_and_unreversed_actions(starter):
     root, events = starter
 
