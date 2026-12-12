@@ -83,7 +83,15 @@
                           "id": "cloudburst",
                           "charges": 2
                         }
-                      ]
+                      ],
+                      "inventory": {
+                        "items": [
+                          {
+                            "id": "classic",
+                            "name": "Classic"
+                          }
+                        ]
+                      }
                     }
                   ],
                   "money": 0,
@@ -109,7 +117,15 @@
                           "id": "slow-orb",
                           "charges": 1
                         }
-                      ]
+                      ],
+                      "inventory": {
+                        "items": [
+                          {
+                            "id": "frenzy",
+                            "name": "Frenzy"
+                          }
+                        ]
+                      }
                     }
                   ],
                   "money": 150,
@@ -166,7 +182,15 @@
                           "id": "cloudburst",
                           "charges": 2
                         }
-                      ]
+                      ],
+                      "inventory": {
+                        "items": [
+                          {
+                            "id": "classic",
+                            "name": "Classic"
+                          }
+                        ]
+                      }
                     }
                   ],
                   "money": 0,
@@ -192,7 +216,15 @@
                           "id": "slow-orb",
                           "charges": 1
                         }
-                      ]
+                      ],
+                      "inventory": {
+                        "items": [
+                          {
+                            "id": "frenzy",
+                            "name": "Frenzy"
+                          }
+                        ]
+                      }
                     }
                   ],
                   "money": 150,
@@ -408,7 +440,15 @@
                           "id": "cloudburst",
                           "charges": 2
                         }
-                      ]
+                      ],
+                      "inventory": {
+                        "items": [
+                          {
+                            "id": "classic",
+                            "name": "Classic"
+                          }
+                        ]
+                      }
                     }
                   ],
                   "money": 0,
@@ -434,7 +474,15 @@
                           "id": "slow-orb",
                           "charges": 1
                         }
-                      ]
+                      ],
+                      "inventory": {
+                        "items": [
+                          {
+                            "id": "frenzy",
+                            "name": "Frenzy"
+                          }
+                        ]
+                      }
                     }
                   ],
                   "money": 150,
@@ -491,7 +539,15 @@
                           "id": "cloudburst",
                           "charges": 2
                         }
-                      ]
+                      ],
+                      "inventory": {
+                        "items": [
+                          {
+                            "id": "classic",
+                            "name": "Classic"
+                          }
+                        ]
+                      }
                     }
                   ],
                   "money": 0,
@@ -517,7 +573,15 @@
                           "id": "slow-orb",
                           "charges": 1
                         }
-                      ]
+                      ],
+                      "inventory": {
+                        "items": [
+                          {
+                            "id": "frenzy",
+                            "name": "Frenzy"
+                          }
+                        ]
+                      }
                     }
                   ],
                   "money": 150,

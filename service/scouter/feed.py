@@ -25,6 +25,7 @@ from .models import (
 )
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .score import running_score
+from .weapons import carried_gun
 
 
 def records(path: Path):
@@ -356,6 +357,29 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
     return state, increments
 
 
+def reported_guns(event, full_reports) -> dict[str, str | None]:
+    """The gun each player carries after an event that lists everything they carry.
+
+    A full report does, and so does the event's own record of its actor or target. A partial report names only the
+    items that changed. After a player buys, picks up or drops an item without such a list, their gun is unknown.
+    """
+    guns = {}
+    for role in ("actor", "target"):
+        player_id = text_id(event_object(event, role))
+        if event_object(event, role).get("type") != "player" or player_id is None:
+            continue
+        own = as_object(event_object(event, role, "state").get("game"))
+        if "inventory" in own:
+            guns[player_id] = carried_gun(own["inventory"])
+        elif event["type"].endswith("-item"):
+            guns[player_id] = None
+    return guns | {
+        player_id: carried_gun(report["inventory"])
+        for player_id, (_, report) in full_reports.items()
+        if "inventory" in report
+    }
+
+
 def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | None]]:
     """Identify which replay fields this action owns inside a broader player observation.
 
@@ -549,6 +573,7 @@ class RoundData:
             deltas[player_id] = team_id, delta
             if not full or player_id not in posts:
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
+        guns = reported_guns(event, posts if full else {})
         action = None if reverse else reported_event(event, moment, supplement, recorded_at is not None)
         cast = action if isinstance(action, Cast) else None
         reading, cost, measured, listed = None, None, False, []
@@ -609,6 +634,8 @@ class RoundData:
                 state.setdefault("alive", target_alive)
             if team_id is not MISSING:
                 state["team_id"] = team_id
+            if player_id in guns:
+                state["weapon"] = guns.pop(player_id)
             fields, charges = event_effects(event, player_id, delta)
             changes = listed_changes(delta)
             # Where the change an action made isn't given or can't be read, the counts before and after it can say it.
@@ -634,6 +661,9 @@ class RoundData:
             edits_by_player.setdefault(player_id, []).extend(
                 edits_for_player(old, state, increments, fields, charges, mixed, changes, reported)
             )
+        for player_id, gun in guns.items():  # The event names these players without a report of them.
+            if gun != self.states.get(player_id, {}).get("weapon"):
+                edits_by_player.setdefault(player_id, []).append(Edit("weapon", None, gun))
         players = [PlayerUpdate(pid, tuple(edits)) for pid, edits in edits_by_player.items() if edits]
         for update in players:
             update.apply(self.states)

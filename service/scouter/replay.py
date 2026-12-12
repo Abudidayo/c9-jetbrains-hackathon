@@ -138,5 +138,6 @@ class PlayerUpdate:
             agent=state.get("agent"),
             position=position(state.get("position")),
             alive=state.get("alive"),
+            weapon=state.get("weapon"),
             abilities=[Ability(id=k, charges=v) for k, v in abilities.items()] if abilities is not None else None,
         )

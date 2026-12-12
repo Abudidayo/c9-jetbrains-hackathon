@@ -96,7 +96,7 @@ export function indexRound(timeline: Timeline) {
     const reason = firstSample ? "No record of this player yet in this round." : "No record of this player in this round.";
     participants.set(id, { time, arrival: null, value: {
       player_id: id, team_id: player.team_id, name: player.name, at, alive: null, position: null, agent: null,
-      abilities: null, previous_event_at: null,
+      weapon: null, abilities: null, previous_event_at: null,
       missing: { ...player.missing, position: reason, agent: reason, abilities: reason, alive: reason, weapon: reason,
         previous_event_at: reason },
     } });
