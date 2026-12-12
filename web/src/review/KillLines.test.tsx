@@ -128,6 +128,9 @@ it("keeps its head clear of the portrait of the player who died, wherever the ma
   expect(gap(wren, moth, sample(0, "reed", "red", { x: moth.x - 22, y: moth.y + 33 }))).toBeCloseTo(5);
   // There is no portrait any more when a later report has no place for Moth.
   expect(gap(wren, moth, sample(11, "moth", "red", null, false))).toBeCloseTo(5);
+  // Revived, Moth first stands in the same place and then walks towards Wren. The line still ends where Moth died.
+  expect(gap(wren, moth, sample(11, "moth", "red", moth))).toBeCloseTo(25);
+  expect(gap(wren, moth, sample(11, "moth", "red", { x: moth.x - 42, y: moth.y - 56 }))).toBeCloseTo(5);
 });
 
 it("shows the direction with a larger head when the players stood almost on top of each other", () => {

@@ -7,6 +7,7 @@ import { playerName } from "../map/playerDisplay";
 import type { MapProjection } from "../map/projection";
 
 type Point = { x: number; y: number };
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // As in the prototype: a kill shows for five seconds of the round and grows fainter until then.
 const SHOWN_SECONDS = 5;
@@ -30,8 +31,9 @@ interface KillLinesProps {
 }
 
 /** How far before the place of death (`to`) the arrow ends: at the dot there, or before the dead player's icon. */
-function headGap(icon: Point | undefined, to: Point, length: number, angle: number) {
-  if (!icon) return DOT_GAP;
+function headGap(icon: PlayerIcon | undefined, to: Point, length: number, angle: number) {
+  // A player who was revived and walks on takes their icon with them, but the arrow stays.
+  if (!icon || distance(icon.anchor, to) > DOT_GAP) return DOT_GAP;
   const x = to.x - icon.x;
   const y = to.y - icon.y;
   // The middle of the icon lies this far back along the arrow, and this far beside it.
@@ -57,7 +59,7 @@ export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view
       at: timestampMicros(event.at), to, victimId: victim.player_id,
       team: killer.team_id === coachTeamId ? "coach" : "opponent",
       label: `${playerName(killer.name)} killed ${playerName(victim.name)}`,
-      length: Math.hypot(to.x - from.x, to.y - from.y),
+      length: distance(from, to),
       angle: Math.atan2(to.y - from.y, to.x - from.x),
     }];
   }), [timeline, frameAt, coachTeamId, view]);

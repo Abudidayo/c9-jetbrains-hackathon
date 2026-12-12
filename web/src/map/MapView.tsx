@@ -22,8 +22,9 @@ type Player = NonNullable<Timeline["players"]>[number];
 const LABEL_SIZE = 15;
 const LABEL_MIN_PIXELS = 11;
 export type MapLayer = (view: MapProjection) => ReactNode;
-/** Where the map shows a player now. It moves icons aside when they would overlap or cross its edge. */
-export type PlayerIcon = { player: Player; x: number; y: number };
+/** Where the map shows a player's icon now. It moves icons aside from the player's place (`anchor`) when they would
+ *  overlap or cross its edge. */
+export type PlayerIcon = { player: Player; anchor: { x: number; y: number }; x: number; y: number };
 
 export type MapViewProps = {
   mapName: string | null;
