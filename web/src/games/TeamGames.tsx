@@ -5,7 +5,7 @@ import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { teamFromKey, teamKey } from "./teamKey";
-import { labelText, numberedLabels, type TeamLabel } from "./teamLabels";
+import { labelText, normalizeLabel, numberedLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -23,12 +23,12 @@ export function TeamInitials({ team }: { team: LibraryTeam }) {
   return <span className="my-team-initials" aria-hidden="true">{initials || "?"}</span>;
 }
 
-export function TeamEmpty({ children, hosted }: { children: ReactNode; hosted: boolean }) {
+export function TeamEmpty({ children, canAddGames }: { children: ReactNode; canAddGames: boolean }) {
   return (
     <div className="my-team-empty">
       <p>{children}</p>
-      <Link className="my-team-button" to={hosted ? "/library" : "/library/add"}>
-        {hosted ? "Open Library" : "Add a game"}
+      <Link className="my-team-button" to={canAddGames ? "/library/add" : "/library"}>
+        {canAddGames ? "Add a game" : "Open Library"}
       </Link>
     </div>
   );
@@ -159,7 +159,7 @@ function ChosenTick() {
 export function GameFilterPanel({
   teamLabel, allTeamsLabel, teams, selectedTeam, onTeam, totalGames, maps, map, onMap,
   children, reset, close, toggleSelected = false,
-  teamLabels = numberedLabels(teams, teamKey, (team) => ({ name: team.name || "Unknown team" })),
+  teamLabels = numberedLabels(teams, teamKey, (team) => ({ name: team.name?.trim() || "Unknown team" })),
 }: {
   teamLabel: string;
   allTeamsLabel: string;
@@ -189,7 +189,7 @@ export function GameFilterPanel({
           </button>
           {teams.map((team) => {
             const key = teamKey(team);
-            const label = teamLabels.get(key) ?? { name: team.name || "Unknown team" };
+            const label = teamLabels.get(key) ?? { name: team.name?.trim() || "Unknown team" };
             return (
               <button
                 type="button" key={key} aria-pressed={key === selectedTeam}
@@ -230,21 +230,23 @@ export function GameFilterPanel({
 // A team with an ID and a team recorded by the same name only find different games, so the
 // name-only one says so.
 function nameOnly(team: Opponent, opponents: Opponent[]) {
-  return !team.id && opponents.some((other) => other.id && other.name === team.name);
+  if (team.id || !team.name) return false;
+  const name = normalizeLabel(team.name);
+  return name !== "" && opponents.some((other) => other.id && normalizeLabel(other.name ?? "") === name);
 }
 
 function opponentLabels(opponents: Opponent[]) {
   return numberedLabels(opponents, teamKey, (team) => ({
-    name: team.name || "Unknown team",
+    name: team.name?.trim() || "Unknown opponent",
     note: nameOnly(team, opponents) ? "name only" : undefined,
   }));
 }
 
-export function TeamGames({ overview, source, coachTeamId, hosted }: {
+export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
   overview: TeamOverview;
   source: TeamGameQuery["source"];
   coachTeamId: string;
-  hosted: boolean;
+  canAddGames: boolean;
 }) {
   const [opponent, setOpponent] = useState<string>();
   const [map, setMap] = useState<string>();
@@ -286,7 +288,7 @@ export function TeamGames({ overview, source, coachTeamId, hosted }: {
     return (
       <section className="my-team-games" aria-labelledby="my-team-games">
         <h2 id="my-team-games">Games</h2>
-        <TeamEmpty hosted={hosted}>No games for your team yet.</TeamEmpty>
+        <TeamEmpty canAddGames={canAddGames}>No games for your team yet.</TeamEmpty>
       </section>
     );
   }

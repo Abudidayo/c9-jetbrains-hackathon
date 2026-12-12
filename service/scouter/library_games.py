@@ -4,9 +4,10 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .catalog import Catalog, Entry
+from .feed import nonblank_text
 from .models import Game, Observation, UnreadableGame
 from .store import CoachStore, EvaluationStatus
-from .teams import GameOrder, OpponentGames, Source, game_date_key, named_teams
+from .teams import GameOrder, OpponentGames, Source, game_date_key, named_teams, normalized_map_name
 
 
 class LibraryQuery(BaseModel):
@@ -48,10 +49,11 @@ def status_for(game_id: str, query: LibraryQuery, store: CoachStore | None) -> E
 
 
 def plays(game: Game, team_id: str | None, team_name: str | None) -> bool:
-    if team_id is not None and all(team.id != team_id for team in game.teams):
+    # A blank ID counts as none, as in My team.
+    if team_id is not None and all(nonblank_text(team.id) != team_id for team in game.teams):
         return False
     # Without an ID the recorded name is all that names the team.
-    return team_name is None or any(not team.id and team.name == team_name for team in game.teams)
+    return team_name is None or any(nonblank_text(team.id) is None and team.name == team_name for team in game.teams)
 
 
 def team_choices(entries: list[Entry]) -> list[OpponentGames]:
@@ -62,7 +64,10 @@ def team_choices(entries: list[Entry]) -> list[OpponentGames]:
     # A team recorded without an ID is a choice of its own under that name, since a name alone doesn't
     # prove it is a team recorded with an ID.
     names = Counter(
-        name for entry in entries for name in {team.name for team in entry.game.teams if not team.id and team.name}
+        name
+        for entry in entries
+        for name in {team.name for team in entry.game.teams if nonblank_text(team.id) is None}
+        if nonblank_text(name) is not None
     )
     choices += [OpponentGames(id="", name=name, games=count) for name, count in names.items()]
     return sorted(choices, key=lambda team: ((team.name or "Unknown team").casefold(), team.id))
@@ -70,14 +75,15 @@ def team_choices(entries: list[Entry]) -> list[OpponentGames]:
 
 def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | None) -> LibraryGames:
     entries = [entry for entry in listing.entries.values() if entry.game.source == query.source]
-    maps = {entry.game.map for entry in entries if entry.game.map}
+    maps = {name for entry in entries if (name := normalized_map_name(entry.game.map)) is not None}
+    map_name = normalized_map_name(query.map_name)
     words = query.search.casefold().split()
     matches = []
     for entry in entries:
         game = entry.game
         if not plays(game, query.team_id, query.team_name):
             continue
-        if query.map_name is not None and game.map != query.map_name:
+        if map_name is not None and normalized_map_name(game.map) != map_name:
             continue
         fields = [*(team.name for team in game.teams), game.map, game.event, game.stage]
         searchable = " ".join(filter(None, fields)).casefold()
@@ -97,7 +103,7 @@ def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | Non
         active_filters=sum(
             (
                 query.team_id is not None or query.team_name is not None,
-                query.map_name is not None,
+                map_name is not None,
                 query.evaluation is not None,
                 query.order != "newest",
             )

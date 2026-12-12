@@ -168,3 +168,36 @@ def test_a_team_recorded_without_an_id_is_its_own_choice_found_by_its_name():
     assert ([card.game.id for card in by_name.games], by_name.active_filters) == (["no-id"], 1)
     by_id = query_library(listing, query.model_copy(update={"team_id": red.id}), None)
     assert [card.game.id for card in by_id.games] == [PRACTICE_ID]
+
+
+def test_blank_ids_names_and_map_names_read_as_in_my_team():
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+
+    def game(game_id, map_name, *teams):
+        return sample.game.model_copy(update={"id": game_id, "map": map_name, "teams": list(teams)})
+
+    games = [
+        game("spaced-map", " Ascent ", blue, red),
+        game("blank-map", "  ", blue, red),
+        game("blank-id", "Haven", blue, red.model_copy(update={"id": "  "})),
+        game("blank-name", "Haven", blue, red.model_copy(update={"id": "", "name": "  "})),
+    ]
+    listing = Catalog({game.id: replace(sample, game=game) for game in games}, [])
+
+    def found(**query):
+        result = query_library(listing, LibraryQuery(source="invented", statuses={}, **query), None)
+        return sorted(card.game.id for card in result.games), result.active_filters
+
+    everything = sorted(game.id for game in games)
+    result = query_library(listing, LibraryQuery(source="invented", statuses={}), None)
+    assert [(team.id, team.name, team.games) for team in result.teams] == [
+        (blue.id, blue.name, 4),
+        ("", red.name, 1),
+        (red.id, red.name, 2),
+    ]
+    assert result.maps == ["Ascent", "Haven"]
+    assert found(map_name="Ascent") == found(map_name=" Ascent ") == (["spaced-map"], 1)
+    assert found(map_name="  ") == (everything, 0)
+    assert found(team_name=red.name) == (["blank-id"], 1)
+    assert found(team_id="") == found(team_id="  ") == ([], 1)

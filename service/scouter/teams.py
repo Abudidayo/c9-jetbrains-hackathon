@@ -5,15 +5,14 @@ from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import lru_cache
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from .agents import agent_name
 from .catalog import Catalog, Entry
-from .feed import GameReplay, RoundData
+from .feed import GameReplay, RoundData, nonblank_text
 from .library import READ_ERRORS
 from .models import Game, Observation
 
@@ -111,15 +110,25 @@ class PlayerGame:
     deaths: int | None = None
 
 
-def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerGame]:
+def game_players(
+    game_id: str, rounds: Iterable[RoundData], reported_teams: dict[str, set[str]]
+) -> dict[str, PlayerGame]:
     players: dict[str, PlayerGame] = {}
+    teams_by_player: dict[str, set[str]] = defaultdict(set)
     for round_data in rounds:
         for sample in round_data.timeline(game_id).players or ():
+            if not sample.player_id.strip():
+                continue  # A blank ID can't be matched to a player.
+            teams_by_player[sample.player_id].add(sample.team_id)
             player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))
-            player.name = sample.name or player.name
+            player.name = nonblank_text(sample.name) or player.name
             if sample.agent and (agent := agent_name(sample.agent)):
                 player.agents.add(agent)
-    return players
+    return {
+        player_id: player
+        for player_id, player in players.items()
+        if len(teams_by_player[player_id] | reported_teams.get(player_id, set())) == 1
+    }
 
 
 def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
@@ -158,8 +167,12 @@ def named_teams(entries: Iterable[Entry]) -> dict[str, LibraryTeam]:
     teams: dict[str, LibraryTeam] = {}
     for entry in sorted(entries, key=lambda entry: game_date_key(entry.game), reverse=True):
         for team in entry.game.teams:
-            if team.id and (team.id not in teams or (teams[team.id].name is None and team.name)):
-                teams[team.id] = LibraryTeam(id=team.id, name=team.name)
+            team_id = nonblank_text(team.id)
+            if team_id is None:
+                continue
+            name = team.name if (team.name or "").strip() else None
+            if team_id not in teams or (teams[team_id].name is None and name is not None):
+                teams[team_id] = LibraryTeam(id=team_id, name=name)
     return teams
 
 
@@ -171,6 +184,11 @@ class TeamGame:
 
 
 def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
+    if nonblank_text(team_id) is None:
+        return []
+    entries = list(entries)
+    # An opponent with an ID goes by its latest recorded name, as in the team picker, even in a game that recorded none.
+    names = named_teams(entries)
     result = []
     for entry in entries:
         game = entry.game
@@ -185,8 +203,13 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
                 outcome = "draw"
             else:
                 outcome = "win" if team.rounds_won > other.rounds_won else "loss"
-        # An opponent recorded by name only keeps its name, with an empty ID like the game card's team.
-        opponent = LibraryTeam(id=other.id, name=other.name) if other and (other.id or other.name) else None
+        other_id = nonblank_text(other.id) if other else None
+        if other_id is not None:
+            name = names[other_id].name
+        else:
+            # An opponent with no usable ID keeps its recorded name and an empty ID.
+            name = other.name if other and (other.name or "").strip() else None
+        opponent = LibraryTeam(id=other_id or "", name=name) if other_id or name else None
         result.append(TeamGame(entry, opponent, outcome))
     return result
 
@@ -203,10 +226,15 @@ def by_date(games: Iterable[TeamGame], order: GameOrder = "newest") -> list[Team
 
 
 def is_opponent(team: LibraryTeam | None, opponent: str | None, opponent_name: str | None) -> bool:
-    if opponent is not None and (team is None or team.id != opponent):
+    team_id = nonblank_text(team.id) if team is not None else None
+    if opponent is not None and team_id != opponent:
         return False
     # Without an ID the recorded name is all that names the opponent.
-    return opponent_name is None or (team is not None and not team.id and team.name == opponent_name)
+    return opponent_name is None or (team is not None and team_id is None and team.name == opponent_name)
+
+
+def normalized_map_name(name: str | None) -> str | None:
+    return (name or "").strip() or None
 
 
 def filter_games(
@@ -217,11 +245,12 @@ def filter_games(
     order: GameOrder,
     opponent_name: str | None = None,
 ) -> TeamGames:
+    map_name = normalized_map_name(map_name)
     matches = [
         match
         for match in games
         if is_opponent(match.opponent, opponent, opponent_name)
-        and (map_name is None or match.entry.game.map == map_name)
+        and (map_name is None or normalized_map_name(match.entry.game.map) == map_name)
         and (result == "all" or match.outcome == result)
     ]
     return TeamGames(
@@ -240,10 +269,6 @@ def summarize_team(
     for match in ordered:
         try:
             players = read_players(match.entry)
-        except HTTPException as error:
-            if error.status_code != 503:
-                raise
-            continue
         except READ_ERRORS:
             # Rounds that can't be read leave out this game's players; its score and card still count.
             continue
@@ -292,31 +317,30 @@ def summarize_team(
         players=players or None,
         games_with_players=games_with_players,
         opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
-        maps=sorted({match.entry.game.map for match in games if match.entry.game.map is not None}),
+        maps=sorted({name for match in games if (name := normalized_map_name(match.entry.game.map)) is not None}),
         game_list=filter_games(games, None, None, "all", "newest"),
     )
 
 
 @dataclass(frozen=True)
 class EntryVersion:
-    """A game's summary and the files it is read from, so a refreshed Library reuses the players already read."""
+    """A game's summary and the feed it is read from, so a refreshed Library reuses the players already read."""
 
     summary: str
     grid_id: str
     session: int
-    files: tuple[tuple[str, int, int, int] | None, ...]
-    entry: Entry = field(compare=False)
+    feed: tuple[str, int, int, int] | None
 
 
 def entry_version(entry: Entry) -> EntryVersion:
-    files = []
-    for path in (entry.feed, entry.supplement):
-        if path is None:
-            files.append(None)
-            continue
-        status = path.stat()
-        files.append((str(path), status.st_size, status.st_mtime_ns, status.st_ino))
-    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, tuple(files), entry)
+    # My team reads players and K/D from the match feed alone, so the ability file plays no part.
+    try:
+        status = entry.feed.stat()
+    except FileNotFoundError, NotADirectoryError:
+        feed = None
+    else:
+        feed = (str(entry.feed), status.st_size, status.st_mtime_ns, status.st_ino)
+    return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, feed)
 
 
 def teams_router(
@@ -325,22 +349,35 @@ def teams_router(
     read_lock: AbstractContextManager,
 ) -> APIRouter:
     router = APIRouter(prefix="/teams")
+    players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame]]] = {}
 
     def source_entries(source: Source, *, refresh: bool = False) -> list[Entry]:
         return [entry for entry in get_catalog(refresh=refresh).entries.values() if entry.game.source == source]
 
     def read_players(entry: Entry) -> dict[str, PlayerGame]:
-        return players_in(entry_version(entry))
+        game_id = entry.game.id
+        version = entry_version(entry)
+        cached = players_by_game.get(game_id)
+        if cached is not None:
+            cached_version, players = cached
+            if cached_version == version:
+                return players
+            players_by_game.pop(game_id, None)
 
-    @lru_cache(maxsize=256)
-    def players_in(version: EntryVersion) -> dict[str, PlayerGame]:
-        entry = version.entry
-        replay = read_entry(entry)
-        _, rounds = replay
-        players = game_players(entry.game.id, rounds.values())
-        for player_id, player in players.items():
-            if (totals := replay.player_totals.get(player_id)) is not None:
-                player.kills, player.deaths = totals.kills, totals.deaths
+        try:
+            replay = read_entry(entry)
+            _, rounds = replay
+            players = game_players(game_id, rounds.values(), replay.reported_teams)
+        except OSError:
+            # A temporary I/O failure must be retried on the next visit.
+            raise
+        except READ_ERRORS:
+            players = {}
+        else:
+            for player_id, player in players.items():
+                if (totals := replay.player_totals.get(player_id)) is not None:
+                    player.kills, player.deaths = totals.kills, totals.deaths
+        players_by_game[game_id] = (version, players)
         return players
 
     @router.get("", operation_id="listLibraryTeams")
@@ -348,14 +385,20 @@ def teams_router(
         teams = named_teams(source_entries(source, refresh=True))
         return TeamDirectory(teams=sorted(teams.values(), key=lambda team: ((team.name or "").casefold(), team.id)))
 
-    @router.get("/{team_id}", operation_id="getTeamOverview")
+    # A team ID can hold any text, such as a slash or "..", so both routes take it as a query parameter. In the
+    # path, an encoded slash would be read as a slash and a dot segment would be dropped.
+    @router.get("/overview", operation_id="getTeamOverview")
     def overview(team_id: str, source: Source) -> TeamOverview:
         with read_lock:
-            games = team_games(source_entries(source), team_id)
+            listing = get_catalog().entries
+            # Forget the readings of games that have left the Library, so the cache can't outgrow it.
+            for game_id in players_by_game.keys() - listing.keys():
+                players_by_game.pop(game_id, None)
+            games = team_games([entry for entry in listing.values() if entry.game.source == source], team_id)
             team = named_teams(match.entry for match in games).get(team_id)
             return summarize_team(team or LibraryTeam(id=team_id, name=None), games, read_players)
 
-    @router.get("/{team_id}/games", operation_id="listTeamGames")
+    @router.get("/games", operation_id="listTeamGames")
     def list_games(
         team_id: str,
         source: Source,

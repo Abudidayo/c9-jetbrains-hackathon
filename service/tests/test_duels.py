@@ -12,6 +12,7 @@ from test_service import observation, write_feed
 from test_service import starter as starter
 
 from scouter import app as scouter_app
+from scouter import library as scouter_library
 from scouter.catalog import SAMPLE
 
 GAME = "practice.1.ascent"
@@ -341,8 +342,8 @@ def test_a_selfkill_label_between_two_players_is_not_a_fight(starter):
 
 @pytest.mark.parametrize(
     "players",
-    [[None], ["kite"], [3], [{"name": "No id"}], {"id": "kite"}, 3, "kite"],
-    ids=["null", "string", "number", "missing_id", "object", "scalar", "text"],
+    [["kite"], [3], [{"name": "No id"}], {"id": "kite"}, 3, "kite"],
+    ids=["string", "number", "missing_id", "object", "scalar", "text"],
 )
 def test_malformed_player_observations_return_feed_error(starter, players):
     root, envelopes = starter
@@ -382,7 +383,8 @@ def test_reuses_per_game_evidence_and_combines_outside_the_library_lock(starter,
     library = scouter_app.Library(root, tmp_path / "library")
     monkeypatch.setattr(scouter_app, "Library", lambda *_args: library)
     read_ids = []
-    read_game = scouter_app.read_game
+    # Saved and original games are read through the Library's replay reader.
+    read_game = scouter_library.read_game
     count_duels = scouter_app.count_duels
 
     def library_lock_is_free():
@@ -396,11 +398,11 @@ def test_reuses_per_game_evidence_and_combines_outside_the_library_lock(starter,
             assert pool.submit(library_lock_is_free).result()
         return count_duels(*args)
 
-    def tracked_read(entry):
+    def tracked_read(entry, **options):
         read_ids.append(entry.game.id)
-        return read_game(entry)
+        return read_game(entry, **options)
 
-    monkeypatch.setattr(scouter_app, "read_game", tracked_read)
+    monkeypatch.setattr(scouter_library, "read_game", tracked_read)
     monkeypatch.setattr(scouter_app, "count_duels", combine_unlocked)
     client = signed_in_client(root)
     first = get_stats(client, MULTI_PATH, params={"game_id": [GAME, SECOND_GAME]})
@@ -435,3 +437,24 @@ def test_duplicate_player_filters_return_422():
     assert response.status_code == 422
     (error,) = response.json()["detail"]
     assert error["loc"] == ["query", "player_id"]
+
+
+def test_a_player_on_both_teams_in_one_snapshot_is_ambiguous(starter):
+    root, envelopes = starter
+    # Fern appears in one snapshot only, the start of round 2, listed for blue and for red. She kills Kite there.
+    for envelope in envelopes:
+        for game in event(envelope).get("seriesState", {}).get("games", []):
+            for team in game.get("teams", []):
+                if team["id"] == "red":
+                    team.pop("players", None)
+    second = find_event(envelopes, "game-started-round", last=True)
+    fern = {"id": "fern", "name": "Fern", "character": {"name": "Sage"}}
+    for team in event(envelopes[second])["seriesState"]["games"][0]["teams"]:
+        team.setdefault("players", []).append(deepcopy(fern))
+    write_feed(root, envelopes)
+
+    stats = get_stats(signed_in_client(root))
+    assert stats["pairs"] == []
+    assert [(k["killer_id"], k["victim_id"], k["reason"]) for k in stats["excluded_kills"]] == [
+        ("fern", "kite", "ambiguous_team")
+    ]

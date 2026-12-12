@@ -24,6 +24,8 @@ const detail = {
     ended_at: `2030-01-01T${number}:01:30Z`,
     winner_team_id: "a",
     end_reason: null,
+    // The service counts the score. These invented rounds pick up a game North leads.
+    score_after: [{ team_id: "a", rounds_won: number - 4 }, { team_id: "b", rounds_won: 4 }],
     teams: ["a", "b"].map((team_id) => ({
       team_id, side: (team_id === "a") === (number === 12) ? "attack" : "defense",
       credits: null, loadout_value: null, missing: {},
@@ -78,6 +80,65 @@ it("shows the teams in game order around their labelled score, with the map and 
   expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
 });
 
+it("shows the missing-records reason alongside selectable rounds", async () => {
+  const reason = "A file listed for this game is missing from its folder.";
+  openReview(Response.json({ ...detail, missing: { rounds: reason } }));
+
+  const bar = within(await screen.findByRole("region", { name: "Round selection" }));
+  expect(bar.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(bar.getByText(`Problem with the saved copy: ${reason}`)).toBeVisible();
+});
+
+it("says the reply can't be read when the game details have no list of what is missing", async () => {
+  openReview(Response.json({ ...detail, missing: undefined }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
+});
+
+it.each([
+  { kind: "a null round", body: { ...detail, rounds: [null] } },
+  { kind: "a text round number", body: { ...detail, rounds: [{ ...detail.rounds[0], number: "1" }] } },
+  { kind: "a team with invalid credits", body: {
+    ...detail, rounds: [{ ...detail.rounds[0], teams: [
+      { team_id: "a", credits: "400", loadout_value: null, side: null, missing: {} },
+    ] }],
+  } },
+  { kind: "an invalid round score", body: {
+    ...detail, rounds: [{ ...detail.rounds[0], score_after: [{ team_id: "a", rounds_won: "1" }] }],
+  } },
+  { kind: "an invalid entry in the missing map", body: { ...detail, missing: { unrelated: 7 } } },
+  { kind: "an invalid game date", body: { ...detail, game: { ...detail.game, started_at: "unknown" } } },
+  { kind: "an invalid round start date", body: { ...detail, rounds: [{ ...detail.rounds[0], started_at: "unknown" }] } },
+  { kind: "an invalid round end date", body: { ...detail, rounds: [{ ...detail.rounds[0], ended_at: "unknown" }] } },
+  { kind: "a game without a source", body: { ...detail, game: { ...detail.game, source: undefined } } },
+])("rejects game details with $kind before showing Review", async ({ body }) => {
+  openReview(Response.json(body));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
+});
+
+it("says the round count is what was recorded, not the length of the match", async () => {
+  // A game that ended 13 - 11 has 24 rounds. One round summary is missing, so 23 are recorded.
+  const rounds = Array.from({ length: 23 }, (_, index) => ({ ...detail.rounds[0], number: index + 1 }));
+  openReview(Response.json({
+    ...detail,
+    game: { ...detail.game, teams: [{ ...detail.game.teams[0], rounds_won: 13 }, { ...detail.game.teams[1], rounds_won: 11 }] },
+    rounds,
+  }));
+
+  const header = within(await screen.findByRole("banner"));
+  expect(header.getByText("23 rounds recorded")).toBeVisible();
+  expect(header.queryByText("23 rounds")).not.toBeInTheDocument();
+});
+
+it("says one round was recorded in the singular", async () => {
+  openReview(Response.json({ ...detail, rounds: [detail.rounds[0]] }));
+
+  expect(within(await screen.findByRole("banner")).getByText("1 round recorded")).toBeVisible();
+});
+
 it("shows the full recorded stage, tournament and team names in the review header", async () => {
   const event = "Invented Winter Invitational";
   const stage = "Upper Bracket Quarter-finals";
@@ -100,6 +161,14 @@ it("shows the full recorded stage, tournament and team names in the review heade
   const header = within(screen.getByRole("banner"));
   expect(header.getByText(event)).toBeVisible();
   expect(header.getByText(stage)).toBeVisible();
+  // The bar shortens long names and the tournament to fit, so each one is given in full on hover.
+  expect(within(heading).getByText(first)).toHaveAttribute("title", first);
+  expect(within(heading).getByText(second)).toHaveAttribute("title", second);
+  expect(header.getByText(event).parentElement).toHaveAttribute("title", `${event}, ${stage}`);
+  // The invented-game tag sits beside the score, outside the details that shorten.
+  const tag = header.getByText("Invented game");
+  expect(tag).toBeVisible();
+  expect(tag.closest("p")).toBeNull();
 });
 
 it("says when the tournament and stage are missing", async () => {
@@ -236,7 +305,9 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   expect(first).toBeChecked();
   await waitFor(() => expect(first.parentElement).toHaveAttribute("data-team", "coach"));
   expect(next.parentElement).toHaveAttribute("data-team", "coach");
-  expect(next.parentElement).toHaveAttribute("data-after-half", "true");
+  // Round 12 ends the first half and round 13 starts the second. Each half names the side the coach's team played.
+  expect(screen.getByRole("group", { name: "North on attack" })).toContainElement(first);
+  expect(screen.getByRole("group", { name: "North on defense" })).toContainElement(next);
   const clock = screen.getByRole("slider", { name: "Time in round" });
   fireEvent.change(clock, { target: { value: 10 } });
 
@@ -251,14 +322,22 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   for (const name of ["Utility", "Stats", "Heatmap", "Evaluations", "Replay"]) {
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name, selected: true })).toHaveFocus();
+    // The round bar names the round on every view. Utility, Stats and Heatmap show their numbers in the side panel, so
+    // only the other views head the panel with the round too.
+    expect(within(screen.getByRole("region", { name: "Round selection" })).getByText("Round 13")).toBeVisible();
     const panel = screen.getByRole("tabpanel", { name });
-    expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
+    if (name !== "Stats" && name !== "Utility" && name !== "Heatmap") {
+      expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
+    }
+    if (name === "Replay" || name === "Utility" || name === "Stats") {
+      expect(within(panel).getByRole("region", { name: `${name} map` })).toBeVisible();
+    }
     expect(next).toBeChecked();
     expect(clock).toHaveValue("42");
   }
 });
 
-it("uses the saved team's blue and leaves missing winners and times unknown", async () => {
+it("gives the saved team the coach's team colour and leaves missing winners and times unknown", async () => {
   openReview(Response.json({
     ...detail,
     game: { ...detail.game, teams: detail.game.teams.map((team) => ({ ...team, rounds_won: null })) },
@@ -276,6 +355,24 @@ it("uses the saved team's blue and leaves missing winners and times unknown", as
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("? - ?");
   expect(screen.getByText("Round time unavailable")).toBeVisible();
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+});
+
+it("shows the score the service counted after the chosen round, and says when it is unknown", async () => {
+  const reason = "An earlier round was not recorded, so the score cannot be counted.";
+  const user = openReview(Response.json({
+    ...detail,
+    rounds: [detail.rounds[0], { ...detail.rounds[1], score_after: null, missing: { score_after: reason } }],
+  }));
+  const roundBar = within(await screen.findByRole("region", { name: "Round selection" }));
+  // 8 - 4 after round 12 is the service's count: the two rounds in the response could not give it.
+  const score = roundBar.getByText("8 - 4");
+  expect(score).toBeVisible();
+  expect(score.closest("p")).toHaveTextContent("North 8, South 4 after round 12");
+
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  expect(roundBar.getByText("Score unknown")).toHaveAttribute("title", reason);
+  expect(roundBar.getByText("after round 13")).toBeVisible();
+  expect(roundBar.queryByText(/^\d+ - \d+$/)).not.toBeInTheDocument();
 });
 
 it("distinguishes both teams throughout the review when the saved team is not playing", async () => {
@@ -299,6 +396,14 @@ it("reports a failed team lookup and still gives the two teams different colours
   const legend = within(screen.getByRole("list", { name: "Team colours" }));
   expect(legend.getByText("North")).toHaveAttribute("data-team", "coach");
   expect(legend.getByText("South")).toHaveAttribute("data-team", "opponent");
+});
+
+it("reports a plain saved-team 404 when loading the Review colours", async () => {
+  openReview(Response.json(detail), new Response("Not found", { status: 404 }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not load your team colours. The local match service could not answer. Check that it is running, then try again.",
+  );
 });
 
 it("shows the service error when the game is unavailable", async () => {
@@ -427,20 +532,24 @@ it("erases the line, not a marker, when the click is only near the marker's labe
   expect(layer.querySelector('[data-drawing="Star"]')).not.toBeInTheDocument();
 });
 
-// Lets a test give the map a size, so hit distances scale as they do in the browser.
+// Lets a test give the map a size, so hit distances scale as they do in the browser. As in the browser, every
+// observer of the map (its area names and the drawings) hears of the new size.
 function observeResize() {
-  let resize: (width: number, height: number) => void = () => {};
-  vi.stubGlobal("ResizeObserver", class {
-    constructor(callback: ResizeObserverCallback) {
-      resize = (width, height) => {
-        callback([{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry], this);
-      };
+  const observing = new Set<FakeResizeObserver>();
+  class FakeResizeObserver {
+    callback: ResizeObserverCallback;
+    constructor(callback: ResizeObserverCallback) { this.callback = callback; }
+    observe() { observing.add(this); }
+    unobserve() { observing.delete(this); }
+    disconnect() { observing.delete(this); }
+  }
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  return (width: number, height: number) => act(() => {
+    for (const observer of observing) {
+      observer.callback([{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry],
+        observer as unknown as ResizeObserver);
     }
-    observe() {}
-    unobserve() {}
-    disconnect() {}
   });
-  return (width: number, height: number) => act(() => resize(width, height));
 }
 
 it("erases the line under the pointer, not a newer line close beside it", async () => {
@@ -1140,17 +1249,7 @@ it("uses shortcuts inside Replay and lets the coach type them as map text", asyn
 });
 
 it("drops all six marker types and leaves a readable label clear of its marker after a resize", async () => {
-  let resize: (width: number, height: number) => void = () => {};
-  vi.stubGlobal("ResizeObserver", class {
-    constructor(callback: ResizeObserverCallback) {
-      resize = (width, height) => {
-        callback([{ contentRect: new DOMRect(0, 0, width, height) } as ResizeObserverEntry], this);
-      };
-    }
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  });
+  const resize = observeResize();
   const { choose, surface, layer, user, work } = await openEditor();
   const markers = ["Spike", "Vision", "Danger", "Unsure", "Star", "Flag"];
   for (const [index, marker] of markers.entries()) {
@@ -1175,7 +1274,7 @@ it("drops all six marker types and leaves a readable label clear of its marker a
     expect(gap).toBeCloseTo(19);
     expect(gap).toBeGreaterThan(Number(icon.querySelector("circle")?.getAttribute("r")));
   }
-  act(() => resize(200, 250));
+  resize(200, 250);
   const spike = layer.querySelector('[data-drawing="Spike"]')!;
   const icon = spike.querySelector("[data-marker-icon]")!;
   const label = spike.querySelector("[data-drawing-label]")!;
@@ -1208,7 +1307,13 @@ it("holds the same world coordinates after resizing, seeking and changing round 
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(2);
-  await user.click(screen.getByRole("tab", { name: "Utility" }));
+  // Utility and Heatmap show the same drawings on their maps. A view with no map has none.
+  for (const name of ["Utility", "Heatmap"]) {
+    await user.click(screen.getByRole("tab", { name }));
+    expect(screen.getByRole("group", { name: "Drawing area" }).parentElement!.querySelectorAll('[data-drawing="Line"]'))
+      .toHaveLength(2);
+  }
+  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
   expect(screen.queryByRole("group", { name: "Drawing area" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   const reopened = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
@@ -1337,7 +1442,7 @@ it.each([
     message: "Could not load drawings. Storage unavailable." },
   // A 404 without the service's own answer does not show that nothing is saved.
   { kind: "a plain 404 answers instead of the service", failure: () => new Response("Not Found", { status: 404 }),
-    message: "Could not load drawings. The match service request failed (HTTP 404)." },
+    message: "Could not load drawings. The local match service could not answer. Check that it is running, then try again." },
   // Nor does the service's answer for a path it doesn't know, such as from an older service.
   { kind: "the service does not know the path", failure: () => Response.json({ detail: "Not Found" }, { status: 404 }),
     message: "Could not load drawings. Not Found" },
@@ -1510,4 +1615,32 @@ it("keeps an unrecognized drawing document protected from edits", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("The saved drawings for this game could not be read.");
   expect(screen.getByRole("button", { name: "Pen" })).toBeDisabled();
   expect(work).toHaveBeenCalledTimes(1);
+});
+
+it("brings a round chosen elsewhere into view by scrolling the round list sideways, never the page", async () => {
+  const scrollIntoView = vi.fn();
+  const scrollPage = vi.fn();
+  vi.stubGlobal("scrollTo", scrollPage);
+  Element.prototype.scrollIntoView = scrollIntoView;
+  // A 100px wide list whose chosen round sits 150px to the right of its left edge.
+  const box = (left: number, right: number) => ({ left, right, top: 0, bottom: 26, width: right - left, height: 26 }) as DOMRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.matches("fieldset.review-rounds")) return box(0, 100);
+    if (this.matches("label.review-round") && this.querySelector("input:checked")) return box(150, 170);
+    return box(0, 0);
+  });
+  let scrolledTo = 0;
+  vi.spyOn(HTMLFieldSetElement.prototype, "scrollLeft", "set").mockImplementation((value) => { scrolledTo = value; });
+  try {
+    openReview(Response.json(detail));
+    await screen.findByRole("radio", { name: "Round 12, North" });
+    await waitFor(() => expect(scrolledTo).toBeGreaterThan(0));
+    // The list moves only far enough to show the chip and its margin: 170 - 100 + 4.
+    expect(scrolledTo).toBe(74);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollPage).not.toHaveBeenCalled();
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    vi.restoreAllMocks();
+  }
 });

@@ -10,6 +10,7 @@ interface GameCardProps {
   status: components["schemas"]["EvaluationStatus"] | null;
   coachTeamId: string | null;
   outcome?: components["schemas"]["TeamGameResult"]["outcome"];
+  linked?: boolean;
 }
 
 type Team = components["schemas"]["Team"];
@@ -48,8 +49,8 @@ function CardPicture({ src }: { src: string | undefined }) {
 }
 
 function TeamLabel({ team, coachTeamId }: { team?: Team; coachTeamId: string | null }) {
-  const name = team?.name || "Unknown team";
   const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
+  const name = team?.name?.trim() || (side === "opponent" ? "Unknown opponent" : "Unknown team");
   return (
     <span className="game-team" data-side={side}>
       <Monogram name={team?.name} />
@@ -60,7 +61,11 @@ function TeamLabel({ team, coachTeamId }: { team?: Team; coachTeamId: string | n
 
 const outcomeLabels = { win: "Win", loss: "Loss", draw: "Draw" };
 
-export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) {
+function cardMapName(name: string | null): string | null {
+  return name?.trim() || null;
+}
+
+export function GameCard({ game, status, coachTeamId, outcome, linked = true }: GameCardProps) {
   const [first, second] = game.teams;
   const firstScore = first?.rounds_won ?? null;
   const secondScore = second?.rounds_won ?? null;
@@ -68,12 +73,13 @@ export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) 
   const date = game.started_at ? apiDate(game.started_at) : null;
   const recordedStage = game.stage?.trim() || null;
   const stage = stageLabel(recordedStage);
-  const picture = mapImageUrl(game.map, "card");
+  const mapName = cardMapName(game.map);
+  const picture = mapImageUrl(mapName, "card");
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
   const cardTeamId = game.teams.some((team) => team.id === coachTeamId) ? coachTeamId : null;
 
-  return (
-    <Link className="game-card" to={`/library/games/${encodeURIComponent(game.id)}`}>
+  const content = (
+    <>
       <span className="game-art">
         <CardPicture key={picture} src={picture} />
         {outcome !== undefined && (
@@ -81,7 +87,7 @@ export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) 
             {outcome ? outcomeLabels[outcome] : "Result unavailable"}
           </span>
         )}
-        <span className="game-map-name">{game.map || "Unknown map"}</span>
+        <span className="game-map-name">{mapName ?? "Unknown map"}</span>
         <span className="game-meta">
           {date && Number.isFinite(date.getTime()) ? (
             <time className="game-chip" dateTime={game.started_at ?? undefined}>{formatDate.format(date)}</time>
@@ -117,6 +123,10 @@ export function GameCard({ game, status, coachTeamId, outcome }: GameCardProps) 
         </span>
         <TeamLabel team={second} coachTeamId={cardTeamId} />
       </span>
-    </Link>
+    </>
   );
+
+  return linked
+    ? <Link className="game-card" to={`/library/games/${encodeURIComponent(game.id)}`}>{content}</Link>
+    : <div className="game-card">{content}</div>;
 }

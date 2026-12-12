@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, getMyTeam, listLibraryGames, type LibraryQuery } from "../api/client";
+import { getMyTeam, isNothingSaved, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
@@ -9,7 +9,7 @@ import "./my-team.css";
 
 interface GamePageProps {
   sampleDataLoaded: boolean;
-  hosted?: boolean;
+  canAddGames?: boolean;
 }
 
 const defaultFilters = { order: "newest" } satisfies Partial<LibraryQuery>;
@@ -32,10 +32,10 @@ function AddGameTile() {
   );
 }
 
-function GameList({ coachTeamId, source, hosted }: {
+function GameList({ coachTeamId, source, canAddGames }: {
   coachTeamId: string | null;
   source: LibraryQuery["source"];
-  hosted?: boolean;
+  canAddGames?: boolean;
 }) {
   const [search, setSearch] = useState("");
   // The search the service was asked for. It follows the box once typing pauses.
@@ -141,9 +141,9 @@ function GameList({ coachTeamId, source, hosted }: {
           </TeamDisclosure>
         </div>
       )}
-      {!empty && (!hosted || (loading && !library) || error || Boolean(shown?.matching_games)) && (
+      {!empty && (canAddGames || (loading && !library) || error || Boolean(shown?.matching_games)) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={loading && Boolean(library)}>
-          {!hosted && <AddGameTile />}
+          {canAddGames && <AddGameTile />}
           {loading && !library && (
             <>
               <li className="game-skeleton"><span className="sr-only" role="status">Loading games</span></li>
@@ -160,9 +160,9 @@ function GameList({ coachTeamId, source, hosted }: {
       {empty && (
         <div className="my-team-empty">
           <strong className="text-ink">
-            {hosted ? "No games in the Library yet." : "No games on this computer yet."}
+            {canAddGames ? "No games on this computer yet." : "No games in the Library yet."}
           </strong>
-          {!hosted && (
+          {canAddGames && (
             <>
               <p>Add a game from a file or folder and it will show up here.</p>
               <Link to="add" className="my-team-button library-add-button">Add a game</Link>
@@ -180,22 +180,22 @@ function GameList({ coachTeamId, source, hosted }: {
   );
 }
 
-export function LibraryPage({ sampleDataLoaded, hosted }: GamePageProps) {
+export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
   const team = useApi(getMyTeam);
-  const noSavedTeam = team.error instanceof ApiError && team.error.status === 404;
+  const noSavedTeam = isNothingSaved(team.error);
   const source = sampleDataLoaded ? "invented" : "local";
 
   return (
     <div className="library-page">
       <title>Library | Team Scouter</title>
       <h1 className="page-title">Library</h1>
-      {!hosted && (
+      {canAddGames && (
         <p className="mt-2 text-muted">Every game on this computer, in one place. Open one to review it.</p>
       )}
       {team.error && !noSavedTeam && (
         <p className="mt-2 text-muted" role="alert">Could not load your team choice.</p>
       )}
-      <GameList key={source} coachTeamId={team.data?.team_id ?? null} source={source} hosted={hosted} />
+      <GameList key={source} coachTeamId={team.data?.team_id ?? null} source={source} canAddGames={canAddGames} />
     </div>
   );
 }

@@ -44,7 +44,8 @@
   overflow-wrap: anywhere;
 }
 
-.my-team-initials {
+.my-team-initials,
+.my-team-agent-name {
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -113,19 +114,27 @@
   text-transform: uppercase;
 }
 
+.my-team-recent {
+  min-width: 0;
+}
+
 .my-team-form {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   margin: 7px 0 4px;
 }
 
+.my-team-form li {
+  flex: 0 1 26px;
+  min-width: 0;
+}
+
 .my-team-form a {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 100%;
+  aspect-ratio: 1;
   border: 1.5px solid color-mix(in srgb, currentColor 50%, transparent);
   border-radius: 50%;
   background: color-mix(in srgb, currentColor 12%, transparent);
@@ -534,6 +543,18 @@
   width: 22px;
   height: 22px;
   object-fit: cover;
+}
+
+/* A long name wraps inside the card instead of running past it. */
+.my-team-agents .my-team-agent-name {
+  flex: 0 1 auto;
+  width: auto;
+  height: auto;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 3px 5px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .my-team-picker {

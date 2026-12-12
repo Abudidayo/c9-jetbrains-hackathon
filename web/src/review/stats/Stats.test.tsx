@@ -22,6 +22,8 @@ const detail: components["schemas"]["GameDetail"] = {
     ended_at: `2030-01-01T${number}:01:30Z`,
     winner_team_id: "a",
     end_reason: null,
+    // The service counts the score. These invented rounds pick up a game North leads.
+    score_after: [{ team_id: "a", rounds_won: number - 4 }, { team_id: "b", rounds_won: 4 }],
     teams: [],
     missing: {},
   })),
@@ -105,6 +107,8 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
     }
     if (url === `/api${path}/stats/duels`) return (statsResponse ?? (() => Response.json(stats)))();
     if (url === `/api${path}/stats/economy`) return Response.json(economy);
+    // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
+    if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
       return Response.json({ game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
     }
@@ -137,6 +141,24 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
+});
+
+it("names an agent the feed gives only by its ID, and never shows the ID", async () => {
+  const omenId = "8e253930-4c05-31dd-1b6c-968525494517";
+  const unknownId = "00000000-1111-2222-3333-444444444444";
+  await openStatsTab({ stats: { ...duels, rosters: [duels.rosters[0], {
+    game_id: gameId, team_id: "b", players: [player("cy", "b", "Cy", omenId), player("dee", "b", null, unknownId)],
+  }] } });
+  const grid = await screen.findByRole("table", { name: /North down the side, South across the top/ });
+  const [header] = within(grid).getAllByRole("row");
+  expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(
+    ["CyOmen", "Unknown playerAgent unknown"],
+  );
+  // Not in any text, label or tooltip. A portrait's file is named by the ID, which no one reads.
+  const shown = [document.body.textContent, ...[...document.querySelectorAll("[title], [aria-label]")]
+    .flatMap((element) => [element.getAttribute("title"), element.getAttribute("aria-label")])].join(" ");
+  expect(shown).not.toContain(omenId);
+  expect(shown).not.toContain(unknownId);
 });
 
 it("names each cell starting with the text shown on it", async () => {
@@ -411,6 +433,24 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
   expect(screen.queryByRole("heading", { name: /^(Duels|Economy)$/ })).not.toBeInTheDocument();
 });
 
+it("leaves keys pressed in the Stats panel to the panel, and keeps the drawing shortcuts on the map", async () => {
+  const { user } = await openStatsTab();
+  const tools = within(screen.getByRole("complementary", { name: "Tools" }));
+  const move = tools.getByRole("button", { name: "Move" });
+  expect(move).toHaveAttribute("aria-pressed", "true");
+
+  within(await screen.findByRole("table")).getAllByRole("button")[0].focus();
+  await user.keyboard("p");
+  expect(move).toHaveAttribute("aria-pressed", "true");
+  const undo = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+  screen.getByRole("tab", { name: "Duels" }).dispatchEvent(undo);
+  expect(undo.defaultPrevented).toBe(false);
+
+  move.focus();
+  await user.keyboard("p");
+  expect(tools.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
+});
+
 it("explains a failed request", async () => {
   await openStatsTab({ statsResponse: () => Response.json({ detail: "The match feed could not be read." }, { status: 503 }) });
   expect(await screen.findByRole("alert")).toHaveTextContent("The match feed could not be read.");
@@ -444,27 +484,28 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   expect(economyRequests()).toBe(1);
 });
 
-it("keeps the round's winner out of the Economy view, and shows it on the other views", async () => {
+it("keeps the round's winner and the score out of the Economy view, and shows them on the other views", async () => {
   const { user } = await openStatsTab();
-  const details = screen.getByRole("complementary", { name: "Round details" });
-  expect(within(details).getByText("Winner")).toBeVisible();
-  expect(within(details).getByText("North")).toBeVisible();
+  const roundBar = within(screen.getByRole("region", { name: "Round selection" }));
+  expect(roundBar.getByText("North won")).toBeVisible();
+  expect(roundBar.getByText("after round 12")).toBeVisible();
 
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   await screen.findByRole("group", { name: "Choose a round on the chart" });
-  expect(within(details).getByRole("heading", { name: "Round 12" })).toBeVisible();
-  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
-  expect(within(details).queryByText("North")).not.toBeInTheDocument();
+  expect(roundBar.getByText("Round 12")).toBeVisible();
+  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
+  expect(roundBar.queryByText(/^after round/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
-  expect(within(details).getByRole("heading", { name: "Round 13" })).toBeVisible();
-  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+  expect(roundBar.getByText("Round 13")).toBeVisible();
+  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("tab", { name: "Duels" }));
-  expect(within(details).getByText("Winner")).toBeVisible();
+  expect(roundBar.getByText("North won")).toBeVisible();
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  expect(within(details).queryByText("Winner")).not.toBeInTheDocument();
+  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
-  expect(within(details).getByText("Winner")).toBeVisible();
+  expect(roundBar.getByText("North won")).toBeVisible();
+  expect(roundBar.getByText("after round 13")).toBeVisible();
 });
 
 it("explains a failed Economy request", async () => {
