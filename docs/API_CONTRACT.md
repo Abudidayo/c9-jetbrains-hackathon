@@ -103,10 +103,11 @@ take it as the `team_id` query parameter. In the path, an encoded slash would be
 would be dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's
 hosted team choice lives in tab memory.
 
-- The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
-  only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
-  shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
-  `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
+- The record counts wins, losses and draws over cards with both final scores. A score below zero counts as not
+  recorded. A tie has outcome `draw` and counts only as a draw. With no scored games, all three values are null.
+  Recent form includes up to ten dated games, oldest shown first, including games with unknown results. Undated
+  games are excluded from form. `shown_games`, `dated_games`, `undated_games` and `total_games` say what the form
+  covers out of all of the team's games.
 - Players, their names and their agents come from the rounds as Replay reads them. A blank name or agent counts as
   absent. As in Duels and Utility, a player reported on two teams in a game's rounds counts for neither in that game.
   Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID

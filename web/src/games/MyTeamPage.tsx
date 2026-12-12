@@ -4,7 +4,7 @@ import { getMyTeam, getTeamOverview, isNothingSaved, listLibraryTeams, saveMyTea
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
-import { agentPortraitUrl } from "../map";
+import { agentDisplayName, agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
 import { labelText, numberedLabels, opponentKey, opponentLabels, type TeamLabel } from "./teamLabels";
 import "./my-team.css";
@@ -137,6 +137,11 @@ function TeamHeader({ team, label, coach, overview, heading, children }: {
   );
 }
 
+// As on the map, an agent the feed gives by an ID that isn't known is never shown by that ID.
+function agentLabel(agent: string) {
+  return agentDisplayName(agent) ?? "Unknown agent";
+}
+
 function AgentFace({ agent, showName = false }: { agent: string | null; showName?: boolean }) {
   const [failed, setFailed] = useState(false);
   const source = agentPortraitUrl(agent);
@@ -144,9 +149,9 @@ function AgentFace({ agent, showName = false }: { agent: string | null; showName
     return <img src={source} alt="" loading="lazy" onError={() => setFailed(true)} />;
   }
   if (showName && agent) {
-    return <span className="my-team-agent-name" aria-hidden="true">{agent}</span>;
+    return <span className="my-team-agent-name" aria-hidden="true">{agentLabel(agent)}</span>;
   }
-  return <span className="my-team-initials" aria-hidden="true">{agent?.slice(0, 2) || "?"}</span>;
+  return <span className="my-team-initials" aria-hidden="true">{agentDisplayName(agent)?.slice(0, 2) ?? "?"}</span>;
 }
 
 function PlayerCard({ player }: { player: Player }) {
@@ -155,15 +160,15 @@ function PlayerCard({ player }: { player: Player }) {
       <div className="my-team-main-face"><AgentFace agent={player.main_agent} /></div>
       <div>
         <h3>{player.name?.trim() || "Unknown player"}</h3>
-        <p className="text-muted">{player.main_agent || "Main agent unavailable"}</p>
+        <p className="text-muted">{player.main_agent ? agentLabel(player.main_agent) : "Main agent unavailable"}</p>
       </div>
       <div className="my-team-agents">
         {player.agents ? (
           <ul aria-label="Games played by agent" role="list">
             {player.agents.map(({ agent, games }) => (
-              <li key={agent} title={`${agent} · ${gameCount(games)}`}>
+              <li key={agent} title={`${agentLabel(agent)} · ${gameCount(games)}`}>
                 <AgentFace agent={agent} showName />
-                <span className="sr-only">{agent}, </span>
+                <span className="sr-only">{agentLabel(agent)}, </span>
                 <span>{games}<span className="sr-only">{games === 1 ? " game" : " games"}</span></span>
               </li>
             ))}

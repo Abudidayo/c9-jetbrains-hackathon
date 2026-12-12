@@ -181,12 +181,12 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
             continue
         # The other team's score decides the result even when its ID was not recorded.
         other = next((other for other in game.teams if other is not team and other.id != team_id), None)
+        scores = [side.rounds_won for side in (team, other) if side is not None]
         outcome: Outcome | None = None
-        if other and team.rounds_won is not None and other.rounds_won is not None:
-            if team.rounds_won == other.rounds_won:
-                outcome = "draw"
-            else:
-                outcome = "win" if team.rounds_won > other.rounds_won else "loss"
+        # A score below zero can't be right, so it counts as not recorded.
+        if len(scores) == 2 and all(score is not None and score >= 0 for score in scores):
+            ours, theirs = scores
+            outcome = "draw" if ours == theirs else "win" if ours > theirs else "loss"
         other_id = nonblank_text(other.id) if other else None
         if other_id is not None:
             name = names[other_id].name
