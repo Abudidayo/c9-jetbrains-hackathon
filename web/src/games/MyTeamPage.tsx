@@ -6,7 +6,7 @@ import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentDisplayName, agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
-import { gameCount, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
+import { gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -92,8 +92,7 @@ function TeamHeader({ team, label, labels, coach, overview, heading, children }:
                   {recent.games.map(({ game_id, started_at, opponent, outcome }) => {
                     const { label, mark } = formMarks[outcome ?? "unknown"];
                     const date = shortDate.format(apiDate(started_at));
-                    const known = opponent && labels.get(teamKey(opponent));
-                    const name = known ? labelText(known) : "Unknown team";
+                    const name = labelText(labelFor(labels, opponent));
                     const map = maps.get(game_id)?.trim() || "Unknown map";
                     const description = `${label} · ${name} · ${map} · ${date}`;
                     return (

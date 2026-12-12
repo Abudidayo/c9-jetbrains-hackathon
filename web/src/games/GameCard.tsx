@@ -12,7 +12,7 @@ interface GameCardProps {
   coachTeamId: string | null;
   outcome?: components["schemas"]["TeamGameResult"]["outcome"];
   // What the page calls a team. Without it, the card shows the name this game recorded.
-  labelOf?: (team: Team) => PageLabel | undefined;
+  labelOf?: (team?: Team) => PageLabel;
   linked?: boolean;
 }
 
@@ -54,7 +54,7 @@ function CardPicture({ src }: { src: string | undefined }) {
 function TeamLabel({ team, coachTeamId, labelOf }: { team?: Team } & Pick<GameCardProps, "coachTeamId" | "labelOf">) {
   const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
   const recorded = team?.name?.trim();
-  const label = (team && labelOf?.(team)) ?? { name: recorded || "Unknown team" };
+  const label = labelOf?.(team) ?? { name: recorded || "Unknown team" };
   return (
     <span className="game-team" data-side={side}>
       <Monogram name={recorded && label.name} />
