@@ -81,18 +81,18 @@ def ids(result):
 
 
 @pytest.mark.parametrize(
-    ("query", "expected", "active"),
+    ("query", "expected"),
     [
-        ({}, [PRACTICE_ID, "older", "undated"], 0),
-        ({"search": "  FINAL\ncup ASCENT  cloud9  liquid "}, [PRACTICE_ID], 0),
-        ({"search": "practice cup nonexistent"}, [], 0),
-        ({"team_id": "blue"}, [PRACTICE_ID, "older"], 1),
-        ({"team_id": "red"}, [PRACTICE_ID, "undated"], 1),
-        ({"map_name": "Haven"}, ["older"], 1),
-        ({"evaluation": "Done", "statuses": {PRACTICE_ID: "Not started"}}, [PRACTICE_ID], 1),
-        ({"evaluation": "In progress"}, ["older"], 1),
-        ({"evaluation": "Not started"}, ["undated"], 1),
-        ({"order": "oldest"}, ["older", PRACTICE_ID, "undated"], 1),
+        ({}, [PRACTICE_ID, "older", "undated"]),
+        ({"search": "  FINAL\ncup ASCENT  cloud9  liquid "}, [PRACTICE_ID]),
+        ({"search": "practice cup nonexistent"}, []),
+        ({"team_id": "blue"}, [PRACTICE_ID, "older"]),
+        ({"team_id": "red"}, [PRACTICE_ID, "undated"]),
+        ({"map_name": "Haven"}, ["older"]),
+        ({"evaluation": "Done", "statuses": {PRACTICE_ID: "Not started"}}, [PRACTICE_ID]),
+        ({"evaluation": "In progress"}, ["older"]),
+        ({"evaluation": "Not started"}, ["undated"]),
+        ({"order": "oldest"}, ["older", PRACTICE_ID, "undated"]),
         (
             {
                 "team_id": "blue",
@@ -102,14 +102,13 @@ def ids(result):
                 "search": "groups",
             },
             ["older"],
-            4,
         ),
     ],
 )
-def test_library_search_filters_order_and_choices(library, query, expected, active):
+def test_library_search_filters_order_and_choices(library, query, expected):
     result = request(library, **query)
     assert ids(result) == expected
-    assert (result["matching_games"], result["total_games"], result["active_filters"]) == (len(expected), 3, active)
+    assert (result["matching_games"], result["total_games"]) == (len(expected), 3)
     assert [(team["name"], team["games"]) for team in result["teams"]] == [
         ("Cloud9", 2),
         ("Practice Green", 1),
@@ -165,7 +164,7 @@ def test_a_team_recorded_without_an_id_is_its_own_choice_found_by_its_name():
         (red.id, red.name, 1),
     ]
     by_name = query_library(listing, query.model_copy(update={"team_name": red.name}), None)
-    assert ([card.game.id for card in by_name.games], by_name.active_filters) == (["no-id"], 1)
+    assert [card.game.id for card in by_name.games] == ["no-id"]
     by_id = query_library(listing, query.model_copy(update={"team_id": red.id}), None)
     assert [card.game.id for card in by_id.games] == [PRACTICE_ID]
 
@@ -187,7 +186,7 @@ def test_blank_ids_names_and_map_names_read_as_in_my_team():
 
     def found(**query):
         result = query_library(listing, LibraryQuery(source="invented", statuses={}, **query), None)
-        return sorted(card.game.id for card in result.games), result.active_filters
+        return sorted(card.game.id for card in result.games)
 
     everything = sorted(game.id for game in games)
     result = query_library(listing, LibraryQuery(source="invented", statuses={}), None)
@@ -197,8 +196,26 @@ def test_blank_ids_names_and_map_names_read_as_in_my_team():
         (red.id, red.name, 2),
     ]
     assert result.maps == ["Ascent", "Haven"]
-    assert found(map_name="Ascent") == found(map_name=" Ascent ") == (["spaced-map"], 1)
-    assert found(map_name="haven") == (["blank-id", "blank-name"], 1)
-    assert found(map_name="  ") == (everything, 0)
-    assert found(team_name=red.name) == (["blank-id"], 1)
-    assert found(team_id="") == found(team_id="  ") == ([], 1)
+    assert found(map_name="Ascent") == found(map_name=" Ascent ") == ["spaced-map"]
+    assert found(map_name="haven") == ["blank-id", "blank-name"]
+    assert found(map_name="  ") == everything
+    assert found(team_name=red.name) == ["blank-id"]
+    assert found(team_id="") == found(team_id="  ") == found(team_name="") == found(team_name="  ") == []
+
+
+def test_both_pages_list_teams_by_the_names_they_show(monkeypatch, tmp_path):
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    opponents = [
+        red.model_copy(update={"id": id, "name": name}) for id, name in (("z", " Zulu"), ("u", None), ("a", "alpha"))
+    ]
+    games = [sample.game.model_copy(update={"id": f"game-{team.id}", "teams": [blue, team]}) for team in opponents]
+    listing = Catalog({game.id: replace(sample, game=game) for game in games}, [])
+    monkeypatch.setattr(Library, "catalog", lambda self, *, refresh=False: listing)
+    api = signed_in_client(SAMPLE, tmp_path / "work")
+    source = {"source": "invented"}
+
+    assert [team["id"] for team in request(api)["teams"]] == ["a", "blue", "u", "z"]
+    assert [team["id"] for team in api.get("/teams", params=source).json()["teams"]] == ["a", "blue", "u", "z"]
+    overview = api.get("/teams/overview", params={"team_id": "blue"} | source).json()
+    assert [team["id"] for team in overview["opponents"]] == ["a", "u", "z"]

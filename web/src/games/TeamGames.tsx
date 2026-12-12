@@ -4,7 +4,7 @@ import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../ap
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
-import { gameCount, labelFor, labelText, nameLabel, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
+import { gameCount, labelFor, labelText, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -192,13 +192,14 @@ export function GameFilterPanel({
           </button>
           {teams.map((team) => {
             const key = teamKey(team);
+            const label = labels.get(key);
             return (
               <button
                 type="button" key={key} aria-pressed={key === selectedTeam}
                 onClick={() => onTeam(toggleSelected && key === selectedTeam ? undefined : key)}
               >
                 <TeamInitials team={team} />
-                <span><TeamName label={labels.get(key) ?? nameLabel(team)} /></span>
+                <span>{label && <TeamName label={label} />}</span>
                 <span className="my-team-option-count">
                   {team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span>
                 </span>
@@ -213,10 +214,14 @@ export function GameFilterPanel({
           <legend className="my-team-label">Map</legend>
           <div className="my-team-map-buttons">
             <button type="button" aria-pressed={!map} onClick={() => onMap(undefined)}>All maps</button>
-            {maps.map((name) => (
-              <button type="button" key={name} aria-pressed={name === map}
-                onClick={() => onMap(toggleSelected && name === map ? undefined : name)}>{name}</button>
-            ))}
+            {maps.map((name) => {
+              // The service ignores letter case in map names, and the spelling it lists can change with a newer game.
+              const chosen = name.toLowerCase() === map?.toLowerCase();
+              return (
+                <button type="button" key={name} aria-pressed={chosen}
+                  onClick={() => onMap(toggleSelected && chosen ? undefined : name)}>{name}</button>
+              );
+            })}
           </div>
         </fieldset>
         {children}

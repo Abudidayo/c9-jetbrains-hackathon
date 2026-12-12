@@ -58,6 +58,12 @@ function GameList({ coachTeamId, source, canAddGames }: {
   if (data && data !== previous) setPrevious(data);
   const library = data ?? previous;
   const shown = error ? null : library;
+  // Until the answer is in, the page doesn't say how many games match.
+  const waiting = loading || search !== searched;
+  const teamChosen = filters.team_id != null || filters.team_name != null;
+  const activeFilters = [
+    teamChosen, filters.map_name, filters.evaluation, filters.order === "oldest",
+  ].filter(Boolean).length;
   const hasGames = Boolean(library?.total_games);
   const empty = shown?.total_games === 0 && shown.unreadable_games === 0;
 
@@ -89,7 +95,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
       {library && hasGames && (
         <div className="library-tools">
           <p className="library-count text-muted" role="status">
-            {shown && (shown.matching_games === shown.total_games
+            {waiting ? "Loading games…" : shown && (shown.matching_games === shown.total_games
               ? gameCount(shown.total_games)
               : `${shown.matching_games} of ${gameCount(shown.total_games)}`)}
           </p>
@@ -106,15 +112,15 @@ function GameList({ coachTeamId, source, canAddGames }: {
           <TeamDisclosure
             label="Sort and filter"
             className="my-team-filters"
-            active={library.active_filters > 0}
-            badge={library.active_filters}
+            active={activeFilters > 0}
+            badge={activeFilters}
           >
             {(close) => (
               <GameFilterPanel
                 teamLabel="Team"
                 allTeamsLabel="All teams"
                 teams={library.teams}
-                selectedTeam={filters.team_id != null || filters.team_name != null
+                selectedTeam={teamChosen
                   ? teamKey({ id: filters.team_id ?? "", name: filters.team_name })
                   : undefined}
                 onTeam={(key) => {
@@ -142,7 +148,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
         </div>
       )}
       {!empty && (canAddGames || (loading && !library) || error || Boolean(shown?.matching_games)) && (
-        <ul className="game-grid" aria-label="Games" role="list" aria-busy={loading && Boolean(library)}>
+        <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
           {canAddGames && <AddGameTile />}
           {loading && !library && (
             <>
@@ -170,7 +176,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
           )}
         </div>
       )}
-      {hasGames && shown?.matching_games === 0 && (
+      {hasGames && !waiting && shown?.matching_games === 0 && (
         <div className="my-team-empty">
           <p>No games match your search and filters.</p>
           <button type="button" className="my-team-button" onClick={clear}>Clear search and filters</button>

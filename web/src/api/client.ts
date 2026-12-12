@@ -207,7 +207,7 @@ function isLibraryGames(list: unknown) {
     && Array.isArray(list.teams) && list.teams.every((team: unknown) => isLibraryTeam(team) && isCount(team.games))
     && Array.isArray(list.maps) && list.maps.every((name: unknown) => typeof name === "string")
     && Array.isArray(list.unreadable) && list.unreadable.every(isUnreadableGame)
-    && isCount(list.matching_games) && isCount(list.total_games) && isCount(list.active_filters)
+    && isCount(list.matching_games) && isCount(list.total_games)
     && isCount(list.unreadable_games);
 }
 

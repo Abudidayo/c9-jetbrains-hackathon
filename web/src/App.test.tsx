@@ -66,7 +66,6 @@ function libraryResult(
     unreadable_games: unreadable.length,
     matching_games: games.length,
     total_games: games.length,
-    active_filters: 0,
     teams: [],
     maps: [],
   };
@@ -572,16 +571,16 @@ it("applies each Library search and filter on the service and clears them from t
   const query = { ...defaults, search: "cup final" };
   const sort = () => screen.getByRole("button", { name: /Sort and filter/ });
 
-  function returnGames(games: Game[], activeFilters: number) {
+  function returnGames(games: Game[]) {
     nextResult = {
       ...full, ...libraryResult(games, { [inventedGame.id]: "Done" }),
-      teams: full.teams, maps: full.maps, total_games: full.total_games, active_filters: activeFilters,
+      teams: full.teams, maps: full.maps, total_games: full.total_games,
     };
   }
 
   expect(await screen.findByText("5 games")).toBeVisible();
   const search = screen.getByRole("searchbox", { name: "Search games" });
-  returnGames([inventedGame, greenGame, havenGame, otherAscentGame], 0);
+  returnGames([inventedGame, greenGame, havenGame, otherAscentGame]);
   fireEvent.change(search, { target: { value: query.search } });
   expect(await screen.findByText("4 of 5 games")).toBeVisible();
   expectLibraryQuery(query);
@@ -597,7 +596,7 @@ it("applies each Library search and filter on the service and clears them from t
   // As in the prototype, "All" has a globe and the chosen row has a tick.
   expect(allTeams.querySelector(".my-team-all-icon")).not.toBeNull();
   expect(allTeams.querySelector(".my-team-tick")).not.toBeNull();
-  returnGames([inventedGame, havenGame, otherAscentGame], 1);
+  returnGames([inventedGame, havenGame, otherAscentGame]);
   await user.click(team.getByRole("button", { name: /Practice Red.*4\s*games/ }));
   expect(await screen.findByText("3 of 5 games")).toBeVisible();
   expectLibraryQuery({ ...query, team_id: red.id });
@@ -605,24 +604,27 @@ it("applies each Library search and filter on the service and clears them from t
   expect(team.getByRole("button", { name: /Practice Red.*4\s*games/ }).querySelector(".my-team-tick")).not.toBeNull();
   expect(allTeams.querySelector(".my-team-tick")).toBeNull();
 
-  returnGames([inventedGame, otherAscentGame], 2);
+  returnGames([inventedGame, otherAscentGame]);
   await user.click(map.getByRole("button", { name: "Ascent" }));
-  expect(await screen.findByRole("button", { name: "Sort and filter, 2 active filters" })).toBeVisible();
-  expect(screen.getByText("2 of 5 games")).toBeVisible();
+  expect(await screen.findByText("2 of 5 games")).toBeVisible();
+  expect(sort()).toHaveAccessibleName("Sort and filter, 2 active filters");
+  expectLibraryQuery({ ...query, team_id: red.id, map_name: "Ascent" });
+  await user.click(map.getByRole("button", { name: "Ascent" }));
   expectLibraryQuery({ ...query, team_id: red.id, map_name: "Ascent" });
 
-  returnGames([inventedGame], 3);
+  returnGames([inventedGame]);
   await user.click(evaluation.getByRole("button", { name: "Done" }));
-  expect(await screen.findByRole("button", { name: "Sort and filter, 3 active filters" })).toBeVisible();
-  expect(screen.getByText("1 of 5 games")).toBeVisible();
+  expect(await screen.findByText("1 of 5 games")).toBeVisible();
+  expect(sort()).toHaveAccessibleName("Sort and filter, 3 active filters");
   expectLibraryQuery({ ...query, team_id: red.id, map_name: "Ascent", evaluation: "Done" });
 
-  returnGames([inventedGame], 4);
+  returnGames([inventedGame]);
   await user.click(order.getByRole("button", { name: "Oldest first" }));
-  expect(await screen.findByRole("button", { name: "Sort and filter, 4 active filters" })).toBeVisible();
+  expect(await screen.findByText("1 of 5 games")).toBeVisible();
+  expect(sort()).toHaveAccessibleName("Sort and filter, 4 active filters");
   expectLibraryQuery({ ...query, team_id: red.id, map_name: "Ascent", evaluation: "Done", order: "oldest" });
 
-  returnGames([inventedGame, greenGame, havenGame, otherAscentGame], 0);
+  returnGames([inventedGame, greenGame, havenGame, otherAscentGame]);
   await user.click(screen.getByRole("button", { name: "Reset filters" }));
   expect(await screen.findByText("4 of 5 games")).toBeVisible();
   expect(search).toHaveValue(query.search);
@@ -630,7 +632,7 @@ it("applies each Library search and filter on the service and clears them from t
   expect(sort()).toHaveAccessibleName("Sort and filter");
   expect(order.getByRole("button", { name: "Newest first" })).toHaveAttribute("aria-pressed", "true");
 
-  returnGames([], 1);
+  returnGames([]);
   await user.click(map.getByRole("button", { name: "Bind" }));
   expect(await screen.findByText("No games match your search and filters.")).toBeVisible();
   expect(screen.getByText("0 of 5 games")).toBeVisible();
@@ -659,7 +661,7 @@ it("filters the Library by a team recorded by name only", async () => {
   const user = await openApp("/library", true);
   expect(await screen.findByText("2 games")).toBeVisible();
 
-  nextResult = { ...libraryResult([nameless]), total_games: 2, active_filters: 1, teams };
+  nextResult = { ...libraryResult([nameless]), total_games: 2, teams };
   await user.click(screen.getByRole("button", { name: /Sort and filter/ }));
   const team = within(screen.getByRole("group", { name: "Team" }));
   await user.click(team.getByRole("button", { name: /Invented Nameless/ }));
@@ -687,7 +689,7 @@ it("tells apart Library teams that would otherwise read the same, as My team doe
   expect(choices.getByRole("button", { name: /^Practice Red\s*1\s*game$/ })).toBeVisible();
   expect(choices.getByRole("button", { name: /^Unknown team\s*\(1\)\s*1\s*game$/ })).toBeVisible();
   const second = choices.getByRole("button", { name: /^Unknown team\s*\(2\)\s*1\s*game$/ });
-  nextResult = { ...libraryResult([games[1]]), teams, total_games: 2, active_filters: 1 };
+  nextResult = { ...libraryResult([games[1]]), teams, total_games: 2 };
   await user.click(second);
   expect(await screen.findByText("1 of 2 games")).toBeVisible();
   expectLibraryQuery({ source: "invented", search: "", order: "newest", team_id: unnamed[1].id });
@@ -711,12 +713,48 @@ it("searches once typing pauses and keeps the cards on screen while the next res
   expect(card).toBeVisible();
   expect(screen.getByRole("list", { name: "Games" })).toHaveAttribute("aria-busy", "true");
   expect(screen.queryByText("Loading games")).not.toBeInTheDocument();
+  const count = within(screen.getByRole("main")).getByText("Loading games…");
 
   finishRequest(Response.json({ ...libraryResult([]), total_games: 1 }));
   expect(await screen.findByText("No games match your search and filters.")).toBeVisible();
+  expect(count).toHaveTextContent("0 of 1 game");
   expect(card).not.toBeInTheDocument();
   // Sample games can't be added to, so with no match there is nothing to list.
   expect(screen.queryByRole("list", { name: "Games" })).not.toBeInTheDocument();
+
+  // From the first letter of another search, the page no longer says that no game matches.
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search games" }), { target: { value: "practice" } });
+  expect(searches()).toBe(before + 1);
+  expect(count).toHaveTextContent("Loading games…");
+  expect(screen.queryByText("No games match your search and filters.")).not.toBeInTheDocument();
+  await waitFor(() => expect(searches()).toBe(before + 2));
+  expect(screen.queryByText("No games match your search and filters.")).not.toBeInTheDocument();
+  finishRequest(Response.json(libraryResult([inventedGame])));
+  expect(await screen.findByRole("link", { name: /The Extremely Long Practice Team Name/ })).toBeVisible();
+  expect(count).toHaveTextContent("1 game");
+});
+
+it("counts the coach's own filters when the Library can't answer, and marks the map under a new spelling", async () => {
+  const library = { ...libraryResult([inventedGame]), maps: ["ascent"] };
+  replies.set(libraryPath, () => Response.json(library));
+  const user = await openApp("/library", true);
+  const sort = await screen.findByRole("button", { name: "Sort and filter" });
+  expect(screen.getByText("1 game")).toBeVisible();
+
+  replies.set(libraryPath, () => Response.json({ detail: "The Library can't be read." }, { status: 500 }));
+  await user.click(sort);
+  await user.click(screen.getByRole("button", { name: "ascent" }));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(sort).toHaveAccessibleName("Sort and filter, 1 active filter");
+  expect(screen.queryByText("1 game")).not.toBeInTheDocument();
+  expect(screen.queryByText("Loading games…")).not.toBeInTheDocument();
+
+  replies.set(libraryPath, () => Response.json({ ...library, maps: ["Ascent"] }));
+  await user.click(screen.getByRole("button", { name: "Oldest first" }));
+  expect(await screen.findByText("1 game")).toBeVisible();
+  expect(sort).toHaveAccessibleName("Sort and filter, 2 active filters");
+  expect(screen.getByRole("button", { name: "Ascent" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "All maps" })).toHaveAttribute("aria-pressed", "false");
 });
 
 it("opens Add a game from Library and keeps Library selected", async () => {
@@ -1347,6 +1385,12 @@ it("uses service filters, removes individual tags, resets and opens the shared c
   await user.click(trigger);
   await user.click(screen.getByRole("button", { name: /Practice Red/ }));
   expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Haven" }));
+  expect(await screen.findByText("No games match these filters")).toBeVisible();
+  // A second click on the chosen map lets go of it.
+  await user.click(screen.getByRole("button", { name: "Haven" }));
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Remove Haven" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Haven" }));
   expect(await screen.findByText("No games match these filters")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Remove Practice Red" }));

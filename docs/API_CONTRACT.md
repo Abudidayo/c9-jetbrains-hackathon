@@ -99,10 +99,9 @@ spaces around them, are read as in My team (below). Omit a filter or send null t
 `newest` by default or `oldest`. Games without a recorded date appear last in either order.
 
 The read-only response contains `games` (each with `game` and its evaluation `status`), `matching_games`, and
-`total_games`. `teams` and `maps` are alphabetized choices from all readable games in the selected source.
-Each team count covers the distinct games it played in that source. `active_filters` counts the team, map,
-evaluation and non-default order choices. Search does not contribute to the badge. `unreadable` and
-`unreadable_games` report unreadable index entries across the catalog, as in `GET /games`.
+`total_games`. `teams` and `maps` are the choices from all readable games in the selected source, A-Z. Each team
+has a count of the distinct games it played in that source. `unreadable` and `unreadable_games` report unreadable
+index entries across the catalog, as in `GET /games`.
 
 The local service reads status from saved coach work and ignores any supplied `statuses`. On the hosted sample site
 the browser sends an optional `statuses` object keyed by game ID from its tab. The hosted service uses it for that

@@ -15,6 +15,7 @@ from .teams import (
     map_names,
     named_teams,
     nonblank_text,
+    team_order,
 )
 
 
@@ -38,7 +39,6 @@ class LibraryGames(BaseModel):
     games: list[LibraryGame]
     matching_games: int
     total_games: int
-    active_filters: int
     teams: list[OpponentGames]
     maps: list[str]
     unreadable: list[UnreadableGame]
@@ -61,7 +61,9 @@ def plays(game: Game, team_id: str | None, team_name: str | None) -> bool:
     if team_id is not None and all(nonblank_text(team.id) != team_id for team in game.teams):
         return False
     # Without an ID the recorded name is all that names the team.
-    return team_name is None or any(nonblank_text(team.id) is None and team.name == team_name for team in game.teams)
+    return team_name is None or any(
+        nonblank_text(team.id) is None and nonblank_text(team.name) == team_name for team in game.teams
+    )
 
 
 def team_choices(entries: list[Entry]) -> list[OpponentGames]:
@@ -78,7 +80,7 @@ def team_choices(entries: list[Entry]) -> list[OpponentGames]:
         if nonblank_text(name) is not None
     )
     choices += [OpponentGames(id="", name=name, games=count) for name, count in names.items()]
-    return sorted(choices, key=lambda team: ((team.name or "Unknown team").casefold(), team.id))
+    return sorted(choices, key=team_order)
 
 
 def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | None) -> LibraryGames:
@@ -107,14 +109,6 @@ def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | Non
         games=dated + undated,
         matching_games=len(matches),
         total_games=len(entries),
-        active_filters=sum(
-            (
-                query.team_id is not None or query.team_name is not None,
-                chosen_map is not None,
-                query.evaluation is not None,
-                query.order != "newest",
-            )
-        ),
         teams=team_choices(entries),
         maps=map_names(entry.game for entry in entries),
         unreadable=listing.unreadable,

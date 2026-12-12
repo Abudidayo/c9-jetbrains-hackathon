@@ -162,6 +162,11 @@ def named_teams(entries: Iterable[Entry]) -> dict[str, LibraryTeam]:
     return teams
 
 
+def team_order(team: LibraryTeam) -> tuple[str, str]:
+    """Lists teams A-Z by the name the pages show, so both pages give teams that read the same the same numbers."""
+    return (nonblank_text(team.name) or "Unknown team").strip().casefold(), team.id
+
+
 @dataclass
 class TeamGame:
     entry: Entry
@@ -309,7 +314,7 @@ def summarize_team(
         ),
         players=players or None,
         games_with_players=games_with_players,
-        opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
+        opponents=sorted(opponents.values(), key=team_order),
         maps=map_names(match.entry.game for match in games),
         game_list=filter_games(games, None, None, "all", "newest"),
     )
@@ -364,7 +369,7 @@ def teams_router(
     @router.get("", operation_id="listLibraryTeams")
     def list_teams(source: Source) -> TeamDirectory:
         teams = named_teams(source_entries(source))
-        return TeamDirectory(teams=sorted(teams.values(), key=lambda team: ((team.name or "").casefold(), team.id)))
+        return TeamDirectory(teams=sorted(teams.values(), key=team_order))
 
     # A team ID can hold any text, such as a slash or "..", so both routes take it as a query parameter. In the
     # path, an encoded slash would be read as a slash and a dot segment would be dropped.

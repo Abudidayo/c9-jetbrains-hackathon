@@ -1181,8 +1181,6 @@ export interface components {
         };
         /** LibraryGames */
         LibraryGames: {
-            /** Active Filters */
-            active_filters: number;
             /** Games */
             games: components["schemas"]["LibraryGame"][];
             /** Maps */

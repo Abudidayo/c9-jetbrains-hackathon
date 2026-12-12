@@ -51,7 +51,6 @@ const emptyLibrary = {
   unreadable_games: 0,
   matching_games: 0,
   total_games: 0,
-  active_filters: 0,
   teams: [],
   maps: [],
 } satisfies components["schemas"]["LibraryGames"];

@@ -1887,10 +1887,6 @@
       },
       "LibraryGames": {
         "properties": {
-          "active_filters": {
-            "title": "Active Filters",
-            "type": "integer"
-          },
           "games": {
             "items": {
               "$ref": "#/components/schemas/LibraryGame"
@@ -1936,7 +1932,6 @@
           "games",
           "matching_games",
           "total_games",
-          "active_filters",
           "teams",
           "maps",
           "unreadable",
