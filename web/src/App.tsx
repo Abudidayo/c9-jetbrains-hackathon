@@ -64,7 +64,7 @@ export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} hosted={hosted} />}>
         <Route index element={<Navigate to={hosted ? "/library" : "/my-team"} replace />} />
-        <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} hosted={hosted} canAddGames={canAddGames} />} />
+        <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
         <Route path="library">
           <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
           <Route

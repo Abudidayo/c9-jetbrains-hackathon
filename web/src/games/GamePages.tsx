@@ -4,7 +4,7 @@ import { getMyTeam, isNothingSaved, listLibraryGames, type LibraryQuery } from "
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
-import { teamFromKey, teamKey } from "./teamKey";
+import { gameCount, teamFromKey, teamKey } from "./teamLabels";
 import "./my-team.css";
 
 interface GamePageProps {
@@ -77,7 +77,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
       {library && library.unreadable_games > 0 && (
         <details className="mt-3 text-muted">
           <summary className="w-fit cursor-pointer">
-            {library.unreadable_games} {library.unreadable_games === 1 ? "game" : "games"} couldn't be read
+            {gameCount(library.unreadable_games)} couldn't be read
           </summary>
           <ul className="mt-2 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
             {library.unreadable.map(({ id, reason }, index) => (
@@ -90,8 +90,8 @@ function GameList({ coachTeamId, source, canAddGames }: {
         <div className="library-tools">
           <p className="library-count text-muted" role="status">
             {shown && (shown.matching_games === shown.total_games
-              ? `${shown.total_games} ${shown.total_games === 1 ? "game" : "games"}`
-              : `${shown.matching_games} of ${shown.total_games} games`)}
+              ? gameCount(shown.total_games)
+              : `${shown.matching_games} of ${gameCount(shown.total_games)}`)}
           </p>
           <label className="library-search">
             Search games

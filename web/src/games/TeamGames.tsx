@@ -4,8 +4,7 @@ import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../ap
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
-import { teamFromKey, teamKey } from "./teamKey";
-import { labelText, numberedLabels, opponentLabels, type TeamLabel } from "./teamLabels";
+import { gameCount, labelFor, labelText, nameLabel, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -74,6 +73,10 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
           event.stopPropagation();
           close();
         }
+      }}
+      onBlur={({ currentTarget, relatedTarget }) => {
+        // Tabbing out closes the panel, so it can't stay open over what comes next.
+        if (open && relatedTarget instanceof Node && !currentTarget.contains(relatedTarget)) setMode("closed");
       }}
     >
       <button
@@ -159,12 +162,12 @@ function ChosenTick() {
 export function GameFilterPanel({
   teamLabel, allTeamsLabel, teams, selectedTeam, onTeam, totalGames, maps, map, onMap,
   children, reset, close, toggleSelected = false,
-  teamLabels = numberedLabels(teams, teamKey, (team) => ({ name: team.name?.trim() || "Unknown team" })),
+  labels = teamLabels(teams.filter((team) => team.id), teams),
 }: {
   teamLabel: string;
   allTeamsLabel: string;
   teams: Opponent[];
-  teamLabels?: ReadonlyMap<string, TeamLabel>;
+  labels?: Map<string, TeamLabel>;
   selectedTeam?: string;
   onTeam: (team: string | undefined) => void;
   totalGames: number;
@@ -184,19 +187,18 @@ export function GameFilterPanel({
           <button type="button" aria-pressed={!selectedTeam} onClick={() => onTeam(undefined)}>
             <AllTeamsIcon />
             <span>{allTeamsLabel}</span>
-            <span className="my-team-option-count">{totalGames}<span className="sr-only"> games</span></span>
+            <span className="my-team-option-count">{totalGames}<span className="sr-only">{totalGames === 1 ? " game" : " games"}</span></span>
             {!selectedTeam && <ChosenTick />}
           </button>
           {teams.map((team) => {
             const key = teamKey(team);
-            const label = teamLabels.get(key) ?? { name: team.name?.trim() || "Unknown team" };
             return (
               <button
                 type="button" key={key} aria-pressed={key === selectedTeam}
                 onClick={() => onTeam(toggleSelected && key === selectedTeam ? undefined : key)}
               >
                 <TeamInitials team={team} />
-                <span><TeamName label={label} /></span>
+                <span><TeamName label={labels.get(key) ?? nameLabel(team)} /></span>
                 <span className="my-team-option-count">
                   {team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span>
                 </span>
@@ -227,8 +229,9 @@ export function GameFilterPanel({
   );
 }
 
-export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
+export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }: {
   overview: TeamOverview;
+  labels: Map<string, TeamLabel>;
   source: TeamGameQuery["source"];
   coachTeamId: string;
   canAddGames: boolean;
@@ -237,6 +240,7 @@ export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
   const [map, setMap] = useState<string>();
   const [result, setResult] = useState<Result>("all");
   const [order, setOrder] = useState<Order>("newest");
+  const heading = useRef<HTMLHeadingElement>(null);
   const teamId = overview.team.id;
   const filtered = Boolean(opponent || map || result !== "all");
   const custom = filtered || order !== "newest";
@@ -251,7 +255,7 @@ export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
   const matches = useApi(loadGames);
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
-  const labels = opponentLabels(overview.opponents);
+  const loading = (custom && matches.loading) || evaluations.loading;
   const opponentLabel = opponent && labels.get(opponent);
   const tags = [
     opponentLabel && { label: labelText(opponentLabel), remove: () => setOpponent(undefined) },
@@ -269,6 +273,12 @@ export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
     setOrder("newest");
   }
 
+  // Removing a tag or resetting an empty list removes the button that did it, so the keyboard carries on from here.
+  function removeWith(change: () => void) {
+    change();
+    heading.current?.focus();
+  }
+
   if (overview.game_list.total_games === 0) {
     return (
       <section className="my-team-games" aria-labelledby="my-team-games">
@@ -281,12 +291,12 @@ export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
   return (
     <section className="my-team-games" aria-labelledby="my-team-games">
       <div className="my-team-games-bar">
-        <h2 id="my-team-games">Games</h2>
+        <h2 id="my-team-games" ref={heading} tabIndex={-1}>Games</h2>
         {custom && (
           <ul className="my-team-tags" aria-label="Active filters" role="list">
             {tags.map((tag, index) => tag && (
               <li key={index}>
-                <button type="button" aria-label={`Remove ${tag.label}`} onClick={tag.remove}>
+                <button type="button" aria-label={`Remove ${tag.label}`} onClick={() => removeWith(tag.remove)}>
                   {tag.label} <span aria-hidden="true">×</span>
                 </button>
               </li>
@@ -295,10 +305,9 @@ export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
         )}
         <div className="my-team-games-actions">
           <p className="my-team-game-count text-muted" role="status">
-            {games && (filtered
-              ? `${games.matching_games} of ${games.total_games} games`
-              : `${games.total_games} ${games.total_games === 1 ? "game" : "games"}`)}
-            {custom && matches.loading && "Loading games…"}
+            {loading ? "Loading games…" : games && (filtered
+              ? `${games.matching_games} of ${gameCount(games.total_games)}`
+              : gameCount(games.total_games))}
           </p>
           <TeamDisclosure label="Sort and filter" className="my-team-filters" active={custom}>
             {(close) => (
@@ -306,7 +315,7 @@ export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
                 teamLabel="Opponent"
                 allTeamsLabel="All opponents"
                 teams={overview.opponents}
-                teamLabels={labels}
+                labels={labels}
                 selectedTeam={opponent}
                 onTeam={setOpponent}
                 totalGames={overview.game_list.total_games}
@@ -328,18 +337,19 @@ export function TeamGames({ overview, source, coachTeamId, canAddGames }: {
       {games?.matching_games === 0 && (
         <div className="my-team-empty">
           <p>No games match these filters</p>
-          <button type="button" className="my-team-button" onClick={reset}>Reset filters</button>
+          <button type="button" className="my-team-button" onClick={() => removeWith(reset)}>Reset filters</button>
         </div>
       )}
-      {games && games.matching_games > 0 && (
+      {!loading && games && games.matching_games > 0 && (
         <ul className="game-grid my-team-game-grid" aria-label="Games" role="list">
           {games.games.map(({ game, outcome }) => (
             <li key={game.id}>
               <GameCard
                 game={game}
                 outcome={outcome}
-                status={evaluations.error || evaluations.loading ? null : (evaluations.data?.[game.id] ?? "Not started")}
+                status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
                 coachTeamId={coachTeamId}
+                labelOf={(team) => labelFor(labels, team)}
               />
             </li>
           ))}

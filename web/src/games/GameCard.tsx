@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
+import { labelText, nameLabel, type TeamLabel as PageLabel } from "./teamLabels";
 import "./games.css";
 
 interface GameCardProps {
@@ -10,6 +11,8 @@ interface GameCardProps {
   status: components["schemas"]["EvaluationStatus"] | null;
   coachTeamId: string | null;
   outcome?: components["schemas"]["TeamGameResult"]["outcome"];
+  // What the page calls a team. Without it, the card shows the name this game recorded.
+  labelOf?: (team?: Team) => PageLabel;
   linked?: boolean;
 }
 
@@ -48,13 +51,16 @@ function CardPicture({ src }: { src: string | undefined }) {
     : <span className="game-art-empty">No map picture</span>;
 }
 
-function TeamLabel({ team, coachTeamId }: { team?: Team; coachTeamId: string | null }) {
+function TeamLabel({ team, coachTeamId, labelOf }: { team?: Team } & Pick<GameCardProps, "coachTeamId" | "labelOf">) {
   const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
-  const name = team?.name?.trim() || (side === "opponent" ? "Unknown opponent" : "Unknown team");
+  const label = labelOf?.(team) ?? nameLabel(team);
   return (
     <span className="game-team" data-side={side}>
-      <Monogram name={team?.name} />
-      <span className="game-team-name" title={name}>{name}</span>
+      <Monogram name={label.unnamed ? null : label.name} />
+      <span className="game-team-label" title={labelText(label)}>
+        <span className="game-team-name">{label.name}</span>
+        {label.note && <small> ({label.note})</small>}
+      </span>
     </span>
   );
 }
@@ -65,7 +71,7 @@ function cardMapName(name: string | null): string | null {
   return name?.trim() || null;
 }
 
-export function GameCard({ game, status, coachTeamId, outcome, linked = true }: GameCardProps) {
+export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked = true }: GameCardProps) {
   const [first, second] = game.teams;
   const firstScore = first?.rounds_won ?? null;
   const secondScore = second?.rounds_won ?? null;
@@ -111,7 +117,7 @@ export function GameCard({ game, status, coachTeamId, outcome, linked = true }: 
         </span>
       </span>
       <span className="game-matchup">
-        <TeamLabel team={first} coachTeamId={cardTeamId} />
+        <TeamLabel team={first} coachTeamId={cardTeamId} labelOf={labelOf} />
         <span className="game-score" title={scoreLabel}>
           <span className="sr-only">{scoreLabel}</span>
           <span className="game-score-value" aria-hidden="true">
@@ -121,7 +127,7 @@ export function GameCard({ game, status, coachTeamId, outcome, linked = true }: 
           </span>
           <span className="game-score-label" aria-hidden="true">Rounds won</span>
         </span>
-        <TeamLabel team={second} coachTeamId={cardTeamId} />
+        <TeamLabel team={second} coachTeamId={cardTeamId} labelOf={labelOf} />
       </span>
     </>
   );
