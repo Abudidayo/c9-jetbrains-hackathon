@@ -186,9 +186,11 @@ hosted team choice lives in tab memory.
   from Riot's list of guns. Only a list of everything the player carries gives it: a full report that lists the
   player, or an event's own record of its actor or target. When both do, the full report decides. A partial report
   names only the items that changed, so the gun stays as it was. `weapon` is null, with the reason in `missing`,
-  before the first such list, when the list names no gun, when a full report lists the player without their items,
-  and after the player buys, picks up or drops something without a new list. Undoing one of those follows the same
-  rule: the undo's own list gives the gun, or it is unknown.
+  before the first such list, when the list names no gun, when a full report covers the player but neither it nor the
+  event's own record lists their items, and after the player buys, picks up or drops something without a new list.
+  Undoing one of those follows the same rule: the undo's own list gives the gun, or it is unknown.
+  While a player is dead, `weapon` stays what it was when they died, whatever is reported then. Once they are alive
+  again, it follows the rules above, also for what was reported while they were dead.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
   delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
   doesn't bring its ability back.

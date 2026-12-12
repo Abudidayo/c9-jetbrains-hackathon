@@ -707,14 +707,20 @@ class RoundData:
         gives the team of anyone else, such as a player whom only a kill names.
         """
         teams = {player.player_id: player.team_id for player in self.roster if player.team_id} if every_player else {}
-        states = {}
+        states, guns = {}, {}
         for frame in self.frames:
             samples = []
             for change in frame.players:
                 state = change.apply(states, frame.undone(change.player_id))
-                if state is not None and "team_id" not in state and change.player_id in teams:
-                    state = state | {"team_id": teams[change.player_id]}
-                if state is not None and "team_id" in state:
+                if state is None:
+                    continue
+                if state.get("alive") is not False:
+                    guns[change.player_id] = state.get("weapon")
+                # The lists after a death can leave out the gun the player had, so it stays as it was before.
+                state = state | {"weapon": guns.get(change.player_id)}
+                if "team_id" not in state and change.player_id in teams:
+                    state["team_id"] = teams[change.player_id]
+                if "team_id" in state:
                     samples.append(change.sample(frame.at, frame.previous_event_at, state))
             yield samples, frame.action if frame.action and not frame.reversed_action else None
 

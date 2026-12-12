@@ -144,17 +144,39 @@ def test_an_events_own_record_gives_the_gun_of_its_actor_and_target():
     start = full_report(alive=True, inventory=RIFLE)
     other = {"type": "player", "id": "fern"}
     damage = {"type": "player-damaged-player", "actor": own_record(carrying("Phantom")), "target": other}
-    death = {"type": "player-killed-player", "actor": other, "target": own_record(carrying())}
     assert guns(start, (damage, [])) == ["Vandal", "Phantom"]
+    hit = damage | {"actor": other, "target": own_record(carrying("Operator"))}
+    assert guns(start, (hit, [])) == ["Vandal", "Operator"]
     assert guns(start, (damage | {"actor": own_record(None)}, [])) == ["Vandal", None]
     # A list can also be the first record of a player in a round, if it names their gun.
     assert guns((damage, [])) == ["Phantom"]
     assert guns((damage | {"actor": own_record(carrying("Light Armor"))}, [])) == []
-    assert [(p.alive, p.weapon) for p in replayed(start, (death, []))] == [(True, "Vandal"), (False, None)]
     # A full report of the player in the same event decides, if it lists what they carry.
     report = damage | {"includesFullState": True}
     assert guns(start, (report, kite(alive=True, inventory=carrying("Ghost")))) == ["Vandal", "Ghost"]
     assert guns(start, (report, kite(alive=True))) == ["Vandal", "Phantom"]
+
+
+def test_a_dead_player_keeps_the_gun_they_had_when_they_died():
+    def event(kind, inventory=UNLISTED):
+        return {"type": kind, "actor": {"type": "player", "id": "fern"}, "target": own_record(inventory)}, []
+
+    def seen(*steps):
+        return [(player.alive, player.weapon) for player in replayed(full_report(alive=True, inventory=RIFLE), *steps)]
+
+    alive, dead = (True, "Vandal"), (False, "Vandal")
+    death, back = event("player-killed-player"), event("player-respawned-player")
+    # The match data can list a dead player's items as gone, in their death or after it.
+    emptied = event("player-killed-player", carrying())
+    assert seen(emptied) == [alive, dead]
+    assert seen(death, item_event("player-dropped-item", carrying("Classic"))) == [alive, dead, dead]
+    assert seen(death, full_report(alive=False)) == [alive, dead, dead]
+    # Once they are back, the last list counts, also one from while they were dead.
+    assert seen(death, back) == [alive, dead, alive]
+    assert seen(emptied, back) == [alive, dead, (True, None)]
+    assert seen(emptied, event("player-respawned-player", carrying("Ghost"))) == [alive, dead, (True, "Ghost")]
+    # A death that is undone never happened, but the list that came with it did.
+    assert seen(emptied, event("player-!killed-player", RIFLE)) == [alive, (True, None), alive]
 
 
 @pytest.mark.parametrize("record", [own_record(), {"type": "item", "id": "kite"}, {"type": "player"}, "kite", None])
