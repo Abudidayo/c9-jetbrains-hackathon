@@ -1246,24 +1246,6 @@ export interface components {
             /** Use Count */
             use_count: number;
         };
-        /** PlayerRatio */
-        PlayerRatio: {
-            /** Deaths */
-            deaths: number;
-            /** Games */
-            games: number;
-            /** Kills */
-            kills: number;
-            /** Missing */
-            readonly missing: {
-                [key: string]: string;
-            };
-            /**
-             * Ratio
-             * @description A ratio needs at least one recorded death in the games counted.
-             */
-            ratio: number | null;
-        };
         /** PlayerSample */
         PlayerSample: {
             /**
@@ -1547,8 +1529,6 @@ export interface components {
             games_with_agent: number;
             /** Id */
             id: string;
-            /** @description No game has complete kill and death totals for this player. */
-            kd: components["schemas"]["PlayerRatio"] | null;
             /**
              * Main Agent
              * @description No agent was recorded for this player.

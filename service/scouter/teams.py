@@ -15,7 +15,6 @@ from .catalog import Catalog, Entry
 from .feed import RoundData
 from .library import READ_ERRORS, FileVersion, file_version
 from .models import Game, Observation
-from .totals import PlayerTotals
 
 type Source = Literal["invented", "local"]
 type Outcome = Literal["win", "loss", "draw"]
@@ -78,13 +77,6 @@ class AgentGames(BaseModel):
     games: int
 
 
-class PlayerRatio(Observation):
-    ratio: float | None = Field(description="A ratio needs at least one recorded death in the games counted.")
-    kills: int
-    deaths: int
-    games: int
-
-
 class TeamPlayer(Observation):
     id: str
     name: str | None
@@ -92,7 +84,6 @@ class TeamPlayer(Observation):
     agents: list[AgentGames] | None = Field(description="No agent was recorded for this player.")
     games_with_agent: int
     observed_games: int
-    kd: PlayerRatio | None = Field(description="No game has complete kill and death totals for this player.")
 
 
 class TeamOverview(Observation):
@@ -111,11 +102,9 @@ class PlayerGame:
     team_id: str
     name: str | None = None
     agents: set[str] = field(default_factory=set)
-    kills: int | None = None
-    deaths: int | None = None
 
 
-def game_players(game_id: str, rounds: Iterable[RoundData], totals: dict[str, PlayerTotals]) -> dict[str, PlayerGame]:
+def game_players(game_id: str, rounds: Iterable[RoundData]) -> dict[str, PlayerGame]:
     players: dict[str, PlayerGame] = {}
     # As in Duels and Utility, a player reported on two teams in the game's rounds counts for neither.
     teams_by_player: dict[str, set[str]] = defaultdict(set)
@@ -130,10 +119,6 @@ def game_players(game_id: str, rounds: Iterable[RoundData], totals: dict[str, Pl
             player.name = nonblank_text(sample.name) or player.name
             if sample.agent and (agent := agent_name(sample.agent)):
                 player.agents.add(agent)
-    for player_id, player in players.items():
-        total = totals.get(player_id)
-        if total is not None and total.team_id == player.team_id:
-            player.kills, player.deaths = total.kills, total.deaths
     return {player_id: player for player_id, player in players.items() if len(teams_by_player[player_id]) == 1}
 
 
@@ -143,12 +128,6 @@ def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
         AgentGames(agent=agent, games=count)
         for agent, count in sorted(agents.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
     ]
-    totals = [(game.kills, game.deaths) for game in games if game.kills is not None and game.deaths is not None]
-    kd = None
-    if totals:
-        kills = sum(kills for kills, _ in totals)
-        deaths = sum(deaths for _, deaths in totals)
-        kd = PlayerRatio(ratio=kills / deaths if deaths else None, kills=kills, deaths=deaths, games=len(totals))
     return TeamPlayer(
         id=player_id,
         name=next((game.name for game in games if game.name), None),
@@ -156,7 +135,6 @@ def player_summary(player_id: str, games: list[PlayerGame]) -> TeamPlayer:
         agents=agent_games or None,
         games_with_agent=sum(bool(game.agents) for game in games),
         observed_games=len(games),
-        kd=kd,
     )
 
 
@@ -339,13 +317,13 @@ class EntryVersion:
 
 
 def entry_version(entry: Entry) -> EntryVersion:
-    # My team reads players and K/D from the match feed alone, so the ability file plays no part.
+    # My team reads players from the match feed alone, so the ability file plays no part.
     return EntryVersion(entry.game.model_dump_json(), entry.grid_id, entry.session, file_version(entry.feed))
 
 
 def teams_router(
     get_catalog: Callable[..., Catalog],
-    read_entry: Callable[[Entry], tuple[dict[int, RoundData], dict[str, PlayerTotals]]],
+    read_entry: Callable[[Entry], dict[int, RoundData]],
     read_lock: AbstractContextManager,
 ) -> APIRouter:
     router = APIRouter(prefix="/teams")
@@ -365,8 +343,7 @@ def teams_router(
             players_by_game.pop(game_id, None)
 
         try:
-            rounds, totals = read_entry(entry)
-            players = game_players(game_id, rounds.values(), totals)
+            players = game_players(game_id, read_entry(entry).values())
         except OSError:
             # A temporary I/O failure must be retried on the next visit.
             raise
