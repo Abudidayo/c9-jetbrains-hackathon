@@ -230,6 +230,8 @@ it("explains loading, a failed round request and a round without positions", asy
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(await screen.findByText("No player positions for this round.")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  // With nobody on the map there are no colours to explain.
+  expect(screen.queryByText(/^Teal: /)).not.toBeInTheDocument();
 });
 
 it("distinguishes a round with only null positions from one with a later recorded position", async () => {
@@ -968,6 +970,32 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(map.queryByText("Spike defused")).not.toBeInTheDocument();
   expect(map.getByText("Spike exploded")).toBeVisible();
   expect(load.mock.calls).toEqual([[round.number]]);
+});
+
+it("draws a kill over the area names and under the players, and says above the map whose colour is whose", async () => {
+  // Invented: Lark kills Fern at 0:04. The match data has no name for Lark's team.
+  const at = (second: number) => `2030-01-01T12:00:0${second}Z`;
+  const [north, south] = detail.game.teams;
+  const lark = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: -2000 },
+    at: at(0), previous_event_at: null, alive: true, abilities: null, missing: {},
+  };
+  const fern = { ...lark, player_id: "fern", name: "Fern", team_id: "a", position: { x: 5000, y: -4000 } };
+  openReview(Response.json({
+    ...detail, game: { ...detail.game, teams: [north, { ...south, name: null, missing: { name: "No name recorded." } }] },
+  }), Response.json({ team_id: "b" }), number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [lark, fern, { ...fern, at: at(4), alive: false }],
+    events: [{ kind: "kill", time_recorded: true, at: at(4), killer_id: "lark", victim_id: "fern" }],
+  } satisfies components["schemas"]["Timeline"]));
+  const map = await screen.findByRole("region", { name: "Replay map" });
+  const player = await within(map).findByRole("button", { name: /^Lark/ });
+  expect(within(map).getByText("Teal: Team unknown. Red: North. Faded: dead this round.")).toBeVisible();
+  const line = () => map.querySelector(".review-kills [data-team]");
+  expect(line()).toBeNull();
+  fireEvent.change(scrubber(), { target: { value: 4 } });
+  expect(line()).toHaveAttribute("data-team", "coach");
+  expect(map.querySelector(".map-areas")!.compareDocumentPosition(line()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(line()!.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it.each([
