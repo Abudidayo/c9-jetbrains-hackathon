@@ -227,7 +227,7 @@
 }
 .review-map-content > .map-view { grid-row: 1; }
 .review-map-notices { grid-row: 2; padding: 4px 12px; font-size: 12.5px; }
-.review-map-key { font-size: 12.5px; }
+.review-map-key { font-size: 12.5px; overflow-wrap: anywhere; }
 .review-kills { pointer-events: none; }
 .review-kill-line { fill: none; stroke: var(--team-colour); stroke-width: 3; stroke-linecap: round; }
 .review-kill-head { fill: var(--team-colour); }
