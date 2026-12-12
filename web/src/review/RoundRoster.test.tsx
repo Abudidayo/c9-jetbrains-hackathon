@@ -65,8 +65,9 @@ it("shows what is left of each ability in the order of its key", () => {
   expect(items[3]).toHaveTextContent(/^BS/);
 });
 
-it("says an ultimate without a use left isn't ready, not that it wasn't bought", () => {
-  expect(said(showAbilities({ ultimate: 0 })).at(-1)).toBe("Blade Storm, not ready");
+// An ultimate isn't bought, so without a use left it isn't ready.
+it.each([[0, "not ready"], [1, "ready"], [2, "2 left"]])("says of an ultimate with %i uses left: %s", (uses, text) => {
+  expect(said(showAbilities({ ultimate: uses })).at(-1)).toBe(`Blade Storm, ${text}`);
 });
 
 it("names an ability from the bundled catalog when the installed game data has none, as Utility does", () => {
@@ -81,8 +82,11 @@ it.each([
     ["Cloudburst, not recorded", "Updraft, not recorded", "Tailwind, 1 left", "Blade Storm, ready"]],
   ["a count it can't give", { grenade: null, updraft: 1, tailwind: 1, blade_storm: 1 },
     ["Cloudburst, not recorded", "Updraft, 1 left", "Tailwind, 1 left", "Blade Storm, ready"]],
-  // The unknown ability could be any of the others, so none of them is called missing.
-  ["one the catalog doesn't have", { mystery: 1, cloudburst: 1 }, ["Cloudburst, 1 left", "Unknown ability, 1 left"]],
+  // The unknown ability could be any of the others, so the two that are missing have no name either.
+  ["one the catalog doesn't have", { mystery: 1, cloudburst: 1 },
+    ["Cloudburst, 1 left", "Unknown ability, 1 left", "Unknown ability, not recorded", "Unknown ability, not recorded"]],
+  ["one the catalog doesn't have and all the others", { mystery: 1, cloudburst: 1, updraft: 0, blade_storm: 1 },
+    ["Cloudburst, 1 left", "Updraft, used or not bought", "Blade Storm, ready", "Unknown ability, 1 left"]],
 ])("marks an ability the match data leaves out instead of showing it as used, when it has %s", (_, counts, expected) => {
   const items = showAbilities(counts);
   expect(said(items)).toEqual(expected);

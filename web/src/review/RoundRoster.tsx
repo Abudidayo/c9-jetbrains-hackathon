@@ -30,29 +30,31 @@ const unnamed = [
   { slot: "Grenade", name: "C ability" }, { slot: "Ability1", name: "Q ability" },
   { slot: "Ability2", name: "E ability" }, { slot: "Ultimate", name: "Ultimate" },
 ];
+const unknownAbility: AbilityInfo = { slot: undefined, name: "Unknown ability", iconUrl: undefined };
 
 // Replay names an ability from the same place as Utility: the agent's abilities in the installed game data, else in
 // the bundled catalog. The match data can also name one by its slot, so without the agent its key is still known.
 function recordedAbility(agent: string | null, id: string): AbilityInfo {
   const known = agentAbilities(agent).find(({ slot, name }) => [key(slot), key(name)].includes(key(id)));
   if (known) return abilityInfo(agent, known.name);
-  const bySlot = unnamed.find(({ slot }) => key(slot) === key(id));
-  return { slot: undefined, name: "Unknown ability", ...bySlot, iconUrl: undefined };
+  return { ...unknownAbility, ...unnamed.find(({ slot }) => key(slot) === key(id)) };
 }
 
 // In the order of the keys a player presses, C, Q, E and X. An ability the match data leaves out is shown without a
-// count, or the others would pass for all the player has. Not beside an unknown ability, which could be that one.
+// count, or the others would pass for all the player has. An unknown ability stands for one of the keys without a
+// record, and which one isn't known, so the rest of those are shown as unknown too.
 function rosterAbilities(agent: string | null, abilities: NonNullable<Player["abilities"]>): RosterAbility[] {
   const recorded = abilities.map(({ id, charges }) => ({ id, info: recordedAbility(agent, id), left: charges }));
   const slots = recorded.map(({ info }) => info.slot);
-  const others = slots.includes(undefined) ? [] : unnamed.filter(({ slot }) => !slots.includes(slot))
-    .map(({ slot }) => ({ id: slot, info: recordedAbility(agent, slot), left: null }));
+  const unknown = slots.filter(slot => !slot).length;
+  const others = unnamed.filter(({ slot }) => !slots.includes(slot)).slice(unknown)
+    .map(({ slot }) => ({ id: slot, info: unknown ? unknownAbility : recordedAbility(agent, slot), left: null }));
   return [...recorded, ...others].sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
 }
 
 function leftText({ info, left }: RosterAbility) {
   if (left === null) return "not recorded";
-  if (info.slot === "Ultimate") return left ? "ready" : "not ready";
+  if (info.slot === "Ultimate" && left < 2) return left ? "ready" : "not ready";
   return left ? `${left} left` : "used or not bought";
 }
 

@@ -931,7 +931,8 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(larkRow.getByRole("img", { name: "Has the spike" })).toBeVisible();
   expect(larkRow.getByText("Slow Orb, 2 left")).toBeVisible();
   expect(larkRow.getByText("Healing Orb, used or not bought")).toBeVisible();
-  expect(larkRow.getByText("Unknown ability, not recorded")).toBeVisible();
+  // One recorded under a name the catalog doesn't have, and one that isn't recorded at all.
+  expect(larkRow.getAllByText("Unknown ability, not recorded")).toHaveLength(2);
   expect(larkRow.queryByText(lark.abilities[2].id, { exact: false })).not.toBeInTheDocument();
 
   const slider = scrubber();
@@ -1043,7 +1044,7 @@ it.each([
   ["gRe-NaDe", "C ability, 2 left"],
   ["ABILITY_1", "Q ability, 2 left"],
   ["Ability-2", "E ability, 2 left"],
-  ["ULTI_MATE", "Ultimate, ready"],
+  ["ULTI_MATE", "Ultimate, 2 left"],
   ["bright_flash", "Unknown ability, 2 left"],
 ])("labels the ability %s when the catalog has no name", async (id, label) => {
   openReview(Response.json(detail), undefined, number => Response.json({
