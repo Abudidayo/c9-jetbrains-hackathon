@@ -454,8 +454,14 @@ def test_kd_waits_for_the_next_game_end_when_the_game_goes_on(tmp_path, kind):
 )
 def test_an_undo_that_replay_ignores_leaves_kd_as_it_is(tmp_path, kind, round_):
     # The invented game has two rounds, so only an undo of round 2 takes the game back to its rounds.
-    undo = late_event(kind, actor={"id": "ascent"}, target=round_)
-    assert blue_player(tmp_path, [*practice_records(), game_end(kite_state(TOTALS)), undo])["kd"] == KD
+    ended, roles = [*practice_records(), game_end(kite_state(TOTALS))], {"actor": {"id": "ascent"}, "target": round_}
+    assert blue_player(tmp_path, [*ended, late_event(kind, **roles)])["kd"] == KD
+    # The undo's own report, which may already have the round taken out, is ignored with it.
+    reported = late_event(kind, kite_state({"kills": 4, "deaths": 2}), **roles)
+    assert blue_player(tmp_path, [*ended, reported])["kd"] == KD
+    # A later report counts again.
+    later = series_end(kite_state({"kills": 6, "deaths": 2}))
+    assert blue_player(tmp_path, [*ended, reported, later])["kd"]["kills"] == 6
 
 
 @pytest.mark.parametrize("again", [{"name": "Kite"}, {"kills": 1, "deaths": 1}], ids=["no-totals", "other-totals"])
@@ -471,10 +477,26 @@ def test_kd_needs_the_totals_to_be_for_the_team_the_player_played_on(tmp_path):
     assert (player["id"], player["main_agent"], player["kd"]) == ("kite", "Jett", None)
 
 
-def test_a_last_full_report_that_cannot_be_read_only_makes_kd_unknown(tmp_path):
-    # The invented report after the game's end also lists a player by name only, and may hold newer totals.
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        {"players": [{"id": "fern", **TOTALS}]},
+        {"id": "red", "players": [{"name": "Practice Reserve"}]},
+        {"id": "red", "players": "fern"},
+        "red",
+    ],
+    ids=["team-without-id", "player-without-id", "players-not-a-list", "not-a-team"],
+)
+def test_what_cannot_be_read_in_the_last_full_report_leaves_other_players_kd(tmp_path, unreadable):
     state = kite_state(TOTALS)
-    state["games"][0]["teams"][0]["players"].append({"name": "Practice Reserve"})
+    state["games"][0]["teams"].append(unreadable)
+    ended = [*practice_records(), game_end(kite_state({"kills": 4, "deaths": 2}))]
+    assert blue_player(tmp_path, [*ended, series_end(state)])["kd"] == KD
+
+
+def test_kd_is_unknown_when_the_last_full_report_has_no_team_id_for_the_player(tmp_path):
+    state = kite_state(TOTALS)
+    del state["games"][0]["teams"][0]["id"]
     player = blue_player(tmp_path, [*practice_records(), game_end(kite_state(TOTALS)), series_end(state)])
     assert (player["main_agent"], player["kd"]) == ("Jett", None)
     assert player["missing"]["kd"]

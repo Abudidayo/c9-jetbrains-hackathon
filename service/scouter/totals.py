@@ -3,7 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from .feed import follow_round_order, ignored_boundary, team_players
+from .feed import follow_round_order, ignored_boundary, readable_player_reports
 
 # After any of these the game goes on: a start, or the undo of a start or an end.
 GAME_GOES_ON = {
@@ -25,12 +25,12 @@ class PlayerTotals:
 
 def reported_totals(players: list) -> dict[str, PlayerTotals]:
     """The totals a full report gives, without any player it lists twice or without both counts."""
-    times = Counter(player_id for player_id, _ in players)
+    times = Counter(player["id"] for _, player in players)
     totals = {}
-    for player_id, (team_id, player) in players:
+    for team_id, player in players:
         kills, deaths = player.get("kills"), player.get("deaths")
-        if times[player_id] == 1 and all(type(count) is int and count >= 0 for count in (kills, deaths)):
-            totals[player_id] = PlayerTotals(team_id, kills, deaths)
+        if times[player["id"]] == 1 and all(type(count) is int and count >= 0 for count in (kills, deaths)):
+            totals[player["id"]] = PlayerTotals(team_id, kills, deaths)
     return totals
 
 
@@ -43,8 +43,9 @@ class GameTotals:
         self.final: dict[str, PlayerTotals] = {}
 
     def observe(self, event: dict, game: dict, own: bool):
-        # An undo that Replay ignores, such as one for an earlier round, changes nothing here either.
-        if own and not ignored_boundary(event, self.rounds):
+        if own:
+            if ignored_boundary(event, self.rounds):
+                return  # Replay ignores it, such as an undo of an earlier round, so its report doesn't count either.
             follow_round_order(self.rounds, event)
             if event["type"] in GAME_GOES_ON:
                 self.ended, self.final = False, {}
@@ -52,9 +53,6 @@ class GameTotals:
                 self.ended = True
         # A full report during a later map lists this game's players too.
         if self.ended and event.get("includesFullState"):
-            try:
-                players = list(team_players(game.get("teams") or []))
-                if players:
-                    self.final = reported_totals(players)
-            except KeyError, TypeError, ValueError:
-                self.final = {}  # A report that can't be read may hold newer totals.
+            players = list(readable_player_reports(game.get("teams")))
+            if players:
+                self.final = reported_totals(players)
