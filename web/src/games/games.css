@@ -23,7 +23,7 @@
   background: var(--color-header);
 }
 
-.game-card:hover {
+a.game-card:hover {
   border-color: var(--color-accent);
 }
 
@@ -180,9 +180,12 @@
   color: var(--color-team-opponent);
 }
 
+.game-team-label {
+  min-width: 0;
+}
+
 .game-team-name {
   display: -webkit-box;
-  min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;

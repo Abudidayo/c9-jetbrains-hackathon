@@ -256,6 +256,8 @@
 .review-clock-lead { grid-area: lead; }
 .review-clock { grid-area: clock; }
 .review-round-result { grid-area: result; }
+/* A problem with an added game's saved copy takes a row of its own, only when there is one. */
+.review-round-problem { grid-column: 1 / -1; font-size: 13px; }
 
 .review-legend { align-self: end; flex-wrap: wrap; gap: 4px 16px; min-height: 26px; font-size: 13px; font-weight: 600; }
 .review-legend .review-team { color: var(--team-colour); }

@@ -1,9 +1,38 @@
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
-import { ApiError, getEconomy, getGame, getGameWork, getMyTeam, getRound, listGames, saveGameWork, saveMyTeam } from "./client";
+import {
+  addLibraryGame,
+  ApiError,
+  checkLibraryGame,
+  getEconomy,
+  getGame,
+  getGameWork,
+  getMyTeam,
+  getRound,
+  getTeamOverview,
+  listGames,
+  listLibraryTeams,
+  listTeamGames,
+  saveGameWork,
+  saveMyTeam,
+} from "./client";
 import { inventedGame, inventedGameList } from "./fixtures";
 import type { components } from "./schema";
 
 const fetchMock = vi.fn<typeof fetch>();
+
+// An invented team with no games yet.
+const noTeamGames = { games: [], matching_games: 0, total_games: 0 } satisfies components["schemas"]["TeamGames"];
+const emptyOverview = {
+  team: { id: "invented-blue", name: "Invented Blue", missing: {} },
+  record: { wins: null, losses: null, draws: null, scored_games: 0, missing: {} },
+  recent: { games: null, shown_games: 0, dated_games: 0, undated_games: 0, total_games: 0, missing: {} },
+  players: null,
+  games_with_players: 0,
+  opponents: [],
+  maps: [],
+  game_list: noTeamGames,
+  missing: {},
+} satisfies components["schemas"]["TeamOverview"];
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -51,6 +80,23 @@ it("loads the economy of one game through the encoded game ID", async () => {
   expect(fetchMock).toHaveBeenCalledWith("/api/games/invented%3Apractice%23one/stats/economy", { signal: undefined });
 });
 
+it.each(["academy/games", "..", "50% & more?"])("sends the team ID %j whole, as a query parameter", async (teamId) => {
+  fetchMock.mockImplementation(async (url) => Response.json(
+    String(url).startsWith("/api/teams/overview") ? emptyOverview : noTeamGames,
+  ));
+  const sent = new URLSearchParams({ team_id: teamId, source: "local" });
+
+  await getTeamOverview(teamId, "local");
+  await listTeamGames(teamId, { source: "local", result: "win" });
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    `/api/teams/overview?${sent}`,
+    `/api/teams/games?${sent}&result=win`,
+  ]);
+  for (const [url] of fetchMock.mock.calls) {
+    expect(new URL(String(url), "http://127.0.0.1").searchParams.get("team_id")).toBe(teamId);
+  }
+});
+
 it("loads one round and forwards cancellation to fetch", async () => {
   const timeline = {
     game_id: inventedGame.id,
@@ -90,12 +136,36 @@ it.each([
   await expect(listGames()).rejects.toMatchObject({ name: "ApiError", fromService });
 });
 
+it("explains a 422 validation answer for an invalid game path", async () => {
+  fetchMock.mockResolvedValue(Response.json({
+    detail: [{ type: "string_too_short", loc: ["body", "path"], msg: "String should have at least 1 character", input: "" }],
+  }, { status: 422 }));
+
+  await expect(checkLibraryGame({ path: "" })).rejects.toMatchObject({
+    message: "Enter the full path to a game file or folder.",
+    status: 422,
+    fromService: true,
+  });
+});
+
+it("explains any other 422 validation answer in plain words", async () => {
+  fetchMock.mockResolvedValue(Response.json({
+    detail: [{ type: "missing", loc: ["body", "game_id"], msg: "Field required", input: {} }],
+  }, { status: 422 }));
+
+  await expect(checkLibraryGame({ path: "/invented/game" })).rejects.toMatchObject({
+    message: "Some information was missing or invalid. Check the details and try again.",
+    status: 422,
+    fromService: true,
+  });
+});
+
 it("gives a readable fallback for a non-JSON HTTP error", async () => {
   fetchMock.mockResolvedValue(new Response("Internal Server Error", { status: 500 }));
 
   await expect(listGames()).rejects.toMatchObject({
     name: "ApiError",
-    message: "The match service request failed (HTTP 500).",
+    message: "The local match service could not answer. Check that it is running, then try again.",
     status: 500,
   });
 });
@@ -124,6 +194,44 @@ it("reports a malformed successful response as unreadable", async () => {
   await expect(listGames()).rejects.toMatchObject({
     message: "The match service returned an unreadable response.",
     status: 200,
+  });
+});
+
+it.each([
+  ["a team list whose team has a number for an ID", () => listLibraryTeams("local"),
+    { teams: [{ id: 7, name: "Invented Blue", missing: {} }] }],
+  ["a games list in place of a team overview", () => getTeamOverview("invented-blue", "local"), noTeamGames],
+  ["an overview whose player has text for a count", () => getTeamOverview("invented-blue", "local"), {
+    ...emptyOverview, players: [{ id: "kite", name: "Kite", main_agent: null, agents: null, games_with_agent: "1",
+      observed_games: 1, missing: {} }],
+  }],
+  ["a team's games whose result isn't one", () => listTeamGames("invented-blue", { source: "local" }), {
+    ...noTeamGames, games: [{ game: inventedGame, outcome: "victory", missing: {} }], matching_games: 1, total_games: 1,
+  }],
+  ["an overview whose recent game's date isn't a date", () => getTeamOverview("invented-blue", "local"), {
+    ...emptyOverview, recent: { ...emptyOverview.recent, shown_games: 1, dated_games: 1, total_games: 1,
+      games: [{ game_id: inventedGame.id, started_at: "unknown", opponent: null, outcome: null, missing: {} }] },
+  }],
+])("rejects %s as an unreadable response", async (_, load, body) => {
+  fetchMock.mockResolvedValue(Response.json(body));
+
+  await expect(load()).rejects.toMatchObject({
+    name: "ApiError",
+    message: "The match service returned an unreadable response.",
+    status: 200,
+  });
+});
+
+it("rejects a start reply naming a different game from the pick", async () => {
+  // The selection and the reply refer to two different invented games.
+  fetchMock.mockResolvedValue(Response.json({
+    job_id: "practice-job", game_id: "invented:another", status: "checking", message: "Checking the game.",
+  }, { status: 202 }));
+
+  await expect(addLibraryGame({ path: "/practice/invented-games", game_id: inventedGame.id })).rejects.toMatchObject({
+    name: "ApiError",
+    message: "The match service returned an unreadable response.",
+    status: 202,
   });
 });
 

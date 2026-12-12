@@ -1,2 +1,2 @@
-title,series_id,game_id,session,session_valid,finished,map,started_at,team1_id,team1_name,team1_score,team2_id,team2_name,team2_score
-val,practice,ascent,1,true,true,Ascent,2026-01-01T12:00:00Z,blue,Cloud9,1,red,Team Liquid,1
+title,series_id,game_id,session,session_valid,finished,map,started_at,team1_id,team1_name,team1_score,team2_id,team2_name,team2_score,source
+val,practice,ascent,1,true,true,Ascent,2026-01-01T12:00:00Z,blue,Cloud9,1,red,Team Liquid,1,invented

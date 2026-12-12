@@ -122,9 +122,26 @@ class RefusedRequest(BaseModel):
 class GameDetail(Observation):
     game: Game
     rounds: list[Round] | None = Field(description="No round records were available for this game.")
+    _rounds_problem: str | None = PrivateAttr(default=None)
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        missing = super().missing
+        if self._rounds_problem is not None:
+            missing["rounds"] = self._rounds_problem
+        return missing
+
+    def with_rounds_problem(self, problem: str):
+        detail = self.model_copy()
+        detail._rounds_problem = problem
+        return detail
 
 
 class Position(BaseModel):
+    # A position that isn't a finite number can't be placed, so it is unreadable, like one given as text.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     x: float
     y: float
 

@@ -12,6 +12,7 @@ from test_service import observation, write_feed
 from test_service import starter as starter
 
 from scouter import app as scouter_app
+from scouter import library as scouter_library
 from scouter.catalog import SAMPLE
 
 GAME = "practice.1.ascent"
@@ -386,7 +387,8 @@ def test_reuses_per_game_evidence_and_combines_outside_the_library_lock(starter,
     library = scouter_app.Library(root, tmp_path / "library")
     monkeypatch.setattr(scouter_app, "Library", lambda *_args: library)
     read_ids = []
-    read_game = scouter_app.read_game
+    # Saved and original games are read through the Library's replay reader.
+    read_game = scouter_library.read_game
     count_duels = scouter_app.count_duels
 
     def library_lock_is_free():
@@ -400,11 +402,11 @@ def test_reuses_per_game_evidence_and_combines_outside_the_library_lock(starter,
             assert pool.submit(library_lock_is_free).result()
         return count_duels(*args)
 
-    def tracked_read(entry):
+    def tracked_read(entry, **options):
         read_ids.append(entry.game.id)
-        return read_game(entry)
+        return read_game(entry, **options)
 
-    monkeypatch.setattr(scouter_app, "read_game", tracked_read)
+    monkeypatch.setattr(scouter_library, "read_game", tracked_read)
     monkeypatch.setattr(scouter_app, "count_duels", combine_unlocked)
     client = signed_in_client(root)
     first = get_stats(client, MULTI_PATH, params={"game_id": [GAME, SECOND_GAME]})

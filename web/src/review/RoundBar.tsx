@@ -197,6 +197,9 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
       data-picking={pick ? true : undefined}>
       <TeamLegend teams={game.teams} colours={colours} />
       <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber} showScore={showResult && !pick} pick={pick} />
+      {!!detail.rounds?.length && detail.missing.rounds && (
+        <p className="review-round-problem">Problem with the saved copy: {detail.missing.rounds}</p>
+      )}
       {round && <>
         <div className="review-clock-lead">
           <div className="review-playback-buttons">
