@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -105,7 +105,8 @@ it("announces offline and online changes", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(offline);
   online.mockReturnValue(true);
   act(() => { window.dispatchEvent(new Event("online")); });
-  expect(screen.queryByRole("alert")).toBeNull();
+  // The page can start listening a moment after it shows the message, and checks the connection again then.
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   online.mockReturnValue(false);
   act(() => { window.dispatchEvent(new Event("offline")); });
   expect(screen.getByRole("alert")).toHaveTextContent(offline);
