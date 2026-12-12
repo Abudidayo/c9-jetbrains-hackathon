@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import type { components } from "../api/schema";
-import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, agentAbilities, type AbilityInfo } from "../map/abilities";
+import { abilityInfo, abilityKeyOrder, agentAbilities, type AbilityInfo } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
@@ -41,11 +41,12 @@ function recordedAbility(agent: string | null, id: string): AbilityInfo {
 }
 
 // In the order of the keys a player presses, C, Q, E and X. An ability the match data leaves out is shown without a
-// count, or the others would pass for all the player has.
+// count, or the others would pass for all the player has. Not beside an unknown ability, which could be that one.
 function rosterAbilities(agent: string | null, abilities: NonNullable<Player["abilities"]>): RosterAbility[] {
   const recorded = abilities.map(({ id, charges }) => ({ id, info: recordedAbility(agent, id), left: charges }));
-  const others = abilitiesWithoutRecord(agent, recorded.map(({ info }) => info.name))
-    .map(name => ({ id: name, info: abilityInfo(agent, name), left: null }));
+  const slots = recorded.map(({ info }) => info.slot);
+  const others = slots.includes(undefined) ? [] : unnamed.filter(({ slot }) => !slots.includes(slot))
+    .map(({ slot }) => ({ id: slot, info: recordedAbility(agent, slot), left: null }));
   return [...recorded, ...others].sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
 }
 

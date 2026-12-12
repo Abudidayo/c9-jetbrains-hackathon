@@ -91,6 +91,12 @@ it("names an unknown agent's abilities by their keys, and puts those it can't na
     .toEqual(["C ability, 3 left", "Q ability, used or not bought", "Ultimate, ready", "Unknown ability, 1 left"]);
 });
 
+it.each([null, "Nobody"])("marks the key that the match data leaves out when the agent is %s", agent => {
+  const items = showAbilities({ ability2: 1, grenade: 1, ability1: 0 }, agent);
+  expect(said(items)).toEqual(["C ability, 1 left", "Q ability, used or not bought", "E ability, 1 left", "Ultimate, not recorded"]);
+  expect(badges(items)).toEqual([undefined, undefined, undefined, "?"]);
+});
+
 it.each([
   ["3 alive", [true, false, true, true, false]],
   ["0 alive", [false, false]],
