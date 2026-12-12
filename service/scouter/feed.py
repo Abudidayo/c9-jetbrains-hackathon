@@ -674,7 +674,9 @@ class RoundData:
             for update in players:
                 self.history.setdefault(update.player_id, []).append((frame, update))
         if not reverse:
-            self.reversals.setdefault(key, []).append(frame)
+            # An undo takes no gun back, so an event that changed only guns leaves nothing to undo.
+            undoable = action or any(edit.field != "weapon" for update in players for edit in update.edits)
+            self.reversals.setdefault(key, []).append(frame if undoable else None)
 
     def summary(self, game, score_after):
         teams = []

@@ -2153,6 +2153,16 @@ def test_reversal_of_untimed_kill_keeps_another_players_spend(starter):
     assert all(event["kind"] != "kill" for event in replay["events"])
 
 
+def test_undoing_a_plant_that_changed_no_player_takes_it_back(starter):
+    _, envelopes = starter
+    plant = next(env for env in envelopes if env["events"][0]["type"] == "player-completed-plantBomb")
+    undo = deepcopy(plant) | {"occurredAt": "2026-01-01T12:00:30Z"}
+    undo["events"][0]["type"] = "player-!completed-plantBomb"
+    replay = insert_round_updates(starter, "player-completed-explodeBomb", [undo])
+    spikes = [event["action"] for event in replay["events"] if event["kind"] == "spike"]
+    assert spikes == ["player-completed-explodeBomb"]
+
+
 def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
     _, envelopes = starter
     cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")

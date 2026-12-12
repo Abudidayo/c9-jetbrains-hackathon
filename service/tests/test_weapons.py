@@ -113,6 +113,33 @@ def test_undoing_an_item_event_takes_the_gun_from_the_undo():
     assert guns(start, pickup, item_event("player-!pickedUp-item")) == ["Vandal", "Operator", None]
 
 
+def test_a_gun_seen_in_another_event_stays_when_that_event_is_undone():
+    # Fern's report gives the undo something to take back. The gun was seen, so it isn't taken back with it.
+    fern = [{"id": "red", "players": [{"id": "fern", "alive": True}]}]
+    damage = {"type": "player-damaged-player", "actor": own_record(carrying("Operator"))}
+    undo = damage | {"type": "player-!damaged-player", "actor": own_record()}
+    assert guns(full_report(inventory=RIFLE), (damage, fern), (undo, [])) == ["Vandal", "Operator"]
+
+
+def test_an_undo_changes_the_same_counts_as_without_the_gun():
+    # Only the purchase's own record gives its smoke. The player's report shows no change, so its undo has nothing to
+    # take back, also when the gun becomes unknown at the purchase.
+    smoke = [{"id": "smoke", "charges": 1}]
+    buyer = own_record() | {"stateDelta": {"game": {"abilities": smoke}}}
+    purchase = {"type": "player-purchased-item", "actor": buyer, "target": {"type": "item", "id": "smoke"}}
+    samples = replayed(
+        full_report(alive=True, inventory=RIFLE),
+        (purchase, kite(alive=True)),
+        ({"type": "player-updated-player"}, kite(abilities=smoke)),
+        (purchase | {"type": "player-!purchased-item"}, []),
+    )
+    assert [(p.weapon, p.abilities and p.abilities[0].charges) for p in samples] == [
+        ("Vandal", None),
+        (None, None),
+        (None, 1),
+    ]
+
+
 def test_an_events_own_record_gives_the_gun_of_its_actor_and_target():
     start = full_report(alive=True, inventory=RIFLE)
     other = {"type": "player", "id": "fern"}
@@ -120,6 +147,9 @@ def test_an_events_own_record_gives_the_gun_of_its_actor_and_target():
     death = {"type": "player-killed-player", "actor": other, "target": own_record(carrying())}
     assert guns(start, (damage, [])) == ["Vandal", "Phantom"]
     assert guns(start, (damage | {"actor": own_record(None)}, [])) == ["Vandal", None]
+    # A list can also be the first record of a player in a round, if it names their gun.
+    assert guns((damage, [])) == ["Phantom"]
+    assert guns((damage | {"actor": own_record(carrying("Light Armor"))}, [])) == []
     assert [(p.alive, p.weapon) for p in replayed(start, (death, []))] == [(True, "Vandal"), (False, None)]
     # A full report of the player in the same event decides, if it lists what they carry.
     report = damage | {"includesFullState": True}
