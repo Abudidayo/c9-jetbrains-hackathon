@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { timestampMicros } from "../api/timestamps";
 import type { PlayerIcon } from "../map";
+import { AppearanceContext, iconScale } from "../map/appearance";
 import type { RoundFrame, Timeline } from "../map/frame";
 import { PORTRAIT_SIZE } from "../map/layout";
 import { playerName } from "../map/playerDisplay";
@@ -31,7 +32,7 @@ interface KillLinesProps {
 }
 
 /** How far before the place of death (`to`) the arrow ends: at the dot there, or before the dead player's icon. */
-function headGap(icon: PlayerIcon | undefined, to: Point, length: number, angle: number) {
+function headGap(icon: PlayerIcon | undefined, to: Point, length: number, angle: number, portrait: number) {
   // A player who was revived and walks on takes their icon with them, but the arrow stays.
   if (!icon || distance(icon.anchor, to) > DOT_GAP) return DOT_GAP;
   const x = to.x - icon.x;
@@ -39,13 +40,14 @@ function headGap(icon: PlayerIcon | undefined, to: Point, length: number, angle:
   // The middle of the icon lies this far back along the arrow, and this far beside it.
   const back = x * Math.cos(angle) + y * Math.sin(angle);
   const beside = y * Math.cos(angle) - x * Math.sin(angle);
-  const half = Math.sqrt(Math.max(0, (PORTRAIT_SIZE / 2 + 1) ** 2 - beside ** 2));
+  const half = Math.sqrt(Math.max(0, (portrait / 2 + 1) ** 2 - beside ** 2));
   const onTheWay = half > 0 && back + half > DOT_GAP && back - half < length;
   return onTheWay ? back + half : DOT_GAP;
 }
 
 /** A line from each recent killer's place to where the player they killed died, in the colour of the killer's icon. */
 export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view, icons }: KillLinesProps) {
+  const portrait = PORTRAIT_SIZE * iconScale[useContext(AppearanceContext).icons];
   // The places where the map shows both players at the moment of the kill. The line stays there when they move on.
   const kills = useMemo(() => (timeline.events ?? []).flatMap(event => {
     if (event.kind !== "kill") return [];
@@ -73,8 +75,8 @@ export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view
         // Two players at the very same place leave no direction to draw.
         if (age < 0 || age >= SHOWN_SECONDS || length === 0) return null;
         // The line begins under the killer's icon. Icons this close move aside, so there it begins at the killer's dot.
-        const first = length < PORTRAIT_SIZE ? DOT_GAP : PORTRAIT_SIZE / 2 - 4;
-        const gap = headGap(icons.find(({ player }) => player.player_id === victimId), to, length, angle);
+        const first = length < portrait ? DOT_GAP : portrait / 2 - 4;
+        const gap = headGap(icons.find(({ player }) => player.player_id === victimId), to, length, angle, portrait);
         // With no room between the two dots, a larger head in the middle sticks out from under them.
         const cramped = length < CRAMPED && gap === DOT_GAP;
         const headScale = cramped ? 1.8 : 1;

@@ -3,8 +3,10 @@ import { afterEach, expect, it } from "vitest";
 import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
 import { getMapByName } from "../map";
+import { AppearanceContext, defaultAppearance, iconScale } from "../map/appearance";
+import type { Appearance } from "../map/appearance";
 import { indexRound } from "../map/frame";
-import { playerMarkers } from "../map/layout";
+import { playerMarkers, PORTRAIT_SIZE } from "../map/layout";
 import { mapProjection } from "../map/projection";
 import { KillLines } from "./KillLines";
 
@@ -23,14 +25,14 @@ const kill = (seconds: number, killer_id: string, victim_id: string) =>
 const wren = { x: 400, y: 300 };
 const moth = { x: 700, y: 700 };
 
-function linesAt(seconds: number, players: Player[], ...events: ReturnType<typeof kill>[]) {
+function linesWith(icons: Appearance["icons"], seconds: number, players: Player[], ...events: ReturnType<typeof kill>[]) {
   const timeline = { game_id: "invented-test", round_number: 1, roster: [], players, events, missing: {} };
   const frameAt = indexRound(timeline);
   const start = timestampMicros(at(0));
-  const { container, unmount } = render(<svg>
+  const { container, unmount } = render(<AppearanceContext value={{ ...defaultAppearance, icons }}><svg>
     <KillLines timeline={timeline} frameAt={frameAt} start={start} seconds={seconds} coachTeamId="blue" view={view}
-      icons={playerMarkers(frameAt(start + seconds * 1_000_000).players, view.project)} />
-  </svg>);
+      icons={playerMarkers(frameAt(start + seconds * 1_000_000).players, view.project, PORTRAIT_SIZE * iconScale[icons])} />
+  </svg></AppearanceContext>);
   const numbers = (text: string | null) => (text?.match(/-?[\d.]+(e-?\d+)?/g) ?? []).map(Number);
   const lines = [...container.querySelectorAll<SVGGElement>("[data-team]")].map(group => {
     // The path runs along its own x axis, turned around the place where the victim died.
@@ -48,6 +50,9 @@ function linesAt(seconds: number, players: Player[], ...events: ReturnType<typeo
   unmount();
   return lines;
 }
+
+const linesAt = (seconds: number, players: Player[], ...events: ReturnType<typeof kill>[]) =>
+  linesWith("medium", seconds, players, ...events);
 
 const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -154,6 +159,19 @@ it("shows the direction with a larger head when the players stood almost on top 
   expect(later.headSize).toBe(1);
   expect(later.to.x).toBeCloseTo(wren.x + 10 - 25);
   expect(later.from).toEqual(later.to);
+});
+
+it("runs from one portrait to the other in every icon size", () => {
+  const players = [sample(0, "wren", "blue", wren), sample(0, "moth", "red", moth)];
+  for (const [icons, first, last] of [["small", 13.6, 18.6], ["large", 28, 33]] as const) {
+    const [line] = linesWith(icons, 10, players, kill(10, "wren", "moth"));
+    expect(apart(wren, line.from)).toBeCloseTo(first);
+    expect(apart(line.to, moth)).toBeCloseTo(last);
+  }
+  // At 56 map units large portraits move aside, and medium ones don't.
+  const close = [sample(0, "wren", "blue", wren), sample(0, "moth", "red", { x: wren.x + 56, y: wren.y })];
+  expect(apart(wren, linesWith("large", 10, close, kill(10, "wren", "moth"))[0].from)).toBeCloseTo(5);
+  expect(apart(wren, linesAt(10, close, kill(10, "wren", "moth"))[0].from)).toBeCloseTo(20);
 });
 
 it("draws nothing without both places, or when they are the same", () => {
