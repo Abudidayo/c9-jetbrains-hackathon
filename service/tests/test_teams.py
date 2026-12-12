@@ -584,6 +584,26 @@ def test_kd_needs_full_totals_after_a_kill_with_no_player_type(tmp_path, role):
     }
 
 
+@pytest.mark.parametrize("role", ["actor", "target"])
+@pytest.mark.parametrize("blank", ["", "  "], ids=["empty", "whitespace"])
+def test_a_blank_type_on_an_events_player_counts_as_no_type(tmp_path, blank, role):
+    # Invented practice feed: after a full report of Kite's totals, an event names Kite with a blank type, and gives
+    # either a new kill or another team.
+    records = [*practice_records(), game_update(post={"kills": 3, "deaths": 1})]
+
+    def blue_after(folder, **observation):
+        update = game_update()
+        update["events"][0][role] = {"type": blank, "id": "kite", **observation}
+        _, overview = ascent_and_blue_overview(tmp_path, [*records, update], folder)
+        return overview
+
+    # The totals are from before the new kill, so K/D waits for another full report.
+    (kite,) = blue_after("kill", stateDelta={"game": {"kills": 1}})["players"]
+    assert (kite["id"], kite["kd"]) == ("kite", None)
+    # Kite is now reported on two teams, so neither counts them.
+    assert blue_after("other-team", state={"teamId": "red"})["players"] is None
+
+
 @pytest.mark.parametrize("player_id", [" ", 42], ids=["blank", "not-text"])
 def test_kd_is_unknown_for_the_whole_game_after_a_kill_with_an_invalid_player_id(tmp_path, player_id):
     update = game_update(kind="player-killed-player")
@@ -2079,6 +2099,35 @@ def test_import_rejects_a_report_that_cannot_be_read(tmp_path, damage):
         validate_replay(entry)
 
 
+@pytest.mark.parametrize(
+    "faulty_teams",
+    [[None], [{"id": None}], [{"id": "blue", "players": [None]}]],
+    ids=["null-team", "team-without-id", "null-player"],
+)
+@pytest.mark.parametrize("reported_map", ["ascent", "bind"])
+def test_import_checks_only_the_teams_a_report_gives_for_the_game_being_added(tmp_path, reported_map, faulty_teams):
+    games = tmp_path / "games"
+    local_copy(games)
+    records = practice_records()
+    # Invented practice feed: a report inside Ascent's round 2 gives faulty teams for Ascent, or for another map.
+    update = game_update(delta={})
+    update["occurredAt"] = "2026-01-01T12:01:40Z"
+    maps = update["events"][0]["seriesStateDelta"]["games"]
+    if reported_map == "ascent":
+        maps[0]["teams"] += faulty_teams
+    else:
+        maps.append({"id": reported_map, "teams": faulty_teams})
+    records.insert(records.index(round_end(records, 2)), update)
+    (games / "val/practice.json").write_text(json.dumps(records))
+    entry = catalog(games).entries[PRACTICE_ID]
+
+    if reported_map == "ascent":
+        with pytest.raises(PickError):
+            validate_replay(entry)
+    else:
+        validate_replay(entry)
+
+
 def restarted_map_records(*, kite_returns):
     records = practice_records()
     if kite_returns:
@@ -3556,12 +3605,21 @@ def test_a_late_report_for_an_earlier_round_changes_nothing(tmp_path, when, repo
 
 
 @pytest.mark.parametrize("report", ["no-report", "full-report", "unreadable-report"])
-@pytest.mark.parametrize("kind", ["round-started-freezetime", "round-ended-freezetime", "round-!ended-freezetime"])
+@pytest.mark.parametrize(
+    ("kind", "named_by"),
+    [
+        ("round-started-freezetime", "actor"),
+        ("round-ended-freezetime", "actor"),
+        ("round-!ended-freezetime", "actor"),
+        ("round-ended-freezetime", "target"),
+    ],
+)
 @pytest.mark.parametrize("over", ["round-ended", "game-ended"])
-def test_a_late_buy_phase_report_for_the_last_round_changes_nothing(tmp_path, over, kind, report):
+def test_a_late_buy_phase_report_for_the_last_round_changes_nothing(tmp_path, over, kind, named_by, report):
     # Invented practice feed: round 2, the last one, is over, by its own end or by the game's, and a full report gives
     # Kite's totals. Then round 2's buy phase starts, ends or has its end undone, late, with no report, with a full
-    # report from that buy phase, or with a report K/D can't read.
+    # report from that buy phase, or with a report K/D can't read. The event names round 2 as its actor, or has no
+    # actor and names round 2 as its target.
     records = practice_records()
     if over == "game-ended":
         last = round_end(records, 2)
@@ -3571,6 +3629,8 @@ def test_a_late_buy_phase_report_for_the_last_round_changes_nothing(tmp_path, ov
     delayed = buy_phase_end("drill-2", 2)
     delayed["occurredAt"] = "2026-01-01T12:01:50Z"
     delayed["events"][0]["type"] = kind
+    if named_by == "target":
+        delayed["events"][0]["target"] = delayed["events"][0].pop("actor")
     late_report(delayed["events"][0], report)
 
     (detail, timeline), overview = ascent_and_blue_overview(tmp_path, records, "before")
@@ -4129,6 +4189,29 @@ def test_a_whitespace_player_name_counts_as_missing(tmp_path, previous_name):
     player = blue_player(tmp_path, records)
     assert player["name"] == previous_name
     assert ("name" in player["missing"]) == (previous_name is None)
+
+
+@pytest.mark.parametrize("name", [7, {"text": "Kite"}], ids=["number", "object"])
+@pytest.mark.parametrize("part", ["post", "delta"], ids=["state", "change"])
+@pytest.mark.parametrize("previous_name", ["Kite", None], ids=["known", "missing"])
+def test_a_partial_report_whose_name_is_not_text_keeps_the_earlier_name(tmp_path, previous_name, part, name):
+    # Invented practice feed: while round 2 is being played, a partial report gives Kite a name that isn't text.
+    records = practice_records()
+    if previous_name is None:
+        for report in kite_reports(records):
+            report.pop("name", None)
+    update = game_update(**{part: {"name": name}})
+    update["events"][0]["includesFullState"] = False
+    update["occurredAt"] = "2026-01-01T12:01:44Z"
+    records.insert(-2, update)
+
+    _, overview = ascent_and_blue_overview(tmp_path, records, "games")
+    if previous_name is None:
+        # With no earlier name to keep, the game's rounds can't be read, as when a full report gives such a name.
+        assert overview["players"] is None
+    else:
+        (kite,) = overview["players"]
+        assert (kite["id"], kite["name"], kite["missing"].get("name")) == ("kite", previous_name, None)
 
 
 def test_an_agent_recorded_by_name_or_by_riot_id_counts_as_one_agent():

@@ -175,6 +175,8 @@ team choice lives in tab memory.
   absent, and so is a character that isn't an object. In either record, the character's name identifies the agent
   when present, otherwise its ID is used.
   A partial report without a usable value keeps the earlier one. A full report leaves that value missing.
+  If a name that isn't text leaves a player without a name, in a full report or with no earlier name to keep, the
+  game's rounds can't be read.
   In a full report, name and agent observations come only from players listed in the state.
   Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's
   agent ID and the same agent recorded by name count as one agent, under its name. The main agent has the largest
@@ -198,7 +200,8 @@ team choice lives in tab memory.
   records that actor or target as something other than a player. Actors and targets must be objects when present.
   K/D checks a player's state and change objects, their series, game and round parts, and their kill and death
   fields. An actor or target ID or type must be text whenever given, for any event and with or without counts.
-  A value of another type makes the event unreadable for K/D. Null and missing values are absent.
+  A value of another type makes the event unreadable for K/D. Null and missing values are absent, and so is a
+  blank type.
   A kill or reversal with a missing player leaves totals unknown. A count given as null proves no total, but the
   player's totals then need a new full report. A null or missing full-state flag means the report isn't full.
   Any other value for that flag must be true or false. Series reports and changes and their game, team and player
@@ -732,10 +735,11 @@ side or win type that isn't text, and credits or a loadout value that aren't a w
 only a won flag of true names the winner. On an
 event that opens or reopens a round, an actor or target that is given must be an object with a text ID if it has
 one, even if another round is still open. Every report and change sent with the game's events must be an object,
-with its list of maps a list of objects that each have a nonblank text map ID; Replay skips one that isn't. The
-check also rejects null team or player observations and team observations with missing, null or blank IDs in
-reports and changes, including outside a round and in a late report from an abandoned attempt, which the service
-otherwise ignores.
+with its list of maps a list of objects that each have a nonblank text map ID; Replay skips one that isn't. In
+what they give for the game being added, the check also rejects null team or player observations and team
+observations with missing, null or blank IDs, including outside a round and in a late report from an abandoned
+attempt, which the service otherwise ignores. What they give for another map needs only that map's ID, so a fault
+there doesn't stop this game from being added.
 
 Poll the returned `job_id` while its `status` is `checking` or `copying`. The web app accepts a progress reply only
 when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also

@@ -79,6 +79,12 @@ def mentions_totals(record: object) -> bool:
     return mentions
 
 
+def may_be_player(entity: dict) -> bool:
+    """Whether an event's actor or target counts as a player: its type says so, or it gives no type or a blank one."""
+    entity_type = entity.get("type")
+    return entity_type in (None, "player") or (isinstance(entity_type, str) and not entity_type.strip())
+
+
 def event_total_players(event: dict) -> set[str]:
     """Find players whose kill or death totals this action could change."""
     is_kill = event["type"].replace("-!", "-") in KILL_EVENTS
@@ -95,7 +101,7 @@ def event_total_players(event: dict) -> set[str]:
         entity_id = entity.get("id")
         if entity_id is not None and not isinstance(entity_id, str):
             raise ValueError("An event's actor or target ID is not text.")
-        if not is_kill and entity_type not in (None, "player"):
+        if not is_kill and not may_be_player(entity):
             continue
         state_counts = mentions_totals(entity.get("state"))
         change_counts = mentions_totals(entity.get("stateDelta"))
@@ -224,7 +230,7 @@ def event_team_memberships(event: dict) -> Iterator[tuple[str, str]]:
     """Read team IDs from the player records attached to an event."""
     for role in ("actor", "target"):
         entity = event.get(role)
-        if not isinstance(entity, dict) or entity.get("type") not in (None, "player"):
+        if not isinstance(entity, dict) or not may_be_player(entity):
             continue
         player_id = entity.get("id")
         if not isinstance(player_id, str):
@@ -349,8 +355,8 @@ def player_state(old, post, delta, full, feed_state, *, cast=None, measured_cast
     if name := nonblank_text(post.get("name")) or nonblank_text(delta.get("name")):
         state["name"] = name
     elif (recorded_name := patch.get("name")) is not None and not isinstance(recorded_name, str):
-        # Sample validation still reports a malformed name when no usable text was given.
-        state["name"] = recorded_name
+        # With no earlier name to keep, sample validation still reports a malformed name.
+        state["name"] = state.get("name") or recorded_name
     if "alive" in patch:
         state["alive"] = patch["alive"]
     if "position" in patch:
@@ -1073,8 +1079,6 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             reported_teams[player_id].add(team_id)
         # The rounds of this attempt that another event names by a readable number or ID, matched as an end is.
         named_matches = []
-        # Whether a round that is over acts. A round acts, as when its buy phase ends, only while it is being played.
-        acts_when_over = False
         for entity in named_rounds if not boundary else ():
             named_number, named_id = round_number(entity), nonblank_text(entity.get("id"))
             if named_number is None and named_id is None:
@@ -1083,8 +1087,11 @@ def read_game(entry: Entry, *, check_rounds: bool = False) -> GameReplay:
             if match is not None and match.round_id is None and named_id is not None:
                 round_id_numbers[named_id] = match.number
             named_matches.append(match)
-            if match is not None and entity is event.get("actor"):
-                acts_when_over = match is not current or after_game_end
+        # The event's type says when a round acts, as when its buy phase ends. It does so only while it is being
+        # played, so such an event is late for a round that is over.
+        acts_when_over = place_types["actor"] == "round" and any(
+            match is not None and (match is not current or after_game_end) for match in named_matches
+        )
         latest = next(reversed(rounds.values()), None)
         # An event that names rounds but not the latest one the attempt has started either names only earlier ones,
         # or names one Replay can't place.
