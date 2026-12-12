@@ -14,19 +14,39 @@
   color: var(--color-muted);
 }
 
+/* Sort and filter stays on the right when it wraps, because its panel lines up with the button's right edge. */
 .library-tools {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
   margin-top: 20px;
 }
 
+.library-status {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 14px;
+}
+
 .library-count {
   min-width: max-content;
-  margin-right: auto;
   font-variant-numeric: tabular-nums;
+}
+
+.library-clear {
+  min-width: 6em;
+  min-height: 24px;
+  color: var(--color-accent);
+  text-align: left;
+}
+
+.library-clear:hover {
+  text-decoration: underline;
 }
 
 .library-search {

@@ -650,6 +650,47 @@ it("applies each Library search and filter on the service and clears them from t
   expectLibraryQuery(defaults);
 });
 
+it("clears the Library's search and filters in one click while some games still match", async () => {
+  const havenGame = { ...inventedGame, id: "invented-library-haven", map: "Haven" };
+  const all = { ...libraryResult([inventedGame, havenGame]), maps: ["Ascent", "Haven"] };
+  const onlyAscent = { ...all, ...libraryResult([inventedGame]), maps: all.maps, total_games: 2 };
+  let nextResult: LibraryGames = all;
+  replies.set(libraryPath, () => Response.json(nextResult));
+  const user = await openApp("/library", true);
+  const defaults = { source: "invented", search: "", order: "newest" } as const;
+  const search = await screen.findByRole("searchbox", { name: "Search games" });
+  const sort = screen.getByRole("button", { name: "Sort and filter" });
+  const clear = () => screen.queryByRole("button", { name: "Clear search and filters" });
+  expect(screen.getByText("2 games")).toBeVisible();
+  expect(clear()).not.toBeInTheDocument();
+
+  // A search and a filter together.
+  nextResult = onlyAscent;
+  fireEvent.change(search, { target: { value: "cup" } });
+  expect(clear()).toBeVisible();
+  await user.click(sort);
+  await user.click(screen.getByRole("button", { name: "Ascent" }));
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+  expectLibraryQuery({ ...defaults, search: "cup", map_name: "Ascent" });
+  nextResult = all;
+  await user.click(clear()!);
+  expect(await screen.findByText("2 games")).toBeVisible();
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+  expect(sort).toHaveAccessibleName("Sort and filter");
+  expectLibraryQuery(defaults);
+  expect(clear()).not.toBeInTheDocument();
+
+  // A filter alone, even when every game still matches.
+  await user.click(sort);
+  await user.click(screen.getByRole("button", { name: "Oldest first" }));
+  expectLibraryQuery({ ...defaults, order: "oldest" });
+  await user.click(clear()!);
+  expectLibraryQuery(defaults);
+  expect(clear()).not.toBeInTheDocument();
+  expect(await screen.findByText("2 games")).toBeVisible();
+});
+
 it("filters the Library by a team recorded by name only", async () => {
   const nameless: Game = {
     ...inventedGame, id: "invented-no-id",

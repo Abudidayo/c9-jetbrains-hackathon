@@ -66,6 +66,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
   ].filter(Boolean).length;
   const hasGames = Boolean(library?.total_games);
   const empty = shown?.total_games === 0 && shown.unreadable_games === 0;
+  const noMatch = hasGames && !waiting && shown?.matching_games === 0;
 
   function reset() {
     setFilters(defaultFilters);
@@ -94,11 +95,17 @@ function GameList({ coachTeamId, source, canAddGames }: {
       )}
       {library && hasGames && (
         <div className="library-tools">
-          <p className="library-count text-muted" role="status">
-            {waiting ? "Loading games…" : shown && (shown.matching_games === shown.total_games
-              ? gameCount(shown.total_games)
-              : `${shown.matching_games} of ${gameCount(shown.total_games)}`)}
-          </p>
+          <div className="library-status">
+            <p className="library-count text-muted" role="status">
+              {waiting ? "Loading games…" : shown && (shown.matching_games === shown.total_games
+                ? gameCount(shown.total_games)
+                : `${shown.matching_games} of ${gameCount(shown.total_games)}`)}
+            </p>
+            {/* With no match, the message below has this button, as in the prototype. */}
+            {(search !== "" || activeFilters > 0) && !noMatch && (
+              <button type="button" className="library-clear" onClick={clear}>Clear search and filters</button>
+            )}
+          </div>
           <label className="library-search">
             Search games
             <input
@@ -176,7 +183,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
           )}
         </div>
       )}
-      {hasGames && !waiting && shown?.matching_games === 0 && (
+      {noMatch && (
         <div className="my-team-empty">
           <p>No games match your search and filters.</p>
           <button type="button" className="my-team-button" onClick={clear}>Clear search and filters</button>
