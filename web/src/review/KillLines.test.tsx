@@ -49,7 +49,9 @@ afterEach(cleanup);
 
 it("draws a kill from where the killer stood to where the player died, for five seconds", () => {
   const players = [
-    sample(0, "wren", "blue", wren), sample(0, "moth", "red", moth), sample(10, "moth", "red", moth, false),
+    sample(0, "wren", "blue", { x: 100, y: 300 }), sample(0, "moth", "red", moth),
+    // Two places for Wren at the moment of the kill. The map shows the last of them, so the line starts there.
+    sample(10, "wren", "blue", { x: 300, y: 300 }), sample(10, "wren", "blue", wren), sample(10, "moth", "red", moth, false),
     sample(12, "wren", "blue", { x: 100, y: 900 }),
   ];
   const shown = (seconds: number) => linesAt(seconds, players, kill(10, "wren", "moth"));
