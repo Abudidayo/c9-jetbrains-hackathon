@@ -135,13 +135,14 @@ hosted team choice lives in tab memory.
   `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
   the feed records more than one.
 - K/D divides the sum of a player's kills by the sum of their deaths. Both are the totals the feed itself gives the
-  player, one pair per game, in its last full report of that game at or after the game's end. They are never counted
-  from kill events, so a kill missing from the feed doesn't change them. When a start, or the undo of a start or an
-  end, follows the game's end, the game went on, so K/D waits for its next end. The report must list the player
-  once, on the team they played for, with both totals as whole numbers of 0 or more. A game without such totals is
-  left out of that player's K/D, never counted as zero. `kills` and `deaths` are the sums and `games` counts the
-  games used. A player with no such game has a null K/D object. If the counted games have zero deaths, the ratio is
-  null and the kills still count.
+  player, one pair per game, in the last full report that lists any of the game's players at or after the game's end.
+  That can be a report from a later map of the series. The totals are never counted from kill events, so a kill
+  missing from the feed doesn't change them. When a start, or the undo of a start or an end, follows the game's end,
+  the game went on, so K/D waits for its next end. An undo that Replay ignores, such as one for an earlier round,
+  changes nothing here either. The report must list the player once, on the team they played for, with both totals as
+  whole numbers of 0 or more. A game without such totals is left out of that player's K/D, never counted as zero.
+  `kills` and `deaths` are the sums and `games` counts the games used. A player with no such game has a null K/D
+  object. If the counted games have zero deaths, the ratio is null and the kills still count.
 - Players and K/D come from the match feed alone, so a missing or unreadable ability file leaves them in. A game
   whose feed or rounds can't be read still supplies its index result and card, without its players, so
   `games_with_players` can be lower than the team's Library game count. The service keeps what it read of each game's

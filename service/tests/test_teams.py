@@ -326,10 +326,12 @@ def practice_records():
     return json.loads((SAMPLE / "val/practice.json").read_text())
 
 
-def blue_player(tmp_path, records):
+def blue_player(tmp_path, records, more_games=""):
     """Kite, Blue's only player, as My team shows them."""
     games = tmp_path / "games"
     local_copy(games, dirs_exist_ok=True)
+    with (games / "meta/games.csv").open("a") as rows:
+        rows.write(more_games)
     (games / "val/practice.json").write_text(json.dumps(records))
     api = signed_in_client(games, tmp_path / "work")
     response = api.get("/teams/overview", params={"team_id": "blue", "source": "local"})
@@ -391,9 +393,12 @@ def test_kd_needs_a_full_report_once_the_game_has_ended(tmp_path, closing):
 def test_kd_takes_the_last_full_report_of_the_game(tmp_path):
     ended = [*practice_records(), game_end(kite_state({"kills": 4, "deaths": 2}))]
     assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS))])["kd"] == KD
-    # A later report that doesn't list the game's teams says nothing about its totals.
+    # A later report that lists none of the game's players says nothing about their totals.
+    for teams in ([], None, [{"id": "blue"}, {"id": "red", "players": []}]):
+        empty = series_end({"games": [{"id": "ascent", "teams": teams}]})
+        assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS)), empty])["kd"] == KD
     assert blue_player(tmp_path, [*ended, series_end(kite_state(TOTALS)), series_end({"games": []})])["kd"] == KD
-    # One that lists the teams without Kite does.
+    # One that lists a player but not Kite does.
     fern = {"games": [{"id": "ascent", "teams": [{"id": "red", "players": [{"id": "fern", **TOTALS}]}]}]}
     assert blue_player(tmp_path, [*ended, series_end(fern)])["kd"] is None
 
@@ -441,6 +446,18 @@ def test_kd_waits_for_the_next_game_end_when_the_game_goes_on(tmp_path, kind):
     assert blue_player(tmp_path, [*went_on, game_end(kite_state(TOTALS))])["kd"] == KD
 
 
+@pytest.mark.parametrize("kind", ["game-!started-round", "game-!ended-round"])
+@pytest.mark.parametrize(
+    "round_",
+    [{"id": "drill-1", "state": {"sequenceNumber": 1}}, {"id": "drill"}, None],
+    ids=["earlier-round", "no-number", "no-round"],
+)
+def test_an_undo_that_replay_ignores_leaves_kd_as_it_is(tmp_path, kind, round_):
+    # The invented game has two rounds, so only an undo of round 2 takes the game back to its rounds.
+    undo = late_event(kind, actor={"id": "ascent"}, target=round_)
+    assert blue_player(tmp_path, [*practice_records(), game_end(kite_state(TOTALS)), undo])["kd"] == KD
+
+
 @pytest.mark.parametrize("again", [{"name": "Kite"}, {"kills": 1, "deaths": 1}], ids=["no-totals", "other-totals"])
 @pytest.mark.parametrize("team", ["blue", "red"])
 def test_a_player_listed_twice_in_the_last_full_report_has_no_kd(tmp_path, team, again):
@@ -463,22 +480,36 @@ def test_a_last_full_report_that_cannot_be_read_only_makes_kd_unknown(tmp_path):
     assert player["missing"]["kd"]
 
 
-def test_kd_adds_up_each_map_of_a_series(tmp_path):
-    # Invented two-map practice feed. The report at Bind's end still lists Ascent's players as well.
-    games = tmp_path / "games"
-    local_copy(games)
-    with (games / "meta/games.csv").open("a") as rows:
-        rows.write(BIND_ROW)
+def then_bind(*ascent_end, lists_ascent=None):
+    """Invented two-map practice feed: Ascent, then Bind, whose last report can list Ascent's players as well."""
     bind = json.loads(json.dumps(practice_records()[1:]).replace('"ascent"', '"bind"').replace("T12:", "T13:"))
-    both = kite_state({"kills": 9, "deaths": 9})
-    both["games"] += kite_state({"kills": 4, "deaths": 1}, game="bind")["games"]
-    records = [*practice_records(), game_end(kite_state(TOTALS)), *bind, game_end(both, game="bind")]
-    (games / "val/practice.json").write_text(json.dumps(records))
-    api = signed_in_client(games, tmp_path / "work")
+    state = kite_state({"kills": 4, "deaths": 1}, game="bind")
+    if lists_ascent is not None:
+        state["games"] = [*kite_state(lists_ascent)["games"], *state["games"]]
+    return [*practice_records(), *ascent_end, *bind, game_end(state, game="bind")]
 
-    (player,) = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()["players"]
+
+@pytest.mark.parametrize(
+    ("ascent_end", "lists_ascent"),
+    [
+        (kite_state(TOTALS), None),
+        (kite_state(TOTALS), TOTALS),
+        (None, TOTALS),
+        (kite_state({"kills": 4, "deaths": 2}), TOTALS),
+    ],
+    ids=["at-its-own-end", "at-both-ends", "only-at-the-next-end", "corrected-at-the-next-end"],
+)
+def test_kd_adds_up_each_map_of_a_series(tmp_path, ascent_end, lists_ascent):
+    records = then_bind(game_end(ascent_end), lists_ascent=lists_ascent)
+    player = blue_player(tmp_path, records, more_games=BIND_ROW)
     assert player["observed_games"] == 2
     assert player["kd"] == {"ratio": 3.0, "kills": 9, "deaths": 3, "games": 2, "missing": {}}
+
+
+def test_kd_leaves_out_a_map_whose_end_is_missing_even_when_the_next_map_lists_it(tmp_path):
+    player = blue_player(tmp_path, then_bind(lists_ascent=TOTALS), more_games=BIND_ROW)
+    assert player["observed_games"] == 2
+    assert player["kd"] == {"ratio": 4.0, "kills": 4, "deaths": 1, "games": 1, "missing": {}}
 
 
 def test_players_are_read_again_only_when_a_game_file_changes(tmp_path):

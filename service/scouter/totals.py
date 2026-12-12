@@ -3,7 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from .feed import team_players
+from .feed import follow_round_order, ignored_boundary, team_players
 
 # After any of these the game goes on: a start, or the undo of a start or an end.
 GAME_GOES_ON = {
@@ -23,12 +23,11 @@ class PlayerTotals:
     deaths: int
 
 
-def reported_totals(game: dict) -> dict[str, PlayerTotals]:
+def reported_totals(players: list) -> dict[str, PlayerTotals]:
     """The totals a full report gives, without any player it lists twice or without both counts."""
-    listed = list(team_players(game["teams"]))
-    times = Counter(player_id for player_id, _ in listed)
+    times = Counter(player_id for player_id, _ in players)
     totals = {}
-    for player_id, (team_id, player) in listed:
+    for player_id, (team_id, player) in players:
         kills, deaths = player.get("kills"), player.get("deaths")
         if times[player_id] == 1 and all(type(count) is int and count >= 0 for count in (kills, deaths)):
             totals[player_id] = PlayerTotals(team_id, kills, deaths)
@@ -36,20 +35,26 @@ def reported_totals(game: dict) -> dict[str, PlayerTotals]:
 
 
 class GameTotals:
-    """Follows one game's events to the totals in its last full report once the game has ended."""
+    """Follows a series to one game's totals: those in the last full report that lists its players once it has ended."""
 
     def __init__(self):
         self.ended = False
+        self.rounds: list[int] = []
         self.final: dict[str, PlayerTotals] = {}
 
-    def observe(self, event: dict, game: dict):
-        kind = event["type"]
-        if kind in GAME_GOES_ON:
-            self.ended, self.final = False, {}
-        elif kind == "series-ended-game":
-            self.ended = True
-        if self.ended and event.get("includesFullState") and game.get("teams"):
+    def observe(self, event: dict, game: dict, own: bool):
+        # An undo that Replay ignores, such as one for an earlier round, changes nothing here either.
+        if own and not ignored_boundary(event, self.rounds):
+            follow_round_order(self.rounds, event)
+            if event["type"] in GAME_GOES_ON:
+                self.ended, self.final = False, {}
+            elif event["type"] == "series-ended-game":
+                self.ended = True
+        # A full report during a later map lists this game's players too.
+        if self.ended and event.get("includesFullState"):
             try:
-                self.final = reported_totals(game)
+                players = list(team_players(game.get("teams") or []))
+                if players:
+                    self.final = reported_totals(players)
             except KeyError, TypeError, ValueError:
                 self.final = {}  # A report that can't be read may hold newer totals.
