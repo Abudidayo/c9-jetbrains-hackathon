@@ -24,7 +24,8 @@ class Edit:
     key: str | None
     value: object
     operation: Literal["set", "add", "remove"] = "set"
-    owner: Literal["observation", "action", "cast"] = "observation"
+    # A mixed edit can hold other changes next to the action's own.
+    owner: Literal["observation", "action", "mixed"] = "observation"
     # For a change worked out from a count the feed reported, that count.
     reading: int | None = None
 
@@ -56,9 +57,7 @@ class Edit:
         target[key] = None if self.field == "abilities" and isinstance(value, int) and value < 0 else value
 
 
-def edits_for_player(
-    before, after, increments, effect_fields, effect_charges, cast_id, reported=frozenset(), changes_listed=False
-):
+def edits_for_player(before, after, increments, effect_fields, effect_charges, mixed, listed, reported):
     for field, value in after.items():
         previous = before.get(field, MISSING)
         owner = "action" if field in effect_fields else "observation"
@@ -70,8 +69,8 @@ def edits_for_player(
         members = previous if isinstance(previous, dict) else {}
         for key in (*sorted(members.keys() - value.keys()), *value):
             source = owner
-            if field == "abilities" and key == cast_id:
-                source = "cast"
+            if field == "abilities" and key in mixed:
+                source = "mixed"
             elif field == "abilities" and key in effect_charges:
                 source = "action"
             if key not in value:
@@ -85,14 +84,14 @@ def edits_for_player(
                 if prior is not MISSING and prior is not None and reading is not None:
                     movement = reading - prior
                 if movement is not MISSING:
-                    # A zero net change may still include a cast and an independent gain. A count the feed reports is
+                    # A zero net change may still include the action's own and another one. A count the feed reports is
                     # kept even when it matches, so it can set the balance again if an undo changes the one before it.
-                    if movement != 0 or prior is MISSING or source == "cast" or key in reported:
+                    if movement != 0 or prior is MISSING or source == "mixed" or key in reported:
                         yield Edit(field, key, movement, "add", source, reading if key in reported else None)
                     continue
             # A missing count is kept even when the one before it is missing too, as an undo can bring that one back.
-            if reading != prior or source == "cast" or (field == "abilities" and key in reported):
-                if source == "cast" and reading is None and not changes_listed:
+            if reading != prior or source == "mixed" or (field == "abilities" and key in reported):
+                if source == "mixed" and reading is None and key not in listed:
                     # The player reports no other change of this ability, so the missing count is all the cast's doing.
                     # Undoing the cast brings the count before it back.
                     source = "action"

@@ -206,6 +206,11 @@ def listed_changes(report) -> dict[str, list[int | None]]:
     return changes
 
 
+def net_change(changes: list[int | None]) -> int | None:
+    """What the listed changes of one ability come to. One that can't be read makes that unknown."""
+    return None if None in changes else sum(changes)
+
+
 def only_change(listed, direction):
     """What a cast (down, -1) or its undo (up, 1) did itself, when the player's report lists just one such change."""
     return listed[0] if len(listed) == 1 and listed[0] is not None and listed[0] * direction > 0 else None
@@ -350,17 +355,17 @@ def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | No
     if kind == "player-used-ability" or "Bomb" in kind:
         return set(), {}
 
-    # For other actions, only explicitly changed fields of a player involved in the action are attributable.
+    # Other actions can change the life status and charges of a player involved in them. A name, agent or position only
+    # says who the player is and where they stood.
     for entity in (actor, target):
         if entity.get("type") == "player" and entity.get("id") == player_id:
-            changed = as_object(as_object(entity.get("stateDelta")).get("game")) | delta
-            fields = {"name", "position", "alive"} & changed.keys()
-            if "character" in changed:
-                fields.add("agent")
+            own = as_object(as_object(entity.get("stateDelta")).get("game"))
+            # The action's own record says what it changed. Without a status or charge there, the player's report does.
+            changed = own if "alive" in own or listed_changes(own) else delta
+            fields = {"alive"} & changed.keys()
             if "abilities" in changed and not changed["abilities"]:
                 fields.add("abilities")
-            charges = listed_changes(changed).items()
-            return fields, {key: None if None in changes else sum(changes) for key, changes in charges}
+            return fields, {key: net_change(changes) for key, changes in listed_changes(changed).items()}
     return set(), {}
 
 
@@ -592,19 +597,28 @@ class RoundData:
             if team_id is not MISSING:
                 state["team_id"] = team_id
             fields, charges = event_effects(event, player_id, delta)
+            changes = listed_changes(delta)
+            # Where the change an action made isn't given or can't be read, the counts before and after it can say it.
+            before, after = old.get("abilities") or {}, state.get("abilities") or {}
             if charges:
-                # Where a listed change can't be read, the counts before and after the action say what it did.
-                before, after = old.get("abilities") or {}, state.get("abilities") or {}
                 own_changes[player_id] = {
                     key: without(after.get(key), before.get(key)) if change is None else change
                     for key, change in charges.items()
                 }
-            cast_id = player_cast.ability_id if player_cast else None
+            elif player_cast and cost is None and listed in ([], [None]):
+                spent = without(after.get(ability_id), before.get(ability_id))
+                # A count that isn't lower holds a gain too, so it doesn't say what the cast took.
+                if spent is not None and spent < 0:
+                    own_changes[player_id] = {ability_id: spent}
+            # The abilities whose reported change can hold more than the action's own.
+            mixed = {k for k in charges.keys() & changes.keys() if charges[k] not in (None, net_change(changes[k]))}
+            if player_cast:
+                mixed = {ability_id}
             # The abilities whose count the player's report gives, not only a change. A full report gives every count it
             # has, so there an ability without one is reported as unknown.
             reported = {a["id"] for a in post.get("abilities") or [] if full_player or "charges" in a}
             edits_by_player.setdefault(player_id, []).extend(
-                edits_for_player(old, state, increments, fields, charges, cast_id, reported, bool(listed))
+                edits_for_player(old, state, increments, fields, charges, mixed, changes, reported)
             )
         players = [PlayerUpdate(pid, tuple(edits)) for pid, edits in edits_by_player.items() if edits]
         for update in players:

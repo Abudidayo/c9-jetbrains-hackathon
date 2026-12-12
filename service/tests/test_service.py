@@ -1275,6 +1275,95 @@ def test_undoing_a_gain_takes_its_own_change_out_of_the_count_given_with_it(
         assert replayed_charges([*counted, (UNDO_GAIN, True, [], [])])[-1] == without_the_gain
 
 
+@pytest.mark.parametrize("full", [False, True], ids=["partial", "full"])
+@pytest.mark.parametrize(
+    "count,changes,without_the_cast",
+    [(2, (), [3]), (1, (), [3]), (2, (True,), [3]), (1, (-1, -1), [3, None]), (3, (), [3, None])],
+    ids=["one-charge", "two-charges", "its-change-unreadable", "two-changes", "count-not-lower"],
+)
+def test_undoing_a_cast_gives_back_what_the_players_own_counts_say_it_cost(full, count, changes, without_the_cast):
+    # Invented: neither the cast nor its undo says what it cost. Kite's report gives the count after it.
+    cast = {**UNKNOWN_CAST, "includesFullState": full}
+    steps = [(UPDATE, True, kite_charges(3), []), (cast, True, kite_charges(count), kite_charges(*changes))]
+    for later in ([], [count], [None, count]):
+        counted = [*steps, *((UPDATE, True, kite_charges(charges), []) for charges in later)]
+        assert replayed_charges(counted)[-1] == count
+        corrected = replayed_charges([*counted, (UNDO, True, [], [])])
+        assert corrected[: len(without_the_cast)] == without_the_cast
+        assert corrected[-1] == without_the_cast[-1]
+
+
+def kite_report(**fields):
+    return [{"id": "blue", "players": [{"id": "kite", **fields}]}]
+
+
+C_AND_Q = [{"id": "C", "charges": 1}, {"id": "Q", "charges": 1}]
+
+
+@pytest.mark.parametrize(
+    "own_record,alive,charges",
+    [
+        ({"game": {"abilities": [{"id": "C", "charges": 1}]}}, False, {"C": 1, "Q": 2}),
+        ({"game": {"alive": False}}, True, {"C": 2, "Q": 2}),
+        ({"game": {"money": -200, "name": "Kite", "abilities": []}}, True, {"C": 1, "Q": 1}),
+        ({"game": {"abilities": 5}}, True, {"C": 1, "Q": 1}),
+        (None, True, {"C": 1, "Q": 1}),
+    ],
+    ids=["one-charge", "status", "no-status-or-charge", "unreadable", "no-record"],
+)
+def test_undoing_an_action_takes_back_what_its_own_record_names(own_record, alive, charges):
+    # Invented: with the action, Kite's report lists a death and a charge of each ability. Without a status or charge in
+    # the action's own record, all of these count as its doing. The name, agent and position next to them never do.
+    start = kite_report(name="K", character={"name": "old"}, position={"x": 0, "y": 0}, alive=True, abilities=C_AND_Q)
+    changes = kite_report(
+        name="Kite", character={"name": "new"}, position={"x": 10, "y": 0}, alive=False, abilities=C_AND_Q
+    )
+    action = {"type": "player-did-something", "actor": {**KITE, "stateDelta": own_record}}
+    steps = [(UPDATE, True, start, []), (action, True, [], changes)]
+    undo = {"type": "player-!did-something", "actor": KITE}
+    for last, status, counts in ([], False, {"C": 2, "Q": 2}), ([(undo, True, [], [])], alive, charges):
+        shown = replay_charge_steps([*steps, *last]).players[-1]
+        assert (shown.name, shown.agent, shown.position.x) == ("Kite", "new", 10)
+        assert (shown.alive, {ability.id: ability.charges for ability in shown.abilities}) == (status, counts)
+
+
+@pytest.mark.parametrize("full", [False, True], ids=["partial", "full"])
+@pytest.mark.parametrize(
+    "own,count,changes,with_the_action,without_it",
+    [
+        (1, None, (1,), 3, 2),
+        (1, None, (1, 1), 4, 3),
+        (1, None, (2,), 4, 3),
+        (1, None, (1, -1), 2, 1),
+        (1, None, (True,), None, None),
+        (1, 4, (True,), 4, 3),
+        (None, None, (True,), None, 2),
+    ],
+    ids=["just-its-own", "another-gain", "in-one", "a-spend-too", "unreadable", "unreadable-with-a-count", "no-record"],
+)
+def test_undoing_an_action_leaves_the_rest_of_a_change_it_shares(
+    full, own, count, changes, with_the_action, without_it
+):
+    # Invented: Kite starts with 2 charges, and the action's own record gives one more. Kite's report lists all that
+    # happened to the ability. Without a record, all of it is the action's.
+    actor = {**KITE, "stateDelta": {"game": {"abilities": [{"id": "C", "charges": own}] if own else None}}}
+    # A full report that leaves Kite out is read by its changes, like a partial one.
+    action = {"type": "player-did-something", "actor": actor, "includesFullState": full}
+    steps = [(UPDATE, True, kite_charges(2), [])]
+    steps.append((action, True, [] if count is None else kite_charges(count), kite_charges(*changes)))
+    assert replayed_charges(steps)[-1] == with_the_action
+    undo = {"type": "player-!did-something", "actor": KITE}
+    assert replayed_charges([*steps, (undo, True, [], [])])[-1] == without_it
+
+
+def test_undoing_an_action_brings_back_the_abilities_it_cleared():
+    # Invented: Kite's report with the action says Kite has no abilities left.
+    action, undo = ({"type": kind, "actor": KITE} for kind in ("player-did-something", "player-!did-something"))
+    steps = [(UPDATE, True, kite_charges(2), []), (action, True, [], kite_report(abilities=[]))]
+    assert replay_charge_steps(steps).players[-1].abilities == []
+    assert replayed_charges([*steps, (undo, True, [], [])])[-1] == 2
+
+
 def test_an_undone_gain_without_a_count_leaves_nothing_behind():
     # Invented: no report gives Kite's abilities, and the gain says only that Kite got one charge.
     steps = [(UPDATE, True, [{"id": "blue", "players": [{"id": "kite", "alive": True}]}], [])]

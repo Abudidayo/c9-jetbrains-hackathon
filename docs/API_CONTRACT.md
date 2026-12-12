@@ -182,9 +182,11 @@ hosted team choice lives in tab memory.
   count is used, and any other change the report lists is added to it. For a player in a full report, it is used only
   when the report lists no change of that ability or when the changes listed add up to the action's own.
   What the action changed itself is the change given with it, on the target or in the cast supplement. Without one, a
-  cast's is the difference between the known counts before and after it, and an undo's is the cost of its cast. If
-  that isn't known either, the player's report decides: when it lists just one change of that ability, down for a cast
-  or up for an undo, that change is the action's own. Otherwise it is unknown, and so is a count that depends on it.
+  cast's is the difference between the known count before it and the count its target gives, and an undo's is the cost
+  of its cast. If that isn't known either, the player's report decides: when it lists just one change of that ability,
+  down for a cast or up for an undo, that change is the action's own. When it lists none, or one that can't be read,
+  but gives a count below the known one before the cast, the difference is the cast's own. Otherwise it is unknown, and
+  so is a count that depends on it.
   A charge count that isn't a whole number of 0 or more, or a charge change that isn't a whole number, can't be
   read. That count is unknown, wherever it arrives: a player report, a cast or undo target, or the cast supplement.
   A count worked out from changes that would fall below 0 is unknown too, until a new count is reported. That
@@ -197,9 +199,12 @@ hosted team choice lives in tab memory.
   or returns null. Only casts linked to round events are included. There is no landing field.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
-  skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. A charge
-  count reported with an action, or between it and its undo, includes that action, so it is corrected by what the
-  action changed. If the feed doesn't say how much that was, the count is unknown until a new one is reported.
+  skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
+  that isn't a kill, respawn, cast or spike action can change the status and charges of its actor and target. What it
+  changed is what its own record of that player lists (`stateDelta.game`), or what the player's report lists when that
+  record has neither a status nor a charge. A name, agent or position reported with it stays when it is undone.
+  A charge count reported with an action, or between it and its undo, includes that action, so it is corrected by what
+  the action changed. If the feed doesn't say how much that was, the count is unknown until a new one is reported.
   A cast that left no count is skipped when it is undone, so the count before it comes back. If the player's report
   with that cast also lists a change of the ability, the count stays unknown, because that change can hold more than
   the cast. A report after the cast that gives the count as null, or a full report that lists the ability without a

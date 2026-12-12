@@ -105,6 +105,12 @@ it("explains why a missing round reason is unavailable", () => {
   });
 });
 
+it("explains a blank round reason, which the service doesn't report as missing", () => {
+  expect(roundResult({ ...round, end_reason: "  ", missing: {} }, teams)).toMatchObject({
+    how: "how it ended unavailable", title: "The record's wording for how the round ended wasn't recognised.",
+  });
+});
+
 it("explains why the winner is unknown even when how the round ended is known", () => {
   const winnerUnavailable = "No winner was recorded.";
   expect(roundResult({

@@ -50,8 +50,9 @@ export function roundResult(round: Round, teams: Team[]) {
   }
   if (spikeEnding) how = `spike ${spikeEnding}`;
   const winnerNote = winner ? undefined : round.missing.winner_team_id;
-  const reasonNote = reason === null ? round.missing.end_reason
-    : how === undefined ? "The record's wording for how the round ended wasn't recognised." : undefined;
+  // The service reports only an absent reason as missing, not a blank one.
+  const reasonNote = how !== undefined ? undefined
+    : (reason === null && round.missing.end_reason) || "The record's wording for how the round ended wasn't recognised.";
   const ending = how ?? "how it ended unavailable";
   const winnerLabel = winner ? `${name || "Team unknown"} won` : "Winner unknown";
   return {

@@ -422,7 +422,7 @@ class UtilityExcludedRound(BaseModel):
     reason: Literal["no_timeline", "times_unusable", "no_side"]
     team_id: str | None = Field(
         default=None,
-        description="Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.",
+        description="Set for `no_side`: the team whose side the round did not record. Null for any other reason.",
     )
 
 

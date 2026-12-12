@@ -1817,7 +1817,7 @@ export interface components {
             round_number: number;
             /**
              * Team Id
-             * @description Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.
+             * @description Set for `no_side`: the team whose side the round did not record. Null for any other reason.
              */
             team_id?: string | null;
         };
