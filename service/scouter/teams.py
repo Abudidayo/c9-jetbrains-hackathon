@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
+from unicodedata import combining, normalize
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
@@ -25,6 +26,12 @@ type GameOrder = Literal["newest", "oldest"]
 
 def nonblank_text(value: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
+
+
+def plain_text(text: str) -> str:
+    """Text to compare by how it reads: in any letter case, without accents or extra spaces."""
+    letters = (char for char in normalize("NFKD", text) if not combining(char))
+    return " ".join("".join(letters).casefold().split())
 
 
 class LibraryTeam(Observation):
@@ -184,6 +191,11 @@ def named_teams(entries: Iterable[Entry]) -> dict[str, LibraryTeam]:
     return teams
 
 
+def team_order(team: LibraryTeam) -> tuple[str, str, str]:
+    """Lists teams A-Z by the name the pages show. Teams that read the same come in one order on every page."""
+    return plain_text(team.name or "") or "unknown team", team.id, team.name or ""
+
+
 @dataclass
 class TeamGame:
     entry: Entry
@@ -246,6 +258,12 @@ def map_key(name: str | None) -> str | None:
     return (name or "").strip().casefold() or None
 
 
+def map_names(games: Iterable[Game]) -> list[str]:
+    """Each map once, spelled as in its newest game."""
+    names = {key: name.strip() for game in sorted(games, key=game_date_key) if (key := map_key(name := game.map))}
+    return [names[key] for key in sorted(names)]
+
+
 def filter_games(
     games: list[TeamGame],
     opponent: str | None,
@@ -300,8 +318,6 @@ def summarize_team(
         count.games += 1
         count.name = count.name or opponent.name
 
-    # Each map once, spelled as in its newest game.
-    maps = {key: name.strip() for match in reversed(ordered) if (key := map_key(name := match.entry.game.map))}
     outcomes = Counter(match.outcome for match in games if match.outcome is not None)
     scored = outcomes.total()
     dated = [match for match in ordered if match.entry.game.started_at is not None]
@@ -327,8 +343,8 @@ def summarize_team(
         ),
         players=players or None,
         games_with_players=games_with_players,
-        opponents=sorted(opponents.values(), key=lambda item: ((item.name or "").casefold(), item.id)),
-        maps=[maps[key] for key in sorted(maps)],
+        opponents=sorted(opponents.values(), key=team_order),
+        maps=map_names(match.entry.game for match in games),
         game_list=filter_games(games, None, None, "all", "newest"),
     )
 
@@ -383,7 +399,7 @@ def teams_router(
     @router.get("", operation_id="listLibraryTeams")
     def list_teams(source: Source) -> TeamDirectory:
         teams = named_teams(source_entries(source))
-        return TeamDirectory(teams=sorted(teams.values(), key=lambda team: ((team.name or "").casefold(), team.id)))
+        return TeamDirectory(teams=sorted(teams.values(), key=team_order))
 
     # A team ID can hold any text, such as a slash or "..", so both routes take it as a query parameter. In the
     # path, an encoded slash would be read as a slash and a dot segment would be dropped.

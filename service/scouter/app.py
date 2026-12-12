@@ -29,6 +29,7 @@ from .library import (
     validate_timeline,
     validate_timelines,
 )
+from .library_games import LibraryGames, LibraryQuery, query_library
 from .models import (
     BuyKind,
     DuelStats,
@@ -191,6 +192,10 @@ def create_app(
     def list_games() -> GameList:
         listing = get_catalog(refresh=True)
         return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
+
+    @app.post("/library/games", operation_id="listLibraryGames")
+    def list_library_games(query: LibraryQuery) -> LibraryGames:
+        return query_library(get_catalog(refresh=True), query, store)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:

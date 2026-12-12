@@ -1076,6 +1076,13 @@
         "title": "GameList",
         "type": "object"
       },
+      "GameOrder": {
+        "enum": [
+          "newest",
+          "oldest"
+        ],
+        "type": "string"
+      },
       "GamePick": {
         "properties": {
           "game_id": {
@@ -1845,6 +1852,172 @@
         "title": "LibraryChoice",
         "type": "object"
       },
+      "LibraryGame": {
+        "properties": {
+          "game": {
+            "$ref": "#/components/schemas/Game"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved evaluation could not be read."
+          }
+        },
+        "required": [
+          "game",
+          "status",
+          "missing"
+        ],
+        "title": "LibraryGame",
+        "type": "object"
+      },
+      "LibraryGames": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryGame"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "maps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Maps",
+            "type": "array"
+          },
+          "matching_games": {
+            "title": "Matching Games",
+            "type": "integer"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/OpponentGames"
+            },
+            "title": "Teams",
+            "type": "array"
+          },
+          "total_games": {
+            "title": "Total Games",
+            "type": "integer"
+          },
+          "unreadable": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadableGame"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          },
+          "unreadable_games": {
+            "title": "Unreadable Games",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "games",
+          "matching_games",
+          "total_games",
+          "teams",
+          "maps",
+          "unreadable",
+          "unreadable_games"
+        ],
+        "title": "LibraryGames",
+        "type": "object"
+      },
+      "LibraryQuery": {
+        "properties": {
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "map_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Name"
+          },
+          "order": {
+            "$ref": "#/components/schemas/GameOrder",
+            "default": "newest"
+          },
+          "search": {
+            "default": "",
+            "title": "Search",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "statuses": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/EvaluationStatus"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statuses"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          },
+          "team_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Name"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "LibraryQuery",
+        "type": "object"
+      },
       "LibraryTeam": {
         "properties": {
           "id": {
@@ -2592,6 +2765,13 @@
         ],
         "title": "SignIn",
         "type": "object"
+      },
+      "Source": {
+        "enum": [
+          "invented",
+          "local"
+        ],
+        "type": "string"
       },
       "Spike": {
         "properties": {
@@ -4892,6 +5072,64 @@
         "tags": [
           "Library"
         ]
+      }
+    },
+    "/library/games": {
+      "post": {
+        "operationId": "listLibraryGames",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryGames"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "List Library Games"
       }
     },
     "/library/games/{game_id}": {

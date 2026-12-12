@@ -10,6 +10,7 @@ import {
   getRound,
   getTeamOverview,
   listGames,
+  listLibraryGames,
   listLibraryTeams,
   listTeamGames,
   saveGameWork,
@@ -33,6 +34,11 @@ const emptyOverview = {
   game_list: noTeamGames,
   missing: {},
 } satisfies components["schemas"]["TeamOverview"];
+
+const libraryQuery = { source: "local", search: "", order: "newest" } as const;
+const emptyLibrary = {
+  games: [], matching_games: 0, total_games: 0, teams: [], maps: [], unreadable: [], unreadable_games: 0,
+} satisfies components["schemas"]["LibraryGames"];
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -201,6 +207,13 @@ it.each([
   ["a team list whose team has a number for an ID", () => listLibraryTeams("local"),
     { teams: [{ id: 7, name: "Invented Blue", missing: {} }] }],
   ["a games list in place of a team overview", () => getTeamOverview("invented-blue", "local"), noTeamGames],
+  ["a team's games in place of the Library", () => listLibraryGames(libraryQuery), noTeamGames],
+  ["a Library game whose evaluation isn't one", () => listLibraryGames(libraryQuery), {
+    ...emptyLibrary, games: [{ game: inventedGame, status: "Finished", missing: {} }], matching_games: 1, total_games: 1,
+  }],
+  ["a Library team without a games count", () => listLibraryGames(libraryQuery), {
+    ...emptyLibrary, teams: [{ id: "invented-blue", name: "Invented Blue", missing: {} }],
+  }],
   ["an overview whose player has text for a count", () => getTeamOverview("invented-blue", "local"), {
     ...emptyOverview, players: [{ id: "kite", name: "Kite", main_agent: null, agents: null, games_with_agent: "1",
       observed_games: 1, kd: null, missing: {} }],

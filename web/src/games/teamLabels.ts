@@ -48,8 +48,13 @@ export function numberedLabels<T>(
 }
 
 // A team recorded without an ID is known only by its recorded name. A blank ID counts as absent, as in the service.
-export function teamKey(team: LibraryTeam) {
+export function teamKey(team: { id: string; name?: string | null }) {
   return team.id.trim() ? `id:${team.id}` : `name:${team.name ?? ""}`;
+}
+
+export function teamFromKey(key: string | undefined): { id?: string; name?: string } {
+  if (!key) return {};
+  return key.startsWith("id:") ? { id: key.slice(3) } : { name: key.slice(5) };
 }
 
 export function nameLabel(team?: { name: string | null }): TeamLabel {

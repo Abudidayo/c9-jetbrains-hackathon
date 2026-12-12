@@ -189,7 +189,8 @@ def test_hosted_mode_uses_only_the_bundled_invented_game(starter, tmp_path, monk
     assert client.post("/library/imports", json=pick).status_code == 404
     assert client.get("/library/imports/invented-job").status_code == 404
     assert client.delete("/library" + GAME).status_code == 404
-    assert all(not path.startswith("/library/") for path in client.get("/openapi.json").json()["paths"])
+    library_paths = {path for path in client.get("/openapi.json").json()["paths"] if path.startswith("/library/")}
+    assert library_paths == {"/library/games"}
 
 
 def insert_round_updates(starter, before, updates, number=1):

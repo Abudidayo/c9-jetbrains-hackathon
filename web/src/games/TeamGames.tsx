@@ -4,10 +4,11 @@ import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../ap
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
-import { gameCount, labelFor, labelText, teamKey, type TeamLabel } from "./teamLabels";
+import { gameCount, labelFor, labelText, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
+type Opponent = components["schemas"]["OpponentGames"];
 type Order = NonNullable<TeamGameQuery["order"]>;
 type Result = NonNullable<TeamGameQuery["result"]>;
 
@@ -32,11 +33,12 @@ export function TeamEmpty({ children, canAddGames }: { children: ReactNode; canA
   );
 }
 
-export function TeamDisclosure({ label, className, children, active, disabled }: {
+export function TeamDisclosure({ label, className, children, active, disabled, badge }: {
   label: string;
   className: string;
   active?: boolean;
   disabled?: boolean;
+  badge?: number;
   children: (close: () => void) => ReactNode;
 }) {
   const id = useId();
@@ -81,6 +83,7 @@ export function TeamDisclosure({ label, className, children, active, disabled }:
         ref={trigger}
         type="button"
         className="my-team-button"
+        aria-label={badge ? `${label}, ${badge} active ${badge === 1 ? "filter" : "filters"}` : undefined}
         aria-expanded={open}
         aria-controls={id}
         data-active={active}
@@ -95,7 +98,8 @@ export function TeamDisclosure({ label, className, children, active, disabled }:
           </svg>
         )}
         {label}
-        <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" aria-hidden="true">
+        {Boolean(badge) && <span className="library-filter-badge" aria-hidden="true">{badge}</span>}
+        <svg className="my-team-chevron" width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" aria-hidden="true">
           <path d="m1 1 5 5 5-5" />
         </svg>
       </button>
@@ -109,6 +113,126 @@ export function TeamDisclosure({ label, className, children, active, disabled }:
 const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ["draw", "Draws"]] as const;
 const resultTags = { win: "Wins only", loss: "Losses only", draw: "Draws only" } as const;
 const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
+
+export function GameOrderChoices({ selected, onSelect }: { selected: Order; onSelect: (order: Order) => void }) {
+  return <FilterChoices label="Order" choices={orders} selected={selected} onSelect={onSelect} />;
+}
+
+export function FilterChoices<Value extends string>({ label, choices, selected, onSelect }: {
+  label: string;
+  choices: readonly (readonly [Value, string])[];
+  selected: Value;
+  onSelect: (value: Value) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="my-team-label">{label}</legend>
+      <div className="my-team-segment">
+        {choices.map(([value, text]) => (
+          <button type="button" key={value} aria-pressed={selected === value}
+            onClick={() => onSelect(value)}>{text}</button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+// The globe on the "All" row and the tick on the chosen row follow the prototype's Sort and filter panel.
+function AllTeamsIcon() {
+  return (
+    <span className="my-team-all-icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"
+        strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="10" cy="10" r="7" />
+        <path d="M3 10h14M10 3c2.2 2.2 3 4.5 3 7s-.8 4.8-3 7c-2.2-2.2-3-4.5-3-7s.8-4.8 3-7z" />
+      </svg>
+    </span>
+  );
+}
+
+function ChosenTick() {
+  return (
+    <svg className="my-team-tick" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 7.4l3 3 6-6.4" />
+    </svg>
+  );
+}
+
+export function GameFilterPanel({
+  teamLabel, allTeamsLabel, teams, selectedTeam, onTeam, totalGames, maps, map, onMap,
+  children, reset, close, toggleSelected = false,
+  labels = teamLabels(teams.filter((team) => team.id), teams),
+}: {
+  teamLabel: string;
+  allTeamsLabel: string;
+  teams: Opponent[];
+  labels?: Map<string, TeamLabel>;
+  selectedTeam?: string;
+  onTeam: (team: string | undefined) => void;
+  totalGames: number;
+  maps: string[];
+  map?: string;
+  onMap: (map: string | undefined) => void;
+  children: ReactNode;
+  reset: () => void;
+  close: () => void;
+  toggleSelected?: boolean;
+}) {
+  return (
+    <>
+      <fieldset className="my-team-opponents">
+        <legend className="my-team-label">{teamLabel}</legend>
+        <div className="my-team-opponent-list">
+          <button type="button" aria-pressed={!selectedTeam} onClick={() => onTeam(undefined)}>
+            <AllTeamsIcon />
+            <span>{allTeamsLabel}</span>
+            <span className="my-team-option-count">{totalGames}<span className="sr-only">{totalGames === 1 ? " game" : " games"}</span></span>
+            {!selectedTeam && <ChosenTick />}
+          </button>
+          {teams.map((team) => {
+            const key = teamKey(team);
+            const label = labels.get(key);
+            return (
+              <button
+                type="button" key={key} aria-pressed={key === selectedTeam}
+                onClick={() => onTeam(toggleSelected && key === selectedTeam ? undefined : key)}
+              >
+                <TeamInitials team={team} />
+                <span>{label && <TeamName label={label} />}</span>
+                <span className="my-team-option-count">
+                  {team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span>
+                </span>
+                {key === selectedTeam && <ChosenTick />}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <div className="my-team-filter-options">
+        <fieldset>
+          <legend className="my-team-label">Map</legend>
+          <div className="my-team-map-buttons">
+            <button type="button" aria-pressed={!map} onClick={() => onMap(undefined)}>All maps</button>
+            {maps.map((name) => {
+              // The service ignores letter case in map names, and the spelling it lists can change with a newer game.
+              const chosen = name.toLowerCase() === map?.toLowerCase();
+              return (
+                <button type="button" key={name} aria-pressed={chosen}
+                  onClick={() => onMap(toggleSelected && chosen ? undefined : name)}>{name}</button>
+              );
+            })}
+          </div>
+        </fieldset>
+        {children}
+      </div>
+      <div className="my-team-filter-footer">
+        <button type="button" onClick={reset}>Reset filters</button>
+        <button type="button" onClick={close}>Done</button>
+      </div>
+    </>
+  );
+}
 
 export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }: {
   overview: TeamOverview;
@@ -125,19 +249,14 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
   const teamId = overview.team.id;
   const filtered = Boolean(opponent || map || result !== "all");
   const custom = filtered || order !== "newest";
-  const opponentTeam = overview.opponents.find((team) => teamKey(team) === opponent);
-  const loadGames = useCallback((signal: AbortSignal) => (
-    custom
+  const loadGames = useCallback((signal: AbortSignal) => {
+    const chosen = teamFromKey(opponent);
+    return custom
       ? listTeamGames(teamId, {
-        source,
-        opponent: opponentTeam?.id || undefined,
-        opponent_name: opponentTeam && !opponentTeam.id ? (opponentTeam.name ?? undefined) : undefined,
-        map_name: map,
-        result,
-        order,
+        source, opponent: chosen.id, opponent_name: chosen.name, map_name: map, result, order,
       }, signal)
-      : Promise.resolve(overview.game_list)
-  ), [custom, teamId, source, opponentTeam, map, result, order, overview.game_list]);
+      : Promise.resolve(overview.game_list);
+  }, [custom, teamId, source, opponent, map, result, order, overview.game_list]);
   const matches = useApi(loadGames);
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
@@ -197,65 +316,24 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
           </p>
           <TeamDisclosure label="Sort and filter" className="my-team-filters" active={custom}>
             {(close) => (
-              <>
-                <fieldset className="my-team-opponents">
-                  <legend className="my-team-label">Opponent</legend>
-                  <div className="my-team-opponent-list">
-                    <button type="button" aria-pressed={!opponent} onClick={() => setOpponent(undefined)}>
-                      <span>All opponents</span>
-                      <span>{overview.game_list.total_games}<span className="sr-only">{overview.game_list.total_games === 1 ? " game" : " games"}</span></span>
-                    </button>
-                    {overview.opponents.map((team) => {
-                      const key = teamKey(team);
-                      const label = labels.get(key);
-                      return (
-                        <button
-                          type="button" key={key} aria-pressed={key === opponent}
-                          onClick={() => setOpponent(key === opponent ? undefined : key)}
-                        >
-                          <TeamInitials team={team} />
-                          <span>{label && <TeamName label={label} />}</span>
-                          <span>{team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span></span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-                <div className="my-team-filter-options">
-                  <fieldset>
-                    <legend className="my-team-label">Map</legend>
-                    <div className="my-team-map-buttons">
-                      <button type="button" aria-pressed={!map} onClick={() => setMap(undefined)}>All maps</button>
-                      {overview.maps.map((name) => (
-                        <button type="button" key={name} aria-pressed={name === map}
-                          onClick={() => setMap(name === map ? undefined : name)}>{name}</button>
-                      ))}
-                    </div>
-                  </fieldset>
-                  <fieldset>
-                    <legend className="my-team-label">Result</legend>
-                    <div className="my-team-segment">
-                      {resultChoices.map(([value, label]) => (
-                        <button type="button" key={value} aria-pressed={result === value}
-                          onClick={() => setResult(value)}>{label}</button>
-                      ))}
-                    </div>
-                  </fieldset>
-                  <fieldset>
-                    <legend className="my-team-label">Order</legend>
-                    <div className="my-team-segment">
-                      {orders.map(([value, label]) => (
-                        <button type="button" key={value} aria-pressed={order === value}
-                          onClick={() => setOrder(value)}>{label}</button>
-                      ))}
-                    </div>
-                  </fieldset>
-                </div>
-                <div className="my-team-filter-footer">
-                  <button type="button" onClick={reset}>Reset filters</button>
-                  <button type="button" onClick={close}>Done</button>
-                </div>
-              </>
+              <GameFilterPanel
+                teamLabel="Opponent"
+                allTeamsLabel="All opponents"
+                teams={overview.opponents}
+                labels={labels}
+                selectedTeam={opponent}
+                onTeam={setOpponent}
+                totalGames={overview.game_list.total_games}
+                maps={overview.maps}
+                map={map}
+                onMap={setMap}
+                reset={reset}
+                close={close}
+                toggleSelected
+              >
+                <FilterChoices label="Result" choices={resultChoices} selected={result} onSelect={setResult} />
+                <GameOrderChoices selected={order} onSelect={setOrder} />
+              </GameFilterPanel>
             )}
           </TeamDisclosure>
         </div>
