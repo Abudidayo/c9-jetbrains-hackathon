@@ -20,7 +20,7 @@ from .teams import (
     team_order,
 )
 
-# How the game card shortens a recorded stage, such as "Play-Offs" to "Playoffs" (stageLabel in GameCard.tsx).
+# How the game card shortens a recorded stage: the same rules as stageLabel in GameCard.tsx.
 CARD_STAGES = {
     r"\bgrand finals?\b": "grand finals",
     r"\bsemi ?finals?\b": "semifinals",
@@ -77,11 +77,16 @@ def plays(game: Game, team_id: str | None, team_name: str | None) -> bool:
     )
 
 
+def card_stage(stage: str | None) -> str | None:
+    """The word on the card for a recorded stage, such as "playoffs" for "Play-Offs"."""
+    label = re.sub(r"[-\s]+", " ", (stage or "").lower())
+    # In the browser, \b only knows the letters A to Z.
+    return next((word for pattern, word in CARD_STAGES.items() if re.search(pattern, label, re.ASCII)), None)
+
+
 def searchable(game: Game) -> str:
     """What a search looks through: the names the game recorded, and its stage as the card shows it."""
-    stage = plain_text((game.stage or "").replace("-", " "))
-    on_card = next((word for pattern, word in CARD_STAGES.items() if re.search(pattern, stage)), None)
-    names = [*(team.name for team in game.teams), game.map, game.event, game.stage, on_card]
+    names = [*(team.name for team in game.teams), game.map, game.event, game.stage, card_stage(game.stage)]
     return plain_text(" ".join(filter(None, names)))
 
 

@@ -247,6 +247,7 @@ def test_both_pages_list_teams_in_one_order(monkeypatch, tmp_path):
     ("recorded", "on_card"),
     [
         ("Play-Offs", "Playoffs"),
+        ("Play-Offs決勝", "Playoffs"),
         ("Group Stage", "Groups"),
         ("Semi Final", "Semifinals"),
         ("Quarter-Final", "Quarterfinals"),
