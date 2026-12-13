@@ -177,12 +177,16 @@ Proposed on 2026-12-11 (C9-51), for Abudi to confirm.
   little homie's text, each with its own ID. The service refuses a block it can't show. Snapshots come from the camera
   (C9-54, D-037). Little homie's text (after C9-46) is in the shape already, so the page shows it when it is there,
   but nothing adds it yet. Each text holds up to 20,000 characters and an evaluation up to 500 blocks; the page says
-  when a text is over and sends nothing until it is shortened. An evaluation saved in the earlier shape (a list as its
-  content) is read as blocks. One that can't be read shows as unavailable on its own card only.
+  when a text or the block count is over and sends nothing until it fits. An evaluation saved in the earlier shape (a
+  list as its content) is read as blocks, and a saved one over the limits still opens so the coach can shorten it. One
+  that can't be read shows as unavailable on its own card only.
 - **Saved as the coach writes:** typing is saved after a short pause and every other change straight away, one save
   after another, so the last change wins. Leaving the review sends what is waiting. The game cards wait for a save on
   its way, so a card always shows the status the coach just set. Changes that could not be saved, even after the coach
-  has left the review, are kept in the tab and offered again when the evaluation is next opened.
+  has left the review, are kept in the tab and offered again when the evaluation is next opened. While a change is
+  not saved yet, wherever the coach is in the app, the browser asks before the page closes. A save only replaces the
+  version it was made from: if another tab saved the evaluation in between, the parts this tab didn't change (the
+  title, the blocks, the status) keep the other tab's version.
 - **The status is the coach's:** Not started, In progress or Done. It moves to In progress on the first save of an edit
   and never moves to Done by itself. Once the coach has chosen a status, or an evaluation is saved, it only changes
   when the coach changes it. The coach's first choice is saved even when it is the status already shown.

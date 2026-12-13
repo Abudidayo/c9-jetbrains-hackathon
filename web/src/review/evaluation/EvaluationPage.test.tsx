@@ -73,7 +73,16 @@ interface ServiceOptions {
 
 /** A pretend local service that keeps the evaluation in memory, and the review open on the invented game. */
 function openReview({ saved, load, save }: ServiceOptions = {}) {
-  const service = { saved, saves: [] as EvaluationDocument[], requests: [] as string[] };
+  // Each save makes a new version, and a save made from an older version is refused, as by the local service.
+  const service = {
+    saved, version: 1, saves: [] as EvaluationDocument[], requests: [] as string[],
+    /** Another tab saves this evaluation. */
+    saveElsewhere(document: EvaluationDocument) {
+      service.saved = document;
+      service.version += 1;
+    },
+  };
+  const tag = () => `"v${service.version}"`;
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     service.requests.push(`${options?.method ?? "GET"} ${url}`);
     if (url === `/api${gamePath}`) return Response.json(detail);
@@ -84,14 +93,22 @@ function openReview({ saved, load, save }: ServiceOptions = {}) {
     }
     if (url === evaluationPath && options?.method === "PUT") {
       const document = JSON.parse(String(options.body)) as EvaluationDocument;
+      const headers = new Headers(options.headers);
+      const ifMatch = headers.get("If-Match");
+      const stale = ifMatch === null
+        ? headers.get("If-None-Match") === "*" && service.saved !== undefined
+        : ifMatch !== tag() || service.saved === undefined;
+      if (stale) return Response.json({ detail: "The saved evaluation changed before this save." }, { status: 412 });
       service.saves.push(document);
       const reply = await (save?.(document) ?? new Response(null, { status: 204 }));
-      if (reply.status === 204) service.saved = document;
-      return reply;
+      if (reply.status !== 204) return reply;
+      service.saveElsewhere(document);
+      return new Response(null, { status: 204, headers: { ETag: tag() } });
     }
     if (url === evaluationPath) {
-      if (load) return load();
-      return service.saved ? Response.json(service.saved) : nothingSaved();
+      const reply = load ? await load() : service.saved ? Response.json(service.saved) : nothingSaved();
+      if (reply.ok) reply.headers.set("ETag", tag());
+      return reply;
     }
     throw new Error(`Unexpected URL: ${url}`);
   }));
@@ -564,6 +581,157 @@ it("closes with Esc wherever the focus is while it is open, unless a control use
   await act(() => new Promise(resolve => setTimeout(resolve, 250)));
   expect(reopened).toBeInTheDocument();
   expect(reopened).not.toHaveClass("is-closing");
+});
+
+it("keeps the warning before the page closes while a change is unsent, even after the coach left the review", async () => {
+  const held: (() => void)[] = [];
+  const first = openReview({
+    save: () => new Promise(resolve => held.push(() => resolve(new Response(null, { status: 204 })))),
+  });
+  await first.user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  await first.user.click(await screen.findByRole("button", { name: "Body text" }));
+  await waitFor(() => expect(held).toHaveLength(1));
+  await first.user.type(screen.getByRole("textbox", { name: "Body text" }), "Invented words");
+  // Back to the Library while the first save is on its way and the typing waits behind it.
+  cleanup();
+  const leaving = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(leaving()).toBe(true);
+
+  held[0]();
+  await waitFor(() => expect(held).toHaveLength(2));
+  expect(leaving()).toBe(true);
+  held[1]();
+  await waitFor(() => expect(first.service.saved?.content.blocks[0]).toMatchObject({ text: "Invented words" }));
+  await waitFor(() => expect(leaving()).toBe(false));
+});
+
+it("keeps what another tab saved where this tab changed nothing", async () => {
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 1)) });
+  const title = await within(page).findByRole("textbox", { name: "Title" });
+  // Another tab sets the evaluation to Done and adds a block.
+  service.saveElsewhere(savedEvaluation(everyKind.slice(0, 2), "Done"));
+
+  await user.type(title, " from tab two");
+  await waitFor(() => expect(service.saved?.content.title).toBe("Invented title from tab two"));
+  expect(service.saved?.status).toBe("Done");
+  expect(service.saved?.content.blocks).toEqual(everyKind.slice(0, 2));
+  // This tab now shows what the other one saved.
+  expect(within(page).getByRole("radio", { name: "Done" })).toBeChecked();
+  expect(blockTexts()).toEqual(["Invented heading", "Invented body text."]);
+  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+
+  // A status this tab chooses wins over the other tab's.
+  service.saveElsewhere({ ...service.saved!, status: "In progress" });
+  await user.click(within(page).getByRole("radio", { name: "Not started" }));
+  await waitFor(() => expect(service.saved?.status).toBe("Not started"));
+});
+
+it("keeps the status another tab chose for a new evaluation when this tab starts writing", async () => {
+  const { user, page, service } = await openEvaluation();
+  await within(page).findByRole("radiogroup", { name: "Status" });
+  service.saveElsewhere({ ...savedEvaluation([], "Done"), content: { title: "", blocks: [] } });
+
+  await user.click(within(page).getByRole("button", { name: "Heading" }));
+  await waitFor(() => expect(service.saved?.content.blocks).toHaveLength(1));
+  expect(service.saved?.status).toBe("Done");
+  expect(within(page).getByRole("radio", { name: "Done" })).toBeChecked();
+});
+
+it("opens an evaluation over the block limit and sends nothing until it fits", async () => {
+  const over = Array.from({ length: 501 }, (_, index): EvaluationBlock => ({ id: `b-${index}`, kind: "text", text: "" }));
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(over) });
+  expect(await within(page).findByText("An evaluation holds up to 500 blocks. Remove 1 to save it.")).toBeVisible();
+  await user.type(within(page).getByRole("textbox", { name: "Title" }), "!");
+  const alert = await within(page).findByRole("alert");
+  expect(alert).toHaveTextContent("Not saved. An evaluation holds up to 500 blocks. Remove 1 to save it.");
+  await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+  expect(service.saves).toHaveLength(0);
+
+  const last = within(page).getByRole("group", { name: "Body text, block 501 of 501" });
+  await user.click(within(last).getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(lastSave(service)?.content.blocks).toHaveLength(500));
+  expect(lastSave(service)?.content.title).toBe("Invented title!");
+}, 30_000);
+
+it("keeps the block limit when Undo would go over it, and says so", async () => {
+  const full = Array.from({ length: 500 }, (_, index): EvaluationBlock => ({ id: `b-${index}`, kind: "text", text: "" }));
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(full) });
+  const first = await within(page).findByRole("group", { name: "Body text, block 1 of 500" });
+  await user.click(within(first).getByRole("button", { name: "Remove" }));
+  await user.click(within(page.querySelector(".evaluation-end") as HTMLElement).getByRole("button", { name: "Body text" }));
+  expect(within(page).getByText("Evaluation - 500 blocks")).toBeVisible();
+
+  const undo = within(page).getByRole("button", { name: "Undo" });
+  expect(undo).toHaveAttribute("aria-disabled", "true");
+  expect(within(page).getByText("Block removed. Remove another block to put it back.")).toBeVisible();
+  await user.click(undo);
+  expect(within(page).getByText("Evaluation - 500 blocks")).toBeVisible();
+  await waitFor(() => expect(lastSave(service)?.content.blocks).toHaveLength(500));
+  expect(service.saves.every(save => save.content.blocks.length <= 500)).toBe(true);
+}, 30_000);
+
+it("cancels a drag with Esc, and when the page closes during one", async () => {
+  const blocks = everyKind.slice(0, 2).concat({ id: "b-third", kind: "text", text: "Invented third." });
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(blocks) });
+  await within(page).findByRole("group", { name: "Heading, block 1 of 3" });
+  const order = () => Array.from(page.querySelectorAll<HTMLElement>("[data-id]"), element => element.dataset.id);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const index = this.dataset.id ? order().indexOf(this.dataset.id) : -1;
+    return index < 0 ? new DOMRect(0, 100, 640, 180) : new DOMRect(0, 100 + index * 60, 640, 60);
+  });
+  const grip = () => within(within(page).getByRole("group", { name: "Heading, block 1 of 3" }))
+    .getByRole("button", { name: "Drag to reorder" });
+  const line = page.querySelector(".evaluation-drop") as HTMLElement;
+
+  // Esc during a drag puts the block back and keeps the page open.
+  fireEvent.pointerDown(grip(), { button: 0, clientY: 130 });
+  fireEvent.pointerMove(document, { clientY: 262 });
+  expect(line).toHaveClass("is-shown");
+  await user.keyboard("{Escape}");
+  expect(line).not.toHaveClass("is-shown");
+  expect(page.querySelector(".is-dragging")).toBeNull();
+  fireEvent.pointerUp(document, { clientY: 262 });
+  expect(screen.getByRole("dialog", { name: "Evaluations" })).not.toHaveClass("is-closing");
+  expect(blockTexts()).toEqual(["Invented heading", "Invented body text.", "Invented third."]);
+
+  // Closing the page during a drag cancels it too.
+  fireEvent.pointerDown(grip(), { button: 0, clientY: 130 });
+  fireEvent.pointerMove(document, { clientY: 262 });
+  within(page).getByRole("button", { name: "Close" }).focus();
+  await user.keyboard("{Enter}");
+  fireEvent.pointerUp(document, { clientY: 262 });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+  await act(() => new Promise(resolve => setTimeout(resolve, 100)));
+  expect(service.saves).toHaveLength(0);
+});
+
+it("fits each text box to its text again when the page gets narrower", async () => {
+  const observed: { callback: ResizeObserverCallback; elements: Element[] }[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    entry: { callback: ResizeObserverCallback; elements: Element[] };
+    constructor(callback: ResizeObserverCallback) {
+      this.entry = { callback, elements: [] };
+      observed.push(this.entry);
+    }
+    observe(element: Element) { this.entry.elements.push(element); }
+    unobserve() {}
+    disconnect() { this.entry.elements = []; }
+  });
+  const { page } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(1, 2)) });
+  const body = await within(page).findByRole("textbox", { name: "Body text" });
+  const watcher = observed.find(entry => entry.elements.includes(body));
+  expect(watcher).toBeDefined();
+
+  // Narrower, the text wraps onto more lines.
+  Object.defineProperty(body, "scrollHeight", { configurable: true, value: 96 });
+  Object.defineProperty(body, "clientWidth", { configurable: true, value: 300 });
+  act(() => watcher!.callback([{ target: body, contentRect: { width: 300 } } as unknown as ResizeObserverEntry],
+    {} as ResizeObserver));
+  expect(body.style.height).toBe("98px");
 });
 
 it("edits a snapshot's title where it stands", async () => {

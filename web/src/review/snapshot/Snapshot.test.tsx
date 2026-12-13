@@ -15,6 +15,7 @@ vi.mock(import("../heatmap/floor"), async (importOriginal) => ({ ...await import
 
 type EvaluationDocument = components["schemas"]["EvaluationDocument"];
 type SnapshotBlock = components["schemas"]["SnapshotBlock"];
+type EvaluationBlock = components["schemas"]["EvaluationBlock"];
 type HeatLayer = components["schemas"]["HeatLayer"];
 type AbilityUse = components["schemas"]["AbilityUse"];
 type UtilityStats = components["schemas"]["UtilityStats"];
@@ -181,8 +182,18 @@ const hasNoArea = (document: EvaluationDocument) => document.content.blocks.some
  */
 function openReview(saved?: EvaluationDocument) {
   const service = {
-    saved, saves: [] as EvaluationDocument[], duels, answer: [] as (() => Response)[], asked: [] as string[],
+    saved, version: 1, saves: [] as EvaluationDocument[], duels, answer: [] as (() => Response)[], asked: [] as string[],
+    /** Another tab saves this evaluation. */
+    saveElsewhere(document: EvaluationDocument) {
+      service.saved = document;
+      service.version += 1;
+    },
+    /** Runs when the next save arrives, before it is checked: another tab saving in between. */
+    beforeSave: undefined as (() => void) | undefined,
+    /** Reading the saved evaluation fails. */
+    readFails: false,
   };
+  const tag = () => `"v${service.version}"`;
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     service.asked.push(url);
     if (url === `/api${path}`) return Response.json(detail);
@@ -206,14 +217,26 @@ function openReview(saved?: EvaluationDocument) {
     }
     if (url === evaluationPath && options?.method === "PUT") {
       const document = JSON.parse(String(options.body)) as EvaluationDocument;
+      service.beforeSave?.();
+      service.beforeSave = undefined;
+      // A save made from an older version is refused, as by the local service.
+      const headers = new Headers(options.headers);
+      const ifMatch = headers.get("If-Match");
+      const stale = ifMatch === null
+        ? headers.get("If-None-Match") === "*" && service.saved !== undefined
+        : ifMatch !== tag() || service.saved === undefined;
+      if (stale) return Response.json({ detail: "The saved evaluation changed before this save." }, { status: 412 });
       const failure = service.answer.shift();
       if (failure) return failure();
       if (hasNoArea(document)) return Response.json({ detail: [{ msg: "A region needs a width and a height." }] }, { status: 422 });
       service.saves.push(document);
-      service.saved = document;
-      return new Response(null, { status: 204 });
+      service.saveElsewhere(document);
+      return new Response(null, { status: 204, headers: { ETag: tag() } });
     }
-    if (url === evaluationPath) return service.saved ? Response.json(service.saved) : nothingSaved();
+    if (url === evaluationPath) {
+      if (service.readFails) return new Response("Internal Server Error", { status: 500 });
+      return service.saved ? Response.json(service.saved, { headers: { ETag: tag() } }) : nothingSaved();
+    }
     throw new Error(`Unexpected URL: ${url}`);
   }));
   render(
@@ -519,6 +542,62 @@ it("leaves a snapshot the service refuses out of the evaluation, so later saves 
   await user.click(saveButton());
   expect(await screen.findByText("Saved to Evaluations")).toBeVisible();
   expect(savedSnapshots(service).map((block) => block.view.kind)).toEqual(["economy_team"]);
+});
+
+const otherTabsHeading: EvaluationBlock = { id: "h-other", kind: "heading", text: "Invented heading from another tab" };
+
+it("keeps what another tab saved and still saves the snapshot after it, when the evaluation changed in between", async () => {
+  const { service, user } = openReview();
+  service.beforeSave = () => service.saveElsewhere({
+    schema_version: 1, updated_at: "2030-01-02T12:00:00Z", status: "Done",
+    content: { title: "Invented title from another tab", blocks: [otherTabsHeading] },
+  });
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.type(within(note()).getByRole("textbox", { name: "Note" }), "Invented note.");
+  await user.click(saveButton());
+
+  expect(await screen.findByText("Saved to Evaluations")).toBeVisible();
+  // The refused save wrote nothing. The one that followed holds the other tab's work and the snapshot.
+  expect(service.saves).toHaveLength(1);
+  expect(service.saved!.status).toBe("Done");
+  expect(service.saved!.content.title).toBe("Invented title from another tab");
+  expect(service.saved!.content.blocks.map((block) => block.kind)).toEqual(["heading", "snapshot"]);
+  expect(savedSnapshots(service).map((block) => block.note)).toEqual(["Invented note."]);
+
+  // The evaluation page shows both, and nothing is waiting to be saved.
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  const page = screen.getByRole("dialog", { name: "Evaluations" });
+  expect(await within(page).findByDisplayValue("Invented heading from another tab")).toBeVisible();
+  expect(within(page).getByRole("group", { name: "Snapshot, block 2 of 2" })).toBeVisible();
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  expect(service.saves).toHaveLength(1);
+});
+
+it("does not say Saved to Evaluations, and keeps the note, when the evaluation changed and could not be read again", async () => {
+  const { service, user } = openReview();
+  service.beforeSave = () => {
+    service.saveElsewhere(savedWith());
+    service.readFails = true;
+  };
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.type(within(note()).getByRole("textbox", { name: "Note" }), "Invented note.");
+  await user.click(saveButton());
+
+  const problem = await within(note()).findByRole("alert");
+  expect(problem).toHaveTextContent(/^Not saved\. .*Your note is kept here, so you can try again\.$/);
+  expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+  expect(screen.queryByText("Saved to Evaluations")).not.toBeInTheDocument();
+  expect(service.saves).toEqual([]);
+
+  // The service can be read again: the same note saves on top of what the other tab saved.
+  service.readFails = false;
+  await user.click(saveButton());
+  expect(await screen.findByText("Saved to Evaluations")).toBeVisible();
+  expect(savedSnapshots(service).map((block) => block.note)).toEqual(["Invented note."]);
 });
 
 it("draws a saved snapshot from the game as it is on each visit, never from an earlier visit's answer", async () => {

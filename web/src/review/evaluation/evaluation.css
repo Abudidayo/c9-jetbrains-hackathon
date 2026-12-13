@@ -383,14 +383,15 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 44px;
-  padding: 0 6px 0 14px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  min-height: 44px;
+  padding: 6px 6px 6px 14px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-selected);
   box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
   color: var(--color-ink);
   font-size: 14px;
-  white-space: nowrap;
   transform: translateX(-50%);
   animation: evaluation-pop .18s ease-out;
 }
@@ -399,9 +400,11 @@
   padding: 0 12px;
   color: var(--color-accent);
   cursor: pointer;
+  flex: none;
   font-size: 13.5px;
   font-weight: 600;
 }
+.evaluation-undo button[aria-disabled="true"] { cursor: default; opacity: .4; }
 
 /* On a narrow screen the note gets a row of its own under the status and Close. */
 @media (max-width: 40rem) {

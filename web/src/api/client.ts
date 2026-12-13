@@ -259,6 +259,33 @@ export async function saveGameWork<Kind extends WorkKind>(
   return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(gameWorkPath(gameId, kind), jsonPut(document, signal));
 }
 
+/** The saved evaluation and its version. The version is null on the hosted sample site, where only this tab writes. */
+export async function getEvaluation(gameId: string, signal?: AbortSignal) {
+  if (usesTabWork()) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
+  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { signal, cache: "no-store" });
+  const etag = response.headers.get("ETag");
+  if (!etag) throw new ApiError("The saved evaluation could not be read.", response.status);
+  const document: WorkDocument<"evaluation"> = await readJson(response, signal);
+  return { document, etag };
+}
+
+/**
+ * Saves the evaluation over the version it was made from (null when nothing was saved yet) and returns the new
+ * version. If it was saved from another tab since, the service answers 412 and nothing is written.
+ */
+export async function saveEvaluation(gameId: string, document: WorkDocument<"evaluation">, etag: string | null) {
+  if (usesTabWork()) {
+    await saveGameWork(gameId, "evaluation", document);
+    return null;
+  }
+  const options = jsonPut(document);
+  const headers = new Headers(options.headers);
+  if (etag === null) headers.set("If-None-Match", "*");
+  else headers.set("If-Match", etag);
+  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { ...options, headers });
+  return response.headers.get("ETag");
+}
+
 export async function getDrawings(gameId: string, signal?: AbortSignal) {
   if (usesTabWork()) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
   const response = await requestResponse(gameWorkPath(gameId, "drawings"), { signal, cache: "no-store" });

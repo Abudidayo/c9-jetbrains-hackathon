@@ -392,7 +392,11 @@ export interface paths {
         };
         /** Get Evaluation */
         get: operations["getEvaluation"];
-        /** Save Evaluation */
+        /**
+         * Save Evaluation
+         * @description Saves the whole evaluation. With If-Match (or If-None-Match: * for a first save) it only replaces the version
+         *     the coach's changes were made from, so a save from another tab is never overwritten unseen.
+         */
         put: operations["saveEvaluation"];
         post?: never;
         delete?: never;
@@ -3170,6 +3174,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3217,7 +3222,10 @@ export interface operations {
     saveEvaluation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "if-match"?: string | null;
+                "if-none-match"?: string | null;
+            };
             path: {
                 game_id: string;
             };
@@ -3232,12 +3240,22 @@ export interface operations {
             /** @description Successful Response */
             204: {
                 headers: {
+                    ETag: string;
                     [name: string]: unknown;
                 };
                 content?: never;
             };
             /** @description Sign in to use Team Scouter. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The saved evaluation changed before this save */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
