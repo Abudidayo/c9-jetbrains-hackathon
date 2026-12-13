@@ -10,7 +10,7 @@ from auth_helpers import signed_in_client
 from test_service import starter as starter
 from test_service import write_feed
 
-from scouter import app as scouter_app
+from scouter import library as scouter_library
 from scouter import models as scouter_models
 from scouter.catalog import SAMPLE
 from scouter.heatmap import (
@@ -889,8 +889,9 @@ def test_an_unreadable_feed_is_a_503(drill_root):
 
 def test_changing_a_filter_does_not_read_the_game_again(drill_root, monkeypatch):
     reads = []
-    original = scouter_app.read_game
-    monkeypatch.setattr(scouter_app, "read_game", lambda *a, **k: reads.append(a) or original(*a, **k))
+    # Saved and original games are read through the Library's replay reader.
+    original = scouter_library.read_game
+    monkeypatch.setattr(scouter_library, "read_game", lambda *a, **k: reads.append(a) or original(*a, **k))
     client = signed_in_client(drill_root)
     get(client)
     for params in ({"side": "attacker"}, {"part": "after_plant"}, {"round": [2]}, {"player_id": "kite"}):

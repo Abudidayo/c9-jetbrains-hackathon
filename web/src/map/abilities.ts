@@ -23,6 +23,12 @@ function abilitiesOf(agentId: string): readonly CatalogAbility[] {
   return installed ?? snapshot.agents.find((agent) => agent.id === agentId)?.abilities ?? [];
 }
 
+/** The agent's abilities from the installed game data, else from the bundled catalog. Empty for an unknown agent. */
+export function agentAbilities(agent: string | null): readonly CatalogAbility[] {
+  const found = getAgentByName(agent);
+  return found ? abilitiesOf(found.id) : [];
+}
+
 function catalogAbility(agent: string | null, abilityId: string) {
   const found = getAgentByName(agent);
   const ability = found && abilitiesOf(found.id).find((item) => key(item.name) === key(abilityId));

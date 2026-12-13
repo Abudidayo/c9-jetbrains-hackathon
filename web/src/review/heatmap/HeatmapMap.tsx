@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState, type PointerEvent } from "react";
+import { useContext, useMemo, useRef, useState, type PointerEvent } from "react";
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
 import { getMapByName, mapImageUrl, MapView, type MapLayer } from "../../map";
-import { mapProjection } from "../../map/projection";
+import { AppearanceContext } from "../../map/appearance";
+import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "./floor";
 import {
@@ -39,7 +40,8 @@ const footnotes = {
 export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapProps) {
   const { data, stale, loading, error } = state.answer;
   const map = getMapByName(game.map);
-  const view = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const { viewFrom } = useContext(AppearanceContext);
+  const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
   // Heat is drawn only on the map picture, kept to its floor. With no picture there is no floor to keep it to, so no
   // heat is drawn, and the counts and busiest places are written out instead (DECISIONS D-035).
   const art = useMapImage(mapImageUrl(game.map));
@@ -47,7 +49,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   // Where the floor is, from the same picture that keeps the heat to the floor.
   const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
   const board = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number } | null>(null);
+  const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number; view: MapProjection } | null>(null);
   const several = (data?.game_ids.length ?? 1) > 1;
 
   const { teamId, playerId, kind } = state;
@@ -74,7 +76,8 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     [view, layer, kind, cellSize, cellSide, thin]);
   const counts = useMemo(() => new Map(layer?.cells.map((cell) => [`${cell.cell_x},${cell.cell_y}`, cell.count])), [layer]);
   // The square pointed at, looked up again in the layer drawn now, so a square of an earlier picture is never named.
-  const hovered = hover && counts.get(`${hover.cell_x},${hover.cell_y}`);
+  // Turning the map moves every square away from the pointer.
+  const hovered = hover && hover.view === view && counts.get(`${hover.cell_x},${hover.cell_y}`);
   const hoveredName = hover && map
     ? busiestPlaces([{ ...hover, count: 0 }], cellSize, map.callouts, 1)[0]?.name
     : null;
@@ -91,12 +94,12 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
     if (!cell) return setHover(null);
     setHover((previous) => {
-      if (previous && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
+      if (previous?.view === view && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
       const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
       const top = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: cell.cell_y * cellSize });
       const at = new DOMPoint(centre.x, Math.min(centre.y, top.y, 2 * centre.y - top.y)).matrixTransform(screen);
       const box = board.current!.getBoundingClientRect();
-      return { cell_x: cell.cell_x, cell_y: cell.cell_y, left: at.x - box.left, top: at.y - box.top };
+      return { cell_x: cell.cell_x, cell_y: cell.cell_y, left: at.x - box.left, top: at.y - box.top, view };
     });
   }
 
@@ -152,7 +155,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const refused = error instanceof ApiError && error.status === 422;
   const heatKey = pictureKey(data, state, String(Boolean(thin)));
   const heat = useMemo(() => showHeat && view && art.image
-    ? <HeatSpots layerKey={heatKey} spots={spots} mask={{ href: art.image.src, rotation: view.rotation }} />
+    ? <HeatSpots key={view.rotation} layerKey={heatKey} spots={spots} mask={{ href: art.image.src, rotation: view.rotation }} />
     : null, [showHeat, view, heatKey, spots, art.image]);
 
   return (

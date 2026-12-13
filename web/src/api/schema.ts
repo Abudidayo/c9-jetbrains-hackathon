@@ -225,6 +225,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/library/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List Library Games */
+        post: operations["listLibraryGames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/games/{game_id}": {
         parameters: {
             query?: never;
@@ -319,6 +336,57 @@ export interface paths {
         };
         /** Get Utility */
         get: operations["getUtility"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Teams */
+        get: operations["listLibraryTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Games */
+        get: operations["listTeamGames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["getTeamOverview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -512,6 +580,13 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        /** AgentGames */
+        AgentGames: {
+            /** Agent */
+            agent: string;
+            /** Games */
+            games: number;
+        };
         /** @enum {string} */
         BuyKind: "pistol" | "full buy" | "half buy" | "eco";
         /**
@@ -556,6 +631,11 @@ export interface components {
              * @description No caster position was recorded.
              */
             position_source: ("supplement" | "feed") | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
         };
         /** Coach */
         Coach: {
@@ -605,7 +685,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_opposing_players";
+            reason: "no_timeline" | "times_unusable" | "no_opposing_players";
             /** Round Number */
             round_number: number;
         };
@@ -788,10 +868,20 @@ export interface components {
         GameCheck: {
             /** Already In Library */
             already_in_library: boolean;
+            /**
+             * Can Retry
+             * @default true
+             */
+            can_retry: boolean;
             /** Choices */
             choices?: components["schemas"]["LibraryChoice"][];
+            game?: components["schemas"]["Game"] | null;
             /** Game Id */
             game_id?: string | null;
+            /** Library Copy Problem */
+            library_copy_problem?: string | null;
+            /** Library Records Missing */
+            library_records_missing?: string | null;
             /** Message */
             message: string;
             /** Readable */
@@ -817,6 +907,8 @@ export interface components {
             /** Unreadable */
             unreadable: components["schemas"]["UnreadableGame"][];
         };
+        /** @enum {string} */
+        GameOrder: "newest" | "oldest";
         /** GamePick */
         GamePick: {
             /** Game Id */
@@ -863,7 +955,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
+            reason: "no_timeline" | "times_unusable" | "no_player_records" | "no_barrier_time" | "no_barrier_time_positions_only" | "no_plant" | "side_not_recorded";
             /** Round Number */
             round_number: number;
             /** Team Id */
@@ -1037,6 +1129,11 @@ export interface components {
         };
         /** ImportJob */
         ImportJob: {
+            /**
+             * Can Retry
+             * @default true
+             */
+            can_retry: boolean;
             /** Game Id */
             game_id?: string | null;
             /** Job Id */
@@ -1064,6 +1161,11 @@ export interface components {
              * @enum {string}
              */
             kind: "kill";
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
             /** Victim Id */
             victim_id: string;
         };
@@ -1072,6 +1174,70 @@ export interface components {
             /** Already In Library */
             already_in_library: boolean;
             game: components["schemas"]["Game"];
+            /** Library Copy Problem */
+            library_copy_problem?: string | null;
+            /** Library Records Missing */
+            library_records_missing?: string | null;
+        };
+        /** LibraryGame */
+        LibraryGame: {
+            game: components["schemas"]["Game"];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** @description The saved evaluation could not be read. */
+            status: components["schemas"]["EvaluationStatus"] | null;
+        };
+        /** LibraryGames */
+        LibraryGames: {
+            /** Games */
+            games: components["schemas"]["LibraryGame"][];
+            /** Maps */
+            maps: string[];
+            /** Matching Games */
+            matching_games: number;
+            /** Teams */
+            teams: components["schemas"]["OpponentGames"][];
+            /** Total Games */
+            total_games: number;
+            /** Unreadable */
+            unreadable: components["schemas"]["UnreadableGame"][];
+            /** Unreadable Games */
+            unreadable_games: number;
+        };
+        /** LibraryQuery */
+        LibraryQuery: {
+            evaluation?: components["schemas"]["EvaluationStatus"] | null;
+            /** Map Name */
+            map_name?: string | null;
+            /** @default newest */
+            order: components["schemas"]["GameOrder"];
+            /**
+             * Search
+             * @default
+             */
+            search: string;
+            source: components["schemas"]["Source"];
+            /** Statuses */
+            statuses?: {
+                [key: string]: components["schemas"]["EvaluationStatus"];
+            } | null;
+            /** Team Id */
+            team_id?: string | null;
+            /** Team Name */
+            team_name?: string | null;
+        };
+        /** LibraryTeam */
+        LibraryTeam: {
+            /** Id */
+            id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
         };
         /** MyTeam */
         MyTeam: {
@@ -1083,6 +1249,21 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** OpponentGames */
+        OpponentGames: {
+            /** Games */
+            games: number;
+            /** Id */
+            id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+        };
+        /** @enum {string} */
+        Outcome: "win" | "loss" | "draw";
         /**
          * PartRule
          * @description The one rule that names the part of a round (DECISIONS D-033).
@@ -1143,6 +1324,24 @@ export interface components {
             /** Use Count */
             use_count: number;
         };
+        /** PlayerRatio */
+        PlayerRatio: {
+            /** Deaths */
+            deaths: number;
+            /** Games */
+            games: number;
+            /** Kills */
+            kills: number;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Ratio
+             * @description A ratio needs at least one recorded death in the games counted.
+             */
+            ratio: number | null;
+        };
         /** PlayerSample */
         PlayerSample: {
             /**
@@ -1168,8 +1367,18 @@ export interface components {
             /** Player Id */
             player_id: string;
             position: components["schemas"]["Position"] | null;
+            /**
+             * Previous Event At
+             * @description No feed event was recorded earlier in this round.
+             */
+            previous_event_at: string | null;
             /** Team Id */
             team_id: string;
+            /**
+             * Weapon
+             * @description No gun was recorded for this player.
+             */
+            weapon: string | null;
         };
         /** Position */
         Position: {
@@ -1178,6 +1387,24 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** RecentGame */
+        RecentGame: {
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** @description The opposing team was not recorded. */
+            opponent: components["schemas"]["LibraryTeam"] | null;
+            /** @description The final result was not recorded. */
+            outcome: components["schemas"]["Outcome"] | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
         /**
          * RefusedRequest
          * @description A 422: a sentence when the request cannot be answered as asked, or the query values that could not be read.
@@ -1185,6 +1412,19 @@ export interface components {
         RefusedRequest: {
             /** Detail */
             detail: string | components["schemas"]["ValidationIssue"][];
+        };
+        /** ReplayPlayer */
+        ReplayPlayer: {
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
+            /** Team Id */
+            team_id: string | null;
         };
         /** Round */
         Round: {
@@ -1266,6 +1506,8 @@ export interface components {
              */
             password: string;
         };
+        /** @enum {string} */
+        Source: "invented" | "local";
         /** Spike */
         Spike: {
             /** Action */
@@ -1289,6 +1531,11 @@ export interface components {
              * @description No player was identified for this spike event.
              */
             player_id: string | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for this event.
+             */
+            time_recorded: boolean;
         };
         /** Team */
         Team: {
@@ -1331,6 +1578,123 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        /** TeamDirectory */
+        TeamDirectory: {
+            /** Teams */
+            teams: components["schemas"]["LibraryTeam"][];
+        };
+        /** TeamForm */
+        TeamForm: {
+            /** Dated Games */
+            dated_games: number;
+            /**
+             * Games
+             * @description No games with a recorded date are available.
+             */
+            games: components["schemas"]["RecentGame"][] | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Shown Games */
+            shown_games: number;
+            /** Total Games */
+            total_games: number;
+            /** Undated Games */
+            undated_games: number;
+        };
+        /** TeamGameResult */
+        TeamGameResult: {
+            game: components["schemas"]["Game"];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** @description The final result was not recorded. */
+            outcome: components["schemas"]["Outcome"] | null;
+        };
+        /** TeamGames */
+        TeamGames: {
+            /** Games */
+            games: components["schemas"]["TeamGameResult"][];
+            /** Matching Games */
+            matching_games: number;
+            /** Total Games */
+            total_games: number;
+        };
+        /** TeamOverview */
+        TeamOverview: {
+            game_list: components["schemas"]["TeamGames"];
+            /** Games With Players */
+            games_with_players: number;
+            /** Maps */
+            maps: string[];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Opponents */
+            opponents: components["schemas"]["OpponentGames"][];
+            /**
+             * Players
+             * @description No players could be read from this team's games.
+             */
+            players: components["schemas"]["TeamPlayer"][] | null;
+            recent: components["schemas"]["TeamForm"];
+            record: components["schemas"]["TeamRecord"];
+            team: components["schemas"]["LibraryTeam"];
+        };
+        /** TeamPlayer */
+        TeamPlayer: {
+            /**
+             * Agents
+             * @description No agent was recorded for this player.
+             */
+            agents: components["schemas"]["AgentGames"][] | null;
+            /** Games With Agent */
+            games_with_agent: number;
+            /** Id */
+            id: string;
+            /** @description No game has complete kill and death totals for this player. */
+            kd: components["schemas"]["PlayerRatio"] | null;
+            /**
+             * Main Agent
+             * @description No agent was recorded for this player.
+             */
+            main_agent: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Observed Games */
+            observed_games: number;
+        };
+        /** TeamRecord */
+        TeamRecord: {
+            /**
+             * Draws
+             * @description None of this team's Library games has a recorded final score.
+             */
+            draws: number | null;
+            /**
+             * Losses
+             * @description None of this team's Library games has a recorded final score.
+             */
+            losses: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Scored Games */
+            scored_games: number;
+            /**
+             * Wins
+             * @description None of this team's Library games has a recorded final score.
+             */
+            wins: number | null;
+        };
         /** TeamScore */
         TeamScore: {
             /** Rounds Won */
@@ -1356,6 +1720,8 @@ export interface components {
              * @description No timed player observations were recorded for this round.
              */
             players: components["schemas"]["PlayerSample"][] | null;
+            /** Roster */
+            roster?: components["schemas"]["ReplayPlayer"][];
             /** Round Number */
             round_number: number;
         };
@@ -1471,12 +1837,12 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "no_timeline" | "no_side";
+            reason: "no_timeline" | "times_unusable" | "no_side";
             /** Round Number */
             round_number: number;
             /**
              * Team Id
-             * @description Set for `no_side`: the team whose side the round did not record. Null for `no_timeline`.
+             * @description Set for `no_side`: the team whose side the round did not record. Null for any other reason.
              */
             team_id?: string | null;
         };
@@ -2343,6 +2709,57 @@ export interface operations {
             };
         };
     };
+    listLibraryGames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryGames"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     removeLibraryGame: {
         parameters: {
             query?: never;
@@ -2688,6 +3105,160 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLibraryTeams: {
+        parameters: {
+            query: {
+                source: "invented" | "local";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDirectory"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTeamGames: {
+        parameters: {
+            query: {
+                team_id: string;
+                source: "invented" | "local";
+                opponent?: string | null;
+                opponent_name?: string | null;
+                map_name?: string | null;
+                result?: "all" | "win" | "loss" | "draw";
+                order?: "newest" | "oldest";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamGames"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTeamOverview: {
+        parameters: {
+            query: {
+                team_id: string;
+                source: "invented" | "local";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamOverview"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
