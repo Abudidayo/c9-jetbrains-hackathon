@@ -57,6 +57,13 @@ export function isNothingSaved(error: unknown) {
   return error instanceof ApiError && error.status === 404 && error.fromService && error.message === nothingSaved;
 }
 
+const unreadableWork = "The saved work could not be read.";
+
+// The service's own answer when saved work is there but can't be read, such as a file that isn't valid JSON.
+export function isUnreadableWork(error: unknown) {
+  return error instanceof ApiError && error.status === 503 && error.fromService && error.message === unreadableWork;
+}
+
 function request<Operation extends keyof operations>(
   path: string,
   options: RequestInit,

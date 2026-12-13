@@ -2860,22 +2860,35 @@ const suggestions = [
   "What do they do on eco rounds?",
 ];
 
+// Saved before the questions asked in a test, so those come after them.
 function askDocument(...questions: string[]) {
-  const time = "2030-01-01T12:00:00Z";
+  const time = "2000-01-01T12:00:00Z";
   return { schema_version: 1, updated_at: time, content: questions.map(text => ({ text, asked_at: time })) };
 }
 
-function openAskReview(
-  load: () => Response = noDrawings,
-  save: (document: WorkDocument) => Response | Promise<Response> = () => new Response(null, { status: 204 }),
-  strict = false,
-) {
-  const get = vi.fn(load);
-  const put = vi.fn(save);
+type AskService = {
+  saved?: unknown;
+  load?: () => Response;
+  save?: (document: WorkDocument) => Response | Promise<Response>;
+  strict?: boolean;
+};
+
+// The invented service keeps what was saved, so each save's read finds the save before it. A test sets
+// `service.saved` to play another tab that saves the same game.
+function openAskReview({ saved, load, save = () => new Response(null, { status: 204 }), strict = false }: AskService = {}) {
+  const service = { saved };
+  const get = vi.fn(load ?? (() => service.saved === undefined ? noDrawings() : Response.json(service.saved)));
+  const put = vi.fn(async (document: WorkDocument) => {
+    const response = await save(document);
+    if (response.ok) service.saved = document;
+    return response;
+  });
   const user = openReview(Response.json(detail), undefined, undefined, undefined, strict, options =>
     options?.method === "PUT" ? put(JSON.parse(String(options.body)) as WorkDocument) : get());
-  return { user, get, put };
+  return { user, get, put, service };
 }
+
+const savedQuestion = (text: string, asked_at: string) => ({ text, asked_at });
 
 async function openAsk(user: ReturnType<typeof userEvent.setup>) {
   const opener = await screen.findByRole("button", { name: askName });
@@ -2890,7 +2903,7 @@ function suggestedQuestions(panel: HTMLElement) {
 }
 
 it("opens and closes Ask with both buttons, moves focus, and loads the empty conversation once", async () => {
-  const { user, get, put } = openAskReview(undefined, undefined, true);
+  const { user, get, put } = openAskReview({ strict: true });
   const opener = await screen.findByRole("button", { name: askName });
   const roster = screen.getByRole("complementary", { name: "Round details" });
   expect(opener).toHaveAttribute("aria-expanded", "false");
@@ -2927,7 +2940,7 @@ it("opens and closes Ask with both buttons, moves focus, and loads the empty con
 });
 
 it("asks by suggestion, Enter and the send button, skips blank input and offers only new suggestions", async () => {
-  const { user, put } = openAskReview();
+  const { user, put, service } = openAskReview();
   const { panel, field } = await openAsk(user);
   const ask = within(panel).getByRole("button", { name: "Ask" });
   await waitFor(() => expect(ask).toBeEnabled());
@@ -2954,15 +2967,14 @@ it("asks by suggestion, Enter and the send button, skips blank input and offers 
   expect(conversation.getAllByText(standInAnswer)).toHaveLength(3);
   suggestions.forEach(text => expect(conversation.getByText(text)).toBeVisible());
 
-  await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
-  expect(put.mock.calls[2][0]).toEqual({
+  await waitFor(() => expect(service.saved).toEqual({
     schema_version: 1, updated_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
     content: suggestions.map(text => ({ text, asked_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/) })),
-  });
+  }));
 });
 
 it("loads saved questions in order and New question saves an empty conversation", async () => {
-  const { user, put } = openAskReview(() => Response.json(askDocument("First saved question?", suggestions[0])));
+  const { user, put } = openAskReview({ saved: askDocument("First saved question?", suggestions[0]) });
   const { panel, field } = await openAsk(user);
   const conversation = await within(panel).findByRole("log");
   expect(await within(conversation).findByText("First saved question?")).toBeVisible();
@@ -2982,7 +2994,7 @@ it.each([
   { ...askDocument("Saved question?"), schema_version: 2 },
   { ...askDocument(), content: [{ text: "Saved question?", asked_at: "not a date" }] },
 ])("protects an unreadable conversation until the coach chooses New question %#", async (document) => {
-  const { user, put } = openAskReview(() => Response.json(document));
+  const { user, put } = openAskReview({ saved: document });
   const { panel, field } = await openAsk(user);
   expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
   expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
@@ -3001,7 +3013,7 @@ it.each([
 it("shows a failed load, then retries before letting the coach ask", async () => {
   const load = vi.fn(() => Response.json(askDocument("Recovered question?")));
   load.mockImplementationOnce(() => Response.json({ detail: "Cannot load the saved work." }, { status: 404 }));
-  const { user, put } = openAskReview(load);
+  const { user, put } = openAskReview({ load });
   const { panel, field } = await openAsk(user);
   expect(await within(panel).findByRole("alert")).toHaveTextContent(
     "Earlier questions could not be loaded. Cannot load the saved work.",
@@ -3016,7 +3028,7 @@ it("shows a failed load, then retries before letting the coach ask", async () =>
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-it("serializes complete documents and retries a failed save before sending later edits", async () => {
+it("saves one list at a time, and after a failed save later questions wait for Try again", async () => {
   let finishFirst!: (response: Response) => void;
   const first = new Promise<Response>(resolve => { finishFirst = resolve; });
   let finishSecond!: (response: Response) => void;
@@ -3024,9 +3036,10 @@ it("serializes complete documents and retries a failed save before sending later
   const save = vi.fn(() => new Response(null, { status: 204 }) as Response | Promise<Response>)
     .mockReturnValueOnce(first)
     .mockReturnValueOnce(second);
-  const { user, put } = openAskReview(undefined, save);
+  const { user, put, service } = openAskReview({ save });
   const { panel } = await openAsk(user);
   await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
   await user.click(within(panel).getByRole("button", { name: suggestions[1] }));
   expect(put).toHaveBeenCalledTimes(1);
   finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
@@ -3037,17 +3050,98 @@ it("serializes complete documents and retries a failed save before sending later
   expect(put).toHaveBeenCalledTimes(1);
 
   await user.click(within(panel).getByRole("button", { name: "Try again" }));
-  expect(put).toHaveBeenCalledTimes(2);
-  expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
   await user.click(within(panel).getByRole("button", { name: "New question" }));
   expect(put).toHaveBeenCalledTimes(2);
   finishSecond(new Response(null, { status: 204 }));
-  await waitFor(() => expect(put).toHaveBeenCalledTimes(4));
-  const [one, , two, empty] = put.mock.calls.map(([document]) => document.content);
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+  const [one, both, empty] = put.mock.calls.map(([document]) => document.content);
   expect(one).toEqual([{ text: suggestions[0], asked_at: expect.any(String) }]);
-  expect(two).toEqual(suggestions.slice(0, 2).map(text => ({ text, asked_at: expect.any(String) })));
+  expect(both).toEqual(suggestions.slice(0, 2).map(text => ({ text, asked_at: expect.any(String) })));
   expect(empty).toEqual([]);
+  expect(service.saved).toEqual(expect.objectContaining({ content: [] }));
   expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps a question another tab saved, in the order the questions were asked", async () => {
+  const { user, put, service } = openAskReview();
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  // Another tab of this game asks and saves after this one loaded.
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:00:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [other] };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([other, { text: suggestions[0], asked_at: expect.any(String) }]);
+  const conversation = within(panel).getByRole("log");
+  await waitFor(() => expect(conversation.textContent).toBe(`${other.text}${standInAnswer}${suggestions[0]}${standInAnswer}`));
+});
+
+it("New question clears the questions this tab showed but keeps one another tab saved since", async () => {
+  const mine = savedQuestion("Asked here?", "2000-01-01T12:00:00Z");
+  const { user, put, service } = openAskReview({ saved: { schema_version: 1, updated_at: mine.asked_at, content: [mine] } });
+  const { panel } = await openAsk(user);
+  expect(await within(panel).findByText(mine.text)).toBeVisible();
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:05:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [mine, other] };
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([other]);
+  expect(await within(panel).findByText(other.text)).toBeVisible();
+  expect(within(panel).queryByText(mine.text)).not.toBeInTheDocument();
+});
+
+it("doesn't save over questions that became unreadable after they loaded", async () => {
+  const { user, put, service } = openAskReview();
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
+    + "questions for this game could not be read, so they were not replaced. Your latest question is not saved yet.");
+  expect(put).not.toHaveBeenCalled();
+  expect(service.saved).toEqual(expect.objectContaining({ schema_version: 2 }));
+
+  service.saved = undefined;
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(put).toHaveBeenCalledTimes(1);
+});
+
+it("offers New question when the service can't read the saved questions file", async () => {
+  const unreadableFile = () => Response.json({ detail: "The saved work could not be read." }, { status: 503 });
+  const { user, put } = openAskReview({ load: unreadableFile });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(field).toHaveAttribute("readonly");
+  await user.type(field, "Do not overwrite{Enter}");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(field).not.toHaveAttribute("readonly");
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it("keeps the Heatmap's game picker under the open panel and shows it again after", async () => {
+  const { user } = openAskReview();
+  await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
+  const filters = screen.getByRole("complementary", { name: "Heatmap filters" });
+  await user.click(within(filters).getByRole("button", { name: "Select games" }));
+  const picker = await screen.findByRole("dialog", { name: /^Games in the heat map/ });
+  expect(picker).toBeVisible();
+
+  // The picker's backdrop takes clicks, so only the keyboard reaches Ask while it is open.
+  const opener = screen.getByRole("button", { name: askName });
+  opener.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("complementary", { name: askName })).toBeVisible();
+  expect(picker).not.toBeVisible();
+  await user.click(within(screen.getByRole("complementary", { name: askName })).getByRole("button", { name: "Close Ask" }));
+  expect(picker).toBeVisible();
+  expect(within(filters).getByRole("button", { name: "Select games" })).toHaveAttribute("aria-expanded", "true");
 });
 
 it("keeps Ask open across map tabs, uses the Economy context and leaves the Heatmap filter mounted", async () => {
@@ -3132,7 +3226,7 @@ it("asks before the page closes while a question is waiting to be saved or faile
   let finishFirst!: (response: Response) => void;
   const save = vi.fn(() => new Response(null, { status: 204 }) as Response | Promise<Response>)
     .mockReturnValueOnce(new Promise<Response>(resolve => { finishFirst = resolve; }));
-  const { user, put } = openAskReview(undefined, save);
+  const { user, put } = openAskReview({ save });
   const { panel } = await openAsk(user);
   expect(leave()).toBe(false);
 

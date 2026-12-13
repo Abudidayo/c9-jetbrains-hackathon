@@ -17,13 +17,15 @@ interface GamesPickerProps {
   chosen: string[];
   choose: (gameIds: string[]) => void;
   close: () => void;
+  /** Kept open but out of sight, with the games already chosen, while something lies over the panel. */
+  hidden?: boolean;
 }
 
 /**
  * Adds other games of the team shown to the heat map. One grid is never built from two maps, so only games on this
  * game's map are offered. It opens under the Games row and closes with Done, Escape or a click outside.
  */
-export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: GamesPickerProps) {
+export function GamesPicker({ game, teamId, anchor, chosen, choose, close, hidden = false }: GamesPickerProps) {
   const { data, loading, error } = useApi(listGames);
   const dialog = useRef<HTMLDivElement>(null);
   // Fixed to the window, so the side panel's own scrolling does not clip it.
@@ -42,8 +44,8 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
 
   return (
     <>
-      <div className="heat-games-scrim" onClick={close} aria-hidden="true" />
-      <div className="heat-games" role="dialog" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1}
+      <div className="heat-games-scrim" onClick={close} aria-hidden="true" hidden={hidden} />
+      <div className="heat-games" role="dialog" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1} hidden={hidden}
         ref={dialog} style={place} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
         <div className="heat-games-head"><b>{teamName} on {map}</b></div>
         <div className="heat-games-list">

@@ -1,23 +1,42 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
-import { getGameWork, isNothingSaved, saveGameWork } from "../../api/client";
-import type { components } from "../../api/schema";
+import { ApiError, getGameWork, isNothingSaved, isUnreadableWork, saveGameWork } from "../../api/client";
 import { useApi } from "../../api/useApi";
 
 export const questionLimit = 500;
+const questionsVersion = 1;
 
 type Question = { text: string; asked_at: string };
-type QuestionsDocument = components["schemas"]["WorkDocument"] & { content: Question[] };
-type LoadedQuestions = { questions: Question[]; unreadable?: true };
-
-type SaveQueue = {
-  documents: QuestionsDocument[];
+type View = { questions: Question[]; unreadable: boolean; saveError?: string };
+type Conversation = {
+  /** The saved list as this tab last read or wrote it, or null when it could not be read. */
+  synced: Question[] | null;
+  latest: Question[];
+  /** Counts the coach's changes, so a question asked during a save goes in the next one. */
+  revision: number;
+  unreadable: boolean;
+  /** The coach chose New question over a saved list that could not be read, so it may be replaced. */
+  replace: boolean;
   pending?: Promise<void>;
   error?: string;
+  view: View;
 };
 
-// Keep unfinished saves with the game, even if the coach leaves the review.
-const saves = new Map<string, SaveQueue>();
+// Each game's questions stay with this tab, so a review reopened during a save, or after one failed, shows the
+// coach's latest questions.
+const conversations = new Map<string, Conversation>();
 const listeners = new Set<() => void>();
+const unreadable = Symbol("unreadable");
+const notReplaced = "The saved questions for this game could not be read, so they were not replaced. Your latest question is not saved yet.";
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function update(conversation: Conversation) {
+  conversation.view = { questions: conversation.latest, unreadable: conversation.unreadable, saveError: conversation.error };
+  listeners.forEach(listener => listener());
+}
 
 // As with drawings, a question still waiting to be saved, or whose save failed, is lost if the page
 // closes, so the browser asks first.
@@ -27,13 +46,8 @@ function confirmLeave(event: BeforeUnloadEvent) {
 }
 
 function guardLeaving() {
-  if (saves.size) window.addEventListener("beforeunload", confirmLeave);
+  if ([...conversations.values()].some(({ pending, error }) => pending || error)) window.addEventListener("beforeunload", confirmLeave);
   else window.removeEventListener("beforeunload", confirmLeave);
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
 }
 
 function isTimestamp(value: unknown): value is string {
@@ -46,56 +60,108 @@ function isQuestion(value: unknown): value is Question {
     && isTimestamp(value.asked_at);
 }
 
-function readQuestions(document: unknown): LoadedQuestions {
-  if (typeof document === "object" && document !== null
-    && "schema_version" in document && document.schema_version === 1
+function readQuestions(document: unknown) {
+  return typeof document === "object" && document !== null
+    && "schema_version" in document && document.schema_version === questionsVersion
     && "updated_at" in document && isTimestamp(document.updated_at)
-    && "content" in document && Array.isArray(document.content) && document.content.every(isQuestion)) {
-    return { questions: document.content };
-  }
-  return { questions: [], unreadable: true };
+    && "content" in document && Array.isArray(document.content) && document.content.every(isQuestion)
+    ? document.content
+    : null;
 }
 
-async function loadQuestions(gameId: string, signal: AbortSignal): Promise<LoadedQuestions> {
-  // A review reopened during a save needs the saved version, or the unsaved questions if the save failed.
-  let pending: Promise<void> | undefined;
-  do {
-    pending = saves.get(gameId)?.pending;
-    await pending;
-    signal.throwIfAborted();
-  } while (pending);
-  const latest = saves.get(gameId)?.documents.at(-1);
-  if (latest) return { questions: latest.content };
+async function readSaved(gameId: string, signal?: AbortSignal): Promise<Question[] | typeof unreadable> {
   try {
-    return readQuestions(await getGameWork(gameId, "questions", signal));
+    return readQuestions(await getGameWork(gameId, "questions", signal)) ?? unreadable;
   } catch (error) {
-    if (isNothingSaved(error)) return { questions: [] };
+    if (isNothingSaved(error)) return [];
+    // A file that is there but isn't valid can only be started over, never retried into shape.
+    if (isUnreadableWork(error)) return unreadable;
     throw error;
   }
 }
 
-async function flushSaves(gameId: string, queue: SaveQueue) {
+const same = (a: Question, b: Question) => a.asked_at === b.asked_at && a.text === b.text;
+const has = (list: Question[], question: Question) => list.some(item => same(item, question));
+const sameQuestions = (a: Question[], b: Question[]) => a.length === b.length && a.every((question, index) => same(question, b[index]));
+
+// Another tab's questions stay, and so does each question this tab asked. Only the questions this tab cleared
+// with New question go. The list stays in the order the questions were asked.
+function mergeQuestions(base: Question[], mine: Question[], theirs: Question[]) {
+  const kept = theirs.filter(question => !has(base, question) || has(mine, question));
+  const asked = mine.filter(question => !has(base, question) && !has(kept, question));
+  return [...kept, ...asked].sort((a, b) => Date.parse(a.asked_at) - Date.parse(b.asked_at));
+}
+
+async function loadQuestions(gameId: string, signal: AbortSignal) {
+  // A review reopened during a save reads after it, and one whose save failed keeps the unsaved questions.
+  // Waiting at least once also lets a load that is cancelled straight away stop before it reads.
+  do {
+    await conversations.get(gameId)?.pending;
+    signal.throwIfAborted();
+  } while (conversations.get(gameId)?.pending);
+  if (conversations.get(gameId)?.error) return true;
+  const saved = await readSaved(gameId, signal);
+  signal.throwIfAborted();
+  const questions = saved === unreadable ? [] : saved;
+  const conversation: Conversation = {
+    synced: saved === unreadable ? null : saved, latest: questions, revision: 0, unreadable: saved === unreadable,
+    replace: false, view: { questions, unreadable: saved === unreadable },
+  };
+  conversations.set(gameId, conversation);
+  update(conversation);
+  return true;
+}
+
+// The caller holds the tab lock through the read and the write, so another tab of this browser saves before or after.
+async function saveOver(gameId: string, conversation: Conversation) {
+  const theirs = await readSaved(gameId).catch((cause: unknown) => {
+    // Without the saved list this save could drop questions it never saw, so nothing is written. A service that
+    // can't be reached, or a sign-in that ended, keeps its own message.
+    if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
+    throw new Error(notReplaced, { cause });
+  });
+  if (theirs === unreadable && !conversation.replace) throw new Error(notReplaced);
+  const content = theirs === unreadable ? conversation.latest : mergeQuestions(conversation.synced ?? [], conversation.latest, theirs);
+  if (!sameQuestions(content, conversation.latest)) {
+    conversation.latest = content;
+    update(conversation);
+  }
+  await saveGameWork(gameId, "questions", { schema_version: questionsVersion, updated_at: new Date().toISOString(), content });
+  conversation.synced = content;
+  conversation.replace = false;
+}
+
+async function flushSaves(gameId: string, conversation: Conversation) {
   try {
-    // A failed replacement stays at the front so Retry sends it before later edits.
-    while (queue.documents.length > 0) {
-      await saveGameWork(gameId, "questions", queue.documents[0]);
-      queue.documents.shift();
-    }
-    saves.delete(gameId);
+    let revision: number;
+    do {
+      revision = conversation.revision;
+      const save = () => saveOver(gameId, conversation);
+      if (navigator.locks) await navigator.locks.request(`team-scouter-questions:${gameId}`, save);
+      else await save();
+    } while (conversation.revision !== revision);
   } catch (error) {
-    queue.error = error instanceof Error ? error.message : "Could not reach the local match service.";
+    conversation.error = error instanceof Error ? error.message : "Could not reach the local match service.";
   } finally {
-    queue.pending = undefined;
+    conversation.pending = undefined;
+    update(conversation);
     guardLeaving();
-    listeners.forEach(listener => listener());
   }
 }
 
-function startSaving(gameId: string, queue: SaveQueue) {
-  if (queue.pending) return;
-  queue.error = undefined;
-  queue.pending = Promise.resolve().then(() => flushSaves(gameId, queue));
-  listeners.forEach(listener => listener());
+function startSaving(gameId: string, conversation: Conversation) {
+  if (conversation.pending) return;
+  conversation.error = undefined;
+  conversation.pending = Promise.resolve().then(() => flushSaves(gameId, conversation));
+  update(conversation);
+  guardLeaving();
+}
+
+function queueSave(gameId: string, conversation: Conversation) {
+  conversation.revision++;
+  update(conversation);
+  // After a failed save, later questions wait for Try again.
+  if (!conversation.error) startSaving(gameId, conversation);
 }
 
 export function useQuestions(gameId: string) {
@@ -105,33 +171,37 @@ export function useQuestions(gameId: string) {
     return loadQuestions(gameId, signal);
   }, [gameId, attempt]);
   const { data, error, loading } = useApi(load);
-  const [edited, setEdited] = useState<Question[]>();
-  const questions = edited ?? data?.questions ?? [];
-  const unreadable = edited === undefined && Boolean(data?.unreadable);
-  const canAsk = data !== null && !unreadable;
-  const saveError = useSyncExternalStore(subscribe, () => saves.get(gameId)?.error);
-
-  function save(content: Question[]) {
-    setEdited(content);
-    const queue = saves.get(gameId) ?? { documents: [] };
-    queue.documents.push({ schema_version: 1, updated_at: new Date().toISOString(), content });
-    saves.set(gameId, queue);
-    guardLeaving();
-    if (!queue.error) startSaving(gameId, queue);
-  }
-
-  function ask(text: string) {
-    if (!canAsk || !text || text.length > questionLimit) return;
-    save([...questions, { text, asked_at: new Date().toISOString() }]);
-  }
+  const view = useSyncExternalStore(subscribe, () => conversations.get(gameId)?.view);
+  const shown = data ? view : undefined;
+  const canAsk = Boolean(shown && !shown.unreadable);
 
   return {
-    questions, loading, error, unreadable, canAsk, saveError, ask,
-    reset: () => { if (data !== null) save([]); },
+    questions: shown?.questions ?? [],
+    loading,
+    error,
+    unreadable: Boolean(shown?.unreadable),
+    canAsk,
+    saveError: shown?.saveError,
+    ask: (text: string) => {
+      const conversation = conversations.get(gameId);
+      if (!canAsk || !conversation || !text || text.length > questionLimit) return;
+      conversation.latest = [...conversation.latest, { text, asked_at: new Date().toISOString() }];
+      queueSave(gameId, conversation);
+    },
+    reset: () => {
+      const conversation = conversations.get(gameId);
+      if (!shown || !conversation) return;
+      if (conversation.unreadable) {
+        conversation.unreadable = false;
+        conversation.replace = true;
+      }
+      conversation.latest = [];
+      queueSave(gameId, conversation);
+    },
     retryLoad: () => setAttempt(value => value + 1),
     retrySave: () => {
-      const queue = saves.get(gameId);
-      if (queue) startSaving(gameId, queue);
+      const conversation = conversations.get(gameId);
+      if (conversation) startSaving(gameId, conversation);
     },
   };
 }

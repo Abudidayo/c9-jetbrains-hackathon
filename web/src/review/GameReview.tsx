@@ -242,7 +242,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         {tab === "Heatmap" ? (
           <aside ref={heatPanel} className="review-heat-side" aria-label="Heatmap filters" inert={showAsk}>
-            <HeatmapPanel game={detail.game} colours={colours} state={heat} />
+            <HeatmapPanel game={detail.game} colours={colours} state={heat} covered={showAsk} />
           </aside>
         ) : tab === "Utility" ? (
           <UtilityPanel coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} inert={showAsk} />

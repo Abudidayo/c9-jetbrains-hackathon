@@ -332,6 +332,7 @@
   box-shadow: 0 18px 44px rgba(0, 0, 0, .6);
   animation: heat-drop .18s ease-out;
 }
+.heat-games[hidden] { display: none; }
 .heat-games:focus-visible { outline: var(--focus-ring); }
 .heat-games-head {
   display: flex;
