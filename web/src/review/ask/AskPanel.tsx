@@ -18,7 +18,7 @@ export function AskPanel({ open, economy, close, work, field: input }: {
   work: ReturnType<typeof useQuestions>;
   field: RefObject<HTMLInputElement | null>;
 }) {
-  const { questions, loading, error, unreadable, canAsk, saveError } = work;
+  const { questions, loading, error, unreadable, startOver, canAsk, saveError } = work;
   const [draft, setDraft] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
   const hasConversation = questions.length > 0;
@@ -54,7 +54,7 @@ export function AskPanel({ open, economy, close, work, field: input }: {
       <header className="ask-header">
         <b>Ask</b>
         <span className="ask-context">{economy ? "Economy" : "This game"}</span>
-        {(hasConversation || unreadable) && (
+        {(hasConversation || unreadable || startOver) && (
           <button type="button" className="ask-button ask-new" onClick={reset}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg>
             New question

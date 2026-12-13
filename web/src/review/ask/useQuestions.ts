@@ -6,11 +6,13 @@ export const questionLimit = 500;
 const questionsVersion = 1;
 
 type Question = { text: string; asked_at: string };
-type View = { questions: Question[]; unreadable: boolean; saveError?: string };
+type View = { questions: Question[]; unreadable: boolean; startOver: boolean; saveError?: string };
 type Conversation = {
   /** The saved list as this tab last read or wrote it, or null when it could not be read. */
   synced: Question[] | null;
   latest: Question[];
+  /** Every question asked in this tab, so one the coach cleared never comes back from a save whose answer was lost. */
+  askedHere: Question[];
   /** Counts the coach's changes, so a question asked during a save goes in the next one. */
   revision: number;
   unreadable: boolean;
@@ -28,7 +30,7 @@ type Conversation = {
 const conversations = new Map<string, Conversation>();
 const listeners = new Set<() => void>();
 const unreadable = Symbol("unreadable");
-const notReplaced = "The saved questions for this game could not be read, so they were not replaced. Your latest question is not saved yet.";
+const notReplaced = "The saved questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet.";
 const startOver = `${notReplaced} To start a new list in their place, choose New question.`;
 
 function subscribe(listener: () => void) {
@@ -37,7 +39,10 @@ function subscribe(listener: () => void) {
 }
 
 function update(conversation: Conversation) {
-  conversation.view = { questions: conversation.latest, unreadable: conversation.unreadable, saveError: conversation.error };
+  conversation.view = {
+    questions: conversation.latest, unreadable: conversation.unreadable, startOver: conversation.unreadableFound,
+    saveError: conversation.error,
+  };
   listeners.forEach(listener => listener());
 }
 
@@ -88,9 +93,10 @@ const has = (list: Question[], question: Question) => list.some(item => same(ite
 const sameQuestions = (a: Question[], b: Question[]) => a.length === b.length && a.every((question, index) => same(question, b[index]));
 
 // Another tab's questions stay, and so does each question this tab asked. Only the questions this tab cleared
-// with New question go. The list stays in the order the questions were asked.
-function mergeQuestions(base: Question[], mine: Question[], theirs: Question[]) {
-  const kept = theirs.filter(question => !has(base, question) || has(mine, question));
+// with New question go: ones it had seen saved, and ones it asked itself. The list stays in the order the
+// questions were asked.
+function mergeQuestions(base: Question[], mine: Question[], theirs: Question[], askedHere: Question[]) {
+  const kept = theirs.filter(question => has(mine, question) || !(has(base, question) || has(askedHere, question)));
   const asked = mine.filter(question => !has(base, question) && !has(kept, question));
   return [...kept, ...asked].sort((a, b) => Date.parse(a.asked_at) - Date.parse(b.asked_at));
 }
@@ -107,8 +113,9 @@ async function loadQuestions(gameId: string, signal: AbortSignal) {
   signal.throwIfAborted();
   const questions = saved === unreadable ? [] : saved;
   const conversation: Conversation = {
-    synced: saved === unreadable ? null : saved, latest: questions, revision: 0, unreadable: saved === unreadable,
-    unreadableFound: false, replace: false, view: { questions, unreadable: saved === unreadable },
+    synced: saved === unreadable ? null : saved, latest: questions, askedHere: [], revision: 0,
+    unreadable: saved === unreadable, unreadableFound: false, replace: false,
+    view: { questions, unreadable: saved === unreadable, startOver: false },
   };
   conversations.set(gameId, conversation);
   update(conversation);
@@ -128,7 +135,11 @@ async function saveOver(gameId: string, conversation: Conversation) {
     conversation.unreadableFound = true;
     throw new Error(startOver);
   }
-  const content = theirs === unreadable ? conversation.latest : mergeQuestions(conversation.synced ?? [], conversation.latest, theirs);
+  const content = theirs === unreadable
+    ? conversation.latest
+    : mergeQuestions(conversation.synced ?? [], conversation.latest, theirs, conversation.askedHere);
+  // What the read found counts as seen even if the write fails, so a question the coach then clears stays cleared.
+  if (theirs !== unreadable) conversation.synced = theirs;
   if (!sameQuestions(content, conversation.latest)) {
     conversation.latest = content;
     update(conversation);
@@ -188,12 +199,16 @@ export function useQuestions(gameId: string) {
     loading,
     error,
     unreadable: Boolean(shown?.unreadable),
+    /** A save found the saved list unreadable, so New question is offered even without a conversation. */
+    startOver: Boolean(shown?.startOver),
     canAsk,
     saveError: shown?.saveError,
     ask: (text: string) => {
       const conversation = conversations.get(gameId);
       if (!canAsk || !conversation || !text || text.length > questionLimit) return;
-      conversation.latest = [...conversation.latest, { text, asked_at: new Date().toISOString() }];
+      const question = { text, asked_at: new Date().toISOString() };
+      conversation.latest = [...conversation.latest, question];
+      conversation.askedHere = [...conversation.askedHere, question];
       queueSave(gameId, conversation);
     },
     reset: () => {

@@ -3078,6 +3078,51 @@ it("keeps a question another tab saved, in the order the questions were asked", 
   await waitFor(() => expect(conversation.textContent).toBe(`${other.text}${standInAnswer}${suggestions[0]}${standInAnswer}`));
 });
 
+it("keeps a question cleared after a failed save showed it, even one another tab saved", async () => {
+  const save = vi.fn((): Response => new Response(null, { status: 204 }));
+  save.mockReturnValueOnce(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  const { user, put, service } = openAskReview({ save });
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:00:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [other] };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Your questions could not be saved. The work folder is unavailable.",
+  );
+  // The failed save read the other tab's question first, so the coach saw it before clearing the list.
+  expect(within(panel).getByText(other.text)).toBeVisible();
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  expect(put.mock.calls[1][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).queryByText(other.text)).not.toBeInTheDocument();
+});
+
+it("keeps a question cleared that a save wrote although its answer was lost", async () => {
+  const box: { service?: { saved: unknown } } = {};
+  const save = vi.fn((): Response => new Response(null, { status: 204 }));
+  save.mockImplementationOnce((...args: unknown[]) => {
+    box.service!.saved = args[0];
+    return new Response("Bad Gateway", { status: 502 });
+  });
+  const { user, put, service } = openAskReview({ save });
+  box.service = service;
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved.");
+  expect(service.saved).toEqual(expect.objectContaining({ content: [expect.objectContaining({ text: suggestions[0] })] }));
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  expect(put.mock.calls[1][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).queryByText(suggestions[0], { selector: ".ask-question" })).not.toBeInTheDocument();
+});
+
 it("reads and saves the questions inside the same game lock as the browser's other tabs", async () => {
   let held = false;
   const request = vi.fn(async (_name: string, save: () => Promise<void>) => {
@@ -3125,7 +3170,7 @@ it("doesn't save over questions that became unreadable after they loaded", async
 
   await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
   expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
-    + "questions for this game could not be read, so they were not replaced. Your latest question is not saved yet.");
+    + "questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet.");
   expect(put).not.toHaveBeenCalled();
   expect(service.saved).toEqual(expect.objectContaining({ schema_version: 2 }));
 
@@ -3143,7 +3188,7 @@ it("starts a new list with New question when a save finds the saved questions un
 
   await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
   expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
-    + "questions for this game could not be read, so they were not replaced. Your latest question is not saved yet. "
+    + "questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet. "
     + "To start a new list in their place, choose New question.");
   expect(put).not.toHaveBeenCalled();
 
@@ -3154,6 +3199,26 @@ it("starts a new list with New question when a save finds the saved questions un
   await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
   expect(within(panel).getByText(askIntro)).toBeVisible();
   expect(field).not.toHaveAttribute("readonly");
+});
+
+it("offers New question again when New question itself finds the saved questions unreadable", async () => {
+  const { user, put, service } = openAskReview({ saved: askDocument("Saved question?") });
+  const { panel } = await openAsk(user);
+  expect(await within(panel).findByText("Saved question?")).toBeVisible();
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "The saved questions for this game could not be read, so they were not replaced. Your latest changes are not "
+    + "saved yet. To start a new list in their place, choose New question.",
+  );
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
 });
 
 it("offers New question when the service can't read the saved questions file", async () => {
