@@ -14,6 +14,8 @@ type Conversation = {
   /** Counts the coach's changes, so a question asked during a save goes in the next one. */
   revision: number;
   unreadable: boolean;
+  /** A save found that the saved list could not be read, so New question may replace it. */
+  unreadableFound: boolean;
   /** The coach chose New question over a saved list that could not be read, so it may be replaced. */
   replace: boolean;
   pending?: Promise<void>;
@@ -27,6 +29,7 @@ const conversations = new Map<string, Conversation>();
 const listeners = new Set<() => void>();
 const unreadable = Symbol("unreadable");
 const notReplaced = "The saved questions for this game could not be read, so they were not replaced. Your latest question is not saved yet.";
+const startOver = `${notReplaced} To start a new list in their place, choose New question.`;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -105,7 +108,7 @@ async function loadQuestions(gameId: string, signal: AbortSignal) {
   const questions = saved === unreadable ? [] : saved;
   const conversation: Conversation = {
     synced: saved === unreadable ? null : saved, latest: questions, revision: 0, unreadable: saved === unreadable,
-    replace: false, view: { questions, unreadable: saved === unreadable },
+    unreadableFound: false, replace: false, view: { questions, unreadable: saved === unreadable },
   };
   conversations.set(gameId, conversation);
   update(conversation);
@@ -120,7 +123,11 @@ async function saveOver(gameId: string, conversation: Conversation) {
     if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
     throw new Error(notReplaced, { cause });
   });
-  if (theirs === unreadable && !conversation.replace) throw new Error(notReplaced);
+  if (theirs === unreadable && !conversation.replace) {
+    // As when the list can't be read on opening, only the coach's New question replaces it.
+    conversation.unreadableFound = true;
+    throw new Error(startOver);
+  }
   const content = theirs === unreadable ? conversation.latest : mergeQuestions(conversation.synced ?? [], conversation.latest, theirs);
   if (!sameQuestions(content, conversation.latest)) {
     conversation.latest = content;
@@ -128,6 +135,7 @@ async function saveOver(gameId: string, conversation: Conversation) {
   }
   await saveGameWork(gameId, "questions", { schema_version: questionsVersion, updated_at: new Date().toISOString(), content });
   conversation.synced = content;
+  conversation.unreadableFound = false;
   conversation.replace = false;
 }
 
@@ -191,9 +199,13 @@ export function useQuestions(gameId: string) {
     reset: () => {
       const conversation = conversations.get(gameId);
       if (!shown || !conversation) return;
-      if (conversation.unreadable) {
+      // Starting over replaces a saved list that can't be read, whether that was found on opening or by a save.
+      // A save that stopped on such a list then goes ahead without Try again.
+      if (conversation.unreadable || conversation.unreadableFound) {
         conversation.unreadable = false;
+        conversation.unreadableFound = false;
         conversation.replace = true;
+        conversation.error = undefined;
       }
       conversation.latest = [];
       queueSave(gameId, conversation);

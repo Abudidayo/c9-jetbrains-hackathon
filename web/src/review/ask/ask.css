@@ -23,11 +23,13 @@
 }
 .ask-button svg { width: 15px; height: 15px; }
 .ask-button:hover { color: var(--color-ink); border-color: var(--color-border-hover); }
-/* Where the prototype's character rests: over the map area's right edge, above the Heatmap's key and note. */
+/* Where the prototype's character rests: over the map area's right edge, above the Heatmap's key and note.
+   It also lies above the backdrop of the Heatmap's game picker, so a click on it opens Ask, which closes the picker. */
 .ask-opener {
   position: absolute;
   right: 8px;
   bottom: min(104px, 18%);
+  z-index: 31;
   background: var(--color-canvas);
 }
 .ask-opener[aria-expanded="true"] {

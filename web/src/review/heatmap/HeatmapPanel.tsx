@@ -58,7 +58,7 @@ interface HeatmapPanelProps {
   game: Game;
   colours: TeamColours;
   state: HeatmapState;
-  /** The ask panel lies over this panel, so an open game picker waits under it. */
+  /** The ask panel lies over this panel. */
   covered?: boolean;
 }
 
@@ -69,6 +69,8 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
   const players = shownOf(data ?? roster, state, game.teams).team?.players ?? [];
   const shown = shownOf(data, state, game.teams);
   const [gamesAnchor, setGamesAnchor] = useState<DOMRect | null>(null);
+  // Opening Ask over the panel closes the game picker, as a click outside it does. The games chosen stay chosen.
+  if (covered && gamesAnchor) setGamesAnchor(null);
   const several = state.otherGames.length > 0;
   const unit = shown.layer?.unit ?? (state.kind === "positions" ? "moments" : state.kind);
 
@@ -136,7 +138,7 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
         </span>
       </div>
       {gamesAnchor && <GamesPicker game={game} teamId={state.teamId} anchor={gamesAnchor} chosen={state.otherGames}
-        choose={state.setOtherGames} close={() => setGamesAnchor(null)} hidden={covered} />}
+        choose={state.setOtherGames} close={() => setGamesAnchor(null)} />}
       <div className="heat-each-head"><h3>Each player</h3><em>{unit}</em></div>
       <EachPlayer game={game} state={state} players={shown.team?.players ?? []} />
     </section>

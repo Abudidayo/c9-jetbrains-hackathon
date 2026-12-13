@@ -3078,6 +3078,30 @@ it("keeps a question another tab saved, in the order the questions were asked", 
   await waitFor(() => expect(conversation.textContent).toBe(`${other.text}${standInAnswer}${suggestions[0]}${standInAnswer}`));
 });
 
+it("reads and saves the questions inside the same game lock as the browser's other tabs", async () => {
+  let held = false;
+  const request = vi.fn(async (_name: string, save: () => Promise<void>) => {
+    held = true;
+    try {
+      await save();
+    } finally {
+      held = false;
+    }
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  const requests: [string, boolean][] = [];
+  const { user } = openAskReview({
+    load: () => { requests.push(["GET", held]); return noDrawings(); },
+    save: () => { requests.push(["PUT", held]); return new Response(null, { status: 204 }); },
+  });
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(requests).toHaveLength(3));
+
+  expect(request).toHaveBeenCalledExactlyOnceWith(`team-scouter-questions:${inventedGame.id}`, expect.any(Function));
+  expect(requests).toEqual([["GET", false], ["GET", true], ["PUT", true]]);
+});
+
 it("New question clears the questions this tab showed but keeps one another tab saved since", async () => {
   const mine = savedQuestion("Asked here?", "2000-01-01T12:00:00Z");
   const { user, put, service } = openAskReview({ saved: { schema_version: 1, updated_at: mine.asked_at, content: [mine] } });
@@ -3111,6 +3135,27 @@ it("doesn't save over questions that became unreadable after they loaded", async
   expect(put).toHaveBeenCalledTimes(1);
 });
 
+it("starts a new list with New question when a save finds the saved questions unreadable", async () => {
+  const { user, put, service } = openAskReview({ saved: askDocument("Saved question?") });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByText("Saved question?")).toBeVisible();
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
+    + "questions for this game could not be read, so they were not replaced. Your latest question is not saved yet. "
+    + "To start a new list in their place, choose New question.");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([]);
+  expect(service.saved).toEqual(expect.objectContaining({ schema_version: 1, content: [] }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(field).not.toHaveAttribute("readonly");
+});
+
 it("offers New question when the service can't read the saved questions file", async () => {
   const unreadableFile = () => Response.json({ detail: "The saved work could not be read." }, { status: 503 });
   const { user, put } = openAskReview({ load: unreadableFile });
@@ -3125,23 +3170,26 @@ it("offers New question when the service can't read the saved questions file", a
   await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
 });
 
-it("keeps the Heatmap's game picker under the open panel and shows it again after", async () => {
+it("closes the Heatmap's game picker when Ask opens over it, and it stays closed after", async () => {
   const { user } = openAskReview();
   await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
   const filters = screen.getByRole("complementary", { name: "Heatmap filters" });
-  await user.click(within(filters).getByRole("button", { name: "Select games" }));
+  const games = within(filters).getByRole("button", { name: "Select games" });
+  await user.click(games);
   const picker = await screen.findByRole("dialog", { name: /^Games in the heat map/ });
   expect(picker).toBeVisible();
 
-  // The picker's backdrop takes clicks, so only the keyboard reaches Ask while it is open.
-  const opener = screen.getByRole("button", { name: askName });
-  opener.focus();
-  await user.keyboard("{Enter}");
-  expect(screen.getByRole("complementary", { name: askName })).toBeVisible();
-  expect(picker).not.toBeVisible();
-  await user.click(within(screen.getByRole("complementary", { name: askName })).getByRole("button", { name: "Close Ask" }));
-  expect(picker).toBeVisible();
-  expect(within(filters).getByRole("button", { name: "Select games" })).toHaveAttribute("aria-expanded", "true");
+  // The Ask button lies above the picker's backdrop, so it takes the click.
+  const { opener, panel, field } = await openAsk(user);
+  expect(panel).toBeVisible();
+  expect(field).toHaveFocus();
+  expect(picker).not.toBeInTheDocument();
+  expect(games).toHaveAttribute("aria-expanded", "false");
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  expect(opener).toHaveFocus();
+  expect(screen.queryByRole("dialog", { name: /^Games in the heat map/ })).not.toBeInTheDocument();
+  expect(games).toHaveAttribute("aria-expanded", "false");
 });
 
 it("keeps Ask open across map tabs, uses the Economy context and leaves the Heatmap filter mounted", async () => {
