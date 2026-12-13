@@ -386,6 +386,59 @@ it("opens the selected game's review frame on Replay when a Library card is clic
   expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "location");
 });
 
+// jsdom does no layout, so the top bar's room and the match's width are given. `room` is the slot's width and `needs`
+// the width the match takes beside the logo's divider.
+function stubLayout(room: { current: number }, needs: number) {
+  const observers = new Set<() => void>();
+  const isSlot = (element: Element) => element.classList.contains("app-header-context");
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private callback: () => void) {}
+    // Only the observers on the top bar's slot are woken: others, such as the map's, are not part of this.
+    observe(target: Element) { if (isSlot(target)) observers.add(this.callback); }
+    disconnect() { observers.delete(this.callback); }
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return isSlot(this) ? room.current : 0;
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    // The match sits after the slot's divider, 17px in. Only the slot and the match are given a size.
+    const [left, width] = isSlot(this) ? [0, room.current] : this.classList.contains("review-match") ? [17, needs] : [0, 0];
+    return { left, right: left + width, width, x: left, y: 0, top: 0, bottom: 0, height: 0, toJSON: () => ({}) };
+  });
+  return () => act(() => observers.forEach((callback) => callback()));
+}
+
+it("keeps the match out of the navigation: in the top bar while it fits, above the tabs when it does not", async () => {
+  const room = { current: 900 };
+  const resize = stubLayout(room, 600);
+  respondWithGames([inventedGame]);
+  const user = await openApp("/library", true);
+  const topBar = () => within(document.querySelector<HTMLElement>(".app-header")!);
+
+  await user.click(await screen.findByRole("link", { name: /Long Practice Team/ }));
+
+  const heading = await screen.findByRole("heading", { level: 1, name: /Long Practice Team/ });
+  expect(topBar().getByRole("heading", { level: 1 })).toBe(heading);
+  expect(heading.closest(".review-match-bar")).toBeNull();
+
+  // The top bar loses room, so the match heads the review instead.
+  room.current = 500;
+  resize();
+  expect(topBar().queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 }).closest(".review-match-bar")).not.toBeNull();
+  expect(screen.getByText("Rounds unknown")).toBeVisible();
+
+  // Still too little room, one pixel short of what it needs: it stays above the tabs.
+  room.current = 616;
+  resize();
+  expect(topBar().queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+
+  // Room for the width it needed: back in the top bar.
+  room.current = 617;
+  resize();
+  expect(topBar().getByRole("heading", { level: 1 })).toBeVisible();
+});
+
 it("uses the installed card artwork and falls back when the picture fails", async () => {
   const path = "/assets/invented-ascent-card.png";
   vi.mocked(mapImageUrl).mockReturnValue(path);

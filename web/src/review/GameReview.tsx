@@ -30,6 +30,7 @@ import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
+import { useMatchPlacement } from "./useMatchPlacement";
 import { useRoundPlayback } from "./useRoundPlayback";
 import { UtilityMap } from "./utility/UtilityMap";
 import { UtilityPanel } from "./utility/UtilityPanel";
@@ -49,19 +50,25 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 
 const recorded = (count: number) => `${count} round${count === 1 ? "" : "s"} recorded`;
 
-// The match sits in the app's top bar, after the logo. Without the app shell (in a test) it heads the review instead.
+// The match sits in the app's top bar, after the logo, like the prototype: the teams, the score, the map and date and
+// the rounds recorded. When it does not fit there, or without the app shell (in a test), it heads the review instead,
+// so its details are never squeezed against the navigation.
 const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamColours }) {
-  const slot = useContext(HeaderSlot);
+  const headerSlot = useContext(HeaderSlot);
+  const element = useRef<HTMLDivElement>(null);
+  const placement = useMatchPlacement(headerSlot, element);
   const { game, rounds } = detail;
   const [first, second] = game.teams;
   const event = game.event?.trim();
   const stage = game.stage?.trim();
+  // The top bar keeps to the prototype's details. The tournament and stage are one hover away on the scoreline, and
+  // stay on the game's cards in the Library and My team.
   const eventTitle = `${event || "Tournament unavailable"}, ${stage || "Stage unavailable"}`;
   const match = (
-    <div className="review-match">
-      <h1 className="review-scoreline">
+    <div className="review-match" ref={element}>
+      <h1 className="review-scoreline" title={eventTitle}>
         <TeamName team={first} colours={colours} />{" "}
-        <span className="review-score" title={game.score_scope}>
+        <span className="review-score" title={`${eventTitle}\n${game.score_scope}`}>
           <span className="sr-only">Rounds won</span>{" "}
           <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
           {" - "}
@@ -79,15 +86,12 @@ const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: Gam
         </span>
         {/* The service gives no match total. Saying "recorded" keeps a missing round summary from passing as a shorter game. */}
         {rounds ? <span title={recorded(rounds.length)}>{recorded(rounds.length)}</span> : <span title={detail.missing.rounds}>Rounds unknown</span>}
-        {/* The tournament and stage shorten to fit. Hovering shows them in full. */}
-        <span className="review-event" title={eventTitle}>
-          <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{", "}
-          <span title={stage ? undefined : game.missing.stage}>{stage || "Stage unavailable"}</span>
-        </span>
       </p>
     </div>
   );
-  return slot ? createPortal(match, slot) : <header className="review-match-bar">{match}</header>;
+  return headerSlot && placement === "header"
+    ? createPortal(match, headerSlot)
+    : <header className="review-match-bar">{match}</header>;
 });
 
 function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, utility, heat, questions }: ReviewProps & {
@@ -123,8 +127,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
   const picking = tab === "Heatmap" && heat.picking;
   const focusReplayTab = useRef(false);
-  const statsPanel = useRef<HTMLElement>(null);
-  const heatPanel = useRef<HTMLElement>(null);
+  // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
+  const sidePanel = useRef<HTMLElement>(null);
   const economy = tab === "Stats" && stats.view === "Economy";
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
   const showWinner = !economy;
@@ -188,9 +192,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
     // On every tab with a map the drawing shortcuts work from the whole page: the time slider, the rounds, the tabs, and
-    // while nothing has the focus. Only keys pressed in the Stats or Heatmap panel are the panel's own.
-    if (event.target instanceof Node
-      && (statsPanel.current?.contains(event.target) || heatPanel.current?.contains(event.target))) return;
+    // while nothing has the focus. Only keys pressed in the Utility, Stats or Heatmap panel are the panel's own.
+    if (event.target instanceof Node && sidePanel.current?.contains(event.target)) return;
     editor.onKeyDown(event);
     if (active) onPlaybackKeyDown(event);
   }
@@ -207,7 +210,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   return (
     <div className="game-review" onKeyDown={mapTab ? onKeyDown : undefined}>
-      <MatchHeader detail={detail} colours={colours} />
+      <MatchHeader key={detail.game.id} detail={detail} colours={colours} />
       <StableTabs active={tab} select={selectTab} />
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
         <aside className={mapTab ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
@@ -241,13 +244,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         {tab === "Heatmap" ? (
-          <aside ref={heatPanel} className="review-heat-side" aria-label="Heatmap filters" inert={showAsk}>
+          <aside ref={sidePanel} className="review-heat-side" aria-label="Heatmap filters" inert={showAsk}>
             <HeatmapPanel game={detail.game} colours={colours} state={heat} covered={showAsk} />
           </aside>
         ) : tab === "Utility" ? (
-          <UtilityPanel coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} inert={showAsk} />
+          <UtilityPanel ref={sidePanel} coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} inert={showAsk} />
         ) : tab === "Stats" ? (
-          <StatsPanel ref={statsPanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
+          <StatsPanel ref={sidePanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
             opponentTeam={opponentTeam} selectedRound={round?.number} selectRound={selectRound}
             watch={watch} state={stats} inert={showAsk} />
         ) : (

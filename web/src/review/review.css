@@ -12,11 +12,12 @@
   align-items: center;
 }
 
-/* The match: in the app header after the logo, or above the tabs when the review stands alone. */
+/* The match: in the app header after the logo, or above the tabs when it does not fit there. In the header it keeps
+   its natural width, so the review can measure what it needs and keep it out of the navigation. */
 .review-match {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
   color: var(--color-muted);
   font: 400 14px/1.35 var(--font-sans);
@@ -24,10 +25,11 @@
   text-transform: none;
   white-space: nowrap;
 }
+.app-header-context .review-match { flex: none; width: max-content; }
 .review-match-bar { padding: 14px 24px; border-bottom: 1px solid var(--color-border); }
+/* In its own bar the details wrap onto more lines rather than run off the edge, and long names shorten. */
+.review-match-bar .review-match { flex-wrap: wrap; }
 
-/* The scoreline and the invented-game tag never shorten. When the bar is short of room, the tournament and stage
-   shorten first, with an ellipsis and the full text on hover, then the team names do. */
 .review-scoreline {
   display: flex;
   flex: none;
@@ -57,25 +59,19 @@
 }
 .review-match > .review-sample { flex: none; color: var(--color-sample); font-size: 12px; }
 
+/* The map and date, then the rounds recorded, each after a divider as in the prototype. */
 .review-metadata {
   display: flex;
-  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
+  gap: 2px 8px;
   margin: 0;
 }
 .review-metadata > span {
-  flex: 0 1 auto;
-  min-width: 0;
   margin-left: 2px;
   padding-left: 10px;
-  overflow: hidden;
   border-left: 1px solid var(--color-border-strong);
-  text-overflow: ellipsis;
 }
-/* The tournament and stage give up their room long before the map, date and rounds do. */
-.review-metadata > .review-event { flex-shrink: 1000; }
 
 /* Team names: the coach's team teal, the opponent red, with a monogram where the prototype has the team logo. */
 .review-team { gap: 7px; }

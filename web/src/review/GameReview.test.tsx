@@ -146,7 +146,7 @@ it("says one round was recorded in the singular", async () => {
   expect(within(await screen.findByRole("banner")).getByText("1 round recorded")).toBeVisible();
 });
 
-it("shows the full recorded stage, tournament and team names in the review header", async () => {
+it("shows the full team names in the review header, with the tournament and stage one hover away", async () => {
   const event = "Invented Winter Invitational";
   const stage = "Upper Bracket Quarter-finals";
   const first = "Northern Lights Competitive Gaming Club";
@@ -165,25 +165,27 @@ it("shows the full recorded stage, tournament and team names in the review heade
   const heading = await screen.findByRole("heading", { level: 1, name: `${first} Rounds won 13 - 4 ${second}` });
   expect(within(heading).getByText(first)).toBeVisible();
   expect(within(heading).getByText(second)).toBeVisible();
-  const header = within(screen.getByRole("banner"));
-  expect(header.getByText(event)).toBeVisible();
-  expect(header.getByText(stage)).toBeVisible();
-  // The bar shortens long names and the tournament to fit, so each one is given in full on hover.
+  // The bar shortens long names to fit, so each one is given in full on hover.
   expect(within(heading).getByText(first)).toHaveAttribute("title", first);
   expect(within(heading).getByText(second)).toHaveAttribute("title", second);
-  expect(header.getByText(event).parentElement).toHaveAttribute("title", `${event}, ${stage}`);
-  // The invented-game tag sits beside the score, outside the details that shorten.
+  // The header shows the teams, score, map, date and rounds, like the prototype. The tournament and stage are a hover.
+  const header = within(screen.getByRole("banner"));
+  expect(header.queryByText(event)).not.toBeInTheDocument();
+  expect(header.queryByText(stage)).not.toBeInTheDocument();
+  expect(heading).toHaveAttribute("title", `${event}, ${stage}`);
+  expect(within(heading).getByText("13").parentElement).toHaveAttribute("title", expect.stringContaining(`${event}, ${stage}`));
+  // The invented-game tag sits beside the score, outside the details.
   const tag = header.getByText("Invented game");
   expect(tag).toBeVisible();
   expect(tag.closest("p")).toBeNull();
 });
 
-it("says when the tournament and stage are missing", async () => {
+it("says on the scoreline when the tournament and stage are missing", async () => {
   openReview(Response.json({ ...detail, game: { ...detail.game, event: null, stage: null } }));
 
-  const header = within(await screen.findByRole("banner"));
-  expect(header.getByText("Tournament unavailable")).toBeVisible();
-  expect(header.getByText("Stage unavailable")).toBeVisible();
+  const heading = await screen.findByRole("heading", { level: 1 });
+  expect(heading).toHaveAttribute("title", "Tournament unavailable, Stage unavailable");
+  expect(within(screen.getByRole("banner")).queryByText("Tournament unavailable")).not.toBeInTheDocument();
 });
 
 it("shows the selected round at the shared time, with the review's team colours", async () => {
