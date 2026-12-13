@@ -144,6 +144,7 @@ export function busiestPlaces(cells: HeatCell[], cellSize: number, callouts: rea
 }
 
 const reasons: Record<HeatExcludedRound["reason"], string> = {
+  times_unusable: "some event times were missing or out of order",
   no_timeline: "no player records",
   no_player_records: "no player was recorded in it",
   no_barrier_time: "the barrier drop was not recorded",
@@ -197,6 +198,7 @@ export function leftOutMayHold(excluded: HeatExcludedRound[], teamId: string, ki
   return excluded.some((round) => {
     if (round.team_id !== null && round.team_id !== teamId) return false;
     switch (round.reason) {
+      case "times_unusable":
       case "no_timeline":
       case "side_not_recorded":
         return true;

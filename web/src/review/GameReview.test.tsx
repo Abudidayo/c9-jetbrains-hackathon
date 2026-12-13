@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
@@ -37,6 +38,8 @@ const detail = {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -54,19 +57,24 @@ function openReview(
   myTeam = Response.json({ detail: "No saved work here yet." }, { status: 404 }),
   loadRound: (number: number) => Response | Promise<Response> = emptyTimeline,
   work: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
+  strict = false,
+  questions: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
 ) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
-    if (url === `/api${gamePath}`) return response;
-    if (url === "/api/work/my-team") return myTeam;
+    if (url === `/api${gamePath}`) return strict ? response.clone() : response;
+    if (url === "/api/work/my-team") return strict ? myTeam.clone() : myTeam;
     if (url === `/api/work${gamePath}/drawings`) return work(options);
+    if (url === `/api/work${gamePath}/questions`) return questions(options);
+    if (url === `/api/work${gamePath}/evaluation`) return noDrawings();
     if (url.startsWith(`/api${gamePath}/rounds/`)) return loadRound(Number(url.split("/").at(-1)));
     throw new Error(`Unexpected URL: ${url}`);
   }));
-  render(
+  const review = (
     <MemoryRouter initialEntries={[`/library${gamePath}`]}>
       <Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  render(strict ? <StrictMode>{review}</StrictMode> : review);
   return userEvent.setup();
 }
 
@@ -78,6 +86,45 @@ it("shows the teams in game order around their labelled score, with the map and 
   const header = within(screen.getByRole("banner"));
   expect(header.getByText("Ascent")).toBeVisible();
   expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
+});
+
+it("shows the missing-records reason alongside selectable rounds", async () => {
+  const reason = "A file listed for this game is missing from its folder.";
+  openReview(Response.json({ ...detail, missing: { rounds: reason } }));
+
+  const bar = within(await screen.findByRole("region", { name: "Round selection" }));
+  expect(bar.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(bar.getByText(`Problem with the saved copy: ${reason}`)).toBeVisible();
+});
+
+it("says the reply can't be read when the game details have no list of what is missing", async () => {
+  openReview(Response.json({ ...detail, missing: undefined }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
+});
+
+it.each([
+  { kind: "a null round", body: { ...detail, rounds: [null] } },
+  { kind: "a text round number", body: { ...detail, rounds: [{ ...detail.rounds[0], number: "1" }] } },
+  { kind: "a team with invalid credits", body: {
+    ...detail, rounds: [{ ...detail.rounds[0], teams: [
+      { team_id: "a", credits: "400", loadout_value: null, side: null, missing: {} },
+    ] }],
+  } },
+  { kind: "an invalid round score", body: {
+    ...detail, rounds: [{ ...detail.rounds[0], score_after: [{ team_id: "a", rounds_won: "1" }] }],
+  } },
+  { kind: "an invalid entry in the missing map", body: { ...detail, missing: { unrelated: 7 } } },
+  { kind: "an invalid game date", body: { ...detail, game: { ...detail.game, started_at: "unknown" } } },
+  { kind: "an invalid round start date", body: { ...detail, rounds: [{ ...detail.rounds[0], started_at: "unknown" }] } },
+  { kind: "an invalid round end date", body: { ...detail, rounds: [{ ...detail.rounds[0], ended_at: "unknown" }] } },
+  { kind: "a game without a source", body: { ...detail, game: { ...detail.game, source: undefined } } },
+])("rejects game details with $kind before showing Review", async ({ body }) => {
+  openReview(Response.json(body));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The match service returned an unreadable response.");
+  expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
 });
 
 it("says the round count is what was recorded, not the length of the match", async () => {
@@ -100,7 +147,7 @@ it("says one round was recorded in the singular", async () => {
   expect(within(await screen.findByRole("banner")).getByText("1 round recorded")).toBeVisible();
 });
 
-it("shows the full recorded stage, tournament and team names in the review header", async () => {
+it("shows the full team names in the review header, with the tournament and stage one hover away", async () => {
   const event = "Invented Winter Invitational";
   const stage = "Upper Bracket Quarter-finals";
   const first = "Northern Lights Competitive Gaming Club";
@@ -119,25 +166,27 @@ it("shows the full recorded stage, tournament and team names in the review heade
   const heading = await screen.findByRole("heading", { level: 1, name: `${first} Rounds won 13 - 4 ${second}` });
   expect(within(heading).getByText(first)).toBeVisible();
   expect(within(heading).getByText(second)).toBeVisible();
-  const header = within(screen.getByRole("banner"));
-  expect(header.getByText(event)).toBeVisible();
-  expect(header.getByText(stage)).toBeVisible();
-  // The bar shortens long names and the tournament to fit, so each one is given in full on hover.
+  // The bar shortens long names to fit, so each one is given in full on hover.
   expect(within(heading).getByText(first)).toHaveAttribute("title", first);
   expect(within(heading).getByText(second)).toHaveAttribute("title", second);
-  expect(header.getByText(event).parentElement).toHaveAttribute("title", `${event}, ${stage}`);
-  // The invented-game tag sits beside the score, outside the details that shorten.
+  // The header shows the teams, score, map, date and rounds, like the prototype. The tournament and stage are a hover.
+  const header = within(screen.getByRole("banner"));
+  expect(header.queryByText(event)).not.toBeInTheDocument();
+  expect(header.queryByText(stage)).not.toBeInTheDocument();
+  expect(heading).toHaveAttribute("title", `${event}, ${stage}`);
+  expect(within(heading).getByText("13").parentElement).toHaveAttribute("title", expect.stringContaining(`${event}, ${stage}`));
+  // The invented-game tag sits beside the score, outside the details.
   const tag = header.getByText("Invented game");
   expect(tag).toBeVisible();
   expect(tag.closest("p")).toBeNull();
 });
 
-it("says when the tournament and stage are missing", async () => {
+it("says on the scoreline when the tournament and stage are missing", async () => {
   openReview(Response.json({ ...detail, game: { ...detail.game, event: null, stage: null } }));
 
-  const header = within(await screen.findByRole("banner"));
-  expect(header.getByText("Tournament unavailable")).toBeVisible();
-  expect(header.getByText("Stage unavailable")).toBeVisible();
+  const heading = await screen.findByRole("heading", { level: 1 });
+  expect(heading).toHaveAttribute("title", "Tournament unavailable, Stage unavailable");
+  expect(within(screen.getByRole("banner")).queryByText("Tournament unavailable")).not.toBeInTheDocument();
 });
 
 it("shows the selected round at the shared time, with the review's team colours", async () => {
@@ -150,7 +199,7 @@ it("shows the selected round at the shared time, with the review's team colours"
     const start = `2030-01-01T${number - 2}:00:`;
     const player = {
       player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
-      at: `${start}00.123456Z`, alive: true, abilities: [], missing: {},
+      at: `${start}00.123456Z`, previous_event_at: null, alive: true, weapon: null, abilities: [], missing: {},
     };
     return Response.json({
       game_id: inventedGame.id, round_number: number, events: [], missing: {},
@@ -186,13 +235,15 @@ it("explains loading, a failed round request and a round without positions", asy
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(await screen.findByText("No player positions for this round.")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  // With nobody on the map there are no colours to explain.
+  expect(screen.queryByText(/^Teal: /)).not.toBeInTheDocument();
 });
 
 it("distinguishes a round with only null positions from one with a later recorded position", async () => {
   const user = openReview(Response.json(detail), undefined, (number) => {
     const player = {
-      player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", alive: true, abilities: [],
-      at: `2030-01-01T${number}:00:02Z`, position: null, missing: { position: "No coordinates recorded." },
+      player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", alive: true, weapon: null, abilities: [],
+      at: `2030-01-01T${number}:00:02Z`, previous_event_at: null, position: null, missing: { position: "No coordinates recorded." },
     };
     return Response.json({
       game_id: inventedGame.id, round_number: number, events: [], missing: {},
@@ -219,13 +270,13 @@ it("distinguishes a round with only null positions from one with a later recorde
 });
 
 it.each([
-  ["05.800000", "05.900000", "05.900001", "0:05.9"],
-  ["00.000001", "00.000001", "00.000002", "0:00.000001"],
+  ["05.800000", "05.900000", "05.900001", "0:05 of 0:05"],
+  ["00.000001", "00.000001", "00.000002", "0:00 of 0:00"],
 ])("reaches the last position at %s and stops at the recorded end", async (last, end, after, label) => {
   const at = (second: string) => `2030-01-01T12:00:${second}Z`;
   const player = {
     player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
-    at: at(last), alive: true, abilities: [], missing: {},
+    at: at(last), previous_event_at: null, alive: true, weapon: null, abilities: [], missing: {},
   };
   openReview(Response.json({
     ...detail, rounds: [{ ...detail.rounds[0], started_at: at("00"), ended_at: at(end) }],
@@ -244,7 +295,7 @@ it.each([
 
 it.each([{ players: null }, { players: [] }, { players: [{
   player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", at: detail.rounds[0].started_at,
-  alive: true, position: null, abilities: [], missing: { position: "No position recorded." },
+  previous_event_at: null, alive: true, position: null, weapon: null, abilities: [], missing: { position: "No position recorded." },
 }] }])("reports missing positions alongside the other missing replay data (%#)", async ({ players }) => {
   openReview(Response.json({
     ...detail, game: { ...detail.game, teams: [], map: null },
@@ -257,6 +308,8 @@ it.each([{ players: null }, { players: [] }, { players: [{
   expect(replay.getByText("No player positions for this round.")).toBeVisible();
   expect(replay.getByText("The teams for this round are unknown.")).toBeVisible();
   expect(replay.getByText("Map name unavailable.")).toBeVisible();
+  // With no map there is nothing to change the look of.
+  expect(replay.queryByRole("button", { name: "Appearance" })).not.toBeInTheDocument();
 });
 
 it("keeps the chosen round and time across every view, including keyboard navigation", async () => {
@@ -298,6 +351,1082 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   }
 });
 
+function mockFrames() {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const queue = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    queue.set(++id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => queue.delete(id));
+  return async (elapsed = 0) => {
+    await act(async () => {
+      vi.advanceTimersByTime(elapsed);
+      const callbacks = [...queue.values()];
+      queue.clear();
+      for (const callback of callbacks) callback(performance.now());
+    });
+  };
+}
+
+function scrubber() {
+  return screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
+}
+
+function playbackButton(name: "Play" | "Pause") {
+  return screen.getByRole("button", { name });
+}
+
+async function waitForTimeline() {
+  await within(await screen.findByRole("region", { name: "Replay map" })).findByText("No player positions for this round.");
+}
+
+it("plays at the chosen speed and pauses while dragging or on Pause", async () => {
+  openReview(Response.json(detail));
+  await screen.findByRole("tabpanel");
+  await waitForTimeline();
+  const frame = mockFrames();
+  const slider = scrubber();
+  const speed = screen.getByRole("button", { name: /^Playback speed/ });
+  expect(speed).toHaveTextContent("4x");
+  expect(speed).toHaveAttribute("title", "Playback speed");
+  expect(slider).toHaveValue("0");
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(50);
+  expect(slider).toHaveValue("0.2");
+  expect(slider).toHaveAttribute("aria-valuetext", "0:00 of 1:30");
+
+  fireEvent.pointerDown(slider, { button: 0, pointerId: 1 });
+  fireEvent.change(slider, { target: { value: "2.25" } });
+  await frame(1000);
+  expect(slider).toHaveValue("2.25");
+  expect(playbackButton("Pause")).toBeVisible();
+  fireEvent.pointerUp(window, { pointerId: 1 });
+  await frame();
+  await frame(50);
+  expect(slider).toHaveValue("2.45");
+  fireEvent.click(playbackButton("Pause"));
+  await frame(300);
+  expect(slider).toHaveValue("2.45");
+
+  for (const label of ["8x", "1x", "2x", "4x", "8x", "1x", "2x"]) {
+    fireEvent.click(speed);
+    expect(speed).toHaveTextContent(label);
+  }
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(50);
+  expect(slider).toHaveValue("2.55");
+});
+
+it("plays at 8x on slow frames and caps real time before multiplying the speed", async () => {
+  openReview(Response.json(detail));
+  await waitForTimeline();
+  const frame = mockFrames();
+  fireEvent.click(screen.getByTitle("Playback speed"));
+  fireEvent.click(playbackButton("Play"));
+
+  await frame();
+  await frame(100);
+  expect(scrubber()).toHaveValue("0.8");
+  await frame(1000);
+  expect(scrubber()).toHaveValue("2.8");
+});
+
+it("includes the current speed in the speed button's accessible name", async () => {
+  openReview(Response.json(detail));
+  const speed = await screen.findByTitle("Playback speed");
+  expect(speed).toHaveAccessibleName("Playback speed, 4x");
+  for (const value of ["8x", "1x", "2x", "4x"]) {
+    fireEvent.click(speed);
+    expect(speed).toHaveAccessibleName(`Playback speed, ${value}`);
+  }
+});
+
+it("shows the end of a round, keeps playing from zero in the next, and stops at the last end", async () => {
+  const rounds = detail.rounds.map((round, index) => ({
+    ...round, number: index + 1, ended_at: round.started_at.replace(":00Z", ":01Z"),
+  }));
+  const load = vi.fn(emptyTimeline);
+  openReview(Response.json({ ...detail, rounds }), undefined, load);
+  const first = await screen.findByRole("radio", { name: "Round 1, North" });
+  const second = screen.getByRole("radio", { name: "Round 2, North" });
+  await waitForTimeline();
+  const frame = mockFrames();
+  first.focus();
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  for (let step = 0; step < 4; step++) await frame(62.5);
+  expect(first).toBeChecked();
+  expect(scrubber()).toHaveValue("1");
+  await frame(20);
+  expect(second).toBeChecked();
+  expect(second).toHaveFocus();
+  expect(scrubber()).toHaveValue("0");
+  expect(playbackButton("Pause")).toBeVisible();
+  expect(load.mock.calls).toEqual([[1], [2]]);
+  await frame();
+  for (let step = 0; step < 4; step++) await frame(62.5);
+  expect(second).toBeChecked();
+  expect(scrubber()).toHaveValue("1");
+  expect(playbackButton("Play")).toBeVisible();
+  await frame(250);
+  expect(scrubber()).toHaveValue("1");
+});
+
+it("stops at a round whose timeline fails to load instead of playing on into the next round", async () => {
+  const rounds = [1, 2, 3].map(number => ({
+    ...detail.rounds[0], number, started_at: `2030-01-01T1${number}:00:00Z`, ended_at: `2030-01-01T1${number}:00:01Z`,
+  }));
+  const unavailable = () => Response.json({ detail: "The match data can't be read right now." }, { status: 503 });
+  openReview(Response.json({ ...detail, rounds }), undefined, number => number === 2 ? unavailable() : emptyTimeline(number));
+  const second = await screen.findByRole("radio", { name: "Round 2, North" });
+  await waitForTimeline();
+  const frame = mockFrames();
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  for (let step = 0; step < 5; step++) await frame(62.5);
+  expect(second).toBeChecked();
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load round 2.");
+  expect(playbackButton("Play")).toBeDisabled();
+  for (let step = 0; step < 8; step++) await frame(62.5);
+  expect(second).toBeChecked();
+  expect(scrubber()).toHaveValue("0");
+});
+
+it("goes to the start of the previous or next round and disables the control at each end", async () => {
+  const user = openReview(Response.json(detail));
+  const previous = await screen.findByRole("button", { name: "Previous round" });
+  const next = screen.getByRole("button", { name: "Next round" });
+  expect(previous).toBeDisabled();
+  expect(next).toBeEnabled();
+  fireEvent.change(scrubber(), { target: { value: "3.25" } });
+  await user.click(next);
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("0");
+  expect(next).toBeDisabled();
+  fireEvent.change(scrubber(), { target: { value: "7.5" } });
+  await user.click(previous);
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("0");
+  expect(previous).toBeDisabled();
+});
+
+it("keeps Replay shortcuts when the focused slider is removed", async () => {
+  // Invented second round with no recorded end.
+  const [first, second] = detail.rounds;
+  const user = openReview(Response.json({ ...detail, rounds: [first, { ...second, ended_at: null }] }));
+  const panel = await screen.findByRole("tabpanel", { name: "Replay" });
+  const slider = scrubber();
+  slider.focus();
+  expect(slider).toHaveFocus();
+
+  await user.keyboard("]");
+  expect(screen.getByText("Round time unavailable")).toBeVisible();
+  expect(panel).toHaveFocus();
+  await user.keyboard("[[");
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  await waitForTimeline();
+});
+
+it("keeps Replay shortcuts when the focused Next round button becomes disabled", async () => {
+  const user = openReview(Response.json(detail));
+  const next = await screen.findByRole("button", { name: "Next round" });
+  const panel = screen.getByRole("tabpanel", { name: "Replay" });
+  next.focus();
+  expect(next).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  expect(next).toBeDisabled();
+  expect(panel).toHaveFocus();
+  await user.keyboard("[[");
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  await waitForTimeline();
+});
+
+it("uses Replay shortcuts when nothing has focus", async () => {
+  const user = openReview(Response.json(detail));
+  await waitForTimeline();
+  mockFrames();
+
+  expect(document.body).toHaveFocus();
+  await user.keyboard(" ");
+  expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  await user.keyboard("{ArrowRight}");
+  expect(scrubber()).toHaveValue("1");
+});
+
+it("uses drawing and playback shortcuts from the body", async () => {
+  const user = openReview(Response.json(detail));
+  await waitForTimeline();
+  const pen = screen.getByRole("button", { name: "Pen" });
+  await waitFor(() => expect(pen).toBeEnabled());
+
+  expect(document.body).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(scrubber()).toHaveValue("1");
+  expect(pen).toHaveAttribute("aria-pressed", "false");
+  await user.keyboard("p");
+  expect(pen).toHaveAttribute("aria-pressed", "true");
+});
+
+it("uses Replay shortcuts from the panel and strip and keeps the scrubber's own steps", async () => {
+  const user = openReview(Response.json(detail));
+  const panel = await screen.findByRole("tabpanel");
+  await waitForTimeline();
+  mockFrames();
+  panel.focus();
+  expect(playbackButton("Play")).toBeVisible();
+  fireEvent.keyDown(panel, { key: " " });
+  expect(playbackButton("Pause")).toBeVisible();
+  // Holding Space plays once and doesn't scroll the page.
+  expect(fireEvent.keyDown(panel, { key: " ", repeat: true })).toBe(false);
+  expect(playbackButton("Pause")).toBeVisible();
+  fireEvent.keyDown(panel, { key: " " });
+  expect(playbackButton("Play")).toBeVisible();
+
+  const slider = scrubber();
+  for (const [key, shiftKey, value] of [
+    ["ArrowRight", false, "1"], ["ArrowRight", true, "6"], ["ArrowLeft", false, "5"], ["ArrowLeft", true, "0"],
+  ] as const) {
+    fireEvent.keyDown(panel, { key, shiftKey });
+    expect(slider).toHaveValue(value);
+  }
+  for (const modifier of [{ altKey: true }, { metaKey: true }, { ctrlKey: true }]) {
+    fireEvent.keyDown(panel, { key: "ArrowRight", ...modifier });
+    expect(slider).toHaveValue("0");
+  }
+
+  const speed = screen.getByRole("button", { name: /^Playback speed/ });
+  fireEvent.keyDown(speed, { key: "]" });
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  fireEvent.keyDown(speed, { key: "ArrowRight" });
+  expect(slider).toHaveValue("1");
+  fireEvent.keyDown(panel, { key: "[" });
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(slider).toHaveValue("0");
+  for (const [key, value] of [
+    ["ArrowRight", "1"], ["ArrowUp", "2"], ["PageUp", "12"], ["ArrowLeft", "11"], ["ArrowDown", "10"],
+    ["PageDown", "0"], ["End", "90"], ["Home", "0"],
+  ]) {
+    fireEvent.keyDown(slider, { key });
+    expect(slider).toHaveValue(value);
+  }
+  fireEvent.keyDown(slider, { key: " " });
+  expect(playbackButton("Pause")).toBeVisible();
+  fireEvent.keyDown(slider, { key: " " });
+  expect(playbackButton("Play")).toBeVisible();
+
+  const play = playbackButton("Play");
+  play.focus();
+  await user.keyboard(" ");
+  expect(playbackButton("Pause")).toBe(play);
+  await user.keyboard(" ");
+  expect(playbackButton("Play")).toBe(play);
+  // Space on any other focused button presses that button.
+  speed.focus();
+  await user.keyboard(" ");
+  expect(speed).toHaveTextContent("8x");
+  expect(playbackButton("Play")).toBe(play);
+});
+
+it("switches rounds and steps five seconds from the focused slider after a drag", async () => {
+  const user = openReview(Response.json(detail));
+  await screen.findByRole("tabpanel");
+  await waitForTimeline();
+  const slider = scrubber();
+
+  await user.pointer({ keys: "[MouseLeft>]", target: slider });
+  fireEvent.change(slider, { target: { value: "12" } });
+  await user.pointer("[/MouseLeft]");
+  expect(slider).toHaveFocus();
+  expect(slider).toHaveValue("12");
+
+  await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+  expect(slider).toHaveValue("17");
+  await user.keyboard("]");
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(slider).toHaveFocus();
+  await user.keyboard("[[");
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expect(slider).toHaveValue("0");
+  await waitForTimeline();
+});
+
+it("takes the drawing shortcuts from the time slider after a drag, a chosen round and the Replay tab", async () => {
+  const { tools, user } = await openEditor();
+  const pressed = (name: string) => expect(tools.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+  const slider = scrubber();
+  await user.pointer({ keys: "[MouseLeft>]", target: slider });
+  fireEvent.change(slider, { target: { value: "12" } });
+  await user.pointer("[/MouseLeft]");
+  expect(slider).toHaveFocus();
+  await user.keyboard("p");
+  pressed("Pen");
+  expect(slider).toHaveFocus();
+  expect(slider).toHaveValue("12");
+
+  const round = screen.getByRole("radio", { name: "Round 13, North" });
+  await user.click(round);
+  expect(round).toHaveFocus();
+  await user.keyboard("e");
+  pressed("Eraser");
+  expect(round).toBeChecked();
+
+  const replay = screen.getByRole("tab", { name: "Replay" });
+  replay.focus();
+  await user.keyboard("l");
+  pressed("Line");
+  expect(replay).toHaveFocus();
+  expect(replay).toHaveAttribute("aria-selected", "true");
+});
+
+it("takes the drawing shortcuts from the same places on the other tabs with a map, and leaves playback to Replay", async () => {
+  const { user } = await openEditor();
+  const pressed = (name: string) =>
+    expect(screen.getByRole("button", { name, pressed: true })).toHaveAttribute("data-tool", name);
+  for (const name of ["Utility", "Stats", "Heatmap"]) {
+    const tab = screen.getByRole("tab", { name });
+    await user.click(tab);
+    expect(tab).toHaveFocus();
+    await user.keyboard("l");
+    pressed("Line");
+
+    const slider = scrubber();
+    slider.focus();
+    await user.keyboard("p");
+    pressed("Pen");
+    expect(slider).toHaveFocus();
+
+    const round = screen.getByRole("radio", { name: "Round 12, North" });
+    round.focus();
+    await user.keyboard("e");
+    pressed("Eraser");
+
+    round.blur();
+    expect(document.body).toHaveFocus();
+    await user.keyboard("a");
+    pressed("Arrow");
+    await user.keyboard(" ]{ArrowRight}");
+    expect(round).toBeChecked();
+    expect(slider).toHaveValue("0");
+  }
+
+  // The Heatmap's side panel keeps its own keys, as the Stats panel does.
+  within(screen.getByRole("complementary", { name: "Heatmap filters" })).getAllByRole("button")[0].focus();
+  await user.keyboard("p");
+  pressed("Arrow");
+
+  // While the Evaluations page is open over the review, every key is the page's.
+  await user.click(screen.getByRole("button", { name: "Evaluations" }));
+  expect(await screen.findByRole("dialog", { name: "Evaluations" })).toBeVisible();
+  await user.keyboard("p");
+  (document.activeElement as HTMLElement | null)?.blur();
+  await user.keyboard("p ]");
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  pressed("Arrow");
+});
+
+it("plays, pauses and changes round right after the coach clicks a round or the Replay tab", async () => {
+  const user = openReview(Response.json(detail));
+  const first = await screen.findByRole("radio", { name: "Round 12, North" });
+  const second = screen.getByRole("radio", { name: "Round 13, North" });
+  await waitForTimeline();
+  mockFrames();
+  await user.click(second);
+  expect(second).toHaveFocus();
+  await user.keyboard(" ");
+  expect(playbackButton("Pause")).toBeVisible();
+  await user.keyboard(" ");
+  expect(playbackButton("Play")).toBeVisible();
+  await user.keyboard("[[");
+  expect(first).toBeChecked();
+  expect(first).toHaveFocus();
+  await user.keyboard("]");
+  expect(second).toBeChecked();
+
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  const replay = screen.getByRole("tab", { name: "Replay" });
+  await user.click(replay);
+  expect(replay).toHaveFocus();
+  await user.keyboard(" ");
+  expect(playbackButton("Pause")).toBeVisible();
+  await user.keyboard("[[");
+  expect(first).toBeChecked();
+  expect(replay).toHaveFocus();
+});
+
+it("leaves typing to the text fields, and the arrow keys to the round buttons and the review tabs", async () => {
+  const user = openReview(Response.json(detail));
+  const tools = within(await screen.findByRole("complementary", { name: "Tools" }));
+  const star = tools.getByRole("button", { name: "Star" });
+  await waitFor(() => expect(star).toBeEnabled());
+  await user.click(star);
+  const input = tools.getByRole("textbox", { name: "Marker label" });
+  await user.clear(input);
+  await user.type(input, "Watch [[here] ");
+  expect(input).toHaveValue("Watch [here] ");
+  fireEvent.keyDown(input, { key: "ArrowRight", shiftKey: true });
+  expect(playbackButton("Play")).toBeVisible();
+  expect(scrubber()).toHaveValue("0");
+
+  const first = screen.getByRole("radio", { name: "Round 12, North" });
+  const second = screen.getByRole("radio", { name: "Round 13, North" });
+  first.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(second).toBeChecked();
+  expect(second).toHaveFocus();
+  expect(playbackButton("Play")).toBeVisible();
+  expect(scrubber()).toHaveValue("0");
+
+  screen.getByRole("tab", { name: "Replay" }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Utility", selected: true })).toHaveFocus();
+  expect(scrubber()).toHaveValue("0");
+  expect(playbackButton("Play")).toBeDisabled();
+});
+
+it("seeks the Stats map without enabling Replay controls or shortcuts", async () => {
+  const round = { ...detail.rounds[1], ended_at: "2030-01-01T13:00:05.500Z" };
+  const rounds = [detail.rounds[0], round, { ...round, number: 14 }];
+  const player = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
+    at: round.started_at, previous_event_at: null, alive: true, weapon: null, abilities: [], missing: {},
+  };
+  const user = openReview(Response.json({ ...detail, rounds }), undefined, number => number === 13
+    ? Response.json({
+        game_id: inventedGame.id, round_number: number, events: [], missing: {},
+        players: [player, { ...player, at: round.ended_at, alive: false }],
+      } satisfies components["schemas"]["Timeline"])
+    : emptyTimeline(number));
+  const chosen = await screen.findByRole("radio", { name: "Round 13, North" });
+  await user.click(chosen);
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  const marker = await map.findByRole("button", { name: /Lark/ });
+  expect(marker).toHaveAttribute("data-dead", "false");
+  const slider = scrubber();
+  expect(slider).toBeEnabled();
+  expect(slider.max).toBe("5.5");
+  for (const [key, value] of [["ArrowRight", "1"], ["PageUp", "5.5"], ["ArrowLeft", "4.5"], ["Home", "0"], ["End", "5.5"]]) {
+    fireEvent.keyDown(slider, { key });
+    expect(slider).toHaveValue(value);
+  }
+  expect(marker).toHaveAttribute("data-dead", "true");
+
+  for (const name of ["Play", "Previous round", "Next round", "Playback speed, 4x"]) {
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+  }
+  slider.focus();
+  for (const key of [" ", "[", "]"]) {
+    fireEvent.keyDown(slider, { key });
+    expect(playbackButton("Play")).toBeDisabled();
+    expect(chosen).toBeChecked();
+    expect(slider).toHaveValue("5.5");
+  }
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(scrubber()).toHaveValue("5.5");
+});
+
+it("keeps the exact time on the slider of every other tab that has one", async () => {
+  const user = openReview(Response.json(detail));
+  await waitForTimeline();
+  fireEvent.change(scrubber(), { target: { value: "4.2" } });
+  for (const name of ["Utility", "Stats", "Heatmap"]) {
+    await user.click(screen.getByRole("tab", { name }));
+    expect(scrubber()).toHaveValue("4.2");
+    expect(scrubber()).toHaveAttribute("step", "any");
+    expect(scrubber()).toHaveAttribute("aria-valuetext", "0:04 of 1:30");
+  }
+  scrubber().focus();
+  await user.keyboard("{ArrowRight}");
+  expect(scrubber()).toHaveValue("5.2");
+});
+
+it("pauses on leaving Replay and when the browser tab is hidden, keeping the round, timeline and time", async () => {
+  const load = vi.fn(emptyTimeline);
+  openReview(Response.json(detail), undefined, load, undefined, true);
+  await screen.findByRole("button", { name: "Next round" });
+  await waitForTimeline();
+  fireEvent.click(screen.getByRole("button", { name: "Next round" }));
+  await waitForTimeline();
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const frame = mockFrames();
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(250);
+  expect(scrubber()).toHaveValue("1");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Stats" }));
+  await frame(1000);
+  expect(playbackButton("Play")).toBeDisabled();
+  fireEvent.keyDown(screen.getByRole("tabpanel", { name: "Stats" }), { key: "[" });
+  fireEvent.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("1");
+  expect(playbackButton("Play")).toBeEnabled();
+  expect(load.mock.calls).toEqual([[12], [13]]);
+
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(250);
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event("visibilitychange"));
+  await frame(1000);
+  expect(scrubber()).toHaveValue("2");
+  expect(playbackButton("Play")).toBeVisible();
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event("visibilitychange"));
+  await frame(1000);
+  expect(scrubber()).toHaveValue("2");
+  expect(load.mock.calls).toEqual([[12], [13]]);
+});
+
+it("updates the map and roster together while scrubbing and labels the events in team colours", async () => {
+  // Invented round with a defuse event and a recorded explosion result.
+  const [base] = detail.rounds;
+  const round = { ...base, started_at: "2030-01-01T12:00:00.123456+02:00", ended_at: "2030-01-01T10:00:10.123456Z",
+    end_reason: "explosion" };
+  const at = (second: string) => `2030-01-01T10:00:${second}Z`;
+  const abilities: components["schemas"]["Ability"][] = [
+    { id: "ability1", charges: 2, missing: {} },
+    { id: "ability2", charges: 0, missing: {} },
+    { id: "00000000-0000-4000-8000-000000000001", charges: null, missing: { charges: "Charges unavailable." } },
+  ];
+  const lark = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: -2000 },
+    at: at("00.123456"), previous_event_at: null, alive: true, weapon: "Sheriff", abilities, missing: {},
+  };
+  const fern = { ...lark, player_id: "fern", team_id: "a", name: "Fern", agent: "Sova", abilities: null,
+    position: { x: 5000, y: -4000 } };
+  const load = vi.fn((number: number) => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    players: [lark, fern,
+      { ...lark, at: at("03.123456"), position: { x: 1500, y: -2000 }, weapon: "Operator",
+        abilities: [{ ...lark.abilities[0], charges: 1 }] },
+      { ...fern, at: at("04.123456"), alive: false },
+    ],
+    events: [
+      { kind: "spike", time_recorded: true, at: at("00.123456"), action: "player-completed-pickupBomb", player_id: "lark", missing: {} },
+      { kind: "kill", time_recorded: true, at: at("04.123456"), killer_id: "lark", victim_id: "fern" },
+      { kind: "spike", time_recorded: true, at: at("05.123456"), action: "Player-completed-PlantBomb", player_id: "lark", missing: {} },
+      { kind: "kill", time_recorded: true, at: at("06.123455"), killer_id: "fern", victim_id: "absent" },
+      { kind: "spike", time_recorded: true, at: at("07.123456"), action: "player-started-defuseBomb", player_id: "fern", missing: {} },
+      { kind: "spike", time_recorded: true, at: at("08.123456"), action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+    ],
+  } satisfies components["schemas"]["Timeline"]));
+  openReview(Response.json({ ...detail, rounds: [round] }), Response.json({ team_id: "b" }), load);
+  const map = within(await screen.findByRole("region", { name: "Replay map" }));
+  const marker = await map.findByRole("button", { name: /^Lark/ });
+  const roster = within(screen.getByRole("complementary", { name: "Round details" }));
+  expect(roster.getByText("0:00 of 0:10")).toBeVisible();
+  const south = roster.getByRole("heading", { name: "South Defense" });
+  const north = roster.getByRole("heading", { name: "North Attack" });
+  expect(within(south).getByText("South")).toHaveAttribute("data-team", "coach");
+  expect(within(north).getByText("North")).toHaveAttribute("data-team", "opponent");
+  expect(south.compareDocumentPosition(north) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  const larkRow = within(roster.getByRole("list", { name: "South players" }));
+  expect(larkRow.getByText("Sage")).toBeVisible();
+  expect(larkRow.getByText("Alive")).toBeVisible();
+  expect(larkRow.getByText("Sheriff")).toBeVisible();
+  expect(marker).toHaveAccessibleName("Lark, Sage, Sheriff, Carrying the spike");
+  expect(larkRow.getByRole("img", { name: "Has the spike" })).toBeVisible();
+  expect(larkRow.getByText("Slow Orb, 2 left")).toBeVisible();
+  expect(larkRow.getByText("Healing Orb, used or not bought")).toBeVisible();
+  // One recorded under a name the catalog doesn't have, and one that isn't recorded at all.
+  expect(larkRow.getAllByText("Unknown ability, not recorded")).toHaveLength(2);
+  expect(larkRow.queryByText(lark.abilities[2].id, { exact: false })).not.toBeInTheDocument();
+
+  const slider = scrubber();
+  fireEvent.pointerDown(slider, { button: 0, pointerId: 1 });
+  fireEvent.change(slider, { target: { value: 1.5 } });
+  const point = mapProjection(getMapByName("Ascent")!, "attacker").project({ x: 800, y: -2000 });
+  const coordinates = marker.closest("g")!.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
+  expect(coordinates[0]).toBeCloseTo(point.x);
+  expect(coordinates[1]).toBeCloseTo(point.y);
+  expect(larkRow.getByText("Slow Orb, 2 left")).toBeVisible();
+  fireEvent.change(slider, { target: { value: 5 } });
+  fireEvent.pointerUp(window, { pointerId: 1 });
+  expect(slider).toHaveAttribute("aria-valuetext", "0:05 of 0:10");
+  expect(roster.getByText("0:05 of 0:10")).toBeVisible();
+  expect(roster.getByText("Spike planted")).toBeVisible();
+  expect(larkRow.queryByRole("img", { name: "Has the spike" })).not.toBeInTheDocument();
+  expect(larkRow.getByText("Slow Orb, 1 left")).toBeVisible();
+  expect(larkRow.getByText("Operator")).toBeVisible();
+  expect(map.getByRole("button", { name: "Lark, Sage, Operator" })).toBeVisible();
+  expect(map.getByRole("button", { name: /^Fern/ })).toHaveAttribute("data-dead", "true");
+  expect(roster.getByText("Dead").closest("li")).toHaveAttribute("data-dead", "true");
+
+  const coachKill = screen.getByTitle("0:04 Lark killed Fern");
+  expect(coachKill).toHaveAttribute("data-team", "coach");
+  expect(coachKill).toHaveStyle({ left: "40%" });
+  expect(coachKill.closest("[aria-hidden='true']")).toBeInTheDocument();
+  expect(screen.getByTitle("0:05 Fern killed Unknown player")).toHaveAttribute("data-team", "opponent");
+  expect(screen.getByTitle("0:05 Spike planted")).toHaveAttribute("data-kind", "planted");
+  expect(screen.getByTitle("0:08 Spike defused")).toHaveAttribute("data-kind", "defused");
+  expect(screen.getByTitle("0:10 Round over, spike exploded")).toHaveAttribute("data-kind", "end");
+  // Screen readers can't read the marks, so a hidden list gives their labels.
+  expect(within(screen.getByRole("list", { name: "Events in this round" })).getAllByRole("listitem").map(item => item.textContent))
+    .toEqual(["0:04 Lark killed Fern", "0:05 Spike planted", "0:05 Fern killed Unknown player", "0:08 Spike defused",
+      "0:10 Round over, spike exploded"]);
+
+  fireEvent.change(slider, { target: { value: 9 } });
+  expect(map.getByText("Spike defused")).toBeVisible();
+  fireEvent.change(slider, { target: { value: 10 } });
+  expect(map.queryByText("Spike defused")).not.toBeInTheDocument();
+  expect(map.getByText("Spike exploded")).toBeVisible();
+  expect(load.mock.calls).toEqual([[round.number]]);
+});
+
+it("draws a kill over the area names and under the players, and says above the map whose colour is whose", async () => {
+  // Invented: Lark kills Fern at 0:04. The match data has no name for Lark's team.
+  const at = (second: number) => `2030-01-01T12:00:0${second}Z`;
+  const [north, south] = detail.game.teams;
+  const lark = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: -2000 },
+    at: at(0), previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {},
+  };
+  const fern = { ...lark, player_id: "fern", name: "Fern", team_id: "a", position: { x: 5000, y: -4000 } };
+  const user = openReview(Response.json({
+    ...detail, game: { ...detail.game, teams: [north, { ...south, name: null, missing: { name: "No name recorded." } }] },
+  }), Response.json({ team_id: "b" }), number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [lark, fern, { ...fern, at: at(4), alive: false }],
+    events: [{ kind: "kill", time_recorded: true, at: at(4), killer_id: "lark", victim_id: "fern" }],
+  } satisfies components["schemas"]["Timeline"]));
+  const map = await screen.findByRole("region", { name: "Replay map" });
+  const player = await within(map).findByRole("button", { name: /^Lark/ });
+  expect(within(map).getByText("Teal: Team unknown. Red: North. Faded: dead this round.")).toBeVisible();
+  expect(within(map).queryByRole("img")).not.toBeInTheDocument();
+  fireEvent.change(scrubber(), { target: { value: 4 } });
+  const line = within(map).getByRole("img", { name: "Lark killed Fern" });
+  expect(line).toHaveAttribute("data-team", "coach");
+  // Its head ends just before Fern's icon, which is 48 map units wide.
+  expect(line.querySelector(".review-kill-head")).toHaveAttribute("transform", expect.stringMatching(/^translate\(-25\D/));
+  expect(map.querySelector(".map-areas")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(line.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  const statsMap = within(screen.getByRole("region", { name: "Stats map" }));
+  expect(statsMap.getByRole("img", { name: "Lark killed Fern" })).toBeVisible();
+  expect(statsMap.getByText("Teal: Team unknown. Red: North. Faded: dead this round.")).toBeVisible();
+});
+
+it.each([
+  ["defuse", "Spike defused", true],
+  ["explosion", "Spike exploded", true],
+  ["defuse", "Spike defused", false],
+  ["explosion", "Spike exploded", false],
+])("shows the recorded %s (%s) at round end with plant event: %s", async (end_reason, label, hasPlant) => {
+  // Invented round with no spike event for the recorded ending.
+  const round = { ...detail.rounds[0], end_reason };
+  openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    players: [{
+      player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
+      at: round.started_at, previous_event_at: null, alive: true, weapon: null, abilities: [], missing: {},
+    }],
+    events: hasPlant ? [{
+      kind: "spike", time_recorded: true, at: "2030-01-01T12:00:05Z", action: "player-completed-plantBomb", player_id: "lark", missing: {},
+    }] : [],
+  } satisfies components["schemas"]["Timeline"]));
+  await screen.findByRole("button", { name: /^Lark/ });
+  const roster = within(screen.getByRole("complementary", { name: "Round details" }));
+  const map = within(screen.getByRole("region", { name: "Replay map" }));
+  const slider = scrubber();
+
+  fireEvent.change(slider, { target: { value: 89 } });
+  if (hasPlant) expect(roster.getByText("Spike planted")).toBeVisible();
+  expect(map.getByText(hasPlant ? "Spike planted - spot unknown" : "Spike carrier unknown")).toBeVisible();
+  fireEvent.change(slider, { target: { value: 90 } });
+  expect(roster.queryByText("Spike planted")).not.toBeInTheDocument();
+  expect(map.queryByText(label)).toBeInTheDocument();
+});
+
+it.each([
+  ["gRe-NaDe", "C ability, 2 left"],
+  ["ABILITY_1", "Q ability, 2 left"],
+  ["Ability-2", "E ability, 2 left"],
+  ["ULTI_MATE", "Ultimate, 2 left"],
+  ["bright_flash", "Unknown ability, 2 left"],
+])("labels the ability %s when the catalog has no name", async (id, label) => {
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, events: [], missing: {},
+    players: [{
+      player_id: "lark", name: "Lark", agent: null, team_id: "b", position: null,
+      at: detail.rounds[0].started_at, previous_event_at: null, alive: true, weapon: null, abilities: [{ id, charges: 2, missing: {} }],
+      missing: { agent: "No agent recorded.", position: "No position recorded." },
+    }],
+  } satisfies components["schemas"]["Timeline"]));
+  const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
+  expect(await roster.findByText(label)).toBeVisible();
+});
+
+it("explains missing kills and spike events beside the slider only when events are null", async () => {
+  const reason = "No events could be read for this round.";
+  const user = openReview(Response.json(detail), undefined, number => number === 12 ? Response.json({
+    game_id: inventedGame.id, round_number: number, players: [], events: null, missing: { events: reason },
+  } satisfies components["schemas"]["Timeline"]) : emptyTimeline(number));
+  const notice = await screen.findByText("Kills and spike events unavailable");
+  expect(notice).toBeVisible();
+  expect(notice).toHaveAttribute("title", reason);
+  expect(scrubber()).toHaveAccessibleDescription("Kills and spike events unavailable");
+  expect(screen.getByTitle("1:30 Round over, how it ended unavailable")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  await waitForTimeline();
+  expect(notice).not.toBeInTheDocument();
+  expect(scrubber()).not.toHaveAccessibleDescription();
+});
+
+it.each(["Replay", "Utility", "Stats", "Heatmap"])("says the kills and spike events are unavailable on %s once the round fails to load", async name => {
+  const reason = "The match data can't be read right now.";
+  let finishRequest!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finishRequest = resolve; });
+  const user = openReview(Response.json(detail), undefined, number => number === 12 ? pending : emptyTimeline(number));
+  await user.click(await screen.findByRole("tab", { name }));
+  expect(screen.queryByText("Kills and spike events unavailable")).not.toBeInTheDocument();
+
+  finishRequest(Response.json({ detail: reason }, { status: 503 }));
+  const notice = await screen.findByText("Kills and spike events unavailable");
+  expect(notice).toHaveAttribute("title", expect.stringContaining(reason));
+  expect(scrubber()).toHaveAccessibleDescription("Kills and spike events unavailable");
+
+  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
+  await waitFor(() => expect(notice).not.toBeInTheDocument());
+  expect(scrubber()).not.toHaveAccessibleDescription();
+});
+
+it("names each side in the roster in a coach's words, and a side code it doesn't know as unknown", async () => {
+  const rounds = detail.rounds.map(round => ({
+    ...round, teams: round.teams.map(team => ({ ...team, side: team.team_id === "a" ? "SIDE_UNSPECIFIED" : "defender" })),
+  }));
+  openReview(Response.json({ ...detail, rounds }));
+  const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
+  expect(await roster.findByRole("heading", { name: "North Side unknown" })).toBeInTheDocument();
+  expect(roster.getByRole("heading", { name: "South Defense" })).toBeInTheDocument();
+  expect(screen.queryByText(/SIDE_/)).not.toBeInTheDocument();
+});
+
+it.each([
+  ["SIDE_ATTACK_UNKNOWN", "post-defense", "Side unknown", "Side unknown"],
+  [" ATTACKER ", " Defence ", "Attack", "Defense"],
+  ["attack", "DEFENDER", "Attack", "Defense"],
+  ["at-tack", "SIDE_DEFENDER", "Side unknown", "Side unknown"],
+  ["constructor", "__proto__", "Side unknown", "Side unknown"],
+  ["attack!", "defense", "Side unknown", "Defense"],
+])("reads roster side codes as the round halves do (%s and %s)", async (north, south, northLabel, southLabel) => {
+  const rounds = detail.rounds.map(round => ({
+    ...round, teams: round.teams.map(team => ({ ...team, side: team.team_id === "a" ? north : south })),
+  }));
+  openReview(Response.json({ ...detail, rounds }));
+  const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
+  const [northHeading, southHeading] = roster.getAllByRole("heading", { level: 3 });
+  expect(northHeading).toHaveAccessibleName(`North ${northLabel}`);
+  expect(southHeading).toHaveAccessibleName(`South ${southLabel}`);
+});
+
+it("shows a recorded defuse on the end mark in Replay and hides it in Economy", async () => {
+  // Invented round with a recorded defuse and an empty event list.
+  const round = { ...detail.rounds[0], end_reason: "defuse" };
+  const user = openReview(Response.json({ ...detail, rounds: [round] }));
+  await waitForTimeline();
+
+  const mark = screen.getByTitle("1:30 Round over, spike defused");
+  expect(mark).toHaveAttribute("data-kind", "defused");
+  expect(mark.querySelector("svg")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(screen.queryByTitle("1:30 Round over, spike defused")).not.toBeInTheDocument();
+  expect(screen.getByTitle("1:30 Round over")).toHaveAttribute("data-kind", "end");
+});
+
+it("hides a defuse from the event list in Economy and keeps the plant", async () => {
+  // Invented round with a defuse at its end.
+  const round = { ...detail.rounds[0], end_reason: "defuse" };
+  const spike = (at: string, action: string) => (
+    { kind: "spike" as const, time_recorded: true, at, action, player_id: "fern", missing: {} });
+  const user = openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [],
+    events: [spike("2030-01-01T12:00:30Z", "player-completed-plantBomb"), spike(round.ended_at, "player-completed-defuseBomb")],
+  } satisfies components["schemas"]["Timeline"]));
+  expect(await screen.findByTitle("1:30 Spike defused")).toHaveAttribute("data-kind", "defused");
+
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  expect(screen.getByTitle("1:30 Spike defused")).toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(screen.queryByTitle("1:30 Spike defused")).not.toBeInTheDocument();
+  expect(screen.getByTitle("0:30 Spike planted")).toBeInTheDocument();
+  expect(screen.getByTitle("1:30 Round over")).toHaveAttribute("data-kind", "end");
+});
+
+it("paints a team-coloured last kill above the taller end tick at the same moment", async () => {
+  const [round] = detail.rounds;
+  openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    players: [{ player_id: "lark", team_id: "a", name: "Lark", agent: "Sage", alive: true,
+      at: round.started_at, previous_event_at: null, position: null, weapon: null, abilities: [], missing: {} }],
+    events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "lark", victim_id: "wren" }],
+  } satisfies components["schemas"]["Timeline"]));
+  const kill = await screen.findByTitle("1:30 Lark killed Unknown player");
+  const end = screen.getByTitle("1:30 Round over, how it ended unavailable");
+  expect(kill).toHaveAttribute("data-team", "coach");
+  expect(kill).toHaveStyle({ left: "100%" });
+  expect(end).toHaveStyle({ left: "100%" });
+  expect(end.compareDocumentPosition(kill)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+it("shows the two kill-only players in the roster from the kill on without drawing either on the map", async () => {
+  // Invented: the service gives the victim a sample at the kill. The killer is known only from the kill itself.
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    players: [{ player_id: "kite", team_id: "a", name: null, agent: null, alive: false, at: "2030-01-01T12:00:20Z",
+      previous_event_at: null, position: null, weapon: null, abilities: null, missing: {} }],
+    roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
+      { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
+    events: [{ kind: "kill", time_recorded: true, at: "2030-01-01T12:00:20Z", killer_id: "fern", victim_id: "kite" }],
+  } satisfies components["schemas"]["Timeline"]));
+  await screen.findByTitle("0:20 Fern killed Kite");
+  const map = within(screen.getByRole("region", { name: "Replay map" }));
+  const roster = within(screen.getByRole("complementary", { name: "Round details" }));
+  const seek = (value: number) => fireEvent.change(scrubber(), { target: { value } });
+  seek(19);
+  expect(roster.queryAllByRole("listitem")).toHaveLength(0);
+  seek(20);
+  const opponent = within(roster.getByRole("list", { name: "South players" }));
+  const coach = within(roster.getByRole("list", { name: "North players" }));
+  expect(opponent.getByText("Fern")).toBeVisible();
+  expect(opponent.getByText("status unknown")).toBeVisible();
+  expect(coach.getByText("Kite")).toBeVisible();
+  expect(coach.getByText("Dead")).toBeVisible();
+  for (const label of ["Unknown agent", "weapon unavailable", "Abilities unavailable"]) {
+    expect(coach.getByText(label)).toBeVisible();
+    expect(opponent.getByText(label)).toHaveAttribute("title", "No record of this player in this round.");
+  }
+  expect(map.queryByRole("button", { name: /Fern|Kite/ })).not.toBeInTheDocument();
+  seek(19);
+  expect(roster.queryAllByRole("listitem")).toHaveLength(0);
+});
+
+it("labels and colours a kill from the game roster when the killer has no round sample", async () => {
+  const [round] = detail.rounds;
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
+      { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
+    players: [{ player_id: "kite", team_id: "a", name: null, agent: null, alive: true, at: round.started_at,
+      previous_event_at: null, position: null, weapon: null, abilities: [], missing: {} }],
+    events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "fern", victim_id: "kite" }],
+  } satisfies components["schemas"]["Timeline"]));
+  expect(await screen.findByTitle("1:30 Fern killed Kite")).toHaveAttribute("data-team", "opponent");
+  // The roster names Kite as the mark does, although Kite's own record has no name.
+  expect(within(screen.getByRole("list", { name: "North players" })).getByText("Kite")).toBeVisible();
+});
+
+it("names a kill's players as the list beside the map does at that moment", async () => {
+  // Invented: both names are corrected at 0:10, between the two kills.
+  const at = (second: number) => `2030-01-01T12:00:${String(second).padStart(2, "0")}Z`;
+  const sample = (second: number, player_id: string, team_id: string, name: string) => ({ player_id, team_id, name,
+    at: at(second), previous_event_at: null, agent: null, alive: true, position: null, weapon: null, abilities: [], missing: {} });
+  const kill = (second: number) => ({ kind: "kill" as const, time_recorded: true, at: at(second), killer_id: "fern",
+    victim_id: "kite" });
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {},
+    roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
+      { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
+    players: [sample(0, "fern", "b", "Fren"), sample(0, "kite", "a", "Kiet"), sample(10, "fern", "b", "Fern"),
+      sample(10, "kite", "a", "Kite")],
+    events: [kill(5), kill(20)],
+  } satisfies components["schemas"]["Timeline"]));
+  for (const [second, killer, victim] of [["05", "Fren", "Kiet"], ["20", "Fern", "Kite"]]) {
+    expect(await screen.findByTitle(`0:${second} ${killer} killed ${victim}`)).toHaveAttribute("data-team", "opponent");
+    fireEvent.change(scrubber(), { target: { value: second } });
+    expect(within(screen.getByRole("list", { name: "South players" })).getByText(killer)).toBeVisible();
+    expect(within(screen.getByRole("list", { name: "North players" })).getByText(victim)).toBeVisible();
+  }
+});
+
+it("names a player whose team isn't known on a kill mark without a team colour", async () => {
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: null,
+    roster: [{ player_id: "fern", team_id: null, name: "Fern", missing: { team_id: "No team recorded." } },
+      { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
+    events: [{ kind: "kill", time_recorded: true, at: "2030-01-01T12:00:20Z", killer_id: "fern", victim_id: "kite" }],
+  } satisfies components["schemas"]["Timeline"]));
+  expect(await screen.findByTitle("0:20 Fern killed Kite")).not.toHaveAttribute("data-team");
+});
+
+it("puts crowded portraits in place at once when the coach goes to another time while playing", async () => {
+  // Invented: Moth steps next to Wren at 0:02, so their portraits are pushed apart from then on.
+  const view = mapProjection(getMapByName("Ascent")!, "attacker");
+  const sample = (name: string, second: number, x: number) => ({
+    player_id: name.toLowerCase(), name, agent: "Sage", team_id: "a", alive: true, weapon: null, abilities: [], missing: {},
+    at: `2030-01-01T12:00:0${second}Z`, previous_event_at: `2030-01-01T12:00:0${second}Z`,
+    position: view.unproject({ x, y: 400 }),
+  });
+  openReview(Response.json({ ...detail, rounds: [detail.rounds[0]] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, events: [], missing: {},
+    players: [sample("Wren", 0, 300), sample("Moth", 0, 349), sample("Moth", 2, 347)],
+  } satisfies components["schemas"]["Timeline"]));
+  await screen.findByRole("button", { name: /^Wren/ });
+  const place = () => screen.getByRole("button", { name: /^Wren/ }).closest("g")!.getAttribute("transform");
+  const frame = mockFrames();
+  const apart = place();
+  fireEvent.click(playbackButton("Play"));
+  await frame();
+  await frame(50);
+  expect(place()).toBe(apart);
+
+  for (let step = 0; step < 2; step++) fireEvent.keyDown(document.body, { key: "ArrowRight" });
+  expect(scrubber()).toHaveValue("2.2");
+  const crowded = place();
+  expect(crowded).not.toBe(apart);
+  await frame(50);
+  expect(place()).toBe(crowded);
+
+  fireEvent.click(screen.getByRole("radio", { name: "Round 12, North" }));
+  expect(scrubber()).toHaveValue("0");
+  expect(place()).toBe(apart);
+
+  // When the clock runs past the same moment by itself, the portraits ease apart instead.
+  fireEvent.change(scrubber(), { target: { value: 1.9 } });
+  await frame(50);
+  expect(scrubber()).toHaveValue("2.1");
+  expect([apart, crowded]).not.toContain(place());
+
+  // The clock runs to the end of the only round and stops. Play then starts that round again.
+  fireEvent.change(scrubber(), { target: { value: 89.9 } });
+  await frame(50);
+  expect(scrubber()).toHaveValue("90");
+  expect(place()).toBe(crowded);
+  fireEvent.click(playbackButton("Play"));
+  expect(scrubber()).toHaveValue("0");
+  expect(place()).toBe(apart);
+});
+
+it("places marks with unrecorded times at their feed position and labels the missing time", async () => {
+  const at = "2030-01-01T12:00:45Z";
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [],
+    events: [
+      { kind: "kill", time_recorded: false, at, killer_id: "lark", victim_id: "wren" },
+      { kind: "spike", time_recorded: false, at, action: "player-completed-plantBomb", player_id: "lark", missing: {} },
+      { kind: "spike", time_recorded: false, at, action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+    ],
+  } satisfies components["schemas"]["Timeline"]));
+  for (const label of ["Unknown player killed Unknown player", "Spike planted", "Spike defused"]) {
+    expect(await screen.findByTitle(`Time not recorded: ${label}`)).toHaveStyle({ left: "50%" });
+  }
+});
+
+it("paints the last kill above the fallback defuse icon", async () => {
+  const round = { ...detail.rounds[0], end_reason: "defuse" };
+  openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [],
+    events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "lark", victim_id: "wren" }],
+  } satisfies components["schemas"]["Timeline"]));
+  const kill = await screen.findByTitle("1:30 Unknown player killed Unknown player");
+  const icon = screen.getByTitle("1:30 Round over, spike defused");
+  expect(icon.querySelector("svg")).toBeInTheDocument();
+  expect(icon.compareDocumentPosition(kill)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+it("rewinds the chosen round when it is clicked again, and plays it from where it is with Space", async () => {
+  const user = openReview(Response.json(detail));
+  const chosen = await screen.findByRole("radio", { name: "Round 12, North" });
+  const slider = scrubber();
+  fireEvent.change(slider, { target: { value: 15 } });
+  await user.click(chosen);
+  expect(slider).toHaveValue("0");
+  expect(playbackButton("Play")).toBeVisible();
+
+  fireEvent.change(slider, { target: { value: 15 } });
+  expect(chosen).toHaveFocus();
+  mockFrames();
+  await user.keyboard(" ");
+  expect(slider).toHaveValue("15");
+  expect(chosen).toBeChecked();
+  expect(playbackButton("Pause")).toBeVisible();
+});
+
+it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {
+  const [round] = detail.rounds;
+  openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [],
+    events: [
+      { kind: "kill", time_recorded: true, at: "2030-01-01T12:01:29.500Z", killer_id: "lark", victim_id: "wren" },
+      { kind: "spike", time_recorded: true, at: round.ended_at, action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+    ],
+  } satisfies components["schemas"]["Timeline"]));
+  const mark = await screen.findByTitle("1:30 Spike defused");
+  const track = mark.parentElement!;
+  vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 0, 300, 10));
+  const scrubber = track.parentElement!;
+  fireEvent.pointerMove(scrubber, { clientX: 320, pointerType: "mouse" });
+
+  const [tip] = scrubber.querySelectorAll(".review-mark-tip");
+  expect(scrubber.querySelectorAll(".review-mark-tip")).toHaveLength(1);
+  expect([...tip.children].map(line => line.textContent)).toEqual([
+    "1:29 Unknown player killed Unknown player", "1:30 Spike defused", "1:30 Round over, how it ended unavailable",
+  ]);
+});
+
+it("labels the marks on every tab, without the result on Stats Economy", async () => {
+  const user = openReview(Response.json(detail));
+  const label = "1:30 Round over, how it ended unavailable";
+  const tip = () => document.querySelector(".review-mark-tip")?.textContent;
+  const track = (await screen.findByTitle(label)).parentElement!;
+  await waitForTimeline();
+  vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 0, 300, 10));
+  const hoverEnd = () => fireEvent.pointerMove(track.parentElement!, { clientX: 320, pointerType: "mouse" });
+  hoverEnd();
+  expect(tip()).toBe(label);
+
+  screen.getByRole("tab", { name: "Replay" }).focus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  screen.getByRole("tab", { name: "Duels", selected: true }).focus();
+  expect(tip()).toBe(label);
+  fireEvent.pointerDown(scrubber(), { button: 0 });
+  expect(tip()).toBeUndefined();
+  hoverEnd();
+  expect(tip()).toBe(label);
+
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Economy", selected: true })).toHaveFocus();
+  expect(tip()).toBeUndefined();
+  hoverEnd();
+  expect(tip()).toBe("1:30 Round over");
+
+  screen.getByRole("tab", { name: "Stats" }).focus();
+  await user.keyboard("{ArrowLeft}{ArrowLeft}");
+  expect(screen.getByRole("tab", { name: "Replay", selected: true })).toHaveFocus();
+  expect(tip()).toBeUndefined();
+});
+
+it.each([
+  ["elimination", "a", "North won, all of South killed", "all of South killed"],
+  ["explosion", "b", "South won, spike exploded", "spike exploded"],
+  ["roundVoided", "a", "North won, how it ended unavailable", "how it ended unavailable"],
+  [null, null, "Winner unknown, how it ended unavailable", "how it ended unavailable"],
+] as const)("uses the same round-end wording for %s across the playback strip and round picker", async (reason, winner, label, how) => {
+  const unavailable = "No round-end reason was recorded.";
+  const round = { ...detail.rounds[0], winner_team_id: winner, end_reason: reason,
+    missing: reason === null ? { end_reason: unavailable } : {} };
+  openReview(Response.json({ ...detail, rounds: [round] }));
+  const result = await screen.findByText((_, element) => element?.tagName === "P" && element.textContent === label);
+  expect(result).toBeVisible();
+  if (reason === null) expect(result).toHaveAttribute("title", unavailable);
+  if (reason === "roundVoided") {
+    expect(result).toHaveAttribute("title", "The record's wording for how the round ended wasn't recognised.");
+  }
+  expect(screen.getByRole("radio").parentElement).toHaveAttribute("title", `Round 12, ${label}`);
+  expect(screen.getByTitle(`1:30 Round over, ${how}`)).toBeInTheDocument();
+});
+
 it("gives the saved team the coach's team colour and leaves missing winners and times unknown", async () => {
   openReview(Response.json({
     ...detail,
@@ -316,6 +1445,7 @@ it("gives the saved team the coach's team colour and leaves missing winners and 
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("? - ?");
   expect(screen.getByText("Round time unavailable")).toBeVisible();
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
 });
 
 it("shows the score the service counted after the chosen round, and says when it is unknown", async () => {
@@ -357,6 +1487,14 @@ it("reports a failed team lookup and still gives the two teams different colours
   const legend = within(screen.getByRole("list", { name: "Team colours" }));
   expect(legend.getByText("North")).toHaveAttribute("data-team", "coach");
   expect(legend.getByText("South")).toHaveAttribute("data-team", "opponent");
+});
+
+it("reports a plain saved-team 404 when loading the Review colours", async () => {
+  openReview(Response.json(detail), new Response("Not found", { status: 404 }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not load your team colours. The local match service could not answer. Check that it is running, then try again.",
+  );
 });
 
 it("shows the service error when the game is unavailable", async () => {
@@ -416,6 +1554,121 @@ function lastSave(work: { mock: { calls: [options?: RequestInit][] } }) {
   const write = work.mock.calls.filter(([options]) => options?.method === "PUT").at(-1);
   return write ? JSON.parse(String(write[0]?.body)) as WorkDocument : undefined;
 }
+
+const appearancePanel = () => screen.queryByRole("dialog", { name: "Appearance" });
+
+/** What the open Appearance panel shows as chosen: icons, icon background, nameplates, area names and side. */
+function chosenAppearance() {
+  const panel = within(appearancePanel()!);
+  const chosen = (name: string) => within(panel.getByRole("group", { name })).getByRole("button", { pressed: true }).textContent;
+  const on = (name: string) => panel.getByRole("switch", { name }).getAttribute("aria-checked") === "true";
+  return [chosen("Agent icons"), chosen("Icon background"), on("Nameplates"), on("Area names"), chosen("View from")];
+}
+
+it("changes how the map looks from the Appearance panel, the same on every tab with a map", async () => {
+  // Invented: one player, at one place.
+  const lark = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: -2000 },
+    at: detail.rounds[0].started_at, previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {},
+  };
+  const user = openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [lark], events: [],
+  } satisfies components["schemas"]["Timeline"]));
+  const player = await screen.findByRole("button", { name: /^Lark/ });
+  const map = () => screen.getByRole("figure", { name: "Ascent round map" });
+  const press = (role: "button" | "switch", name: string) =>
+    user.click(within(appearancePanel()!).getByRole(role, { name }));
+  const placeFrom = (side: "attacker" | "defender") => {
+    const { x, y } = mapProjection(getMapByName("Ascent")!, side).project(lark.position);
+    return `translate(${x} ${y})`;
+  };
+
+  // It starts as the prototype does.
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  expect(chosenAppearance()).toEqual(["Medium", "Light", false, true, "Attacker side"]);
+  expect(player.closest("g")).toHaveAttribute("transform", placeFrom("attacker"));
+
+  await press("button", "Large");
+  expect(player.closest("foreignObject")).toHaveAttribute("width", "64");
+  await press("button", "Solid");
+  expect(map()).toHaveAttribute("data-icon-background", "solid");
+  await press("button", "Defender side");
+  expect(player.closest("g")).toHaveAttribute("transform", placeFrom("defender"));
+  await press("switch", "Nameplates");
+  expect(map().querySelector(".map-names")).toHaveTextContent("Lark");
+  await press("switch", "Area names");
+  expect(map().querySelector(".map-areas")).toBeNull();
+
+  for (const name of ["Utility", "Stats", "Heatmap", "Replay"]) {
+    await user.click(screen.getByRole("tab", { name }));
+    expect(map()).toHaveAttribute("data-icon-background", "solid");
+    expect(map().querySelector(".map-areas")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Appearance" }));
+    expect(chosenAppearance()).toEqual(["Large", "Solid", true, false, "Defender side"]);
+  }
+});
+
+it("closes the Appearance panel with its button, its X, Escape, or a click or the keyboard focus elsewhere", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  const button = screen.getByRole("button", { name: "Appearance" });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  await user.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(appearancePanel()).toHaveFocus();
+  await user.click(button);
+  expect(appearancePanel()).toBeNull();
+
+  await user.click(button);
+  await user.click(within(appearancePanel()!).getByRole("button", { name: "Close" }));
+  expect(appearancePanel()).toBeNull();
+  expect(button).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  expect(appearancePanel()).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(appearancePanel()).toBeNull();
+  expect(button).toHaveFocus();
+
+  await user.click(button);
+  fireEvent.pointerDown(screen.getByRole("heading", { name: /^Round \d+$/ }));
+  expect(appearancePanel()).toBeNull();
+
+  // A click elsewhere still does its job.
+  await choose("Line");
+  await user.click(button);
+  drag(surface, [100, 100], [200, 200]);
+  expect(appearancePanel()).toBeNull();
+  expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(1);
+
+  // The Tab key goes through the panel, then out of it.
+  await user.click(button);
+  await user.tab();
+  expect(within(appearancePanel()!).getByRole("button", { name: "Close" })).toHaveFocus();
+  act(() => within(appearancePanel()!).getByRole("button", { name: "Defender side" }).focus());
+  expect(appearancePanel()).toBeVisible();
+  await user.tab();
+  expect(appearancePanel()).toBeNull();
+  expect(button).not.toHaveFocus();
+});
+
+it("keeps drawings on their place on the map when the coach turns it, and draws on the turned map", async () => {
+  const { choose, layer, surface, user, work } = await openEditor();
+  await choose("Line");
+  drag(surface, [120, 110], [220, 210]);
+  const line = () => layer.querySelectorAll('[data-drawing="Line"]');
+  expect(line()[0]).toHaveAttribute("points", "256,256 512,512");
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  await user.click(within(appearancePanel()!).getByRole("button", { name: "Defender side" }));
+  expect(line()[0]).toHaveAttribute("points", "768,768 512,512");
+
+  // The same stroke on the turned map is at the opposite place in the game.
+  drag(surface, [120, 110], [220, 210]);
+  const view = mapProjection(getMapByName("Ascent")!, "defender");
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([
+    {}, { points: [view.unproject({ x: 256, y: 256 }), view.unproject({ x: 512, y: 512 })] },
+  ]));
+  expect(line()[1]).toHaveAttribute("points", "256,256 512,512");
+});
 
 it.each([
   ["Pen", "polyline", 3], ["Line", "polyline", 2], ["Arrow", "polyline", 2],
@@ -1198,7 +2451,7 @@ it("uses shortcuts inside Replay and lets the coach type them as map text", asyn
   const time = screen.getByRole("slider", { name: "Time in round" });
   time.focus();
   await user.keyboard("p");
-  expect(tools.getByRole("button", { name: "Text" })).toHaveAttribute("aria-pressed", "true");
+  expect(tools.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("drops all six marker types and leaves a readable label clear of its marker after a resize", async () => {
@@ -1393,7 +2646,7 @@ it.each([
     message: "Could not load drawings. Storage unavailable." },
   // A 404 without the service's own answer does not show that nothing is saved.
   { kind: "a plain 404 answers instead of the service", failure: () => new Response("Not Found", { status: 404 }),
-    message: "Could not load drawings. The match service request failed (HTTP 404)." },
+    message: "Could not load drawings. The local match service could not answer. Check that it is running, then try again." },
   // Nor does the service's answer for a path it doesn't know, such as from an older service.
   { kind: "the service does not know the path", failure: () => Response.json({ detail: "Not Found" }, { status: 404 }),
     message: "Could not load drawings. Not Found" },
@@ -1594,4 +2847,508 @@ it("brings a round chosen elsewhere into view by scrolling the round list sidewa
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     vi.restoreAllMocks();
   }
+});
+
+const askName = "Ask little homie";
+const standInAnswer = "Little homie can't answer questions yet.";
+const askIntro = "Pick a question below, or type your own.";
+const suggestions = [
+  "How do we get onto B against their setup?",
+  "How do they hold A on defense?",
+  "What do they do on eco rounds?",
+];
+
+// Saved before the questions asked in a test, so those come after them.
+function askDocument(...questions: string[]) {
+  const time = "2000-01-01T12:00:00Z";
+  return { schema_version: 1, updated_at: time, content: questions.map(text => ({ text, asked_at: time })) };
+}
+
+type AskService = {
+  saved?: unknown;
+  load?: () => Response;
+  save?: (document: WorkDocument) => Response | Promise<Response>;
+  strict?: boolean;
+};
+
+// The invented service keeps what was saved, so each save's read finds the save before it. A test sets
+// `service.saved` to play another tab that saves the same game.
+function openAskReview({ saved, load, save = () => new Response(null, { status: 204 }), strict = false }: AskService = {}) {
+  const service = { saved };
+  const get = vi.fn(load ?? (() => service.saved === undefined ? noDrawings() : Response.json(service.saved)));
+  const put = vi.fn(async (document: WorkDocument) => {
+    const response = await save(document);
+    if (response.ok) service.saved = document;
+    return response;
+  });
+  const user = openReview(Response.json(detail), undefined, undefined, undefined, strict, options =>
+    options?.method === "PUT" ? put(JSON.parse(String(options.body)) as WorkDocument) : get());
+  return { user, get, put, service };
+}
+
+const savedQuestion = (text: string, asked_at: string) => ({ text, asked_at });
+
+async function openAsk(user: ReturnType<typeof userEvent.setup>) {
+  const opener = await screen.findByRole("button", { name: askName });
+  await user.click(opener);
+  const panel = screen.getByRole("complementary", { name: askName });
+  const field = within(panel).getByRole("textbox", { name: "Ask a question" });
+  return { opener, panel, field };
+}
+
+function suggestedQuestions(panel: HTMLElement) {
+  return within(panel).queryAllByRole("button").filter(button => suggestions.includes(button.textContent ?? ""));
+}
+
+it("opens and closes Ask with both buttons, moves focus, and loads the empty conversation once", async () => {
+  const { user, get, put } = openAskReview({ strict: true });
+  const opener = await screen.findByRole("button", { name: askName });
+  const roster = screen.getByRole("complementary", { name: "Round details" });
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(roster).not.toHaveAttribute("inert");
+  expect(screen.queryByRole("complementary", { name: askName })).not.toBeInTheDocument();
+
+  const { panel, field } = await openAsk(user);
+  expect(opener).toHaveAttribute("aria-expanded", "true");
+  expect(opener).toHaveAttribute("aria-controls", panel.id);
+  expect(field).toHaveFocus();
+  expect(field).toHaveAttribute("placeholder", "Ask about this game");
+  expect(field).toHaveAttribute("maxlength", "500");
+  expect(roster).toHaveAttribute("inert");
+  expect(within(panel).getByText("This game")).toBeVisible();
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).getByText("Answers are built from counted rounds in this data. The assistant suggests options; the coach decides.")).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
+  expect(await within(panel).findByRole("heading", { name: "Suggested" })).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions);
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  expect(opener).toHaveFocus();
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(roster).not.toHaveAttribute("inert");
+  expect(panel).not.toBeVisible();
+  await user.click(opener);
+  expect(field).toHaveFocus();
+  await user.click(opener);
+  expect(opener).toHaveFocus();
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(panel).not.toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(put).not.toHaveBeenCalled();
+});
+
+it("asks by suggestion, Enter and the send button, skips blank input and offers only new suggestions", async () => {
+  const { user, put, service } = openAskReview();
+  const { panel, field } = await openAsk(user);
+  const ask = within(panel).getByRole("button", { name: "Ask" });
+  await waitFor(() => expect(ask).toBeEnabled());
+  await user.type(field, "   {Enter}");
+  await user.click(ask);
+  expect(put).not.toHaveBeenCalled();
+  expect(within(panel).queryByText(standInAnswer)).not.toBeInTheDocument();
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(within(panel).getByRole("heading", { name: "Ask next" })).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions.slice(1));
+
+  await user.type(field, `  ${suggestions[1]}  {Enter}`);
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  await user.type(field, suggestions[2]);
+  await user.click(ask);
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(within(panel).queryByRole("heading", { name: "Ask next" })).not.toBeInTheDocument();
+  const conversation = within(within(panel).getByRole("log"));
+  expect(conversation.getAllByText(standInAnswer)).toHaveLength(3);
+  suggestions.forEach(text => expect(conversation.getByText(text)).toBeVisible());
+
+  await waitFor(() => expect(service.saved).toEqual({
+    schema_version: 1, updated_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
+    content: suggestions.map(text => ({ text, asked_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/) })),
+  }));
+});
+
+it("loads saved questions in order and New question saves an empty conversation", async () => {
+  const { user, put } = openAskReview({ saved: askDocument("First saved question?", suggestions[0]) });
+  const { panel, field } = await openAsk(user);
+  const conversation = await within(panel).findByRole("log");
+  expect(await within(conversation).findByText("First saved question?")).toBeVisible();
+  expect(conversation.textContent).toBe(`First saved question?${standInAnswer}${suggestions[0]}${standInAnswer}`);
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions.slice(1));
+
+  await user.type(field, "An unfinished question");
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(conversation).toBeEmptyDOMElement();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it.each([
+  { ...askDocument("Saved question?"), schema_version: 2 },
+  { ...askDocument(), content: [{ text: "Saved question?", asked_at: "not a date" }] },
+])("protects an unreadable conversation until the coach chooses New question %#", async (document) => {
+  const { user, put } = openAskReview({ saved: document });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
+  expect(field).toHaveAttribute("readonly");
+  expect(within(panel).getByRole("button", { name: "Ask" })).toBeDisabled();
+  await user.type(field, "Do not overwrite{Enter}");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(field).not.toHaveAttribute("readonly");
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it("shows a failed load, then retries before letting the coach ask", async () => {
+  const load = vi.fn(() => Response.json(askDocument("Recovered question?")));
+  load.mockImplementationOnce(() => Response.json({ detail: "Cannot load the saved work." }, { status: 404 }));
+  const { user, put } = openAskReview({ load });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Earlier questions could not be loaded. Cannot load the saved work.",
+  );
+  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
+  expect(field).toHaveAttribute("readonly");
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  expect(await within(panel).findByText("Recovered question?")).toBeVisible();
+  expect(field).not.toHaveAttribute("readonly");
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("saves one list at a time, and after a failed save later questions wait for Try again", async () => {
+  let finishFirst!: (response: Response) => void;
+  const first = new Promise<Response>(resolve => { finishFirst = resolve; });
+  let finishSecond!: (response: Response) => void;
+  const second = new Promise<Response>(resolve => { finishSecond = resolve; });
+  const save = vi.fn(() => new Response(null, { status: 204 }) as Response | Promise<Response>)
+    .mockReturnValueOnce(first)
+    .mockReturnValueOnce(second);
+  const { user, put, service } = openAskReview({ save });
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  await user.click(within(panel).getByRole("button", { name: suggestions[1] }));
+  expect(put).toHaveBeenCalledTimes(1);
+  finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Your questions could not be saved. The work folder is unavailable.",
+  );
+  expect(within(panel).getAllByText(standInAnswer)).toHaveLength(2);
+  expect(put).toHaveBeenCalledTimes(1);
+
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(put).toHaveBeenCalledTimes(2);
+  finishSecond(new Response(null, { status: 204 }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+  const [one, both, empty] = put.mock.calls.map(([document]) => document.content);
+  expect(one).toEqual([{ text: suggestions[0], asked_at: expect.any(String) }]);
+  expect(both).toEqual(suggestions.slice(0, 2).map(text => ({ text, asked_at: expect.any(String) })));
+  expect(empty).toEqual([]);
+  expect(service.saved).toEqual(expect.objectContaining({ content: [] }));
+  expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps a question another tab saved, in the order the questions were asked", async () => {
+  const { user, put, service } = openAskReview();
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  // Another tab of this game asks and saves after this one loaded.
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:00:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [other] };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([other, { text: suggestions[0], asked_at: expect.any(String) }]);
+  const conversation = within(panel).getByRole("log");
+  await waitFor(() => expect(conversation.textContent).toBe(`${other.text}${standInAnswer}${suggestions[0]}${standInAnswer}`));
+});
+
+it("keeps a question cleared after a failed save showed it, even one another tab saved", async () => {
+  const save = vi.fn((): Response => new Response(null, { status: 204 }));
+  save.mockReturnValueOnce(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  const { user, put, service } = openAskReview({ save });
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:00:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [other] };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Your questions could not be saved. The work folder is unavailable.",
+  );
+  // The failed save read the other tab's question first, so the coach saw it before clearing the list.
+  expect(within(panel).getByText(other.text)).toBeVisible();
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  expect(put.mock.calls[1][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).queryByText(other.text)).not.toBeInTheDocument();
+});
+
+it("keeps a question cleared that a save wrote although its answer was lost", async () => {
+  const box: { service?: { saved: unknown } } = {};
+  const save = vi.fn((): Response => new Response(null, { status: 204 }));
+  save.mockImplementationOnce((...args: unknown[]) => {
+    box.service!.saved = args[0];
+    return new Response("Bad Gateway", { status: 502 });
+  });
+  const { user, put, service } = openAskReview({ save });
+  box.service = service;
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved.");
+  expect(service.saved).toEqual(expect.objectContaining({ content: [expect.objectContaining({ text: suggestions[0] })] }));
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  expect(put.mock.calls[1][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).queryByText(suggestions[0], { selector: ".ask-question" })).not.toBeInTheDocument();
+});
+
+it("reads and saves the questions inside the same game lock as the browser's other tabs", async () => {
+  let held = false;
+  const request = vi.fn(async (_name: string, save: () => Promise<void>) => {
+    held = true;
+    try {
+      await save();
+    } finally {
+      held = false;
+    }
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  const requests: [string, boolean][] = [];
+  const { user } = openAskReview({
+    load: () => { requests.push(["GET", held]); return noDrawings(); },
+    save: () => { requests.push(["PUT", held]); return new Response(null, { status: 204 }); },
+  });
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(requests).toHaveLength(3));
+
+  expect(request).toHaveBeenCalledExactlyOnceWith(`team-scouter-questions:${inventedGame.id}`, expect.any(Function));
+  expect(requests).toEqual([["GET", false], ["GET", true], ["PUT", true]]);
+});
+
+it("New question clears the questions this tab showed but keeps one another tab saved since", async () => {
+  const mine = savedQuestion("Asked here?", "2000-01-01T12:00:00Z");
+  const { user, put, service } = openAskReview({ saved: { schema_version: 1, updated_at: mine.asked_at, content: [mine] } });
+  const { panel } = await openAsk(user);
+  expect(await within(panel).findByText(mine.text)).toBeVisible();
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:05:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [mine, other] };
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([other]);
+  expect(await within(panel).findByText(other.text)).toBeVisible();
+  expect(within(panel).queryByText(mine.text)).not.toBeInTheDocument();
+});
+
+it("doesn't save over questions that became unreadable after they loaded", async () => {
+  const { user, put, service } = openAskReview();
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
+    + "questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet.");
+  expect(put).not.toHaveBeenCalled();
+  expect(service.saved).toEqual(expect.objectContaining({ schema_version: 2 }));
+
+  service.saved = undefined;
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(put).toHaveBeenCalledTimes(1);
+});
+
+it("starts a new list with New question when a save finds the saved questions unreadable", async () => {
+  const { user, put, service } = openAskReview({ saved: askDocument("Saved question?") });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByText("Saved question?")).toBeVisible();
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
+    + "questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet. "
+    + "To start a new list in their place, choose New question.");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([]);
+  expect(service.saved).toEqual(expect.objectContaining({ schema_version: 1, content: [] }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(field).not.toHaveAttribute("readonly");
+});
+
+it("offers New question again when New question itself finds the saved questions unreadable", async () => {
+  const { user, put, service } = openAskReview({ saved: askDocument("Saved question?") });
+  const { panel } = await openAsk(user);
+  expect(await within(panel).findByText("Saved question?")).toBeVisible();
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "The saved questions for this game could not be read, so they were not replaced. Your latest changes are not "
+    + "saved yet. To start a new list in their place, choose New question.",
+  );
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
+});
+
+it("offers New question when the service can't read the saved questions file", async () => {
+  const unreadableFile = () => Response.json({ detail: "The saved work could not be read." }, { status: 503 });
+  const { user, put } = openAskReview({ load: unreadableFile });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(field).toHaveAttribute("readonly");
+  await user.type(field, "Do not overwrite{Enter}");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(field).not.toHaveAttribute("readonly");
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it("closes the Heatmap's game picker when Ask opens over it, and it stays closed after", async () => {
+  const { user } = openAskReview();
+  await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
+  const filters = screen.getByRole("complementary", { name: "Heatmap filters" });
+  const games = within(filters).getByRole("button", { name: "Select games" });
+  await user.click(games);
+  const picker = await screen.findByRole("dialog", { name: /^Games in the heat map/ });
+  expect(picker).toBeVisible();
+
+  // The Ask button lies above the picker's backdrop, so it takes the click.
+  const { opener, panel, field } = await openAsk(user);
+  expect(panel).toBeVisible();
+  expect(field).toHaveFocus();
+  expect(picker).not.toBeInTheDocument();
+  expect(games).toHaveAttribute("aria-expanded", "false");
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  expect(opener).toHaveFocus();
+  expect(screen.queryByRole("dialog", { name: /^Games in the heat map/ })).not.toBeInTheDocument();
+  expect(games).toHaveAttribute("aria-expanded", "false");
+});
+
+it("keeps Ask open across map tabs, uses the Economy context and leaves the Heatmap filter mounted", async () => {
+  const { user, get } = openAskReview();
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  const stats = screen.getByRole("region", { name: "Stats" });
+  await user.click(within(stats).getByRole("tab", { name: "Economy" }));
+  const { opener, panel } = await openAsk(user);
+  expect(stats).toHaveAttribute("inert");
+  expect(within(panel).getByText("Economy")).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual([suggestions[2], ...suggestions.slice(0, 2)]);
+
+  for (const [tab, sideClass] of [["Utility", ".utility-panel"], ["Replay", ".review-side"], ["Heatmap", ".review-heat-side"]]) {
+    await user.click(screen.getByRole("tab", { name: tab }));
+    expect(screen.getByRole("complementary", { name: askName })).toBe(panel);
+    expect(opener).toHaveAttribute("aria-expanded", "true");
+    expect(panel.parentElement?.querySelector(sideClass)).toHaveAttribute("inert");
+    expect(within(panel).getByText("This game")).toBeVisible();
+  }
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  const filters = screen.getByRole("complementary", { name: "Heatmap filters" });
+  const kills = within(filters).getByRole("button", { name: "Kills" });
+  await user.click(kills);
+  expect(kills).toHaveAttribute("aria-pressed", "true");
+  await user.click(opener);
+  expect(filters).toHaveAttribute("inert");
+  await user.click(opener);
+  expect(filters).not.toHaveAttribute("inert");
+  expect(within(filters).getByRole("button", { name: "Kills" })).toBe(kills);
+  expect(kills).toHaveAttribute("aria-pressed", "true");
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("keeps letters, Space, arrows and brackets typed in Ask out of the review shortcuts", async () => {
+  const { user } = openAskReview();
+  const { field } = await openAsk(user);
+  await waitForTimeline();
+  mockFrames();
+  const move = screen.getByRole("button", { name: "Move" });
+  await waitFor(() => expect(move).toBeEnabled());
+  await waitFor(() => expect(field).not.toHaveAttribute("readonly"));
+
+  fireEvent.change(scrubber(), { target: { value: "8" } });
+  for (const key of ["p", "l", "a", "r", "c", "e", "v", "t", " ", "[", "]", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    fireEvent(field, event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(move).toHaveAttribute("aria-pressed", "true");
+    expect(playbackButton("Play")).toBeVisible();
+    expect(scrubber()).toHaveValue("8");
+    expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  }
+  await user.keyboard("p [[]");
+  expect(field).toHaveValue("p []");
+  expect(field).toHaveFocus();
+});
+
+it("hides Ask under the Evaluations page and shows it again after, without taking the focus", async () => {
+  const { user } = openAskReview();
+  const { panel, field } = await openAsk(user);
+  const evaluations = screen.getByRole("button", { name: "Evaluations" });
+  await user.click(evaluations);
+  expect(await screen.findByRole("dialog", { name: "Evaluations" })).toBeVisible();
+  expect(panel).not.toBeVisible();
+
+  // Esc closes only the page. The panel shows again, and the focus goes back to the Evaluations button.
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+  expect(panel).toBeVisible();
+  expect(screen.getByRole("button", { name: askName })).toHaveAttribute("aria-expanded", "true");
+  expect(evaluations).toHaveFocus();
+  expect(field).not.toHaveFocus();
+});
+
+it("asks before the page closes while a question is waiting to be saved or failed to save", async () => {
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  let finishFirst!: (response: Response) => void;
+  const save = vi.fn(() => new Response(null, { status: 204 }) as Response | Promise<Response>)
+    .mockReturnValueOnce(new Promise<Response>(resolve => { finishFirst = resolve; }));
+  const { user, put } = openAskReview({ save });
+  const { panel } = await openAsk(user);
+  expect(leave()).toBe(false);
+
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  expect(leave()).toBe(true);
+  finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved.");
+  expect(leave()).toBe(true);
+
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(leave()).toBe(false);
 });

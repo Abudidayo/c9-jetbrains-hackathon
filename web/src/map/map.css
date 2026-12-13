@@ -35,6 +35,21 @@
   text-transform: uppercase;
 }
 
+.map-names {
+  pointer-events: none;
+  fill: var(--color-ink);
+  stroke: var(--color-canvas);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.map-names [data-dead="true"] { fill: var(--color-muted); }
+
 .map-leaders {
   pointer-events: none;
   fill: var(--color-ink);
@@ -62,6 +77,14 @@
 .map-player[data-dead="true"] { opacity: .45; }
 .map-player[data-dead="true"] img { filter: grayscale(1); }
 .map-player img { width: 100%; height: 100%; border-radius: 50%; }
+
+/* The coach's choice of icon background. Light is each icon's own dark one. On a solid one, an icon's letters are dark. */
+.map-view[data-icon-background="none"] :is(.map-player, .utility-mark) { background: none; }
+.map-view[data-icon-background="solid"] :is(.map-player, .utility-mark) {
+  background: var(--color-team-opponent);
+  color: var(--color-canvas);
+}
+.map-view[data-icon-background="solid"] :is(.map-player, .utility-mark)[data-team="coach"] { background: var(--color-team-coach); }
 
 .map-carrier {
   position: absolute;
@@ -95,7 +118,7 @@
 }
 
 .map-tip small { grid-column: 1 / -1; color: var(--color-muted); }
-.map-notices { order: -1; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; text-align: center; }
+.map-notices { order: -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; text-align: center; }
 .map-notices:not(:empty) { padding: 8px 10px 4px; }
 .map-notices, .map-missing { color: var(--color-muted); font-size: 12px; }
 .map-planted { display: inline-flex; align-items: center; gap: 5px; color: var(--color-sample); }

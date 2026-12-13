@@ -5,25 +5,27 @@ import type { Callout, GamePoint } from "./types";
 type Project = (point: GamePoint) => { x: number; y: number };
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
 
-// Positions and portraits share SVG units, so this distance scales with the rendered map.
+// Positions and portraits share SVG units, so this distance scales with the rendered map. It is the medium icon size.
 export const PORTRAIT_SIZE = 48;
 
 type Marker<T> = { player: T; anchor: GamePoint; x: number; y: number };
 
-const FAN_SPACING = PORTRAIT_SIZE + 8;
-const ANCHOR_CLEARANCE = PORTRAIT_SIZE / 2 + 5;
+const anchorClearance = (size: number) => size / 2 + 5;
 // Leave room for the spike badge and focus outline as well as the face.
-const BOARD_MARGIN = PORTRAIT_SIZE / 2 + 8;
+export const boardMargin = (size: number) => size / 2 + 8;
 const distance = (a: GamePoint, b: GamePoint) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function fanOut<T>(group: Marker<T>[]) {
+function fanOut<T>(group: Marker<T>[], size: number) {
+  const spacing = size + 8;
+  const clearance = anchorClearance(size);
+  const margin = boardMargin(size);
   const centre = {
     x: group.reduce((sum, marker) => sum + marker.anchor.x, 0) / group.length,
     y: group.reduce((sum, marker) => sum + marker.anchor.y, 0) / group.length,
   };
   const spread = Math.max(...group.map(marker => distance(centre, marker.anchor)));
   // Leave room between neighbouring faces and keep the entire recorded cluster inside the ring.
-  const radius = Math.max(FAN_SPACING / (2 * Math.sin(Math.PI / group.length)), spread + ANCHOR_CLEARANCE);
+  const radius = Math.max(spacing / (2 * Math.sin(Math.PI / group.length)), spread + clearance);
   const first = group[0].anchor;
   const start = Math.atan2(first.y - centre.y, first.x - centre.x);
   let slots = group.map((_, i) => {
@@ -31,15 +33,14 @@ function fanOut<T>(group: Marker<T>[]) {
     return { x: centre.x + radius * Math.cos(angle), y: centre.y + radius * Math.sin(angle) };
   });
 
-  if (slots.some(p => p.x < BOARD_MARGIN || p.y < BOARD_MARGIN
-    || p.x > MAP_SIZE - BOARD_MARGIN || p.y > MAP_SIZE - BOARD_MARGIN)) {
+  if (slots.some(p => p.x < margin || p.y < margin || p.x > MAP_SIZE - margin || p.y > MAP_SIZE - margin)) {
     // At the map edge a full ring may not fit. Choose the nearest spaced slots inside the board
     // that leave the recorded dots clear. The board fits far more slots than a round has players.
     const available: GamePoint[] = [];
-    for (let x = BOARD_MARGIN; x <= MAP_SIZE - BOARD_MARGIN; x += FAN_SPACING) {
-      for (let y = BOARD_MARGIN; y <= MAP_SIZE - BOARD_MARGIN; y += FAN_SPACING) {
+    for (let x = margin; x <= MAP_SIZE - margin; x += spacing) {
+      for (let y = margin; y <= MAP_SIZE - margin; y += spacing) {
         const point = { x, y };
-        if (group.every(marker => distance(point, marker.anchor) >= ANCHOR_CLEARANCE)) available.push(point);
+        if (group.every(marker => distance(point, marker.anchor) >= clearance)) available.push(point);
       }
     }
     available.sort((a, b) => distance(a, centre) - distance(b, centre));
@@ -58,17 +59,19 @@ function fanOut<T>(group: Marker<T>[]) {
 }
 
 // When a portrait must move, leave enough space to see the dot and its leader line.
-function insetPortrait(value: number) {
-  if (value < BOARD_MARGIN) return Math.max(BOARD_MARGIN, value + ANCHOR_CLEARANCE);
-  if (value > MAP_SIZE - BOARD_MARGIN) return Math.min(MAP_SIZE - BOARD_MARGIN, value - ANCHOR_CLEARANCE);
+function insetPortrait(value: number, size: number) {
+  const margin = boardMargin(size);
+  if (value < margin) return Math.max(margin, value + anchorClearance(size));
+  if (value > MAP_SIZE - margin) return Math.min(MAP_SIZE - margin, value - anchorClearance(size));
   return value;
 }
 
-export function playerMarkers<T extends { position: GamePoint | null }>(players: T[], project: Project) {
+export function playerMarkers<T extends { position: GamePoint | null }>(players: T[], project: Project, size = PORTRAIT_SIZE) {
+  const clearance = anchorClearance(size);
   const markers = players.flatMap(player => {
     if (!player.position) return [];
     const anchor = project(player.position);
-    return [{ player, anchor, x: insetPortrait(anchor.x), y: insetPortrait(anchor.y) }];
+    return [{ player, anchor, x: insetPortrait(anchor.x, size), y: insetPortrait(anchor.y, size) }];
   });
 
   const groups: Marker<T>[][] = [];
@@ -78,17 +81,31 @@ export function playerMarkers<T extends { position: GamePoint | null }>(players:
     // Recheck after each join, preserving each player's recorded anchor for the leader lines.
     for (;;) {
       const index = groups.findIndex(other => other.some(a =>
-        group.some(b => distance(a.anchor, b.anchor) < PORTRAIT_SIZE || distance(a, b) < PORTRAIT_SIZE
-          || distance(a, b.anchor) < ANCHOR_CLEARANCE || distance(b, a.anchor) < ANCHOR_CLEARANCE),
+        group.some(b => distance(a.anchor, b.anchor) < size || distance(a, b) < size
+          || distance(a, b.anchor) < clearance || distance(b, a.anchor) < clearance),
       ));
       if (index === -1) break;
       const [neighbour] = groups.splice(index, 1);
       group = [...neighbour, ...group];
-      fanOut(group);
+      fanOut(group, size);
     }
     groups.push(group);
   }
   return markers;
+}
+
+const NAME_GAP = 4;
+
+/** The middle of a player's name: under the portrait, or above it where the map ends, and never past the map's sides. */
+export function nameplate(name: string, { x, y }: GamePoint, portraitSize: number, textSize: number) {
+  const offset = (portraitSize + textSize) / 2 + NAME_GAP;
+  // With the space after it, a Latin letter is about half as wide as the text is tall, and the widest, W and m, 0.7.
+  // A letter of another script can be square, as in Chinese.
+  const halfWidth = [...name].reduce((sum, letter) => sum + (letter > "\u024f" ? 1.04 : .7), 0) * textSize / 2;
+  return {
+    x: clamp(x, halfWidth, MAP_SIZE - halfWidth),
+    y: y + offset + textSize / 2 <= MAP_SIZE ? y + offset : y - offset,
+  };
 }
 
 export function areaLabels(callouts: readonly Callout[], project: Project) {

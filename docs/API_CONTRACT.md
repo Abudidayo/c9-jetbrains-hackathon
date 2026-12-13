@@ -41,7 +41,8 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
-with a UTC offset. Every nullable match observation has a reason in the same object's `missing` map, keyed by field name.
+with a UTC offset. The service and the web app both read a game time recorded without one as UTC.
+Every nullable match observation has a reason in the same object's `missing` map, keyed by field name.
 For example, an unknown team balance gives `credits: null` and a `missing.credits` explanation. Zero is a recorded
 value. Counts belong to the enclosing game, round, team or player as described below.
 
@@ -51,11 +52,13 @@ value. Counts belong to the enclosing game, round, team or player as described b
 `reason`, an `added` flag and the game `id` when known. An unusable ID is `null` with an explanation in `missing.id`.
 A malformed row can appear alongside readable cards. If all eligible rows are unreadable, the request still
 returns 200 with an empty `games` array and the reasons. A failure to read an original collection index file returns 503.
+`GET /games` and `GET /games/{game_id}` return 503 with a reason when the added-games folder cannot be listed.
 Listing games refreshes the added copies. An unreadable added copy with a known ID can be removed by that ID.
 
 - A `Game` has `id`, `added`, `source` (`invented` or `local`), `map`, `started_at`, `event`, `stage`, `teams` and
   `score_scope`. Each team has a stable `id`, a `name`, and its `rounds_won`. The score covers all rounds in
-  this game. An unfinished game has an unknown final score.
+  this game. An unfinished game has an unknown final score. A score below zero can't be read, so its game is
+  listed under `unreadable`.
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason`, `teams` and `score_after`. The
   winner and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to
   this round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
@@ -64,6 +67,8 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
   `null`, every later round's score is `null` too.
 - A missing round list is null. A known round with no recoverable timeline still has a round summary.
+  If an added copy no longer passes the add checks, game detail returns the rounds it can read with the
+  reason in `missing.rounds`, including when the list still has rounds.
 
 ## Economy
 
@@ -83,32 +88,226 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 - The response has no round winner. It is not tied to who won the round, and no win rate is counted by kind of round.
 - `buys` is `null` with a reason in `missing` when the game has no round records.
 
+## Library teams and My team
+
+`POST /library/games` takes a JSON `LibraryQuery` with a required `source` (`local` or `invented`). Optional `search`
+matches every whitespace-separated word, ignoring case and accents, across both team names, the map, event and stage.
+A stage is found as recorded and as the game card shows it, such as `Playoffs` for `Play-Offs`. `team_id` matches
+either side. `team_name` matches a team recorded by that name without an ID; such a team is a choice of its own in
+`teams`, with an empty `id`, apart from any team with an ID and the same name. `map_name` and `evaluation` match the
+recorded map and evaluation status. Blank team IDs and names, and the letter case of map names and the spaces around
+them, are read as in My team (below). Omit a filter or send null to include all values. `order` is `newest` by
+default or `oldest`. Games without a recorded date appear last in either order.
+
+The read-only response contains `games` (each with `game` and its evaluation `status`), `matching_games`, and
+`total_games`. `teams` and `maps` are the choices from all readable games in the selected source, A-Z. Each team
+has a count of the distinct games it played in that source. `unreadable` and `unreadable_games` report unreadable
+index entries across the catalog, as in `GET /games`.
+
+The local service reads status from saved coach work and ignores any supplied `statuses`. On the hosted sample site
+the browser sends an optional `statuses` object keyed by game ID from its tab. The hosted service uses it for that
+request only. A game without a saved status is `Not started`. An unreadable local evaluation has a null status with
+a reason in `missing.status` and is excluded when a specific evaluation status is selected.
+
+| Request | Response |
+|---|---|
+| `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |
+| `GET /teams/overview?team_id={team_id}&source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
+| `GET /teams/games?team_id={team_id}&source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
+
+Use the same `source` as the Library display (`local` or `invented`). Each request reads the added games again, as
+`GET /games` does. An old saved team ID can still be requested when it has no games. The overview then returns an
+unnamed team and an empty list. A blank team ID on a game card counts as absent: it has no team picker entry, and a
+request for a blank team ID matches no games. A team ID can hold any text, such as a slash or `..`, so both routes
+take it as the `team_id` query parameter. In the path, an encoded slash would be read as a slash and a dot segment
+would be dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's
+hosted team choice lives in tab memory.
+
+- The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
+  only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
+  shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
+  `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
+- Players, their names and their agents come from the rounds as Replay reads them. A blank name or agent counts as
+  absent. As in Duels and Utility, a player reported on two teams in a game's rounds counts for neither in that game.
+  Agent counts are distinct games in which an agent was seen for that player. An agent recorded by Riot's agent ID and
+  the same agent recorded by name count as one agent, under its name. An agent that isn't on the service's list counts
+  as one agent in any letter case. The main agent has the largest such count, with ties broken alphabetically.
+  `games_with_agent` and `observed_games` give the scope for each player. A game can count for more than one agent if
+  the feed records more than one.
+- K/D divides the sum of a player's kills by the sum of their deaths. Both are the totals the feed itself gives the
+  player, one pair per game, in the last full report that lists them at or after the game's end. That can be a report
+  from a later map of the series. The totals are never counted from kill events, so a kill missing from the feed
+  doesn't change them. When a start, or the undo of a start or an end, follows the game's end, the game went on, so K/D
+  waits for its next end. An event of this game that Replay ignores, such as an undo of an earlier round, changes
+  nothing here either, and the report it carries doesn't count. The report must list the player once, on the team they
+  played for, with both totals as whole numbers of 0 or more. What it says about other players, or a part of it that
+  can't be read, doesn't matter. A game without such totals is left out of that player's K/D, never counted as zero.
+  `kills` and `deaths` are the sums and `games` counts the games used. A player with no such game has a null K/D
+  object. If the counted games have zero deaths, the ratio is null and the kills still count.
+- Players and K/D come from the match feed alone, so a missing or unreadable ability file leaves them in. A game
+  whose feed or rounds can't be read still supplies its index result and card, without its players, so
+  `games_with_players` can be lower than the team's Library game count. The service keeps what it read of each game's
+  players, including that its feed couldn't be read, until the game's summary or feed changes or the game leaves the
+  Library. It retries I/O failures on the next visit.
+- A final score counts when the other team's ID is missing or blank. That opponent is grouped by its recorded name in
+  recent form and the opponent counts, with an empty `id`. An opponent with neither an ID nor a name has no opponent
+  entry. A name alone cannot link those games to an opponent with a recorded ID. An opponent with an ID goes by its
+  latest recorded name in recent form and the opponent counts, as in the team picker, even in a game that recorded
+  another name for it or none.
+- Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
+  and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date
+  appear after the dated games in both orders. Each entry wraps the same `Game` used in the Library with the
+  selected team's outcome. My team matches map names in any letter case and without the spaces around them, as the
+  map pictures do, and treats a blank name as absent. `maps` lists each map once, spelled as in its newest game.
+  Opponent counts cover all of that team's cards before filtering.
+
 ## One round over time
 
+- `roster` lists every player identified in the game, including players without a sample in this round. Each entry
+  has `player_id`, the last known `name` and `team_id`, with a missing value reported as null. Replay uses this list
+  to fill gaps in players' names, kill labels and team colours. When a kill names its killer or a spike action its
+  player before their first sample, Replay shows them from that event onward if their team is known. Their status,
+  position and equipment are unavailable until their own samples begin.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
-  `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
-  A sample carries the last recorded state for that player in the round. The observations are discrete. Each ability
-  entry gives an `id` and the player's remaining `charges` at that time. An explicit empty inventory in post-event state or a
-  player delta clears the recorded abilities. A cast target can also supply the remaining count for that ability.
+  `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
+  A sample carries the last recorded state for that player in the round. For events reported together at their own
+  time, `previous_event_at` is the last earlier event time in the round, even if that event changed nothing. It is
+  null when there was no earlier event. The map starts interpolating after that earlier time. If Replay moves an event
+  earlier or later, or gives it a borrowed time, its samples and all subsequent samples at that instant have
+  `previous_event_at` equal to `at`. The map never moves a player towards such a sample. They jump to it at that
+  instant. Towards any other sample, a player moves only when both it and the one before show them alive with a
+  position. They still do when a later sample at that same instant shows them dead or is one they jump to.
+  The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
+  A kill leaves its victim dead and a respawn brings its player back, even when no report gives that player's status.
+  When the player's own report with that event gives another status, the report decides. A player whom only kills,
+  respawns, casts or an event's own list with their gun name gets samples too, with the team from `roster`, or none
+  when that team is unknown. Only this route adds them. The stats read players whose team the round's own records give.
+  `weapon` is the gun the player carries: their main gun, or their sidearm when they have no main gun. It is a name
+  from Riot's list of guns. Only a list of everything the player carries gives it. A full report of the player can
+  hold that list, and so can an event's own record of its actor or target. When an event gives more than one list for
+  the same player, the full report's decides, then the target's, then the actor's. If that report lists the player
+  twice, their last list in it counts. Items that aren't a list count as no list, and an item with a `quantity` of 0
+  isn't carried. A partial report names only the items that changed, so the gun stays as it was. `weapon` is null,
+  with the reason in `missing`, before the first such list, when the list names no gun, when a full report covers the
+  player but neither it nor the event's own record holds such a list, and after the player buys, picks up or drops
+  something without a new one. Undoing one of those follows the same rule, so without a new list the gun is unknown.
+  From a player's death until they are alive again, `weapon` is the gun they had when they died. A dead player can't
+  pick anything up, so a list from their death or later can still name it: `weapon` becomes the main gun in that list.
+  A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
+  dropped their main gun when they died. Otherwise `weapon` stays as it was, known or not. Once they are alive again,
+  it follows the rules above, also for what was reported in between.
+  An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
+  delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
+  doesn't bring its ability back.
   A partial update can report player changes in either the post-event state or the delta. An absolute charge count
   takes precedence. A charge increment without a known starting count leaves the count unknown.
+  A full report covers only the players it lists and is read without their changes. A player it leaves out is read by
+  their changes, as in a partial update.
+  The target of a cast or its undo can also supply the count left after that action, when the player's own report
+  gives no count. A charge increment from a known count takes precedence over it. From an unknown count, the target's
+  count is used, and any other change the report lists is added to it. For a player in a full report, it is used only
+  when the report lists no change of that ability or when the changes listed add up to the action's own.
+  What the action changed itself is the change given with it, on the target or in the cast supplement. Without one, a
+  cast's is the difference between the known count before it and the count its target gives, and an undo's is the cost
+  of its cast. If that isn't known either, the player's report decides: when it lists just one change of that ability,
+  down for a cast or up for an undo, that change is the action's own. When it lists none, or one that can't be read,
+  but gives a count below the known one before the cast, the difference is the cast's own. Otherwise it is unknown, and
+  so is a count that depends on it.
+  A charge count that isn't a whole number of 0 or more, or a charge change that isn't a whole number, can't be
+  read. That count is unknown, wherever it arrives: a player report, a cast or undo target, or the cast supplement.
+  A count worked out from changes that would fall below 0 is unknown too, until a new count is reported. That
+  includes a cast's own count worked out without the cast once the cast is undone. A count the feed reports sets
+  the balance again, even when Replay can't work out the one before it, and even when it matched the balance when
+  it was reported.
 - `events` contains recorded casts, kills and spike actions, ordered by `at`. A `cast` has `player_id`, `ability_id`,
   `charges_left`, `cast_position` and `position_source`. The point is where the caster stood. A matching ability
-  supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position
-  or returns null. Only casts linked to round events are included. There is no landing field.
+  supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position,
+  or returns null when the feed has none or it can't be read. A cast whose own event ID isn't text matches no
+  supplement. Only casts linked to round events are included. There is no landing field.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
-  skipping the reversed action's own effect. Independent spends, gains and positions retain their original times.
+  skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
+  that isn't a kill, respawn, cast or spike action can change the status and charges of its actor and target. What it
+  changed is what its own record of that player lists (`stateDelta.game`), or what the player's report lists when that
+  record has neither a status nor a charge. A name, agent, position or gun reported with it stays when it is undone.
+  A charge that only the action's own record gives, with no report listing it, isn't counted until a report includes
+  it. An undo then leaves that count as it is until the next one.
+  A charge count reported with an action, or between it and its undo, includes that action, so it is corrected by what
+  the action changed. If the feed doesn't say how much that was, the count is unknown until a new one is reported.
+  A cast that left no count is skipped when it is undone, so the count before it comes back. If the player's report
+  with that cast also lists a change of the ability, the count stays unknown, because that change can hold more than
+  the cast. A report after the cast that gives the count as null, or a full report that lists the ability without a
+  count, also keeps it unknown from then on.
+  An event with a missing or unreadable time, including a date without a clock time, takes the latest time already
+  read, like an event that arrives with an earlier timestamp. Its player updates, charge changes and reversals
+  apply in feed order.
+  On casts, kills and spike events, `at` is the replay time. `time_recorded` is false when the source time was
+  missing or unreadable, so the slider places the mark at `at` and labels its time "Time not recorded".
+  A readable time keeps `time_recorded: true` even when Replay moves the event to keep feed order.
+  Duels, Utility and the Heatmap count a round only when every event is placed at its own recorded time.
+  A borrowed time, an event skipped before the first readable time, or an event moved earlier or later excludes
+  the whole round with `times_unusable`. This includes player updates, round boundaries, the barrier drop and
+  their undos. Two timestamps for the same instant count as equal. Replay and Economy keep the round.
+  Round start, round end and barrier-drop times stay null when their own timestamp is missing or unreadable.
+  Each event belongs to the map its own record names (a map or round start or end, or an undo of one), else to
+  the last map in its changes, else to the only map in its report, else to the map in progress. The first named
+  map sets the map in progress. After that, only a game start that names its own map or a round start with a
+  readable number switches it. A round number is a whole number above 0, from the round's sequence number or else
+  the digits at the end of its text ID. Round results are numbered the same way, and one without a readable number
+  is left out.
+  Rounds are played in order, so an undo can only touch the latest round. Undoing its start cancels it and restores
+  the last feed time before that start, and undoing its end reopens it. An undo for an earlier round, for a round
+  that never started or for a round whose number can't be read changes nothing, not even the clock, and Replay
+  places every other event as if it weren't there: the round in progress keeps its events, their times and its own
+  end. The same goes for an end that names an earlier round. Any other end closes the round in progress. Undoing a
+  round's start or end also takes back its result until the feed reports the results again. Add a game is stricter:
+  there, a round start, end, undo or result whose number can't be read stops the game, and so does a second end for
+  a round.
+  When a round end is undone, its changes apply first, then the undo's changes. Each keeps its own time when it
+  fits. Neither can precede the last time before the end, and the undo cannot pass the next readable event after
+  it. The end cannot pass its undo. An unreadable time uses the last time before the end. If there is no earlier
+  time, there is no lower bound. If there is no later readable event, there is no upper bound on the undo.
+  Events between the end and its undo belong to the reopened round. Replay places them in feed order between
+  those two records. A missing time takes the preceding time, and a time outside that interval moves to fit.
+  The usual `times_unusable` rule applies. If the next round starts, or the game starts again or ends, before the
+  undo, those events are discarded.
+  Playback continues from the undo's placement.
+  Before the first readable time, Replay skips the event. Everything it shows was reported later and already
+  includes that event, so an undo of it applies like any other report, changes included.
+  A charge change on the target describes the refund and is accounted for once. When Replay has no cast to match and
+  the undo gives neither a count nor a change for the ability, that count is unknown until a new one is reported. An
+  undo whose caster, ability or ability readings can't be read supplies no balance, and Replay goes on.
+  An undo pairs with the latest action of its kind by the same actor on the same target. Replay reads an event's
+  actor and target, and their states and changes, only as objects, and their IDs only as text. A team ID in their
+  state counts only as nonblank text, so a caster keeps the team already known for them. Anything else can't
+  be read and counts as missing. Only a cast or a kill can't do without its IDs (see the 503 answer below).
+  The undo's reported state and independent changes to any player are kept.
   A cast's charge cost comes from the matched supplement or the cast target's charge delta when available.
   When only balances are available, two known readings establish the net change. The reader pairs the observed
   spend with the refund on reversal and retains any excess movement as independent. That split is an inference
   when the feed supplies only net amounts. If the cast amount cannot be determined, the corrected count is null.
   Rolled-back round attempts are excluded. An empty event list means the observed round stream contained no matching
-  action. A missing stream is null.
+  action. The list is null when the round's start time is missing or can't be read.
 
 Unknown games and rounds return HTTP 404. Invalid round-number syntax returns 422. An unreadable local index or
-feed returns 503. After changing the contract, update this document, export the schema and regenerate existing
-web types in the same pull request.
+feed returns 503 with "The local match feed could not be read.", on every game route and for every failure that Find
+games reports as records that could not be read. As on `main`, these values make a feed unreadable when they have the
+wrong type:
+
+- a value in a player's or a team's report, such as a name that isn't text, an ability without a text ID, a position
+  that isn't a finite number (such as `"NaN"`) or a loadout value that isn't a whole number
+- a value in a round's results, such as a side or an end reason that isn't text
+- an event's `type`
+- the ID of a cast's player or ability, or of a kill's killer or victim
+
+A charge count or change that can't be read is only an unknown count, and a caster's position that can't be read is
+only missing. A time that can't be read or is out of order is no failure either: Replay keeps the round, and the
+Heatmap, Utility and Duels leave it out with `times_unusable`.
+
+The round timeline checks the round it returns, and the Heatmap, Utility and Duels routes check every round they read,
+including when counting across games, for an original game as for an added copy. An original game's details and Economy
+still open when its round summaries can be read, as on `main`. After changing the contract, update this document, export
+the schema and regenerate existing web types in the same pull request.
 
 ## Duels
 
@@ -129,8 +328,8 @@ have one unambiguous team for the game. Teamkills, self-kills, reversed kills an
   When the pair had no recorded fights, both counts are null and `fights` is empty. `missing.fight_count` and
   `missing.wins_by_player` are `never_met` if the pair has usable rounds or `no_evidence` if it has none.
 - `excluded_rounds` identifies rounds by `game_id` and `round_number`. `no_timeline` means the round lacked an
-  event stream. `no_opposing_players` means the service found no pair of opponents from observations or corrected
-  kills. A game with no round records has an empty `round_numbers` list and no excluded round entries.
+  event stream. `times_unusable` means some event times were missing or out of order, so the entire round is left
+  out. `no_opposing_players` means the service found no pair of opponents from observations or corrected kills. A game with no round records has an empty `round_numbers` list and no excluded round entries.
 - `excluded_kills` lists corrected Replay kills whose opposing teams could not be verified. Each entry has the same
   fields as a fight plus `reason`. `ambiguous_team` means at least one player had conflicting team observations.
   `unknown_team` means at least one player had no known team in the game. A round can still contain usable evidence
@@ -260,8 +459,9 @@ timeline, with the same round clock and the same positions.
   their abilities. `rounds_without_inventory` is narrowed by the `side` and `part` filters like `rounds_played`.
   `abilities` is ordered by team, player, agent, then ability. Uses follow the requested game order, then round and time.
 - `counted_over.games` lists each game and the round numbers that were read. `excluded_rounds` names rounds that are
-  missing from a count: `no_timeline` (the round has no event stream, so it was not read) and `no_side` (the round
-  was read, but a team that played in it has no recorded side, so that team's players have no `rounds_played` row for
+  missing from a count: `no_timeline` (the round has no event stream), `times_unusable` (some event times were
+  missing or out of order, so the whole round is left out), and `no_side` (the round was read, but a team that
+  played in it has no recorded side, so that team's players have no `rounds_played` row for
   it and their casts there have `side: null`; the entry has that `team_id`). `excluded_uses` lists casts whose team
   could not be verified, with the reason `ambiguous_team` (the player was seen on both teams anywhere in the game,
   including one observation that lists them on both, the same rule as Duels, so every one of their casts in that
@@ -399,6 +599,7 @@ An unreadable feed returns 503.
   positions, so when it is the only round, `positions` is null while `kills` and `deaths` have numbers. A layer with
   counted rounds and nothing recorded has `total: 0` and `unplaced: 0`, which are real zeros.
 - `excluded_rounds` lists rounds left out and why, with `team_id` when only one team was left out:
+  `times_unusable` (some event times were missing or out of order, so all layers leave out the round),
   `no_timeline` (no player or event records), `no_player_records` (the round has events, such as a kill, but no player
   of the game's teams was recorded in it, so nothing can be placed on a team or the map. Its kills and deaths are
   counted in `unassigned`), `no_barrier_time_positions_only` (the barrier drop was not recorded, so
@@ -537,19 +738,64 @@ Removing game work returns 204, including when the game has no saved work. The t
 Both POST calls accept a JSON object with a local `path` and an optional `game_id`. Pass the path to a folder
 containing `meta/games.csv` and `val/series.csv`, or to a game feed referenced by those indexes in the same folder
 tree. A standalone feed needs its indexes. Use an absolute path from the coach's machine.
+The service labels a game as `invented` if it comes from the bundled sample, shares a game ID with the bundled
+sample, or has `source` set to `invented` in `meta/games.csv`. Sample copies keep their label in the original
+collection and the Library, even if their index predates the `source` column. Both calls refuse selections that
+identify invented games or point to the bundled sample. The check returns no card, and an import job fails.
+
+If an add request includes a `game_id` and an add for that game is still checking or copying, the service returns
+HTTP 202 with the same job. Once that job finishes, a new request starts a new job. A request without a
+`game_id` always starts a new job.
 
 The check returns `readable`, `already_in_library`, the identified `game_id` if available, and a plain `message`.
+When it identifies a single game, `game` contains its game card, even if it is already in the Library or its files
+fail validation. When saved game details are readable, the card uses those details. The field is null when a
+single game card could not be identified. A path with no games index, or with no game matching the selection,
+returns the message "No games found here. Check the path and try again."
 The service skips unreadable index rows when finding choices. A malformed row for another game does not block
 checking or importing the selected game. When the selection covers several games, each item in `choices` contains
-a game card and its `already_in_library` flag. Repeat the check with the chosen card's ID. A complete game
-has a finished index entry, the listed feed and any listed ability file, and readable rounds numbered from one
-with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
+a game card and its `already_in_library` flag. The top-level result and each choice include
+`library_copy_problem`, the reason an existing Library copy cannot be opened. This field is `null` when the
+copy opens or the game is absent. If the copy opens with some records missing, `library_records_missing` contains
+the same reason as `missing.rounds` in game detail for added copies. For an original game whose details open but
+a timeline fails, Find games keeps the review link and puts the warning in `library_records_missing`. It names
+the ability file only if the rounds replay without it. Review still uses the original files and reports a
+failure when opening a broken round. As on `main`, an original game opens without a listed ability file that
+can't be found or looked up. When an original game can't be opened, `library_copy_problem` names the ability
+file the same way: only if the rounds and their timelines read without it. After a failed read from disk, it names the file
+that failed, as for a picked game. Repeat the check with the chosen card's ID.
+A check or failed job with `can_retry: false` needs a different selection or corrected game files before trying again.
+That includes a picked game whose index row can't give a usable ID, a readable final score or its details, and
+an index whose columns can't be read. When the game files can't be read, `can_retry` stays true only after an
+error reading the disk.
+A saved copy whose listed ability file is missing or can't be read still opens; its reason says which, for example
+"The game's ability records could not be read.", or "This game is marked as unfinished." for a copy marked unfinished.
+The service builds every saved round's timeline before Find games can link to Review, including in unfinished copies.
+A round with a time that can't be read or is out of order doesn't stop the game from being added or opened.
+If the rounds and their timelines work without the listed ability file, Review opens those rounds without it. If the
+round records still can't be read or replayed, Find games reports the problem and hides the review link. After a
+failed read from disk, the service puts it on the file the error names. If the error names no file, it tries the
+ability file on its own before deciding whether to try the rounds without it.
+A complete game has a finished index entry, the listed feed and any listed ability file, and readable rounds
+numbered from one with no gaps or repeats. A rolled-back attempt may reuse its round number. Each available team score must match
 that team's round wins. Blank scores remain `null` with an explanation in the team's `missing` map. The round
-checks apply even when both scores are blank.
+checks apply even when both scores are blank. Each round needs a winner or a recorded end, even one whose time can't
+be read.
 
-Poll the returned `job_id` while its `status` is `checking` or `copying`. On `done`, refresh `GET /games` and
-use the returned `game_id` to open the game. Adding an existing ID also returns `done`. On `failed`, show the
-`message`. Job IDs last until the local service restarts. An unknown job returns 404.
+Poll the returned `job_id` while its `status` is `checking` or `copying`. The web app accepts a progress reply only
+when it names the same job and, if it gives a game ID, the chosen game. Rechecks and saved-game details must also
+be about the chosen game when they name one. The page rejects replies about another game or replies with missing
+or invalid fields it needs to display a card or decide what to do next. A check reply without choices that names
+a game, or says it is ready to add or already in the Library, must include that game's card. It shows the unreadable-reply message.
+Every page that opens a game checks the full game details against the API schema. That includes all game fields,
+the text values in each missing-data map, and every round summary and its team and score entries when rounds are
+available. Recorded dates in game details must be readable as dates by Review. Invalid details count as an
+unreadable reply, so Add a game only links to details Review can show.
+On `done`, find the saved copy by the chosen game ID. Adding a game whose ID is already in the Library also
+returns `done`, even if the selected path is gone. On `failed`, show the `message`.
+The service keeps active jobs and the 128 most recently finished jobs until it restarts. Unknown or expired jobs
+return 404. Recheck the selected path and game ID to see whether the copy was saved. If the recheck can't add the
+game, whether or not it found it, show its message and use `can_retry` to decide whether to offer Try again.
 
 The service copies the selected game's index rows and referenced files into a temporary folder, checks the stored
 replay, records its ID separately from the indexes, then renames the folder into place. Each added copy persists across restarts in the coach's application

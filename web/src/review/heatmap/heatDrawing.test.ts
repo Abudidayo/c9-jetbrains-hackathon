@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getMapByName } from "../../map";
 import { mapProjection } from "../../map/projection";
 import {
-  brightness, busiestPlaces, compositeAt, falloff, heatAt, heatStyle, leftOutNote, spotOpacity, spotsOf, thinPicture,
+  brightness, busiestPlaces, compositeAt, falloff, heatAt, heatStyle, leftOutMayHold, leftOutNote, spotOpacity, spotsOf, thinPicture,
 } from "./heatDrawing";
 
 // Invented cells, in the 400-unit squares the service counts over.
@@ -100,6 +100,14 @@ describe("leftOutNote", () => {
   it("names the rounds left out and why, for the team shown", () => {
     const note = leftOutNote([out(4, "no_plant"), out(7, "no_plant"), out(9, "no_timeline"), out(3, "side_not_recorded", "other")], "us", "positions", false);
     expect(note).toBe("Left out: rounds 4 and 7 (no plant), round 9 (no player records).");
+  });
+
+  it("explains unusable event times and treats all layers of that round as unknown", () => {
+    const excluded = [{ game_id: "g1", round_number: 8, reason: "times_unusable" as const, team_id: null }];
+    for (const kind of ["positions", "kills", "deaths"] as const) {
+      expect(leftOutNote(excluded, "us", kind, false)).toBe("Left out: round 8 (some event times were missing or out of order).");
+      expect(leftOutMayHold(excluded, "us", kind)).toBe(true);
+    }
   });
 
   it("says a round number may belong to any of several games", () => {
