@@ -19,6 +19,18 @@ type SaveQueue = {
 const saves = new Map<string, SaveQueue>();
 const listeners = new Set<() => void>();
 
+// As with drawings, a question still waiting to be saved, or whose save failed, is lost if the page
+// closes, so the browser asks first.
+function confirmLeave(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true; // Older browsers only ask when this is set.
+}
+
+function guardLeaving() {
+  if (saves.size) window.addEventListener("beforeunload", confirmLeave);
+  else window.removeEventListener("beforeunload", confirmLeave);
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -74,6 +86,7 @@ async function flushSaves(gameId: string, queue: SaveQueue) {
     queue.error = error instanceof Error ? error.message : "Could not reach the local match service.";
   } finally {
     queue.pending = undefined;
+    guardLeaving();
     listeners.forEach(listener => listener());
   }
 }
@@ -103,6 +116,7 @@ export function useQuestions(gameId: string) {
     const queue = saves.get(gameId) ?? { documents: [] };
     queue.documents.push({ schema_version: 1, updated_at: new Date().toISOString(), content });
     saves.set(gameId, queue);
+    guardLeaving();
     if (!queue.error) startSaving(gameId, queue);
   }
 

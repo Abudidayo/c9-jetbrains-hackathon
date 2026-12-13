@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, RefObject } from "react";
 import { questionLimit, type useQuestions } from "./useQuestions";
 import "./ask.css";
 
@@ -11,24 +11,20 @@ const ecoQuestion = "What do they do on eco rounds?";
 const defaultSuggestions = [entryQuestion, defenseQuestion, ecoQuestion];
 const economySuggestions = [ecoQuestion, entryQuestion, defenseQuestion];
 
-export function AskPanel({ open, economy, close, work }: {
+export function AskPanel({ open, economy, close, work, field: input }: {
   open: boolean;
   economy: boolean;
   close: () => void;
   work: ReturnType<typeof useQuestions>;
+  field: RefObject<HTMLInputElement | null>;
 }) {
   const { questions, loading, error, unreadable, canAsk, saveError } = work;
   const [draft, setDraft] = useState("");
-  const input = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const hasConversation = questions.length > 0;
   const asked = new Set(questions.map(({ text }) => text.trim().toLowerCase()));
   const suggestions = (economy ? economySuggestions : defaultSuggestions)
     .filter(text => !asked.has(text.toLowerCase()));
-
-  useEffect(() => {
-    if (open) input.current?.focus({ preventScroll: true });
-  }, [open]);
 
   useEffect(() => {
     if (open && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -69,7 +65,7 @@ export function AskPanel({ open, economy, close, work }: {
         </button>
       </header>
       <div className="ask-body" ref={scroll}>
-        {!hasConversation && <p className="ask-intro">Pick a question below, or type your own.</p>}
+        {canAsk && !hasConversation && <p className="ask-intro">Pick a question below, or type your own.</p>}
         {loading && <p className="ask-message" role="status">Loading earlier questions...</p>}
         {error && (
           <div className="ask-message">

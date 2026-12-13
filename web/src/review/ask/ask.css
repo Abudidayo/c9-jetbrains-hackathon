@@ -36,6 +36,9 @@
   background: color-mix(in srgb, var(--color-accent) 10%, var(--color-canvas));
 }
 
+/* The covered column's pop-ups, such as the Heatmap's game picker, wait under the panel with the column. */
+.review-grid > [inert] :is(.heat-games, .heat-games-scrim) { display: none; }
+
 /* The panel slides in from the grid edge without widening the page. */
 .review-grid:has(> .ask-panel:not([hidden])) { overflow-x: clip; }
 

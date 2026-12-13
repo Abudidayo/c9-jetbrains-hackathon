@@ -111,7 +111,12 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const mapTab = tab === "Replay" || tab === "Utility" || tab === "Stats" || tab === "Heatmap";
   const [askOpen, setAskOpen] = useState(false);
   const askOpener = useRef<HTMLButtonElement>(null);
+  const askField = useRef<HTMLInputElement>(null);
+  // The panel hides on Evaluations and shows again on the way back, but only opening it moves the focus.
   const showAsk = mapTab && askOpen;
+  useEffect(() => {
+    if (askOpen) askField.current?.focus({ preventScroll: true });
+  }, [askOpen]);
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
   const appearanceMenu = getMapByName(detail.game.map) && <AppearanceMenu change={setAppearance} />;
@@ -255,7 +260,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               </div>}
           </aside>
         )}
-        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} />
+        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} />
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab}

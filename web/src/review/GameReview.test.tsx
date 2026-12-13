@@ -2853,6 +2853,7 @@ it("brings a round chosen elsewhere into view by scrolling the round list sidewa
 
 const askName = "Ask little homie";
 const standInAnswer = "Little homie can't answer questions yet.";
+const askIntro = "Pick a question below, or type your own.";
 const suggestions = [
   "How do we get onto B against their setup?",
   "How do they hold A on defense?",
@@ -2904,7 +2905,7 @@ it("opens and closes Ask with both buttons, moves focus, and loads the empty con
   expect(field).toHaveAttribute("maxlength", "500");
   expect(roster).toHaveAttribute("inert");
   expect(within(panel).getByText("This game")).toBeVisible();
-  expect(within(panel).getByText("Pick a question below, or type your own.")).toBeVisible();
+  expect(within(panel).getByText(askIntro)).toBeVisible();
   expect(within(panel).getByText("Answers are built from counted rounds in this data. The assistant suggests options; the coach decides.")).toBeVisible();
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
   expect(await within(panel).findByRole("heading", { name: "Suggested" })).toBeVisible();
@@ -2984,6 +2985,7 @@ it.each([
   const { user, put } = openAskReview(() => Response.json(document));
   const { panel, field } = await openAsk(user);
   expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
   expect(field).toHaveAttribute("readonly");
   expect(within(panel).getByRole("button", { name: "Ask" })).toBeDisabled();
   await user.type(field, "Do not overwrite{Enter}");
@@ -2991,6 +2993,7 @@ it.each([
 
   await user.click(within(panel).getByRole("button", { name: "New question" }));
   expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+  expect(within(panel).getByText(askIntro)).toBeVisible();
   expect(field).not.toHaveAttribute("readonly");
   await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
 });
@@ -3003,6 +3006,7 @@ it("shows a failed load, then retries before letting the coach ask", async () =>
   expect(await within(panel).findByRole("alert")).toHaveTextContent(
     "Earlier questions could not be loaded. Cannot load the saved work.",
   );
+  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
   expect(field).toHaveAttribute("readonly");
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
   expect(put).not.toHaveBeenCalled();
@@ -3100,4 +3104,46 @@ it("keeps letters, Space, arrows and brackets typed in Ask out of the review sho
   await user.keyboard("p [[]");
   expect(field).toHaveValue("p []");
   expect(field).toHaveFocus();
+});
+
+it("shows Ask again after Evaluations without taking the focus from the tabs", async () => {
+  const { user } = openAskReview();
+  const { panel, field } = await openAsk(user);
+  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
+  expect(panel).not.toBeVisible();
+
+  await user.keyboard("{ArrowRight}");
+  const replay = screen.getByRole("tab", { name: "Replay" });
+  expect(replay).toHaveAttribute("aria-selected", "true");
+  expect(panel).toBeVisible();
+  expect(screen.getByRole("button", { name: askName })).toHaveAttribute("aria-expanded", "true");
+  expect(replay).toHaveFocus();
+  expect(field).not.toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Utility" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("asks before the page closes while a question is waiting to be saved or failed to save", async () => {
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  let finishFirst!: (response: Response) => void;
+  const save = vi.fn(() => new Response(null, { status: 204 }) as Response | Promise<Response>)
+    .mockReturnValueOnce(new Promise<Response>(resolve => { finishFirst = resolve; }));
+  const { user, put } = openAskReview(undefined, save);
+  const { panel } = await openAsk(user);
+  expect(leave()).toBe(false);
+
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  expect(leave()).toBe(true);
+  finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved.");
+  expect(leave()).toBe(true);
+
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(leave()).toBe(false);
 });
