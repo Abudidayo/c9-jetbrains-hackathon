@@ -10,7 +10,10 @@ export interface DrawnSpot {
 }
 
 interface HeatSpotsProps {
-  /** Names what is drawn. A new name cross-fades from the old picture to the new one. */
+  /**
+   * Names what is drawn. A new name cross-fades from the old picture to the new one. The old spots don't turn with the
+   * map, so give the component the map's rotation as its React key.
+   */
   layerKey: string;
   spots: DrawnSpot[];
   /**

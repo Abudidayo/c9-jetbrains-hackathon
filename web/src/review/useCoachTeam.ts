@@ -1,4 +1,4 @@
-import { ApiError, getMyTeam } from "../api/client";
+import { getMyTeam, isNothingSaved } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 
@@ -10,5 +10,5 @@ export function useCoachTeam(teams: components["schemas"]["Team"][]) {
   const colours: TeamColours = new Map(teams.map((team) => [
     team.id, team.id === blueTeam?.id ? "coach" : "opponent",
   ]));
-  return { colours, blueTeamId: blueTeam?.id, loading, error: error instanceof ApiError && error.status === 404 ? null : error };
+  return { colours, blueTeamId: blueTeam?.id, loading, error: isNothingSaved(error) ? null : error };
 }

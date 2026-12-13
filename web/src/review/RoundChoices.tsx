@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, type CSSProperties } from "react";
+import { memo, useEffect, useId, useRef, type CSSProperties } from "react";
 import type { components } from "../api/schema";
+import { roundResult } from "./roundResult";
 import { roundHalves } from "./roundHalves";
 import type { TeamColours } from "./useCoachTeam";
 
@@ -27,7 +28,7 @@ interface RoundChoicesProps {
   pick?: RoundPicks;
 }
 
-export function RoundChoices({ detail, colours, selected, showScore, selectRound, pick }: RoundChoicesProps) {
+export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound, pick }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
   const list = useRef<HTMLFieldSetElement>(null);
@@ -38,8 +39,12 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
   // moving the list alone: scrollIntoView would also scroll the page, and any scrolling ancestor, toward the bar.
   useEffect(() => {
     const bar = list.current;
-    const chosen = bar?.querySelector("input:checked")?.parentElement;
-    if (!bar || !chosen) return;
+    const input = bar?.querySelector<HTMLInputElement>("input:checked");
+    const chosen = input?.parentElement;
+    if (!bar || !input || !chosen) return;
+    // Playback and the [ and ] keys change the round too. Focus on a round button goes along, so the next key starts from
+    // the round that is shown.
+    if (input.type === "radio" && bar.contains(document.activeElement)) input.focus({ preventScroll: true });
     const within = bar.getBoundingClientRect();
     const chip = chosen.getBoundingClientRect();
     // The bar's padding keeps the chosen round's pointer and focus ring clear of the edge.
@@ -59,8 +64,10 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
               <span id={`${id}-${index}`} className="review-half-label">{half.label}</span>
               <div className="review-half-rounds">
                 {half.rounds.map((item) => {
-                  const winner = game.teams.find((team) => team.id === item.winner_team_id);
-                  const label = `Round ${item.number}, ${winner?.name ?? "winner unknown"}`;
+                  const result = roundResult(item, game.teams);
+                  const winner = result.winner;
+                  const label = `Round ${item.number}, ${winner?.name?.trim() || "winner unknown"}`;
+                  const checked = selected === item.number;
                   if (pick) {
                     const allowed = pick.canPick(item);
                     const why = allowed ? label : `Round ${item.number}: ${pick.whyNot(item) ?? "not on the side shown"}`;
@@ -74,10 +81,12 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
                     );
                   }
                   return (
-                    <label key={item.number} className="review-round" title={label}
+                    <label key={item.number} className="review-round"
+                      title={showScore ? `Round ${item.number}, ${result.label}` : label}
                       data-team={winner && colours.get(winner.id)}>
                       <input type="radio" name="review-round" aria-label={label}
-                        checked={selected === item.number} onChange={() => selectRound(item.number)} />
+                        checked={checked} onChange={() => selectRound(item.number)}
+                        onClick={checked ? () => selectRound(item.number) : undefined} />
                       <span>{item.number}</span>
                     </label>
                   );
@@ -90,7 +99,7 @@ export function RoundChoices({ detail, colours, selected, showScore, selectRound
       {round && showScore && <RoundScore round={round} teams={game.teams} />}
     </>
   );
-}
+});
 
 /** The score after a round, as the service counted it. */
 function RoundScore({ round, teams }: { round: Round; teams: Team[] }) {
