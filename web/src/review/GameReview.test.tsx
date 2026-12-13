@@ -58,11 +58,13 @@ function openReview(
   loadRound: (number: number) => Response | Promise<Response> = emptyTimeline,
   work: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
   strict = false,
+  questions: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
 ) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${gamePath}`) return strict ? response.clone() : response;
     if (url === "/api/work/my-team") return strict ? myTeam.clone() : myTeam;
     if (url === `/api/work${gamePath}/drawings`) return work(options);
+    if (url === `/api/work${gamePath}/questions`) return questions(options);
     if (url.startsWith(`/api${gamePath}/rounds/`)) return loadRound(Number(url.split("/").at(-1)));
     throw new Error(`Unexpected URL: ${url}`);
   }));
@@ -2847,4 +2849,255 @@ it("brings a round chosen elsewhere into view by scrolling the round list sidewa
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     vi.restoreAllMocks();
   }
+});
+
+const askName = "Ask little homie";
+const standInAnswer = "Little homie can't answer questions yet.";
+const suggestions = [
+  "How do we get onto B against their setup?",
+  "How do they hold A on defense?",
+  "What do they do on eco rounds?",
+];
+
+function askDocument(...questions: string[]) {
+  const time = "2030-01-01T12:00:00Z";
+  return { schema_version: 1, updated_at: time, content: questions.map(text => ({ text, asked_at: time })) };
+}
+
+function openAskReview(
+  load: () => Response = noDrawings,
+  save: (document: WorkDocument) => Response | Promise<Response> = () => new Response(null, { status: 204 }),
+  strict = false,
+) {
+  const get = vi.fn(load);
+  const put = vi.fn(save);
+  const user = openReview(Response.json(detail), undefined, undefined, undefined, strict, options =>
+    options?.method === "PUT" ? put(JSON.parse(String(options.body)) as WorkDocument) : get());
+  return { user, get, put };
+}
+
+async function openAsk(user: ReturnType<typeof userEvent.setup>) {
+  const opener = await screen.findByRole("button", { name: askName });
+  await user.click(opener);
+  const panel = screen.getByRole("complementary", { name: askName });
+  const field = within(panel).getByRole("textbox", { name: "Ask a question" });
+  return { opener, panel, field };
+}
+
+function suggestedQuestions(panel: HTMLElement) {
+  return within(panel).queryAllByRole("button").filter(button => suggestions.includes(button.textContent ?? ""));
+}
+
+it("opens and closes Ask with both buttons, moves focus, and loads the empty conversation once", async () => {
+  const { user, get, put } = openAskReview(undefined, undefined, true);
+  const opener = await screen.findByRole("button", { name: askName });
+  const roster = screen.getByRole("complementary", { name: "Round details" });
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(roster).not.toHaveAttribute("inert");
+  expect(screen.queryByRole("complementary", { name: askName })).not.toBeInTheDocument();
+
+  const { panel, field } = await openAsk(user);
+  expect(opener).toHaveAttribute("aria-expanded", "true");
+  expect(opener).toHaveAttribute("aria-controls", panel.id);
+  expect(field).toHaveFocus();
+  expect(field).toHaveAttribute("placeholder", "Ask about this game");
+  expect(field).toHaveAttribute("maxlength", "500");
+  expect(roster).toHaveAttribute("inert");
+  expect(within(panel).getByText("This game")).toBeVisible();
+  expect(within(panel).getByText("Pick a question below, or type your own.")).toBeVisible();
+  expect(within(panel).getByText("Answers are built from counted rounds in this data. The assistant suggests options; the coach decides.")).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
+  expect(await within(panel).findByRole("heading", { name: "Suggested" })).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions);
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  expect(opener).toHaveFocus();
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(roster).not.toHaveAttribute("inert");
+  expect(panel).not.toBeVisible();
+  await user.click(opener);
+  expect(field).toHaveFocus();
+  await user.click(opener);
+  expect(opener).toHaveFocus();
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(panel).not.toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(put).not.toHaveBeenCalled();
+});
+
+it("asks by suggestion, Enter and the send button, skips blank input and offers only new suggestions", async () => {
+  const { user, put } = openAskReview();
+  const { panel, field } = await openAsk(user);
+  const ask = within(panel).getByRole("button", { name: "Ask" });
+  await waitFor(() => expect(ask).toBeEnabled());
+  await user.type(field, "   {Enter}");
+  await user.click(ask);
+  expect(put).not.toHaveBeenCalled();
+  expect(within(panel).queryByText(standInAnswer)).not.toBeInTheDocument();
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(within(panel).getByRole("heading", { name: "Ask next" })).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions.slice(1));
+
+  await user.type(field, `  ${suggestions[1]}  {Enter}`);
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  await user.type(field, suggestions[2]);
+  await user.click(ask);
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(within(panel).queryByRole("heading", { name: "Ask next" })).not.toBeInTheDocument();
+  const conversation = within(within(panel).getByRole("log"));
+  expect(conversation.getAllByText(standInAnswer)).toHaveLength(3);
+  suggestions.forEach(text => expect(conversation.getByText(text)).toBeVisible());
+
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+  expect(put.mock.calls[2][0]).toEqual({
+    schema_version: 1, updated_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
+    content: suggestions.map(text => ({ text, asked_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/) })),
+  });
+});
+
+it("loads saved questions in order and New question saves an empty conversation", async () => {
+  const { user, put } = openAskReview(() => Response.json(askDocument("First saved question?", suggestions[0])));
+  const { panel, field } = await openAsk(user);
+  const conversation = await within(panel).findByRole("log");
+  expect(await within(conversation).findByText("First saved question?")).toBeVisible();
+  expect(conversation.textContent).toBe(`First saved question?${standInAnswer}${suggestions[0]}${standInAnswer}`);
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions.slice(1));
+
+  await user.type(field, "An unfinished question");
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(conversation).toBeEmptyDOMElement();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it.each([
+  { ...askDocument("Saved question?"), schema_version: 2 },
+  { ...askDocument(), content: [{ text: "Saved question?", asked_at: "not a date" }] },
+])("protects an unreadable conversation until the coach chooses New question %#", async (document) => {
+  const { user, put } = openAskReview(() => Response.json(document));
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(field).toHaveAttribute("readonly");
+  expect(within(panel).getByRole("button", { name: "Ask" })).toBeDisabled();
+  await user.type(field, "Do not overwrite{Enter}");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+  expect(field).not.toHaveAttribute("readonly");
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it("shows a failed load, then retries before letting the coach ask", async () => {
+  const load = vi.fn(() => Response.json(askDocument("Recovered question?")));
+  load.mockImplementationOnce(() => Response.json({ detail: "Cannot load the saved work." }, { status: 404 }));
+  const { user, put } = openAskReview(load);
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Earlier questions could not be loaded. Cannot load the saved work.",
+  );
+  expect(field).toHaveAttribute("readonly");
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  expect(await within(panel).findByText("Recovered question?")).toBeVisible();
+  expect(field).not.toHaveAttribute("readonly");
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("serializes complete documents and retries a failed save before sending later edits", async () => {
+  let finishFirst!: (response: Response) => void;
+  const first = new Promise<Response>(resolve => { finishFirst = resolve; });
+  let finishSecond!: (response: Response) => void;
+  const second = new Promise<Response>(resolve => { finishSecond = resolve; });
+  const save = vi.fn(() => new Response(null, { status: 204 }) as Response | Promise<Response>)
+    .mockReturnValueOnce(first)
+    .mockReturnValueOnce(second);
+  const { user, put } = openAskReview(undefined, save);
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  await user.click(within(panel).getByRole("button", { name: suggestions[1] }));
+  expect(put).toHaveBeenCalledTimes(1);
+  finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Your questions could not be saved. The work folder is unavailable.",
+  );
+  expect(within(panel).getAllByText(standInAnswer)).toHaveLength(2);
+  expect(put).toHaveBeenCalledTimes(1);
+
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(put).toHaveBeenCalledTimes(2);
+  finishSecond(new Response(null, { status: 204 }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(4));
+  const [one, , two, empty] = put.mock.calls.map(([document]) => document.content);
+  expect(one).toEqual([{ text: suggestions[0], asked_at: expect.any(String) }]);
+  expect(two).toEqual(suggestions.slice(0, 2).map(text => ({ text, asked_at: expect.any(String) })));
+  expect(empty).toEqual([]);
+  expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps Ask open across map tabs, uses the Economy context and leaves the Heatmap filter mounted", async () => {
+  const { user, get } = openAskReview();
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  const stats = screen.getByRole("region", { name: "Stats" });
+  await user.click(within(stats).getByRole("tab", { name: "Economy" }));
+  const { opener, panel } = await openAsk(user);
+  expect(stats).toHaveAttribute("inert");
+  expect(within(panel).getByText("Economy")).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual([suggestions[2], ...suggestions.slice(0, 2)]);
+
+  for (const [tab, sideClass] of [["Utility", ".utility-panel"], ["Replay", ".review-side"], ["Heatmap", ".review-heat-side"]]) {
+    await user.click(screen.getByRole("tab", { name: tab }));
+    expect(screen.getByRole("complementary", { name: askName })).toBe(panel);
+    expect(opener).toHaveAttribute("aria-expanded", "true");
+    expect(panel.parentElement?.querySelector(sideClass)).toHaveAttribute("inert");
+    expect(within(panel).getByText("This game")).toBeVisible();
+  }
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  const filters = screen.getByRole("complementary", { name: "Heatmap filters" });
+  const kills = within(filters).getByRole("button", { name: "Kills" });
+  await user.click(kills);
+  expect(kills).toHaveAttribute("aria-pressed", "true");
+  await user.click(opener);
+  expect(filters).toHaveAttribute("inert");
+  await user.click(opener);
+  expect(filters).not.toHaveAttribute("inert");
+  expect(within(filters).getByRole("button", { name: "Kills" })).toBe(kills);
+  expect(kills).toHaveAttribute("aria-pressed", "true");
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("keeps letters, Space, arrows and brackets typed in Ask out of the review shortcuts", async () => {
+  const { user } = openAskReview();
+  const { field } = await openAsk(user);
+  await waitForTimeline();
+  mockFrames();
+  const move = screen.getByRole("button", { name: "Move" });
+  await waitFor(() => expect(move).toBeEnabled());
+  await waitFor(() => expect(field).not.toHaveAttribute("readonly"));
+
+  fireEvent.change(scrubber(), { target: { value: "8" } });
+  for (const key of ["p", "l", "a", "r", "c", "e", "v", "t", " ", "[", "]", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    fireEvent(field, event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(move).toHaveAttribute("aria-pressed", "true");
+    expect(playbackButton("Play")).toBeVisible();
+    expect(scrubber()).toHaveValue("8");
+    expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  }
+  await user.keyboard("p [[]");
+  expect(field).toHaveValue("p []");
+  expect(field).toHaveFocus();
 });

@@ -149,7 +149,7 @@ function KeptPlace({ view, watch }: { view: UtilityView; watch: UtilityPanelProp
   );
 }
 
-export function UtilityPanel({ coachTeam, opponentTeam, watch, state }: UtilityPanelProps) {
+export function UtilityPanel({ coachTeam, opponentTeam, watch, state, inert }: UtilityPanelProps & { inert?: boolean }) {
   const teams = [coachTeam, opponentTeam].filter((team): team is Team => Boolean(team));
   const { stats: result, shown: stats, side, part } = state;
 
@@ -193,7 +193,7 @@ export function UtilityPanel({ coachTeam, opponentTeam, watch, state }: UtilityP
   }
 
   return (
-    <section className="utility-panel" aria-label="Utility" aria-busy={result.loading}>
+    <section className="utility-panel" aria-label="Utility" aria-busy={result.loading} inert={inert}>
       <div className="utility-teams" role="group" aria-label="Team">
         {teams.map((team) => (
           <button key={team.id} type="button" aria-pressed={team.id === view?.teamId}
