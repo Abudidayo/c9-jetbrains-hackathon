@@ -672,13 +672,13 @@ it("takes the drawing shortcuts from the time slider after a drag, a chosen roun
   await user.click(round);
   expect(round).toHaveFocus();
   await user.keyboard("e");
-  pressed("Eraser");
+  pressed("Erase");
   expect(round).toBeChecked();
 
   const replay = screen.getByRole("tab", { name: "Replay" });
   replay.focus();
-  await user.keyboard("l");
-  pressed("Line");
+  await user.keyboard("t");
+  pressed("Text");
   expect(replay).toHaveFocus();
   expect(replay).toHaveAttribute("aria-selected", "true");
 });
@@ -691,8 +691,8 @@ it("takes the drawing shortcuts from the same places on the other tabs with a ma
     const tab = screen.getByRole("tab", { name });
     await user.click(tab);
     expect(tab).toHaveFocus();
-    await user.keyboard("l");
-    pressed("Line");
+    await user.keyboard("t");
+    pressed("Text");
 
     const slider = scrubber();
     slider.focus();
@@ -703,7 +703,7 @@ it("takes the drawing shortcuts from the same places on the other tabs with a ma
     const round = screen.getByRole("radio", { name: "Round 12, North" });
     round.focus();
     await user.keyboard("e");
-    pressed("Eraser");
+    pressed("Erase");
 
     round.blur();
     expect(document.body).toHaveFocus();
@@ -1636,11 +1636,11 @@ it("closes the Appearance panel with its button, its X, Escape, or a click or th
   expect(appearancePanel()).toBeNull();
 
   // A click elsewhere still does its job.
-  await choose("Line");
+  await choose("Arrow");
   await user.click(button);
   drag(surface, [100, 100], [200, 200]);
   expect(appearancePanel()).toBeNull();
-  expect(layer.querySelectorAll('[data-drawing="Line"]')).toHaveLength(1);
+  expect(layer.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(1);
 
   // The Tab key goes through the panel, then out of it.
   await user.click(button);
@@ -1655,21 +1655,21 @@ it("closes the Appearance panel with its button, its X, Escape, or a click or th
 
 it("keeps drawings on their place on the map when the coach turns it, and draws on the turned map", async () => {
   const { choose, layer, surface, user, work } = await openEditor();
-  await choose("Line");
-  drag(surface, [120, 110], [220, 210]);
-  const line = () => layer.querySelectorAll('[data-drawing="Line"]');
-  expect(line()[0]).toHaveAttribute("points", "256,256 512,512");
+  await choose("Pen");
+  drag(surface, [120, 110], [220, 210], [170, 160]);
+  const line = () => layer.querySelectorAll('[data-drawing="Pen"]');
+  expect(line()[0]).toHaveAttribute("points", "256,256 384,384 512,512");
   await user.click(screen.getByRole("button", { name: "Appearance" }));
   await user.click(within(appearancePanel()!).getByRole("button", { name: "Defender side" }));
-  expect(line()[0]).toHaveAttribute("points", "768,768 512,512");
+  expect(line()[0]).toHaveAttribute("points", "768,768 640,640 512,512");
 
   // The same stroke on the turned map is at the opposite place in the game.
-  drag(surface, [120, 110], [220, 210]);
+  drag(surface, [120, 110], [220, 210], [170, 160]);
   const view = mapProjection(getMapByName("Ascent")!, "defender");
   await waitFor(() => expect(lastSave(work)?.content).toMatchObject([
-    {}, { points: [view.unproject({ x: 256, y: 256 }), view.unproject({ x: 512, y: 512 })] },
+    {}, { points: [view.unproject({ x: 256, y: 256 }), view.unproject({ x: 384, y: 384 }), view.unproject({ x: 512, y: 512 })] },
   ]));
-  expect(line()[1]).toHaveAttribute("points", "256,256 512,512");
+  expect(line()[1]).toHaveAttribute("points", "256,256 384,384 512,512");
 });
 
 // Redo has no button, only the keyboard, as in the prototype. It presses the keys wherever focus is.
@@ -1764,6 +1764,46 @@ it("keeps focus in the review when Undo or Clear disables itself, so the keyboar
   await user.click(undo);
   expect(undo).toBeEnabled();
   expect(undo).toHaveFocus();
+});
+
+it("moves focus back to the map when the keyboard disables the focused Undo or Clear, so Redo still works", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  const marks = () => layer.querySelectorAll('[data-drawing="Pen"]').length;
+  await choose("Pen");
+  drag(surface, [100, 100], [180, 150], [130, 130]);
+  drag(surface, [200, 100], [260, 150], [230, 130]);
+  const undo = screen.getByRole("button", { name: "Undo" });
+  await user.click(undo);
+  expect(undo).toBeEnabled();
+  expect(undo).toHaveFocus();
+
+  // Ctrl+Z on the focused Undo takes its last step, not a click, and disables it.
+  await user.keyboard("{Control>}z{/Control}");
+  expect(undo).toBeDisabled();
+  expect(marks()).toBe(0);
+  expect(surface).toHaveFocus();
+  await redo({ user });
+  expect(marks()).toBe(1);
+  await redo({ user });
+  expect(marks()).toBe(2);
+
+  // Clear pressed with the keyboard, and Clear emptied by Ctrl+Z, both disable it while it has focus.
+  const clear = screen.getByRole("button", { name: "Clear" });
+  clear.focus();
+  await user.keyboard("{Enter}");
+  expect(clear).toBeDisabled();
+  expect(surface).toHaveFocus();
+  await user.keyboard("{Control>}z{/Control}");
+  expect(marks()).toBe(2);
+  await user.keyboard("{Control>}z{/Control}{Control>}z{/Control}");
+  expect(marks()).toBe(0);
+  clear.focus();
+  await redo({ user });
+  expect(clear).toBeEnabled();
+  clear.focus();
+  await user.keyboard("{Control>}z{/Control}");
+  expect(clear).toBeDisabled();
+  expect(surface).toHaveFocus();
 });
 
 it("erases the line, not a marker, when the click is only near the marker's label", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { colours, drawTools, isMarker, markerLabelLimit, markerTools, sizes, textLimit } from "./drawings";
 import type { Colour, DrawTool, Size, Tool } from "./drawings";
 import { DrawIcon } from "./DrawIcon";
@@ -30,19 +30,16 @@ function TextEntry({ editor, returnToMap }: { editor: DrawingEditor; returnToMap
 }
 
 export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; returnToMap: () => void }) {
-  // Undo or Clear that disables itself while focused would drop focus to the page, out of reach of the
-  // keyboard shortcuts, and Redo has no button. Focus goes to the map instead, where the shortcuts work.
-  const pressed = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    const button = pressed.current;
-    pressed.current = null;
-    if (button?.disabled) returnToMap();
-  });
-
-  function press(button: HTMLButtonElement, action: () => void) {
-    pressed.current = document.activeElement === button ? button : null;
-    action();
-  }
+  // A button that disables itself while focused (a click, the Ctrl+Z shortcut, a save finishing) would drop
+  // focus to the page, where Redo, which has no button, and the playback keys can't be reached from. Focus
+  // goes back to the map instead, whatever disabled the button.
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
+  const undoOff = !editor.enabled || !editor.canUndo;
+  const clearOff = !editor.enabled || !editor.drawings.length;
+  useLayoutEffect(() => {
+    if ([undoButton.current, clearButton.current].some(button => button?.disabled && button === document.activeElement)) returnToMap();
+  }, [undoOff, clearOff, returnToMap]);
 
   function toolButton(tool: Tool, shortcut?: string) {
     return (
@@ -58,11 +55,11 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
     <div className="draw-editor">
       <div className="draw-heading">
         <h2>Draw</h2>
-        <button type="button" disabled={!editor.enabled || !editor.canUndo} onClick={event => press(event.currentTarget, editor.undo)}
+        <button ref={undoButton} type="button" disabled={undoOff} onClick={() => editor.undo()}
           aria-keyshortcuts={undoShortcut} title="Undo (Ctrl/⌘+Z)">
           <DrawIcon name="Undo" />Undo
         </button>
-        <button type="button" disabled={!editor.enabled || !editor.drawings.length} onClick={event => press(event.currentTarget, editor.clear)}>
+        <button ref={clearButton} type="button" disabled={clearOff} onClick={() => editor.clear()}>
           <DrawIcon name="Clear" />Clear
         </button>
       </div>
