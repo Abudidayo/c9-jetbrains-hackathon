@@ -58,15 +58,19 @@ interface HeatmapPanelProps {
   game: Game;
   colours: TeamColours;
   state: HeatmapState;
+  /** The ask panel lies over this panel. */
+  covered?: boolean;
 }
 
 /** The Heatmap's side panel: whose heat, which filters, and a small map for each player. */
-export function HeatmapPanel({ game, colours, state }: HeatmapPanelProps) {
+export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapPanelProps) {
   const { data, roster } = state.answer;
   // Who plays can be chosen from the last answer, whatever its filters. Their numbers come only from the answer drawn.
   const players = shownOf(data ?? roster, state, game.teams).team?.players ?? [];
   const shown = shownOf(data, state, game.teams);
   const [gamesAnchor, setGamesAnchor] = useState<DOMRect | null>(null);
+  // Opening Ask over the panel closes the game picker, as a click outside it does. The games chosen stay chosen.
+  if (covered && gamesAnchor) setGamesAnchor(null);
   const several = state.otherGames.length > 0;
   const unit = shown.layer?.unit ?? (state.kind === "positions" ? "moments" : state.kind);
 

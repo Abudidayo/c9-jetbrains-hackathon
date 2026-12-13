@@ -12,6 +12,8 @@ import type { MapLayer } from "../map";
 import { AppearanceContext, defaultAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
 import { AppearanceMenu } from "./AppearanceMenu";
+import { AskPanel, askPanelId } from "./ask/AskPanel";
+import { useQuestions } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
@@ -88,9 +90,10 @@ const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: Gam
   return slot ? createPortal(match, slot) : <header className="review-match-bar">{match}</header>;
 });
 
-function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, utility, heat }: ReviewProps & {
+function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, utility, heat, questions }: ReviewProps & {
   editor: DrawingEditor; tab: ReviewTab; setTab: (tab: ReviewTab) => void; setAppearance: (value: Appearance) => void;
   stats: ReturnType<typeof useStatsState>; utility: ReturnType<typeof useUtilityState>; heat: ReturnType<typeof useHeatmapState>;
+  questions: ReturnType<typeof useQuestions>;
 }) {
   const { colours, blueTeamId, error: teamError } = team;
   const active = tab === "Replay";
@@ -106,6 +109,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   }, [pause, setTab]);
   // Replay, Utility, Stats and Heatmap show the map with the coach's drawings. Utility, Stats and Heatmap use the side panel.
   const mapTab = tab === "Replay" || tab === "Utility" || tab === "Stats" || tab === "Heatmap";
+  const [askOpen, setAskOpen] = useState(false);
+  const askOpener = useRef<HTMLButtonElement>(null);
+  const askField = useRef<HTMLInputElement>(null);
+  // The panel hides on Evaluations and shows again on the way back, but only opening it moves the focus.
+  const showAsk = mapTab && askOpen;
+  useEffect(() => {
+    if (askOpen) askField.current?.focus({ preventScroll: true });
+  }, [askOpen]);
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
   const appearanceMenu = getMapByName(detail.game.map) && <AppearanceMenu change={setAppearance} />;
@@ -114,8 +125,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const focusReplayTab = useRef(false);
   const statsPanel = useRef<HTMLElement>(null);
   const heatPanel = useRef<HTMLElement>(null);
+  const economy = tab === "Stats" && stats.view === "Economy";
   // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
-  const showWinner = !(tab === "Stats" && stats.view === "Economy");
+  const showWinner = !economy;
+
+  function closeAsk() {
+    setAskOpen(false);
+    askOpener.current?.focus();
+  }
 
   const spikeEnding = showWinner && round && duration !== null && seconds >= duration
     ? roundResult(round, detail.game.teams).spikeEnding
@@ -198,16 +215,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             ? <StableDrawingTools editor={editor} returnToMap={returnToMap} />
             : <h2>Tools</h2>}
         </aside>
-        {tab === "Heatmap" ? (
-          <section className="review-map" aria-label="Heat map">
-            <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
-              {drawingLayer}
-            </HeatmapMap>
-            {appearanceMenu}
-          </section>
-        ) : mapTab ? (
-          <section className="review-map" aria-label={`${tab} map`}>
-            {tab === "Utility" ? (
+        {mapTab ? (
+          <section className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
+            {tab === "Heatmap" ? (
+              <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
+                {drawingLayer}
+              </HeatmapMap>
+            ) : tab === "Utility" ? (
               <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
                 watch={watch}>
                 {drawingLayer}
@@ -219,20 +233,25 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               </ReplayMap>
             )}
             {appearanceMenu}
+            <button ref={askOpener} type="button" className="ask-button ask-opener" aria-label="Ask little homie"
+              aria-controls={askPanelId} aria-expanded={showAsk} onClick={showAsk ? closeAsk : () => setAskOpen(true)}>
+              <svg viewBox="0 0 20 20" stroke="currentColor" aria-hidden="true"><path d="M3 4h14v10H9l-4 3v-3H3z" /></svg>
+              Ask
+            </button>
           </section>
         ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
         {tab === "Heatmap" ? (
-          <aside ref={heatPanel} className="review-heat-side" aria-label="Heatmap filters">
-            <HeatmapPanel game={detail.game} colours={colours} state={heat} />
+          <aside ref={heatPanel} className="review-heat-side" aria-label="Heatmap filters" inert={showAsk}>
+            <HeatmapPanel game={detail.game} colours={colours} state={heat} covered={showAsk} />
           </aside>
         ) : tab === "Utility" ? (
-          <UtilityPanel coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} />
+          <UtilityPanel coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} inert={showAsk} />
         ) : tab === "Stats" ? (
           <StatsPanel ref={statsPanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
             opponentTeam={opponentTeam} selectedRound={round?.number} selectRound={selectRound}
-            watch={watch} state={stats} />
+            watch={watch} state={stats} inert={showAsk} />
         ) : (
-          <aside className="review-side" aria-label="Round details">
+          <aside className="review-side" aria-label="Round details" inert={showAsk}>
             {active ? <RoundRoster round={round} frame={frame} teams={detail.game.teams} colours={colours}
               seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
               : <div className="review-side-head">
@@ -241,6 +260,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               </div>}
           </aside>
         )}
+        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} />
       </div>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab}
@@ -252,6 +272,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 function ReviewWithDrawings({ detail, team }: ReviewProps) {
   // The playback clock updates the child without re-running the drawing editor or the other tabs' filters.
   const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
+  const questions = useQuestions(detail.game.id);
   const [tab, setTab] = useState<ReviewTab>("Replay");
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
   const stats = useStatsState(detail.game.id, tab === "Stats");
@@ -262,7 +283,7 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
   return (
     <AppearanceContext value={appearance}>
       <ReviewFrame detail={detail} team={team} editor={editor} tab={tab} setTab={setTab} setAppearance={setAppearance}
-        stats={stats} utility={utility} heat={heat} />
+        stats={stats} utility={utility} heat={heat} questions={questions} />
     </AppearanceContext>
   );
 }

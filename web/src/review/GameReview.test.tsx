@@ -58,11 +58,13 @@ function openReview(
   loadRound: (number: number) => Response | Promise<Response> = emptyTimeline,
   work: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
   strict = false,
+  questions: (options?: RequestInit) => Response | Promise<Response> = noDrawings,
 ) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${gamePath}`) return strict ? response.clone() : response;
     if (url === "/api/work/my-team") return strict ? myTeam.clone() : myTeam;
     if (url === `/api/work${gamePath}/drawings`) return work(options);
+    if (url === `/api/work${gamePath}/questions`) return questions(options);
     if (url.startsWith(`/api${gamePath}/rounds/`)) return loadRound(Number(url.split("/").at(-1)));
     throw new Error(`Unexpected URL: ${url}`);
   }));
@@ -2847,4 +2849,508 @@ it("brings a round chosen elsewhere into view by scrolling the round list sidewa
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     vi.restoreAllMocks();
   }
+});
+
+const askName = "Ask little homie";
+const standInAnswer = "Little homie can't answer questions yet.";
+const askIntro = "Pick a question below, or type your own.";
+const suggestions = [
+  "How do we get onto B against their setup?",
+  "How do they hold A on defense?",
+  "What do they do on eco rounds?",
+];
+
+// Saved before the questions asked in a test, so those come after them.
+function askDocument(...questions: string[]) {
+  const time = "2000-01-01T12:00:00Z";
+  return { schema_version: 1, updated_at: time, content: questions.map(text => ({ text, asked_at: time })) };
+}
+
+type AskService = {
+  saved?: unknown;
+  load?: () => Response;
+  save?: (document: WorkDocument) => Response | Promise<Response>;
+  strict?: boolean;
+};
+
+// The invented service keeps what was saved, so each save's read finds the save before it. A test sets
+// `service.saved` to play another tab that saves the same game.
+function openAskReview({ saved, load, save = () => new Response(null, { status: 204 }), strict = false }: AskService = {}) {
+  const service = { saved };
+  const get = vi.fn(load ?? (() => service.saved === undefined ? noDrawings() : Response.json(service.saved)));
+  const put = vi.fn(async (document: WorkDocument) => {
+    const response = await save(document);
+    if (response.ok) service.saved = document;
+    return response;
+  });
+  const user = openReview(Response.json(detail), undefined, undefined, undefined, strict, options =>
+    options?.method === "PUT" ? put(JSON.parse(String(options.body)) as WorkDocument) : get());
+  return { user, get, put, service };
+}
+
+const savedQuestion = (text: string, asked_at: string) => ({ text, asked_at });
+
+async function openAsk(user: ReturnType<typeof userEvent.setup>) {
+  const opener = await screen.findByRole("button", { name: askName });
+  await user.click(opener);
+  const panel = screen.getByRole("complementary", { name: askName });
+  const field = within(panel).getByRole("textbox", { name: "Ask a question" });
+  return { opener, panel, field };
+}
+
+function suggestedQuestions(panel: HTMLElement) {
+  return within(panel).queryAllByRole("button").filter(button => suggestions.includes(button.textContent ?? ""));
+}
+
+it("opens and closes Ask with both buttons, moves focus, and loads the empty conversation once", async () => {
+  const { user, get, put } = openAskReview({ strict: true });
+  const opener = await screen.findByRole("button", { name: askName });
+  const roster = screen.getByRole("complementary", { name: "Round details" });
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(roster).not.toHaveAttribute("inert");
+  expect(screen.queryByRole("complementary", { name: askName })).not.toBeInTheDocument();
+
+  const { panel, field } = await openAsk(user);
+  expect(opener).toHaveAttribute("aria-expanded", "true");
+  expect(opener).toHaveAttribute("aria-controls", panel.id);
+  expect(field).toHaveFocus();
+  expect(field).toHaveAttribute("placeholder", "Ask about this game");
+  expect(field).toHaveAttribute("maxlength", "500");
+  expect(roster).toHaveAttribute("inert");
+  expect(within(panel).getByText("This game")).toBeVisible();
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).getByText("Answers are built from counted rounds in this data. The assistant suggests options; the coach decides.")).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
+  expect(await within(panel).findByRole("heading", { name: "Suggested" })).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions);
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  expect(opener).toHaveFocus();
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(roster).not.toHaveAttribute("inert");
+  expect(panel).not.toBeVisible();
+  await user.click(opener);
+  expect(field).toHaveFocus();
+  await user.click(opener);
+  expect(opener).toHaveFocus();
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(panel).not.toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(put).not.toHaveBeenCalled();
+});
+
+it("asks by suggestion, Enter and the send button, skips blank input and offers only new suggestions", async () => {
+  const { user, put, service } = openAskReview();
+  const { panel, field } = await openAsk(user);
+  const ask = within(panel).getByRole("button", { name: "Ask" });
+  await waitFor(() => expect(ask).toBeEnabled());
+  await user.type(field, "   {Enter}");
+  await user.click(ask);
+  expect(put).not.toHaveBeenCalled();
+  expect(within(panel).queryByText(standInAnswer)).not.toBeInTheDocument();
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(within(panel).getByRole("heading", { name: "Ask next" })).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions.slice(1));
+
+  await user.type(field, `  ${suggestions[1]}  {Enter}`);
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  await user.type(field, suggestions[2]);
+  await user.click(ask);
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(within(panel).queryByRole("heading", { name: "Ask next" })).not.toBeInTheDocument();
+  const conversation = within(within(panel).getByRole("log"));
+  expect(conversation.getAllByText(standInAnswer)).toHaveLength(3);
+  suggestions.forEach(text => expect(conversation.getByText(text)).toBeVisible());
+
+  await waitFor(() => expect(service.saved).toEqual({
+    schema_version: 1, updated_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
+    content: suggestions.map(text => ({ text, asked_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/) })),
+  }));
+});
+
+it("loads saved questions in order and New question saves an empty conversation", async () => {
+  const { user, put } = openAskReview({ saved: askDocument("First saved question?", suggestions[0]) });
+  const { panel, field } = await openAsk(user);
+  const conversation = await within(panel).findByRole("log");
+  expect(await within(conversation).findByText("First saved question?")).toBeVisible();
+  expect(conversation.textContent).toBe(`First saved question?${standInAnswer}${suggestions[0]}${standInAnswer}`);
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions.slice(1));
+
+  await user.type(field, "An unfinished question");
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(conversation).toBeEmptyDOMElement();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it.each([
+  { ...askDocument("Saved question?"), schema_version: 2 },
+  { ...askDocument(), content: [{ text: "Saved question?", asked_at: "not a date" }] },
+])("protects an unreadable conversation until the coach chooses New question %#", async (document) => {
+  const { user, put } = openAskReview({ saved: document });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
+  expect(field).toHaveAttribute("readonly");
+  expect(within(panel).getByRole("button", { name: "Ask" })).toBeDisabled();
+  await user.type(field, "Do not overwrite{Enter}");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(field).not.toHaveAttribute("readonly");
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it("shows a failed load, then retries before letting the coach ask", async () => {
+  const load = vi.fn(() => Response.json(askDocument("Recovered question?")));
+  load.mockImplementationOnce(() => Response.json({ detail: "Cannot load the saved work." }, { status: 404 }));
+  const { user, put } = openAskReview({ load });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Earlier questions could not be loaded. Cannot load the saved work.",
+  );
+  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
+  expect(field).toHaveAttribute("readonly");
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  expect(await within(panel).findByText("Recovered question?")).toBeVisible();
+  expect(field).not.toHaveAttribute("readonly");
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("saves one list at a time, and after a failed save later questions wait for Try again", async () => {
+  let finishFirst!: (response: Response) => void;
+  const first = new Promise<Response>(resolve => { finishFirst = resolve; });
+  let finishSecond!: (response: Response) => void;
+  const second = new Promise<Response>(resolve => { finishSecond = resolve; });
+  const save = vi.fn(() => new Response(null, { status: 204 }) as Response | Promise<Response>)
+    .mockReturnValueOnce(first)
+    .mockReturnValueOnce(second);
+  const { user, put, service } = openAskReview({ save });
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  await user.click(within(panel).getByRole("button", { name: suggestions[1] }));
+  expect(put).toHaveBeenCalledTimes(1);
+  finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Your questions could not be saved. The work folder is unavailable.",
+  );
+  expect(within(panel).getAllByText(standInAnswer)).toHaveLength(2);
+  expect(put).toHaveBeenCalledTimes(1);
+
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(put).toHaveBeenCalledTimes(2);
+  finishSecond(new Response(null, { status: 204 }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+  const [one, both, empty] = put.mock.calls.map(([document]) => document.content);
+  expect(one).toEqual([{ text: suggestions[0], asked_at: expect.any(String) }]);
+  expect(both).toEqual(suggestions.slice(0, 2).map(text => ({ text, asked_at: expect.any(String) })));
+  expect(empty).toEqual([]);
+  expect(service.saved).toEqual(expect.objectContaining({ content: [] }));
+  expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps a question another tab saved, in the order the questions were asked", async () => {
+  const { user, put, service } = openAskReview();
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  // Another tab of this game asks and saves after this one loaded.
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:00:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [other] };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([other, { text: suggestions[0], asked_at: expect.any(String) }]);
+  const conversation = within(panel).getByRole("log");
+  await waitFor(() => expect(conversation.textContent).toBe(`${other.text}${standInAnswer}${suggestions[0]}${standInAnswer}`));
+});
+
+it("keeps a question cleared after a failed save showed it, even one another tab saved", async () => {
+  const save = vi.fn((): Response => new Response(null, { status: 204 }));
+  save.mockReturnValueOnce(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  const { user, put, service } = openAskReview({ save });
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:00:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [other] };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Your questions could not be saved. The work folder is unavailable.",
+  );
+  // The failed save read the other tab's question first, so the coach saw it before clearing the list.
+  expect(within(panel).getByText(other.text)).toBeVisible();
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  expect(put.mock.calls[1][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).queryByText(other.text)).not.toBeInTheDocument();
+});
+
+it("keeps a question cleared that a save wrote although its answer was lost", async () => {
+  const box: { service?: { saved: unknown } } = {};
+  const save = vi.fn((): Response => new Response(null, { status: 204 }));
+  save.mockImplementationOnce((...args: unknown[]) => {
+    box.service!.saved = args[0];
+    return new Response("Bad Gateway", { status: 502 });
+  });
+  const { user, put, service } = openAskReview({ save });
+  box.service = service;
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved.");
+  expect(service.saved).toEqual(expect.objectContaining({ content: [expect.objectContaining({ text: suggestions[0] })] }));
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  expect(put.mock.calls[1][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).queryByText(suggestions[0], { selector: ".ask-question" })).not.toBeInTheDocument();
+});
+
+it("reads and saves the questions inside the same game lock as the browser's other tabs", async () => {
+  let held = false;
+  const request = vi.fn(async (_name: string, save: () => Promise<void>) => {
+    held = true;
+    try {
+      await save();
+    } finally {
+      held = false;
+    }
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  const requests: [string, boolean][] = [];
+  const { user } = openAskReview({
+    load: () => { requests.push(["GET", held]); return noDrawings(); },
+    save: () => { requests.push(["PUT", held]); return new Response(null, { status: 204 }); },
+  });
+  const { panel } = await openAsk(user);
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  await waitFor(() => expect(requests).toHaveLength(3));
+
+  expect(request).toHaveBeenCalledExactlyOnceWith(`team-scouter-questions:${inventedGame.id}`, expect.any(Function));
+  expect(requests).toEqual([["GET", false], ["GET", true], ["PUT", true]]);
+});
+
+it("New question clears the questions this tab showed but keeps one another tab saved since", async () => {
+  const mine = savedQuestion("Asked here?", "2000-01-01T12:00:00Z");
+  const { user, put, service } = openAskReview({ saved: { schema_version: 1, updated_at: mine.asked_at, content: [mine] } });
+  const { panel } = await openAsk(user);
+  expect(await within(panel).findByText(mine.text)).toBeVisible();
+  const other = savedQuestion("Asked in another tab?", "2000-01-01T12:05:00Z");
+  service.saved = { schema_version: 1, updated_at: other.asked_at, content: [mine, other] };
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([other]);
+  expect(await within(panel).findByText(other.text)).toBeVisible();
+  expect(within(panel).queryByText(mine.text)).not.toBeInTheDocument();
+});
+
+it("doesn't save over questions that became unreadable after they loaded", async () => {
+  const { user, put, service } = openAskReview();
+  const { panel } = await openAsk(user);
+  await within(panel).findByRole("heading", { name: "Suggested" });
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
+    + "questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet.");
+  expect(put).not.toHaveBeenCalled();
+  expect(service.saved).toEqual(expect.objectContaining({ schema_version: 2 }));
+
+  service.saved = undefined;
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(put).toHaveBeenCalledTimes(1);
+});
+
+it("starts a new list with New question when a save finds the saved questions unreadable", async () => {
+  const { user, put, service } = openAskReview({ saved: askDocument("Saved question?") });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByText("Saved question?")).toBeVisible();
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
+    + "questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet. "
+    + "To start a new list in their place, choose New question.");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([]);
+  expect(service.saved).toEqual(expect.objectContaining({ schema_version: 1, content: [] }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(field).not.toHaveAttribute("readonly");
+});
+
+it("offers New question again when New question itself finds the saved questions unreadable", async () => {
+  const { user, put, service } = openAskReview({ saved: askDocument("Saved question?") });
+  const { panel } = await openAsk(user);
+  expect(await within(panel).findByText("Saved question?")).toBeVisible();
+  service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "The saved questions for this game could not be read, so they were not replaced. Your latest changes are not "
+    + "saved yet. To start a new list in their place, choose New question.",
+  );
+  expect(put).not.toHaveBeenCalled();
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0][0].content).toEqual([]);
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
+});
+
+it("offers New question when the service can't read the saved questions file", async () => {
+  const unreadableFile = () => Response.json({ detail: "The saved work could not be read." }, { status: 503 });
+  const { user, put } = openAskReview({ load: unreadableFile });
+  const { panel, field } = await openAsk(user);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(field).toHaveAttribute("readonly");
+  await user.type(field, "Do not overwrite{Enter}");
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(within(panel).getByRole("button", { name: "New question" }));
+  expect(field).not.toHaveAttribute("readonly");
+  await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
+});
+
+it("closes the Heatmap's game picker when Ask opens over it, and it stays closed after", async () => {
+  const { user } = openAskReview();
+  await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
+  const filters = screen.getByRole("complementary", { name: "Heatmap filters" });
+  const games = within(filters).getByRole("button", { name: "Select games" });
+  await user.click(games);
+  const picker = await screen.findByRole("dialog", { name: /^Games in the heat map/ });
+  expect(picker).toBeVisible();
+
+  // The Ask button lies above the picker's backdrop, so it takes the click.
+  const { opener, panel, field } = await openAsk(user);
+  expect(panel).toBeVisible();
+  expect(field).toHaveFocus();
+  expect(picker).not.toBeInTheDocument();
+  expect(games).toHaveAttribute("aria-expanded", "false");
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  expect(opener).toHaveFocus();
+  expect(screen.queryByRole("dialog", { name: /^Games in the heat map/ })).not.toBeInTheDocument();
+  expect(games).toHaveAttribute("aria-expanded", "false");
+});
+
+it("keeps Ask open across map tabs, uses the Economy context and leaves the Heatmap filter mounted", async () => {
+  const { user, get } = openAskReview();
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  const stats = screen.getByRole("region", { name: "Stats" });
+  await user.click(within(stats).getByRole("tab", { name: "Economy" }));
+  const { opener, panel } = await openAsk(user);
+  expect(stats).toHaveAttribute("inert");
+  expect(within(panel).getByText("Economy")).toBeVisible();
+  expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual([suggestions[2], ...suggestions.slice(0, 2)]);
+
+  for (const [tab, sideClass] of [["Utility", ".utility-panel"], ["Replay", ".review-side"], ["Heatmap", ".review-heat-side"]]) {
+    await user.click(screen.getByRole("tab", { name: tab }));
+    expect(screen.getByRole("complementary", { name: askName })).toBe(panel);
+    expect(opener).toHaveAttribute("aria-expanded", "true");
+    expect(panel.parentElement?.querySelector(sideClass)).toHaveAttribute("inert");
+    expect(within(panel).getByText("This game")).toBeVisible();
+  }
+
+  await user.click(within(panel).getByRole("button", { name: "Close Ask" }));
+  const filters = screen.getByRole("complementary", { name: "Heatmap filters" });
+  const kills = within(filters).getByRole("button", { name: "Kills" });
+  await user.click(kills);
+  expect(kills).toHaveAttribute("aria-pressed", "true");
+  await user.click(opener);
+  expect(filters).toHaveAttribute("inert");
+  await user.click(opener);
+  expect(filters).not.toHaveAttribute("inert");
+  expect(within(filters).getByRole("button", { name: "Kills" })).toBe(kills);
+  expect(kills).toHaveAttribute("aria-pressed", "true");
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("keeps letters, Space, arrows and brackets typed in Ask out of the review shortcuts", async () => {
+  const { user } = openAskReview();
+  const { field } = await openAsk(user);
+  await waitForTimeline();
+  mockFrames();
+  const move = screen.getByRole("button", { name: "Move" });
+  await waitFor(() => expect(move).toBeEnabled());
+  await waitFor(() => expect(field).not.toHaveAttribute("readonly"));
+
+  fireEvent.change(scrubber(), { target: { value: "8" } });
+  for (const key of ["p", "l", "a", "r", "c", "e", "v", "t", " ", "[", "]", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    fireEvent(field, event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(move).toHaveAttribute("aria-pressed", "true");
+    expect(playbackButton("Play")).toBeVisible();
+    expect(scrubber()).toHaveValue("8");
+    expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  }
+  await user.keyboard("p [[]");
+  expect(field).toHaveValue("p []");
+  expect(field).toHaveFocus();
+});
+
+it("shows Ask again after Evaluations without taking the focus from the tabs", async () => {
+  const { user } = openAskReview();
+  const { panel, field } = await openAsk(user);
+  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
+  expect(panel).not.toBeVisible();
+
+  await user.keyboard("{ArrowRight}");
+  const replay = screen.getByRole("tab", { name: "Replay" });
+  expect(replay).toHaveAttribute("aria-selected", "true");
+  expect(panel).toBeVisible();
+  expect(screen.getByRole("button", { name: askName })).toHaveAttribute("aria-expanded", "true");
+  expect(replay).toHaveFocus();
+  expect(field).not.toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "Utility" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("asks before the page closes while a question is waiting to be saved or failed to save", async () => {
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  let finishFirst!: (response: Response) => void;
+  const save = vi.fn(() => new Response(null, { status: 204 }) as Response | Promise<Response>)
+    .mockReturnValueOnce(new Promise<Response>(resolve => { finishFirst = resolve; }));
+  const { user, put } = openAskReview({ save });
+  const { panel } = await openAsk(user);
+  expect(leave()).toBe(false);
+
+  await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
+  expect(leave()).toBe(true);
+  finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved.");
+  expect(leave()).toBe(true);
+
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(leave()).toBe(false);
 });

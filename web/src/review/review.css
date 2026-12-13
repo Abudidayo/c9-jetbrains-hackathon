@@ -121,6 +121,7 @@
 
 .review-grid {
   flex: 1;
+  position: relative;
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr) clamp(220px, 31.7vw, 520px);
   grid-template-rows: minmax(0, 1fr);
