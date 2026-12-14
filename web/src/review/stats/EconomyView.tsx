@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent, type Ref } from "react";
 import type { components } from "../../api/schema";
+import { PartCamera } from "../snapshot/PartCamera";
+import { snapshotPart } from "../snapshot/snapshotParts";
 import { TeamName } from "../TeamName";
 import type { TeamColours } from "../useCoachTeam";
 import { buyBands, chartTop, formatValue, kindNames, roundAxis, runs, sideName, type TeamBuy } from "./economy";
@@ -10,7 +12,7 @@ type Team = components["schemas"]["Team"];
 type Economy = components["schemas"]["Economy"];
 type Colour = "coach" | "opponent";
 
-interface Entry {
+export interface Entry {
   team: Team;
   colour: Colour;
   buy?: TeamBuy;
@@ -230,14 +232,21 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   );
 }
 
-function TeamBlock({ entry, colours, round }: { entry: Entry; colours: TeamColours; round: number }) {
+/** What one team bought in a round. A snapshot of the team's column shows it the same way. */
+export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: TeamColours; round: number }) {
   const { team, buy } = entry;
   const side = sideName(buy?.side ?? null);
+  const name = teamName(team);
+  const part = { part: "economy_team" as const, teamId: team.id, round, name };
   return (
-    <section className="economy-team" data-team={entry.colour} aria-label={`${teamName(team)} bought, round ${round}`}>
-      <h4 className="economy-team-title">
-        <TeamName team={team} colours={colours} /> <span>bought</span>
-      </h4>
+    <section className="economy-team" data-team={entry.colour} aria-label={`${name} bought, round ${round}`}
+      {...snapshotPart(part, `Economy: ${name} bought, round ${round}`)}>
+      <div className="economy-team-head">
+        <h4 className="economy-team-title">
+          <TeamName team={team} colours={colours} /> <span>bought</span>
+        </h4>
+        <PartCamera target={part} label={`Economy: ${name} bought, round ${round}`} className="economy-team-camera" />
+      </div>
       {buy ? (
         <dl className="economy-facts">
           <dt>Side</dt>

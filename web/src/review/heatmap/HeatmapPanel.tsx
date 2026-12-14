@@ -3,13 +3,16 @@ import type { components } from "../../api/schema";
 import { agentPortraitUrl, getMapByName, mapImageUrl } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
 import type { Rotation } from "../../map/orientation";
-import { MAP_SIZE, mapProjection } from "../../map/projection";
+import { MAP_SIZE, mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
+import { PartCamera } from "../snapshot/PartCamera";
+import { snapshotPart } from "../snapshot/snapshotParts";
 import type { TeamColours } from "../useCoachTeam";
 import { GamesPicker } from "./GamesPicker";
-import { leftOutMayHold, noTeamNote, placeNotRecorded, unitWord, plural, type HeatKind } from "./heatDrawing";
+import { leftOutMayHold, noTeamNote, plural, type HeatKind } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
-import { kindNames, miniPictures, pictureKey, playerName, shownOf } from "./shown";
+import type { DrawnSpot } from "./HeatSpots";
+import { kindNames, miniFacts, miniPictures, miniSummary, pictureKey, playerName, shownOf } from "./shown";
 import type { HeatmapState, HeatPart, HeatSide } from "./useHeatmapState";
 import "./heatmap.css";
 
@@ -150,6 +153,57 @@ const smallMapFrame: Record<Rotation, string> = {
   0: "96 96 900 800", 90: "128 96 800 900", 180: "28 128 900 800", 270: "96 28 800 900",
 };
 
+/** What a small map shows for one player, ready to draw: its numbers only when they can be shown. */
+export interface HeatMiniProps {
+  player: HeatPlayer;
+  kind: HeatKind;
+  spots: DrawnSpot[];
+  thin: boolean;
+  /** The numbers drawn are for other filters while the next answer is counted, so they are not named. */
+  stale: boolean;
+  /** Kills or deaths with no team, or rounds left out, could hold some: nothing placed is then not a zero. */
+  unsure: boolean;
+  art: HTMLImageElement | null;
+  view: MapProjection | null;
+  layerKey: string;
+}
+
+type MiniFacts = Pick<HeatMiniProps, "player" | "kind" | "thin" | "stale" | "unsure">;
+
+/** What the small map of a player says about it, for its label and its hover text. */
+function miniWords(mini: MiniFacts, noTeamText: string | null) {
+  const { layer, missing } = miniFacts(mini.player[mini.kind], mini.unsure);
+  const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
+  const label = `${playerName(mini.player)}, ${miniSummary(mini, noTeamText)}`;
+  const title = missing ? layer?.missing.total : mini.stale ? undefined : `Over ${rounds}`;
+  return { label, title };
+}
+
+/** A player's small map and name, as the Each player list draws it, and as a snapshot of it is drawn. */
+export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, layerKey }: HeatMiniProps) {
+  const { missing, placeless, total, unsure: noneSure } = miniFacts(player[kind], unsure);
+  return (
+    <>
+      <span className="heat-mini-art">
+        <svg viewBox={smallMapFrame[view?.rotation ?? 0]} aria-hidden="true">
+          {art && view && <image href={art.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
+            transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
+          {view && art && <HeatSpots key={view.rotation} layerKey={layerKey} spots={spots} mask={{ href: art.src, rotation: view.rotation }} />}
+        </svg>
+        {missing && <span className="heat-mini-missing">Not recorded</span>}
+        {placeless && !stale && <span className="heat-mini-missing">Place not recorded</span>}
+        {noneSure && !stale && <span className="heat-mini-missing">None placed</span>}
+        {thin && !missing && !stale && <span className="heat-mini-thin">Too few</span>}
+      </span>
+      <span className="heat-mini-name">
+        <Portrait agent={player.agent} size="small" />
+        <span>{playerName(player)}</span>
+        {!missing && !placeless && !noneSure && !stale && <i>{total}</i>}
+      </span>
+    </>
+  );
+}
+
 /**
  * A small map for each player, drawn on one scale so they can be compared. Click one to show that player. Only the
  * answer drawn on the main map gives numbers here, so the small maps never show an answer the main map does not.
@@ -180,42 +234,23 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
   return (
     <div className="heat-minis" data-stale={stale || undefined}>
       {minis.map(({ player, spots, thin }) => {
-        const layer = player[state.kind];
-        const total = layer?.total;
-        const missing = total === null || total === undefined;
-        // Counted, but none of it could be placed on the map: said so, never drawn as an empty map with a 0.
-        const placeless = total === 0 && (layer?.unplaced ?? 0) > 0;
-        // Nothing placed, but some could be in kills or deaths with no team or in rounds left out: not a zero.
-        const unsure = total === 0 && !placeless && Boolean(noTeam || leftOutHolds);
-        const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
-        // While a new answer is counted the numbers drawn are for other filters, so they are not named.
-        const label = `${playerName(player)}, ${stale ? "updating"
-          : missing ? "not recorded"
-            : placeless ? `${unitWord(layer!.unplaced!, layer!.unit)} over ${rounds}, ${placeNotRecorded(layer!.unplaced!)}`
-              : unsure ? `no ${layer!.unit} placed over ${rounds}. ${noTeam ? noTeam.text : "Rounds left out may hold some"}`
-                : `${unitWord(total, layer!.unit)} over ${rounds}${thin ? ", too few to read much into" : ""}`}`;
+        const mini = {
+          player, kind: state.kind, spots, thin, stale, unsure: Boolean(noTeam || leftOutHolds),
+          art: art.image ?? null, view: view ?? null, layerKey: pictureKey(data, { ...state, playerId: player.player_id }),
+        };
+        const { label, title } = miniWords(mini, noTeam?.text ?? null);
+        const name = playerName(player);
         return (
-          <button key={player.player_id} type="button" className="heat-mini" aria-pressed={state.playerId === player.player_id}
-            aria-label={label} title={missing ? layer?.missing.total : stale ? undefined : `Over ${rounds}`}
-            onClick={() => state.setPlayerId(state.playerId === player.player_id ? null : player.player_id)}>
-            <span className="heat-mini-art">
-              <svg viewBox={smallMapFrame[view?.rotation ?? 0]} aria-hidden="true">
-                {art.image && view && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
-                  transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
-                {view && art.image && <HeatSpots key={view.rotation} layerKey={pictureKey(data, { ...state, playerId: player.player_id })}
-                  spots={spots} mask={{ href: art.image.src, rotation: view.rotation }} />}
-              </svg>
-              {missing && <span className="heat-mini-missing">Not recorded</span>}
-              {placeless && !stale && <span className="heat-mini-missing">Place not recorded</span>}
-              {unsure && !stale && <span className="heat-mini-missing">None placed</span>}
-              {thin && !missing && !stale && <span className="heat-mini-thin">Too few</span>}
-            </span>
-            <span className="heat-mini-name">
-              <Portrait agent={player.agent} size="small" />
-              <span>{playerName(player)}</span>
-              {!missing && !placeless && !unsure && !stale && <i>{total}</i>}
-            </span>
-          </button>
+          <span key={player.player_id} className="heat-mini-wrap"
+            {...snapshotPart({ part: "heat_player", playerId: player.player_id, name }, `Heatmap: ${name}`)}>
+            <button type="button" className="heat-mini" aria-pressed={state.playerId === player.player_id}
+              aria-label={label} title={title}
+              onClick={() => state.setPlayerId(state.playerId === player.player_id ? null : player.player_id)}>
+              <HeatMini {...mini} />
+            </button>
+            <PartCamera target={{ part: "heat_player", playerId: player.player_id, name }} label={`Heatmap: ${name}`}
+              className="heat-mini-camera" />
+          </span>
         );
       })}
     </div>

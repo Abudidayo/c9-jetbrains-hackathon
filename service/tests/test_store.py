@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from scouter.app import create_app
 from scouter.catalog import SAMPLE
-from scouter.store import CoachStore, work_router
+from scouter.store import TOO_MUCH_DRAWING, CoachStore, work_router
 
 GAME_ID = "practice.1.ascent"
 WORK = f"/work/games/{GAME_ID}"
@@ -227,10 +227,78 @@ EVERY_KIND = {
             "title": "Invented snapshot",
             "note": "An invented note on the snapshot.",
             "note_by_little_homie": True,
+            "view": {
+                "kind": "duel",
+                "row_player_id": "invented-blue-1",
+                "col_player_id": "invented-red-1",
+                "moment": None,
+            },
         },
         {"id": "b-homie", "kind": "little_homie", "text": "Invented text little homie wrote."},
     ],
 }
+
+INVENTED_PEN = {
+    "id": "invented-pen",
+    "kind": "Pen",
+    "colour": "Red",
+    "size": "Medium",
+    "points": [{"x": 1200.5, "y": -300}, {"x": 1400, "y": -250.25}],
+}
+INVENTED_HEAT = {
+    "team_id": "blue",
+    "player_id": "invented-blue-1",
+    "side": "attacker",
+    "part": None,
+    "kind": "positions",
+    "rounds": [1, 2],
+    "other_games": [],
+}
+# One snapshot of every kind the camera takes, each with only where it came from.
+EVERY_VIEW = [
+    {
+        "kind": "replay_map",
+        "round_number": 2,
+        "seconds": 31.5,
+        "region": {"x_min": 1000, "y_min": -500, "x_max": 2500.5, "y_max": 400},
+        "drawings": [INVENTED_PEN],
+    },
+    {"kind": "replay_map", "round_number": 1, "seconds": 0, "region": None, "drawings": []},
+    {
+        "kind": "utility_map",
+        "region": None,
+        "drawings": [],
+        "utility": {
+            "side": "defender",
+            "part": "after_plant",
+            "team_id": "red",
+            "player_id": "invented-red-1",
+            "agent": "Sage",
+            "ability_id": "invented-ability",
+            "place": "named:B Site",
+        },
+        "moment": {"round_number": 12, "seconds": 30},
+    },
+    {
+        "kind": "heat_map",
+        "region": {"x_min": -10, "y_min": -10, "x_max": 10, "y_max": 10},
+        "drawings": [INVENTED_PEN],
+        "heatmap": INVENTED_HEAT | {"player_id": None, "rounds": None, "other_games": ["invented.2.ascent"]},
+        "moment": None,
+    },
+    {
+        "kind": "heat_player",
+        "heatmap": INVENTED_HEAT | {"kind": "deaths", "part": "before_plant"},
+        "moment": {"round_number": 3, "seconds": 0},
+    },
+    {
+        "kind": "duel",
+        "row_player_id": "invented-blue-1",
+        "col_player_id": "invented-red-1",
+        "moment": {"round_number": 1, "seconds": 12.5},
+    },
+    {"kind": "economy_team", "team_id": "red", "round_number": 13, "moment": {"round_number": 13, "seconds": 30}},
+]
 
 
 def test_evaluation_blocks_come_back_in_order_after_a_restart(tmp_path):
@@ -262,6 +330,12 @@ def test_evaluation_blocks_come_back_in_order_after_a_restart(tmp_path):
         {
             "title": "Invented",
             "blocks": [
+                {"id": "b1", "kind": "snapshot", "title": "Invented", "note": "", "note_by_little_homie": False}
+            ],
+        },
+        {
+            "title": "Invented",
+            "blocks": [
                 {"id": "b1", "kind": "heading", "text": "Invented"},
                 {"id": "b1", "kind": "text", "text": "The same ID twice"},
             ],
@@ -275,6 +349,105 @@ def test_evaluation_refuses_blocks_it_cannot_show(tmp_path, content):
     assert api.put(path, json=saved).status_code == 204
     assert api.put(path, json=saved | {"content": content}).status_code == 422
     assert api.get(path).json() == saved
+
+
+def snapshot(view, block_id="b-camera"):
+    return {
+        "id": block_id,
+        "kind": "snapshot",
+        "title": "Invented snapshot",
+        "note": "",
+        "note_by_little_homie": False,
+        "view": view,
+    }
+
+
+def test_snapshots_of_every_kind_come_back_after_a_restart(tmp_path):
+    path = f"{WORK}/evaluation"
+    blocks = [snapshot(view, f"b{index}") for index, view in enumerate(EVERY_VIEW)]
+    saved = document({"title": "Invented snapshots", "blocks": blocks}, status="In progress")
+    assert client(tmp_path).put(path, json=saved).status_code == 204
+
+    assert client(tmp_path).get(path).json() == saved
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        {"kind": "screenshot", "png": "aW52ZW50ZWQ="},
+        {"kind": "replay_map", "round_number": 1, "seconds": 0, "drawings": []},
+        {"kind": "replay_map", "round_number": 0, "seconds": 0, "region": None, "drawings": []},
+        {"kind": "replay_map", "round_number": 1, "seconds": -1, "region": None, "drawings": []},
+        {
+            "kind": "replay_map",
+            "round_number": 1,
+            "seconds": 0,
+            "region": {"x_min": 10, "y_min": 0, "x_max": 10, "y_max": 5},
+            "drawings": [],
+        },
+        {
+            "kind": "replay_map",
+            "round_number": 1,
+            "seconds": 0,
+            "region": None,
+            "drawings": [],
+            "players": [{"x": 1, "y": 2}],
+        },
+        {"kind": "heat_player", "heatmap": INVENTED_HEAT | {"player_id": None}, "moment": None},
+        {"kind": "heat_map", "region": None, "drawings": [], "heatmap": INVENTED_HEAT | {"side": None}, "moment": None},
+        {
+            "kind": "heat_map",
+            "region": None,
+            "drawings": [],
+            "heatmap": INVENTED_HEAT | {"rounds": [0]},
+            "moment": None,
+        },
+        # The round bar's place is kept with the tabs that show it, and only a real round and moment.
+        {"kind": "heat_map", "region": None, "drawings": [], "heatmap": INVENTED_HEAT},
+        {"kind": "duel", "row_player_id": "a", "col_player_id": "b", "moment": {"round_number": 0, "seconds": 0}},
+        {"kind": "duel", "row_player_id": "a", "col_player_id": "b", "moment": {"round_number": 1, "seconds": -1}},
+        {"kind": "duel", "row_player_id": "", "col_player_id": "invented-red-1", "moment": None},
+        {"kind": "economy_team", "team_id": "red", "round_number": 1, "moment": None, "loadout_value": 800},
+        {"kind": "economy_team", "team_id": "red", "round_number": 1},
+    ],
+)
+def test_snapshots_keep_where_they_came_from_and_nothing_counted(tmp_path, view):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    saved = document({"title": "Invented", "blocks": [snapshot(EVERY_VIEW[0])]}, status="In progress")
+    assert api.put(path, json=saved).status_code == 204
+    assert api.put(path, json=saved | {"content": {"title": "Invented", "blocks": [snapshot(view)]}}).status_code == 422
+    assert api.get(path).json() == saved
+
+
+def test_a_snapshot_saved_before_the_camera_kept_its_view_leaves_the_evaluation_readable(tmp_path):
+    """The previous API kept a snapshot without a view. It, and a view this version can't read, open with no picture;
+    the rest of the evaluation is never hidden by them."""
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    earlier = {"id": "b-earlier", "kind": "snapshot", "title": "Invented", "note": "Kept"}
+    earlier |= {"note_by_little_homie": False}
+    unreadable = earlier | {"id": "b-unreadable", "view": {"kind": "screenshot", "png": "aW52ZW50ZWQ="}}
+    text = {"id": "b-text", "kind": "text", "text": "Invented notes."}
+    # An Economy snapshot from before it kept the moment keeps its picture, and opens at the round's start.
+    economy = earlier | {"id": "b-economy", "view": {"kind": "economy_team", "team_id": "red", "round_number": 2}}
+    content = {"title": "Invented", "blocks": [earlier, text, unreadable, economy]}
+    on_disk.write_text(json.dumps(document(content, status="Done")))
+
+    assert api.get(STATUS).json() == {GAME_ID: "Done"}
+    read = api.get(path)
+    assert read.status_code == 200
+    assert read.json()["content"]["blocks"] == [
+        earlier | {"view": None},
+        text,
+        unreadable | {"view": None},
+        economy | {"view": economy["view"] | {"moment": None}},
+    ]
+    # Saved back as read, it keeps the note and still has no picture.
+    assert api.put(path, json=read.json()).status_code == 204
+    assert api.get(path).json() == read.json()
 
 
 # An evaluation as the API took it before D-036: `content` was a list the web app chose, as in the old example.
@@ -386,3 +559,59 @@ def test_an_evaluation_save_only_replaces_the_version_it_was_made_from(tmp_path)
     assert stale.json() == {"detail": "The saved evaluation changed before this save."}
     assert api.get(path).json() == done
     assert api.get(path).headers["ETag"] == saved.headers["ETag"]
+
+
+def long_pen(points):
+    """An invented pen line with this many points."""
+    return INVENTED_PEN | {"id": "invented-long-pen", "points": [{"x": index, "y": -index} for index in range(points)]}
+
+
+def test_a_snapshot_with_more_drawing_than_one_keeps_is_refused_in_plain_words(tmp_path):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    view = {"kind": "replay_map", "round_number": 1, "seconds": 0, "region": None, "drawings": [long_pen(12_000)]}
+    answer = api.put(path, json=document({"title": "Invented", "blocks": [snapshot(view)]}, status="In progress"))
+    assert answer.status_code == 422
+    assert answer.json() == {"detail": TOO_MUCH_DRAWING}
+    # Up to the limit, it is kept.
+    view["drawings"] = [long_pen(1_000)]
+    assert (
+        api.put(
+            path, json=document({"title": "Invented", "blocks": [snapshot(view)]}, status="In progress")
+        ).status_code
+        == 204
+    )
+
+
+def test_a_snapshot_saved_over_the_drawing_limit_still_opens_and_saves_as_it_is(tmp_path):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    view = {
+        "kind": "heat_map",
+        "region": None,
+        "drawings": [long_pen(12_000)],
+        "heatmap": INVENTED_HEAT,
+        "moment": None,
+    }
+    saved = document({"title": "Invented", "blocks": [snapshot(view)]}, status="In progress")
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    on_disk.write_text(json.dumps(saved))
+
+    read = api.get(path)
+    assert read.status_code == 200
+    assert read.json() == saved
+    # The coach edits the rest of the evaluation: the old snapshot is saved again as it is.
+    edited = read.json() | {"content": {"title": "Invented, edited", "blocks": saved["content"]["blocks"]}}
+    assert api.put(path, json=edited, headers={"If-Match": read.headers["ETag"]}).status_code == 204
+    # A new snapshot over the limit is still refused, and so is the old one with more drawing added.
+    again = api.get(path)
+    grown = {**view, "drawings": [long_pen(12_001)]}
+    blocks = [snapshot(view), snapshot(grown, "b-new")]
+    answer = api.put(
+        path,
+        json=edited | {"content": {"title": "Invented", "blocks": blocks}},
+        headers={"If-Match": again.headers["ETag"]},
+    )
+    assert answer.status_code == 422
+    assert answer.json() == {"detail": TOO_MUCH_DRAWING}

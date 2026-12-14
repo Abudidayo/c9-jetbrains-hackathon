@@ -1,5 +1,6 @@
 import type { components } from "../../api/schema";
-import type { Part, PlaceUsage, Side } from "./useUtilityState";
+import type { Part, PlaceUsage, Side, UtilityStats } from "./useUtilityState";
+import type { UtilityView } from "./utilityView";
 
 type UsualTime = components["schemas"]["UsualTime"];
 type Count = components["schemas"]["UtilityCount"];
@@ -9,6 +10,8 @@ export const sideWord: Record<Side, string> = { attacker: "attack", defender: "d
 const partWord: Record<Part, string> = { before_plant: "before the plant", after_plant: "after the plant" };
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const playerName = (player: { name: string | null } | undefined) => player?.name?.trim() || "Unknown player";
+const roundList = (rounds: RoundRef[]) => rounds.map((round) => round.round_number).join(", ");
 
 /** Seconds after the barriers dropped, as the in-game timer shows them. */
 export function clock(seconds: number) {
@@ -149,3 +152,48 @@ const placeDetails: Record<PlaceUsage["status"], string | undefined> = {
 
 /** Why a place has no name, beside its label. */
 export const placeDetail = (status: PlaceUsage["status"]) => placeDetails[status];
+
+/**
+ * Rounds and uses that are missing from the counts, and why. Nothing is left out without saying so. The side is the
+ * one the answer was counted for, which differs from the one picked while the next answer loads. `positions: false`
+ * leaves out the uses with no recorded position, for a picture that says them itself.
+ */
+export function utilityNotes(stats: UtilityStats, view: UtilityView, { positions = true } = {}) {
+  const notes: string[] = [];
+  const { player, ability } = view;
+  const side = stats.filters.side;
+  if (player?.rounds_without_inventory.length) {
+    const rounds = player.rounds_without_inventory;
+    notes.push(`Inventory not recorded in ${plural(rounds.length, "round")} (${roundList(rounds)}), so an ability not used there is unknown, not unused.`);
+  }
+  if (ability) {
+    const uses = ability.row.uses;
+    const noPosition = uses.filter((use) => !use.cast_position).length;
+    if (noPosition && positions) notes.push(`${plural(noPosition, "use")} with no recorded position ${noPosition === 1 ? "is" : "are"} not on the map.`);
+    const untimed = ability.row.overall.uses_untimed;
+    if (untimed) notes.push(`${plural(untimed, "use")} ${untimed === 1 ? "has" : "have"} no time, because the round did not record when the barriers dropped.`);
+    if (!side) {
+      const noSide = uses.filter((use) => !use.side).length;
+      if (noSide) notes.push(`${plural(noSide, "use")} in rounds with no recorded side ${noSide === 1 ? "is" : "are"} counted only with both sides.`);
+    }
+  }
+  // A player whose team is not confirmed has no face to pick, so their uses are noted for the whole game.
+  const left = stats.excluded_uses.length;
+  if (left) {
+    const rounds = stats.excluded_use_rounds;
+    notes.push(`${plural(left, "use")} left out because the player's team could not be confirmed (${rounds.length === 1 ? "round" : "rounds"} ${roundList(rounds)}).`);
+  }
+  const noTimeline = stats.excluded_rounds.filter((round) => round.reason === "no_timeline");
+  if (noTimeline.length) {
+    notes.push(`${noTimeline.length === 1 ? "Round" : "Rounds"} ${roundList(noTimeline)} left out: no recording of what happened.`);
+  }
+  const badTimes = stats.excluded_rounds.filter((round) => round.reason === "times_unusable");
+  if (badTimes.length) {
+    notes.push(`${badTimes.length === 1 ? "Round" : "Rounds"} ${roundList(badTimes)} left out: some event times were missing or out of order.`);
+  }
+  const noSide = stats.excluded_rounds.filter((round) => round.reason === "no_side" && round.team_id === view.teamId);
+  if (noSide.length) {
+    notes.push(`${noSide.length === 1 ? "Round" : "Rounds"} ${roundList(noSide)}: side not recorded, so not in the attack or defense counts.`);
+  }
+  return notes;
+}

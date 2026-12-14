@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { components } from "../api/schema";
 import { getMapByName, MapView } from "../map";
-import type { MapLayer } from "../map";
+import type { BoardBox, MapLayer } from "../map";
 import type { RoundFrame, Timeline } from "../map/frame";
 import { KillLines } from "./KillLines";
 
@@ -19,11 +19,13 @@ interface ReplayMapProps {
   request: { data: Timeline | null; loading: boolean; error: Error | null };
   blueTeamId?: string;
   children?: MapLayer;
+  /** Only this part of the map (a snapshot of a box on it). */
+  region?: BoardBox;
 }
 
 const teamName = (team?: Team) => team?.name?.trim() || "Team unknown";
 
-export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, request, blueTeamId, children }: ReplayMapProps) {
+export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, request, blueTeamId, children, region }: ReplayMapProps) {
   const number = round?.number;
   const { loading, error, data } = request;
   const noPositions = useMemo(
@@ -40,7 +42,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   return (
     <div className="review-map-content">
       {map && <MapView mapName={game.map} frame={frame} hasSamples={Boolean(data?.players?.length)}
-        coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide}
+        coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
         notices={showPlayers && <span className="review-map-key">{key}</span>}
         belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (
           <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
