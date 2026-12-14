@@ -49,6 +49,21 @@ describe("finding a team by name", () => {
     expect(findTeamLogo("EDward")?.name).toBe("EDward Gaming");
   });
 
+  it("matches a suffix written without a space, in either direction", () => {
+    expect(findTeamLogo("FUTEsports")?.name).toBe("FUT Esports");
+    expect(findTeamLogo("FUT Esports")?.name).toBe("FUT Esports");
+    expect(findTeamLogo("G2Esports")?.name).toBe("G2 Esports");
+    expect(findTeamLogo("EDwardGaming")?.name).toBe("EDward Gaming");
+    expect(findTeamLogo("EDward-Gaming")?.name).toBe("EDward Gaming");
+    expect(findTeamLogo("BilibiliGaming")?.name).toBe("Bilibili Gaming");
+    expect(findTeamLogo("PaperRexEsports")?.name).toBe("Paper Rex");
+    expect(findTeamLogo("Sentinels E-Sports")?.name).toBe("Sentinels");
+    expect(findTeamLogo("SentinelsEsport")?.name).toBe("Sentinels");
+    expect(findTeamLogo("FUTEsportsGaming")?.name).toBe("FUT Esports");
+    expect(findTeamLogo("Esports")).toBeUndefined();
+    expect(findTeamLogo("Gaming")).toBeUndefined();
+  });
+
   it("matches an alias", () => {
     expect(findTeamLogo("C9")?.name).toBe("Cloud9");
     expect(findTeamLogo("Liquid")?.name).toBe("Team Liquid");

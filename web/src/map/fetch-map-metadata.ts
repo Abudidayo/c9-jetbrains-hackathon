@@ -192,8 +192,8 @@ function writeAtomic(file: string, contents: string | Buffer) {
   }
 }
 
-async function downloadPng(url: string, file: string) {
-  const response = await fetch(url);
+async function downloadPng(url: string, file: string, signal?: AbortSignal) {
+  const response = await (signal ? fetch(url, { signal }) : fetch(url));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   if (!bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
@@ -213,25 +213,44 @@ export function readTeamLogos(): TeamLogoEntry[] {
   return (JSON.parse(readFileSync(TEAM_LOGOS_PATH, "utf8")) as { teams: TeamLogoEntry[] }).teams;
 }
 
+/** How long one logo may take, and how many are fetched at once. A stuck host costs seconds, not minutes. */
+const LOGO_TIMEOUT_MS = 15_000;
+const LOGO_CONCURRENCY = 6;
+
 // Every logo on the committed list, once, at setup (D-039). Like the game art, it takes no game or team from the
-// match data, so the downloads say nothing about which games the coach has. A failed logo keeps the team's initials.
-export async function installTeamLogos(directory: string, teams: readonly TeamLogoEntry[]) {
-  const failures: string[] = [];
-  let installed = 0;
-  for (const team of teams) {
+// match data, so the downloads say nothing about which games the coach has. A logo that fails, or is not answered
+// within the timeout, is listed and skipped, and a logo installed by an earlier run is removed, so the team shows its
+// initials and not an out-of-date picture. The app reads the folder itself (`installedLogos.ts`), so no index is kept.
+export async function installTeamLogos(
+  directory: string,
+  teams: readonly TeamLogoEntry[],
+  { timeoutMs = LOGO_TIMEOUT_MS, concurrency = LOGO_CONCURRENCY }: { timeoutMs?: number; concurrency?: number } = {},
+) {
+  const failed: (string | undefined)[] = [];
+  let next = 0;
+  async function install(index: number) {
+    const team = teams[index];
     const path = `team-logo/${team.vlrTeamId}.png`;
+    const validId = Number.isInteger(team.vlrTeamId) && team.vlrTeamId > 0;
     try {
-      if (!Number.isInteger(team.vlrTeamId) || team.vlrTeamId <= 0 || new URL(team.logoUrl).origin !== TEAM_LOGO_ORIGIN) {
+      if (!validId || new URL(team.logoUrl).origin !== TEAM_LOGO_ORIGIN) {
         throw new Error("Invalid team logo in team-logos.json");
       }
-      await downloadPng(team.logoUrl, join(directory, path));
-      installed++;
+      await downloadPng(team.logoUrl, join(directory, path), AbortSignal.timeout(timeoutMs));
     } catch (error) {
-      failures.push(`${team.name} (${path})`);
+      failed[index] = `${team.name} (${path})`;
+      if (validId) rmSync(join(directory, path), { force: true });
       console.warn(`Skipping ${team.name}'s logo: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  console.log(`Team logos: ${installed} installed, ${failures.length} failed${failures.length ? ": " + failures.join(", ") : ""}.`);
+  async function worker() {
+    while (next < teams.length) await install(next++);
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, teams.length) }, worker));
+  const failures = failed.filter((entry): entry is string => entry !== undefined);
+  console.log(
+    `Team logos: ${teams.length - failures.length} installed, ${failures.length} failed${failures.length ? ": " + failures.join(", ") : ""}.`,
+  );
 }
 
 // Setup uses only the two complete public responses. It takes no game, map or roster input.

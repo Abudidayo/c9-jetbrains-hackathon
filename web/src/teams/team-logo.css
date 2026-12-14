@@ -1,9 +1,21 @@
 /* A logo takes the size of the initials it replaces, without their frame. */
-img.team-logo {
-  object-fit: contain;
+span.team-logo-frame {
+  display: inline-flex;
+  flex: none;
   border: 0;
-  border-radius: 0;
+  border-radius: 50%;
   background: none;
+  /* The cue the initials' frame gave: a ring in the team's colour (D-027) wherever the screen names a team's colour, so
+     two white logos still say which team is the coach's. It sits outside the logo, so the logo is as large as the
+     prototype's, and on this box, so a dark logo's filter doesn't turn it white. */
+  outline: 1.5px solid var(--team-colour, transparent);
+  outline-offset: 2px;
+}
+
+img.team-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* Dark logos as a light silhouette, as the prototype draws them. */

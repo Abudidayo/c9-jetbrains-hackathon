@@ -191,7 +191,7 @@ it("installs every logo on the team list once, and lists the ones that fail", as
   try {
     await installTeamLogos(output, teams);
     // The other site is never asked.
-    expect(download.mock.calls).toEqual([[teams[0].logoUrl], [teams[1].logoUrl]]);
+    expect(download.mock.calls.map(([url]) => url).sort()).toEqual([teams[0].logoUrl, teams[1].logoUrl]);
     expect(readdirSync(join(output, "team-logo"))).toEqual(["1.png"]);
     expect(warn).toHaveBeenCalledTimes(2);
     expect(log).toHaveBeenCalledWith(
@@ -209,4 +209,87 @@ it("reads the committed team list, which only points at vlr.gg's image host", ()
   const teams = readTeamLogos();
   expect(teams.length).toBeGreaterThan(0);
   expect(teams.every((team) => new URL(team.logoUrl).origin === "https://owcdn.net")).toBe(true);
+});
+
+// Invented logo entries, `count` of them, each at its own address.
+const logoTeams = (count: number) => Array.from({ length: count }, (_, index) => ({
+  name: `Practice ${index + 1}`, aliases: [], vlrTeamId: index + 1, logoUrl: `https://owcdn.net/img/${index + 1}.png`,
+}));
+
+// A logo host that accepts the connection and then never answers, until the request is given up.
+const silentHost = () => vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+  init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("aborted")));
+}));
+
+it("gives up on a logo the host never answers, so a stuck host costs seconds and not minutes", async () => {
+  const output = mkdtempSync(join(tmpdir(), "scouter-invented-logos-"));
+  vi.stubGlobal("fetch", silentHost());
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const started = Date.now();
+    await installTeamLogos(output, logoTeams(12), { timeoutMs: 40, concurrency: 4 });
+    // Twelve silent logos, four at a time, 40ms each: three rounds, not twelve waited one after the other.
+    expect(Date.now() - started).toBeLessThan(40 * 12);
+    expect(warn).toHaveBeenCalledTimes(12);
+    expect(log.mock.calls.at(-1)?.[0]).toMatch(/^Team logos: 0 installed, 12 failed: Practice 1 \(team-logo\/1\.png\), Practice 2/);
+  } finally {
+    log.mockRestore();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+it("downloads a few logos at a time, never more than the limit", async () => {
+  const output = mkdtempSync(join(tmpdir(), "scouter-invented-logos-"));
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  let running = 0;
+  let most = 0;
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    running--;
+    return new Response(png);
+  }));
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    await installTeamLogos(output, logoTeams(10), { concurrency: 3 });
+    expect(most).toBe(3);
+    expect(readdirSync(join(output, "team-logo")).length).toBe(10);
+    expect(log).toHaveBeenCalledWith("Team logos: 10 installed, 0 failed.");
+  } finally {
+    log.mockRestore();
+    vi.unstubAllGlobals();
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+it("removes the logo it installed before when the refresh fails, so the team shows its initials", async () => {
+  const output = mkdtempSync(join(tmpdir(), "scouter-invented-logos-"));
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const teams = logoTeams(3);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(png)));
+    await installTeamLogos(output, teams);
+    expect(readdirSync(join(output, "team-logo")).sort()).toEqual(["1.png", "2.png", "3.png"]);
+
+    // Team 1's address now answers 404, team 2's answers something that isn't a PNG, team 3's is fine.
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.endsWith("/1.png") ? new Response("", { status: 404 }) : new Response(url.endsWith("/2.png") ? "<html>" : png)));
+    await installTeamLogos(output, teams);
+    expect(readdirSync(join(output, "team-logo"))).toEqual(["3.png"]);
+
+    // A leftover temporary file or another team's logo is not touched, and a first failure with nothing installed is fine.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    await installTeamLogos(output, [teams[0]]);
+    expect(readdirSync(join(output, "team-logo"))).toEqual(["3.png"]);
+  } finally {
+    log.mockRestore();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+    rmSync(output, { recursive: true, force: true });
+  }
 });

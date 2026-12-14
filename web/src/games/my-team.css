@@ -63,17 +63,19 @@
 }
 
 /* A team without a logo keeps its initials in a framed square of the crest's size. */
-.my-team-identity > span.my-team-initials {
+.my-team-identity > span.my-team-initials:not(.team-logo-frame) {
   font: 600 25px/1 var(--font-display);
   background: var(--team-panel);
   border: 1px solid currentColor;
 }
 
 .my-team-identity[data-side="coach"] > .my-team-initials {
+  --team-colour: var(--color-team-coach);
   color: var(--color-team-coach);
 }
 
 .my-team-identity[data-side="opponent"] > .my-team-initials {
+  --team-colour: var(--color-team-opponent);
   color: var(--color-team-opponent);
 }
 
@@ -326,7 +328,7 @@
 }
 
 /* A logo in the opponent list sits at the prototype's 20px; initials keep their 22px square. */
-.my-team-opponents img.my-team-initials {
+.my-team-opponents .team-logo-frame.my-team-initials {
   width: 20px;
   height: 20px;
 }

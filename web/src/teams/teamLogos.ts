@@ -12,14 +12,15 @@ export interface TeamLogoEntry {
 
 export const teamLogoEntries: readonly TeamLogoEntry[] = manifest.teams;
 
-// "Esports" and "Gaming" at the end of a name are often left off, so "FUT" and "FUT Esports" are the same team.
-const SUFFIX = /(?:\s(?:e\s?sports?|gaming))+$/u;
+// "Esports" and "Gaming" at the end of a name are often left off, so "FUT", "FUT Esports" and "FUTEsports" are the same
+// team. The suffix is cut once the spaces are gone, so it is found wherever the spaces were.
+const SUFFIX = /(?:e?sports?|gaming)+$/u;
 
 /** The form two ways of writing a team's name share: no case, accents, spaces, punctuation or trailing suffix. */
 export function normaliseTeamName(name: string): string {
-  const words = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const trimmed = words.replace(SUFFIX, "");
-  return (trimmed || words).replace(/\s/g, "");
+  const compact = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  // A name that is only the suffix keeps it, so "Esports" is not the empty name.
+  return compact.replace(SUFFIX, "") || compact;
 }
 
 function buildIndex(teams: readonly TeamLogoEntry[]) {
