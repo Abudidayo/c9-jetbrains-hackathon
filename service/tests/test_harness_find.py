@@ -1,6 +1,5 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from pathlib import Path
 
 import pytest
 
@@ -195,6 +194,7 @@ def test_find_games_by_side_picks_games_and_find_rounds_picks_rounds(runner):
 )
 def test_find_games_by_side_handles_missing_and_different_sides(sides, matches, game_problems):
     detail, data = sample_source().read_game(GAME_ID)
+    detail = detail.model_copy(deep=True)  # The read is cached, so change a copy.
     for record, side in zip(detail.rounds, sides, strict=True):
         next(team for team in record.teams if team.team_id == "blue").side = side
     result = variant_runner(detail, data).run("find_games", team="blue", side="defense")
@@ -325,12 +325,15 @@ def test_a_roster_player_without_positions_leaves_the_agents_unknown(team_id):
     assert [g.reason for g in coverage.unavailable_games] == ["agents not recorded"]
 
 
-def test_a_player_the_records_put_on_two_teams_has_no_team_but_keeps_their_agent():
+@pytest.mark.parametrize("in_rounds", [True, False], ids=["in the rounds", "by the roster alone"])
+def test_a_player_the_records_put_on_two_teams_has_no_team_but_keeps_their_agent(in_rounds):
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
+    # The rounds put Fern on red. The roster's reports from outside the rounds put them on blue.
     roster = [p.model_copy(update={"team_id": "blue"}) if p.player_id == "fern" else p for p in data[1].roster]
     rounds = {number: replace(record, roster=roster) for number, record in data.items()}
-    rounds[1] = replace(rounds[1], reported_teams={**data[1].reported_teams, "fern": {"blue", "red"}})
+    if in_rounds:
+        rounds[1] = replace(rounds[1], reported_teams={**data[1].reported_teams, "fern": {"blue", "red"}})
     runner = variant_runner(detail, rounds)
     games = runner.run("find_games")
     assert [(p.player_id, p.team_id, p.agent) for p in games.games[0].players] == [
@@ -340,8 +343,29 @@ def test_a_player_the_records_put_on_two_teams_has_no_team_but_keeps_their_agent
     # Fern played Sage, so they can't be the Omen blue might have had; they could be blue's Sage.
     omen = runner.run("find_games", team="blue", agents=["Omen"])
     assert omen.games == [] and omen.unavailable_games == []
-    sage = runner.run("find_games", team="blue", agents=["Sage"])
-    assert [(g.label.game_id, g.reason) for g in sage.unavailable_games] == [(GAME_ID, "agents not recorded")]
+    for team in ("blue", "red"):
+        sage = runner.run("find_games", team=team, agents=["Sage"])
+        assert sage.games == []
+        assert [(g.label.game_id, g.reason) for g in sage.unavailable_games] == [(GAME_ID, "agents not recorded")]
+
+
+def test_a_game_read_without_some_of_its_rounds_is_listed_when_a_side_or_agent_is_not_found():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    problem = "The file is missing rounds from the recorded game score."
+    first = detail.model_copy(update={"rounds": [r for r in detail.rounds if r.number == 1]})
+    runner = variant_runner(first.with_rounds_problem(problem), {1: data[1]})
+    # Blue defended in round 2, which the read left out, and the players recorded only there can't be known.
+    for question in (
+        runner.run("find_games", team="blue", side="defense"),
+        runner.run("find_games", team="blue", agents=["Omen"]),
+        runner.run("check_coverage", team="blue", agents=["Omen"]),
+    ):
+        assert [(g.label.game_id, g.reason) for g in question.unavailable_games] == [(GAME_ID, problem)]
+        assert question.sample.rounds == []
+    attack = runner.run("find_games", team="blue", side="attack")
+    assert [row.label.game_id for row in attack.games] == [GAME_ID]
+    assert [row.rounds_problem for row in attack.games] == [problem]
 
 
 def test_round_sets_keep_the_games_their_game_set_could_not_check():
@@ -376,7 +400,7 @@ def test_a_round_without_any_player_is_left_out_of_positions(edit):
     ]
 
 
-def test_casts_without_a_position_are_left_out_when_the_ability_file_may_not_have_been_read():
+def test_casts_without_a_position_are_left_out_when_the_ability_file_may_not_have_been_read(tmp_path):
     source = sample_source()
     entry = source.entries[GAME_ID]
     detail, data = source.read_game(GAME_ID)
@@ -390,9 +414,14 @@ def test_casts_without_a_position_are_left_out_when_the_ability_file_may_not_hav
 
     rounds = {**data, 1: EditedRound(data[1], without_positions)}
     problem = "The game's ability records could not be read."
-    listing = Catalog({GAME_ID: replace(entry, supplement=Path("invented-casts.csv"))}, [])
-    for read_problem, left_out in ((problem, [(1, problem)]), (None, [])):
+    missing = tmp_path / "invented-casts.json"
+    for read_problem, casts_file, left_out in (
+        (problem, entry.supplement, [(1, problem)]),
+        (None, missing, [(1, problem)]),
+        (None, entry.supplement, []),
+    ):
         read = detail.with_rounds_problem(read_problem) if read_problem else detail
+        listing = Catalog({GAME_ID: replace(entry, supplement=casts_file)}, [])
         runner = ToolRunner(CatalogGameSource(listing, lambda _, read=read: (read, rounds)), GAME_ID, "blue")
         row = runner.run("check_coverage", team="blue").caster_positions
         assert row.count == 0

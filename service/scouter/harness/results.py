@@ -82,8 +82,8 @@ class ExcludedGame(BaseModel):
 
 
 class GameSet(BaseModel):
-    """The games that match. The sample holds the games whose rounds could be read, with all their rounds: a side
-    picks the games in which the team played it, and `find_rounds` picks the rounds of a side."""
+    """The games that match. The sample holds the games whose rounds could be read, each with every round that could
+    be read: a side picks the games in which the team played it, and `find_rounds` picks the rounds of a side."""
 
     name: str
     games: list[GameRow]

@@ -12,7 +12,7 @@ from ..catalog import Entry
 from ..duels import counts_as_fight
 from ..economy import buy_kind
 from ..feed import RoundData
-from ..library import READ_ERRORS, PickError
+from ..library import ABILITIES_UNREADABLE, READ_ERRORS, PickError
 from ..models import BuyKind, Cast, Game, Kill, Round, RoundRef, RoundTeam, Side, Spike, Team, UnreadableGame
 from ..teams import game_date_key, map_key, named_teams, nonblank_text, plain_text, read_game_players, start_date
 from ..utility import PLANT_ACTION, recorded_side
@@ -193,30 +193,35 @@ class FindTools:
                 yield rounds[number]
 
         players, teams_by_player = read_game_players(game_id, in_round_order(), {})
-        # As in game_players, a player the records put on two teams counts for neither, but keeps their agent.
-        rows = [
-            PlayerAgent(
-                player_id=player_id,
-                player_name=player.name,
-                team_id=nonblank_text(player.team_id) if len(teams_by_player[player_id]) == 1 else None,
-                agent=agent,
-            )
-            for player_id, player in players.items()
-            for agent in (sorted(player.agents) or [None])
-        ]
         roster_teams: dict[str, set[str]] = defaultdict(set)
         roster_names: dict[str, str] = {}
         for data in in_round_order():
             for member in data.roster:
                 player_id = member.player_id
-                if not player_id.strip() or player_id in players:
+                if not player_id.strip():
                     continue
                 teams = roster_teams[player_id]
                 if team_id := nonblank_text(member.team_id):
                     teams.add(team_id)
                 if player_name := nonblank_text(member.name):
                     roster_names.setdefault(player_id, player_name)
+        # As in game_players, a player the records put on two teams counts for neither, but keeps their agent. Here the
+        # roster's reports from outside the rounds count as records too.
+        rows = [
+            PlayerAgent(
+                player_id=player_id,
+                player_name=player.name,
+                team_id=nonblank_text(player.team_id)
+                if len(teams_by_player[player_id] | roster_teams.get(player_id, set())) == 1
+                else None,
+                agent=agent,
+            )
+            for player_id, player in players.items()
+            for agent in (sorted(player.agents) or [None])
+        ]
         for player_id, teams in roster_teams.items():
+            if player_id in players:
+                continue
             teams |= {team_id for team_id in teams_by_player.get(player_id, ()) if nonblank_text(team_id)}
             rows.append(
                 PlayerAgent(
@@ -289,9 +294,9 @@ class FindTools:
             if agent_keys:
                 played = [agents_played(players, candidate, agent_keys) for candidate in eligible_teams]
                 if True not in played:
-                    if replay is None or None in played or not played:
-                        reason = problem if replay is None else "agents not recorded"
-                        unavailable.append(ExcludedGame(label=label, reason=reason))
+                    # A read with a problem may have left out rounds, and the players recorded only in them.
+                    if replay is None or problem or None in played or not played:
+                        unavailable.append(ExcludedGame(label=label, reason=problem or "agents not recorded"))
                     elif unsure and any(
                         agents_played(players, candidate, agent_keys) is not False for candidate in unsure_teams
                     ):
@@ -307,8 +312,9 @@ class FindTools:
                 readings = [round_team(record, eligible_teams[0]) for record in records]
                 sides = {recorded_side(reading.side) if reading else None for reading in readings}
                 if chosen_side not in sides:
-                    if None in sides:
-                        unavailable.append(ExcludedGame(label=label, reason="side not recorded"))
+                    # A read with a problem may have left out the rounds in which the team played that side.
+                    if None in sides or problem:
+                        unavailable.append(ExcludedGame(label=label, reason=problem or "side not recorded"))
                     continue
             game_refs = None
             if records is not None:
@@ -451,9 +457,9 @@ class FindTools:
                 if replay is not None:
                     players = self.players_in_game(entry.game.id, replay[1])
                     played = agents_played(players, selected, agent_keys)
-                if played is None:
-                    reason = problem if replay is None else "agents not recorded"
-                    problems.append(ExcludedGame(label=label, reason=reason))
+                # A read with a problem may have left out rounds, and the players recorded only in them.
+                if played is None or (not played and problem):
+                    problems.append(ExcludedGame(label=label, reason=problem or "agents not recorded"))
                     continue
                 if not played:
                     continue
@@ -464,8 +470,11 @@ class FindTools:
             detail, rounds = replay
             # As in the Positions panel, a player counts only on one of the game's teams.
             game_teams = {team.id for team in detail.game.teams}
-            # A read with a problem may have left out the ability file, which holds most caster positions.
-            casts_problem = problem if problem and entry.supplement is not None else None
+            # The ability file holds most caster positions. A read with a problem may have left it out, and an original
+            # game opens without it when it is missing from the game's folder, as in the app.
+            casts_problem = None
+            if entry.supplement is not None:
+                casts_problem = problem or (None if entry.supplement.is_file() else ABILITIES_UNREADABLE)
             for round_ in sorted(detail.rounds or [], key=lambda record: record.number):
                 self.check_time()
                 ref = round_ref(entry.game.id, round_.number)
