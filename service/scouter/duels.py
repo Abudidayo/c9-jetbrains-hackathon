@@ -57,8 +57,8 @@ def opposing_pairs(players: Iterable[str], teams_by_player: dict[str, str]) -> I
 
 
 def counts_as_fight(kill: Kill) -> bool:
-    """A kill counts as a fight unless it is a teamkill or a self-kill (D-031). The feed labels those itself, so no
-    roster is needed."""
+    """Whether the feed's label lets this kill count as a fight: teamkills and self-kills never do (D-031).
+    Duels also needs the two players on opposing teams."""
     return kill.label == "kill" and kill.killer_id != kill.victim_id
 
 

@@ -99,6 +99,30 @@ def test_game_order_and_sample_round_deduplication():
     assert [(game.label.game_id, game.reason) for game in dated.unavailable_games] == [("undated", "date not recorded")]
 
 
+@pytest.mark.parametrize("tool", ["find_games", "check_coverage"])
+def test_find_tools_can_scope_to_one_game(tool):
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    entry = source.entries[GAME_ID]
+    other = replace(entry, game=entry.game.model_copy(update={"id": "other-invented-ascent"}))
+    broken = UnreadableGame(id="broken", reason="Invented read failure")
+    listing = Catalog({GAME_ID: entry, other.game.id: other}, [broken])
+    runner = ToolRunner(
+        CatalogGameSource(listing, lambda e: (detail.model_copy(update={"game": e.game}), data)), GAME_ID, "blue"
+    )
+    filters = {"team": "blue"} if tool == "check_coverage" else {}
+    result = runner.run(tool, game_id=GAME_ID, **filters)
+    assert result.sample.game_ids == [GAME_ID]
+    assert result.sample.round_count == 2
+    assert result.unavailable_games == []
+    assert runner.run(tool, game_id=GAME_ID, map="Bind", **filters).games == []
+    unreadable = runner.run(tool, game_id=broken.id, **filters)
+    assert unreadable.games == []
+    assert [(g.label.game_id, g.reason) for g in unreadable.unavailable_games] == [(broken.id, broken.reason)]
+    with pytest.raises(ValueError, match="The library has no game 'unknown'"):
+        runner.run(tool, game_id="unknown", **filters)
+
+
 @pytest.mark.parametrize("team", ["blue", "red"])
 def test_buy_levels_agree_with_economy_for_both_teams(runner, team):
     detail, _ = runner.source.read_game(GAME_ID)
@@ -148,6 +172,52 @@ def test_sides_agree_with_recorded_round_sides(runner, side, recorded, team):
     assert [r.round_number for r in filtered.rounds] == expected
     coverage = runner.run("check_coverage", team=team, side=side)
     assert coverage.sample.rounds == filtered.rounds
+
+
+def test_find_games_by_side_scopes_the_round_set(runner):
+    games = runner.run("find_games", team="blue", side="defense")
+    (game,) = games.games
+    assert game.rounds == games.sample.rounds == [RoundRef(game_id=GAME_ID, round_number=2)]
+    assert [(r.round_number, r.reason) for r in games.excluded_rounds] == [(1, "different side")]
+    rounds = runner.run("find_rounds", game_set=games.name, team="blue")
+    assert rounds.rounds == games.sample.rounds
+    assert rounds.excluded_rounds == []
+
+
+@pytest.mark.parametrize(
+    ("sides", "kept", "left_out", "game_problems"),
+    [
+        ([None, None], [], [], ["side not recorded"]),
+        (["attacker", "attacker"], [], [], []),
+        ([None, "defender"], [2], [(1, "side not recorded")], []),
+    ],
+)
+def test_find_games_by_side_handles_missing_and_different_sides(sides, kept, left_out, game_problems):
+    detail, data = sample_source().read_game(GAME_ID)
+    for record, side in zip(detail.rounds, sides, strict=True):
+        next(team for team in record.teams if team.team_id == "blue").side = side
+    result = variant_runner(detail, data).run("find_games", team="blue", side="defense")
+    assert [r.round_number for r in result.sample.rounds] == kept
+    assert [(r.round_number, r.reason) for r in result.excluded_rounds] == left_out
+    assert [(g.label.game_id, g.reason) for g in result.unavailable_games] == [
+        (GAME_ID, reason) for reason in game_problems
+    ]
+    assert bool(result.games) == bool(kept)
+
+
+def test_find_games_by_side_requires_a_team(runner):
+    with pytest.raises(ValueError, match="A side needs a team: say whose side it is."):
+        runner.run("find_games", side="defense")
+
+
+def test_find_games_by_side_reports_missing_round_records():
+    detail, data = sample_source().read_game(GAME_ID)
+    runner = variant_runner(detail.model_copy(update={"rounds": None}), data)
+    result = runner.run("find_games", team="blue", side="defense")
+    assert result.games == []
+    assert [(g.label.game_id, g.reason) for g in result.unavailable_games] == [
+        (GAME_ID, "No round records were available for this game.")
+    ]
 
 
 def test_round_winner_end_reason_and_missing_plant_site(runner):
@@ -218,13 +288,17 @@ def test_self_kills_are_not_counted_as_kills():
     assert (coverage.kills.count, coverage.kills.out_of) == (0, 2)
 
 
-def test_a_roster_player_without_positions_leaves_the_agents_unknown():
+@pytest.mark.parametrize("team_id", ["blue", None])
+def test_a_roster_player_without_positions_leaves_the_agents_unknown(team_id):
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
     assert variant_runner(detail, data).run("find_games", team="blue", agents=["Omen"]).unavailable_games == []
-    ghost = ReplayPlayer(player_id="ghost", name="Ghost", team_id="blue")
+    ghost = ReplayPlayer(player_id="ghost", name="Ghost", team_id=team_id)
     runner = variant_runner(detail, {**data, 1: replace(data[1], roster=[*data[1].roster, ghost])})
-    assert runner.run("find_games", team="blue", agents=["Jett"]).sample.game_count == 1
+    jett = runner.run("find_games", team="blue", agents=["Jett"])
+    assert jett.sample.game_count == 1
+    (player,) = [p for p in jett.games[0].players if p.player_id == "ghost"]
+    assert (player.player_name, player.team_id, player.agent) == ("Ghost", team_id, None)
     omen = runner.run("find_games", team="blue", agents=["Omen"])
     assert omen.games == []
     assert [(g.label.game_id, g.reason) for g in omen.unavailable_games] == [(GAME_ID, "agents not recorded")]
@@ -248,6 +322,40 @@ def test_a_team_the_records_cannot_name_is_reported():
     assert rounds.rounds == [] and {r.reason for r in rounds.excluded_rounds} == {"team not recorded"}
     coverage = runner.run("check_coverage", team="Team Liquid")
     assert [g.reason for g in coverage.unavailable_games] == ["team not recorded"]
+
+
+def test_agents_filter_keeps_an_unsure_opponent_pairing():
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    blue, red = entry.game.teams
+    game = entry.game.model_copy(update={"teams": [blue, red.model_copy(update={"name": None})]})
+    listing = Catalog({GAME_ID: replace(entry, game=game)}, [])
+    runner = ToolRunner(CatalogGameSource(listing, lambda e: source.read_game(e.game.id)), GAME_ID, "blue")
+    jett = runner.run("find_games", opponent="Cloud9", agents=["Jett"])
+    assert jett.games == []
+    assert [(g.label.game_id, g.reason) for g in jett.unavailable_games] == [(GAME_ID, "opponent not recorded")]
+    omen = runner.run("find_games", opponent="Cloud9", agents=["Omen"])
+    assert omen.games == [] and omen.unavailable_games == []
+
+
+def test_a_matching_name_with_blank_team_id_is_reported():
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    blue, red = entry.game.teams
+    game = entry.game.model_copy(update={"teams": [blue.model_copy(update={"id": " "}), red]})
+    listing = Catalog({GAME_ID: replace(entry, game=game)}, [])
+    runner = ToolRunner(CatalogGameSource(listing, lambda e: source.read_game(e.game.id)), GAME_ID, "blue")
+    for tool in ("find_games", "check_coverage"):
+        result = runner.run(tool, team="Cloud9")
+        assert result.games == [] and result.sample.rounds == []
+        assert [(g.label.game_id, g.reason) for g in result.unavailable_games] == [(GAME_ID, "team not recorded")]
+    games = runner.run("find_games")
+    rounds = runner.run("find_rounds", game_set=games.name, team="Cloud9")
+    assert rounds.rounds == []
+    assert [(r.round_number, r.reason) for r in rounds.excluded_rounds] == [
+        (1, "team not recorded"),
+        (2, "team not recorded"),
+    ]
 
 
 def test_unreadable_library_games_are_listed():
@@ -285,6 +393,8 @@ def test_unreadable_round_records_keep_the_game_label_and_reason():
     with_agent = runner.run("find_games", agents=["Jett"])
     assert with_agent.games == []
     assert [(g.label.game_id, g.reason) for g in with_agent.unavailable_games] == [(GAME_ID, game.missing["rounds"])]
+    with_side = runner.run("find_games", team="blue", side="defense")
+    assert with_side.games == [] and with_side.unavailable_games == rounds.unavailable_games
     agent_coverage = runner.run("check_coverage", team="blue", agents=["Jett"])
     assert [g.reason for g in agent_coverage.unavailable_games] == [game.missing["rounds"]]
 

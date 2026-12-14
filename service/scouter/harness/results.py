@@ -52,7 +52,7 @@ class Sample(BaseModel):
 class PlayerAgent(Observation):
     player_id: str
     player_name: str | None
-    team_id: str
+    team_id: str | None = Field(description="The records don't say which team the player was on.")
     agent: str | None
 
 
@@ -82,12 +82,16 @@ class ExcludedGame(BaseModel):
 
 
 class GameSet(BaseModel):
-    """The games that match. The sample holds the games whose rounds could be read."""
+    """The games that match. The sample holds the rounds that could be read in them: with a side, only the team's
+    rounds on that side."""
 
     name: str
     games: list[GameRow]
     unavailable_games: list[ExcludedGame] = Field(
         description="Games that may match but could not be checked against every filter, each with the reason."
+    )
+    excluded_rounds: list[ExcludedRound] = Field(
+        default_factory=list, description="Rounds of these games left out by the side asked for, each with the reason."
     )
     sample: Sample
 
@@ -113,24 +117,29 @@ class CoverageRow(Observation):
 
 
 class Coverage(BaseModel):
-    """What the rounds in the library record for a team, each kind as "n of m rounds". It is a first look: each Count
-    tool reports the rounds its panel can count, which can be fewer. Duels, Utility and Positions leave out rounds
-    whose times can't be used, and Positions also needs the barrier drop time."""
+    """What the library records in a team's rounds, each kind as "n of m rounds". A round counts when it records
+    that kind of data at all, by either team, except loadout values, which each team has its own of. It is a first
+    look: each Count tool reports the rounds its panel can count, which can be fewer. Duels, Utility and Positions
+    leave out rounds whose times can't be used, and Positions also needs the barrier drop time."""
 
     name: str
     definition: str
     games: list[GameLabel]
     sample: Sample
     kills: CoverageRow = Field(
-        description="Rounds with a kill that counts as a fight (D-031), not a teamkill or self-kill."
+        description="Rounds that record a kill. Kills the feed labels as teamkills or self-kills don't count (D-031). "
+        "Duels also needs the two players on opposing teams, so it can count fewer."
     )
-    ability_casts: CoverageRow
-    positions: CoverageRow = Field(description="Rounds that record where a player was.")
+    ability_casts: CoverageRow = Field(
+        description="Rounds that record an ability cast by either team, so a round in which this team cast nothing "
+        "can count."
+    )
+    positions: CoverageRow = Field(description="Rounds that record where a player on either team was.")
     caster_positions: CoverageRow = Field(
-        description="Rounds that record where a player stood when they cast an ability."
+        description="Rounds that record where a player on either team stood when they cast an ability."
     )
-    loadout_value: CoverageRow
-    spike_plant: CoverageRow
+    loadout_value: CoverageRow = Field(description="Rounds that record this team's loadout value.")
+    spike_plant: CoverageRow = Field(description="Rounds that record a spike plant.")
     does_not_have: list[str]
     excluded_rounds: list[ExcludedRound]
     unavailable_games: list[ExcludedGame]

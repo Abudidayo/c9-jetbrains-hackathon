@@ -1,5 +1,6 @@
 """Find games and rounds in the question's local library."""
 
+from collections import defaultdict
 from collections.abc import Callable, Iterator
 from datetime import date
 from typing import Literal
@@ -83,26 +84,20 @@ def exclude(ref: RoundRef, reason: str) -> ExcludedRound:
     return ExcludedRound(game_id=ref.game_id, round_number=ref.round_number, reason=reason)
 
 
-def roster_ids(rounds: dict[int, RoundData], team_id: str) -> set[str]:
-    """Every player the game's records list on the team, with or without a recorded position."""
-    return {
-        member.player_id
-        for data in rounds.values()
-        for member in data.roster
-        if member.team_id == team_id and member.player_id.strip()
-    }
-
-
-def agents_played(players: list[PlayerAgent], roster: set[str], team: Team, agents: set[str]) -> Match:
-    """Whether the team played all these agents in the game, or None when its records can't tell: a player with no
-    recorded agent, or one the roster lists with no recorded position, could have played one of them."""
+def agents_played(players: list[PlayerAgent], team: Team, agents: set[str]) -> Match:
+    """Whether the team played all these agents in the game, or None when its records can't tell: a player on the
+    team with no recorded agent, or a player whose team is not recorded, could have played one of them."""
     if not nonblank_text(team.id):
         return None
     team_players = [player for player in players if player.team_id == team.id]
-    if agents <= {name_key(player.agent) for player in team_players if player.agent}:
+    missing = agents - {name_key(player.agent) for player in team_players if player.agent}
+    if not missing:
         return True
-    unknown = roster - {player.player_id for player in team_players}
-    if not team_players or unknown or any(player.agent is None for player in team_players):
+    if not team_players or any(player.agent is None for player in team_players):
+        return None
+    if any(
+        player.team_id is None and (player.agent is None or name_key(player.agent) in missing) for player in players
+    ):
         return None
     return False
 
@@ -124,21 +119,32 @@ class FindTools:
         self.open_game_id = open_game_id
         self.check_time = check_time
 
-    def entries(self, map_name: str | None) -> Iterator[tuple[Entry, str | None]]:
-        """The library's games, the open game first, then newest first. With a map: the games on it, and the games
-        whose map was not recorded, with that as the reason."""
+    def entries(self, map_name: str | None, game_id: str | None) -> Iterator[tuple[Entry, str | None]]:
+        """The library's games, the open game first, then newest first, or only the game asked for. With a map: the
+        games on it, and the games whose map was not recorded, with that as the reason."""
         key = map_key(map_name)
-        ordered = sorted(
-            self.source.entries.values(),
-            key=lambda entry: (entry.game.id == self.open_game_id, game_date_key(entry.game)),
-            reverse=True,
-        )
+        entries = self.source.entries
+        if game_id is None:
+            ordered = sorted(
+                entries.values(),
+                key=lambda entry: (entry.game.id == self.open_game_id, game_date_key(entry.game)),
+                reverse=True,
+            )
+        else:
+            entry = entries.get(game_id)
+            ordered = [entry] if entry is not None else []
         for entry in ordered:
             game_map = map_key(entry.game.map)
             if key is None or game_map == key:
                 yield entry, None
             elif game_map is None:
                 yield entry, "map not recorded"
+
+    def unreadable_games(self, game_id: str | None) -> list[ExcludedGame]:
+        games = [unreadable_game(game) for game in self.source.unreadable if game_id is None or game.id == game_id]
+        if game_id is not None and game_id not in self.source.entries and not games:
+            raise ValueError(f"The library has no game {game_id!r}.")
+        return games
 
     def team_matcher(self, selector: str | None) -> Callable[[Team], Match]:
         """True for the team asked for, False for another team, None when the team's records can't tell."""
@@ -163,7 +169,7 @@ class FindTools:
 
         def matches(team: Team) -> Match:
             if team.id in matching_ids or plain_text(team.name or "") == name:
-                return True
+                return True if nonblank_text(team.id) else None
             known = directory.get(nonblank_text(team.id) or "")
             return False if nonblank_text(team.name) or (known and known.name) else None
 
@@ -187,11 +193,38 @@ class FindTools:
                 yield rounds[number]
 
         players = game_players(game_id, in_round_order(), {})
-        return [
-            PlayerAgent(player_id=player_id, player_name=player.name, team_id=player.team_id, agent=agent)
+        rows = [
+            PlayerAgent(
+                player_id=player_id,
+                player_name=player.name,
+                team_id=nonblank_text(player.team_id),
+                agent=agent,
+            )
             for player_id, player in players.items()
             for agent in (sorted(player.agents) or [None])
         ]
+        roster_teams: dict[str, set[str]] = defaultdict(set)
+        roster_names: dict[str, str] = {}
+        for data in in_round_order():
+            for member in data.roster:
+                player_id = member.player_id
+                if not player_id.strip() or player_id in players:
+                    continue
+                teams = roster_teams[player_id]
+                if team_id := nonblank_text(member.team_id):
+                    teams.add(team_id)
+                if player_name := nonblank_text(member.name):
+                    roster_names.setdefault(player_id, player_name)
+        for player_id, teams in roster_teams.items():
+            rows.append(
+                PlayerAgent(
+                    player_id=player_id,
+                    player_name=roster_names.get(player_id),
+                    team_id=next(iter(teams)) if len(teams) == 1 else None,
+                    agent=None,
+                )
+            )
+        return rows
 
     @validate_call
     def find_games(
@@ -202,21 +235,27 @@ class FindTools:
         team: str | None = None,
         opponent: str | None = None,
         map: str | None = None,
+        side: SideQuery | None = None,
         date_from: date | None = None,
         date_to: date | None = None,
         agents: list[str] | None = None,
+        game_id: str | None = None,
     ) -> GameSet:
         if date_from and date_to and date_from > date_to:
             raise ValueError("The first date must be on or before the last date.")
+        if side is not None and team is None:
+            raise ValueError("A side needs a team: say whose side it is.")
+        chosen_side = side_value(side)
+        unreadable = self.unreadable_games(game_id)
         matches_team = self.team_matcher(team)
         matches_opponent = self.team_matcher(opponent)
         agent_keys = {name_key(agent_name(agent)) for agent in agents or []}
         filtered = team is not None or opponent is not None
-        games, unavailable, refs, game_ids = [], [], [], []
-        for entry, map_problem in self.entries(map):
+        games, unavailable, refs, game_ids, excluded = [], [], [], [], []
+        for entry, map_problem in self.entries(map, game_id):
             self.check_time()
             label = game_label(entry.game)
-            eligible_teams, unsure = [], None
+            eligible_teams, unsure_teams, unsure = [], [], None
             for candidate in entry.game.teams:
                 is_team = matches_team(candidate)
                 others = [matches_opponent(other) for other in entry.game.teams if other is not candidate]
@@ -224,6 +263,7 @@ class FindTools:
                 if is_team is True and has_opponent is True:
                     eligible_teams.append(candidate)
                 elif is_team is not False and has_opponent is not False:
+                    unsure_teams.append(candidate)
                     unsure = unsure or ("team not recorded" if is_team is None else "opponent not recorded")
             if filtered and not eligible_teams and not unsure:
                 continue
@@ -241,31 +281,53 @@ class FindTools:
                 unavailable.append(ExcludedGame(label=label, reason=reason))
                 continue
             replay, problem = self.read(entry.game.id)
-            players, rounds, game_refs = [], {}, None
-            if replay is not None:
-                detail, rounds = replay
-                players = self.players_in_game(entry.game.id, rounds)
-                if detail.rounds is not None:
-                    game_refs = [
-                        round_ref(entry.game.id, number) for number in sorted({r.number for r in detail.rounds})
-                    ]
+            players = self.players_in_game(entry.game.id, replay[1]) if replay is not None else []
             if agent_keys:
-                played = [
-                    agents_played(players, roster_ids(rounds, candidate.id), candidate, agent_keys)
-                    for candidate in eligible_teams
-                ]
+                played = [agents_played(players, candidate, agent_keys) for candidate in eligible_teams]
                 if True not in played:
-                    if None in played or not played:
+                    if replay is None or None in played or not played:
                         reason = problem if replay is None else "agents not recorded"
                         unavailable.append(ExcludedGame(label=label, reason=reason))
+                    elif unsure and any(
+                        agents_played(players, candidate, agent_keys) is not False for candidate in unsure_teams
+                    ):
+                        unavailable.append(ExcludedGame(label=label, reason=unsure))
                     continue
+            records = replay[0].rounds if replay is not None else None
+            game_refs = None
+            if chosen_side is not None:
+                if records is None:
+                    unavailable.append(ExcludedGame(label=label, reason=problem or "round records not available"))
+                    continue
+                selected = eligible_teams[0]
+                game_refs, left_out = [], []
+                for record in sorted(records, key=lambda record: record.number):
+                    self.check_time()
+                    ref = round_ref(entry.game.id, record.number)
+                    reading = round_team(record, selected)
+                    side_found = recorded_side(reading.side) if reading else None
+                    if side_found == chosen_side:
+                        game_refs.append(ref)
+                    else:
+                        left_out.append(exclude(ref, "side not recorded" if side_found is None else "different side"))
+                if not game_refs:
+                    if any(ref.reason == "side not recorded" for ref in left_out):
+                        unavailable.append(ExcludedGame(label=label, reason="side not recorded"))
+                    continue
+                game_refs = list(dict.fromkeys(game_refs))
+                excluded.extend(left_out)
+            elif records is not None:
+                game_refs = [round_ref(entry.game.id, number) for number in sorted({r.number for r in records})]
             games.append(GameRow(label=label, players=players or None, rounds=game_refs, rounds_problem=problem))
             if game_refs:
                 game_ids.append(entry.game.id)
                 refs.extend(game_refs)
-        unavailable.extend(unreadable_game(game) for game in self.source.unreadable)
         return GameSet(
-            name=name, games=games, unavailable_games=unavailable, sample=Sample(rounds=refs, game_ids=game_ids)
+            name=name,
+            games=games,
+            unavailable_games=unavailable + unreadable,
+            excluded_rounds=excluded,
+            sample=Sample(rounds=refs, game_ids=game_ids),
         )
 
     @validate_call
@@ -325,9 +387,12 @@ class FindTools:
                 continue
             # Every filter reads the round's own record, so a round whose timeline can't be used still counts here,
             # as it does in Economy. The Count tools leave such rounds out where their panels do.
+            game_refs = set(row.rounds or [])
             for round_ in sorted(replay[0].rounds, key=lambda record: record.number):
                 self.check_time()
                 ref = round_ref(game_id, round_.number)
+                if ref not in game_refs:
+                    continue
                 reason = round_filter_problem(
                     round_, selected, opponents, chosen_side, buy_level, pistol, plant_site, winner, end_reason
                 )
@@ -360,7 +425,9 @@ class FindTools:
         map: str | None = None,
         side: SideQuery | None = None,
         agents: list[str] | None = None,
+        game_id: str | None = None,
     ) -> Coverage:
+        unreadable = self.unreadable_games(game_id)
         chosen_side = side_value(side)
         agent_names = [agent_name(agent) for agent in agents or []]
         agent_keys = {name_key(agent) for agent in agent_names}
@@ -369,7 +436,7 @@ class FindTools:
         unread, untimed = [], []
         kills, casts, positions, caster_positions, loadouts, plants = [], [], [], [], [], []
         display_team = None
-        for entry, map_problem in self.entries(map):
+        for entry, map_problem in self.entries(map, game_id):
             self.check_time()
             checks = [(candidate, matches_team(candidate)) for candidate in entry.game.teams]
             candidates = [candidate for candidate, found in checks if found]
@@ -391,7 +458,7 @@ class FindTools:
                 played = None
                 if replay is not None:
                     players = self.players_in_game(entry.game.id, replay[1])
-                    played = agents_played(players, roster_ids(replay[1], selected.id), selected, agent_keys)
+                    played = agents_played(players, selected, agent_keys)
                 if played is None:
                     reason = problem if replay is None else "agents not recorded"
                     problems.append(ExcludedGame(label=label, reason=reason))
@@ -439,7 +506,6 @@ class FindTools:
                     caster_positions.append(ref)
                 if any(isinstance(event, Spike) and event.action.lower() == PLANT_ACTION for event in events):
                     plants.append(ref)
-        problems.extend(unreadable_game(game) for game in self.source.unreadable)
         sample = Sample(rounds=refs, game_ids=[])
         definition = display_team or team.strip()
         if map and map.strip():
@@ -461,7 +527,7 @@ class FindTools:
             spike_plant=coverage_row(timed, plants, untimed),
             does_not_have=list(DOES_NOT_HAVE),
             excluded_rounds=excluded,
-            unavailable_games=problems,
+            unavailable_games=problems + unreadable,
         )
 
 
