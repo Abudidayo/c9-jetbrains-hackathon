@@ -24,7 +24,8 @@ class ToolRunner:
     """One question's tools and evidence. Twelve calls and sixty seconds are starting values.
 
     The deadline is checked before and after tools and between reads and rounds. An in-progress synchronous
-    read returns control before it can be checked again.
+    read returns control before it can be checked again. A tool that finishes after the deadline keeps its result,
+    so the answer can still show what was found.
     """
 
     def __init__(
@@ -80,9 +81,9 @@ class ToolRunner:
         else:
             name = f"{prefix}{self._next_number[prefix]}"
             result = tool(name, **arguments)
-        self._check_time()
         if isinstance(result, (GameSet, RoundSet, Coverage)):
             self._sets[result.name] = result
             self._next_number[prefix] += 1
         self._results.append(result)
+        self._check_time()
         return result

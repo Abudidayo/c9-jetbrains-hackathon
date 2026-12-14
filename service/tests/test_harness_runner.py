@@ -47,6 +47,15 @@ def test_time_limit_carries_completed_results_at_deadline():
     assert error.value.results == (games,)
 
 
+def test_time_limit_after_a_tool_keeps_its_result():
+    times = iter([100.0, 100.0, 100.0 + QUESTION_SECONDS])
+    runner = ToolRunner(source.sample_source(), GAME_ID, "blue", clock=lambda: next(times))
+    with pytest.raises(LimitReached, match="ran out of time") as error:
+        runner.run("map_areas", map="Ascent")
+    (areas,) = error.value.results
+    assert isinstance(areas, MapAreas) and areas.names
+
+
 def test_time_limit_during_a_read_keeps_only_completed_results():
     clock = Clock()
     sample = source.sample_source()
