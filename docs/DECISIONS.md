@@ -261,3 +261,21 @@ Jessica answered the five open points of C9-79 on 2026-12-11 and Abudi agreed on
   ever means what the coach takes with the camera.
 - **One sub-issue per part:** each part of the spec is built under one sub-issue of C9-71 (section 2 of the spec,
   "Build parts"). The points still open are in its section 12 and on C9-71 under "Decide here".
+
+## D-039 Team logos come from vlr.gg, installed at setup - Accepted
+
+Decided by Abudi on 2026-12-14. The match data has no team logos, and the prototype shows one beside every team name.
+
+- **The list:** `web/src/teams/team-logos.json` maps public team names, and other ways they are written, to each
+  team's vlr.gg logo address. It covers every VCT partner team of the four leagues (Americas, EMEA, Pacific, China),
+  Cloud9 and Team Liquid among them, and was compiled by hand from public vlr.gg pages. It holds nothing from the
+  match data. `web/src/teams/README.md` gives the source and date.
+- **Install:** like the game art (D-029), `npm run fetch:assets` downloads every logo on the list once into the
+  git-ignored art folder and lists any that fail. No logo is requested while a game is reviewed, so the downloads say
+  nothing about which games the coach has. Logo images are never committed.
+- **Shown:** a team is matched by name or alias, ignoring case, accents, spaces, punctuation and a trailing "Esports"
+  or "Gaming". A team with no match, or whose logo isn't installed, shows its initials. Team colours stay as D-027.
+- **Public sample:** the hosted site installs the logos the same way at build, so the invented sample shows the real
+  Cloud9 and Team Liquid logos.
+- **Risk, accepted by Abudi:** vlr.gg's terms (https://www.vlr.gg/terms) forbid scrapers and data-gathering tools, and
+  team logos are their owners' trademarks.

@@ -5,7 +5,7 @@ import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { agentDisplayName, agentPortraitUrl } from "../map";
-import { TeamDisclosure, TeamEmpty, TeamGames, TeamInitials, TeamName, type LibraryTeam } from "./TeamGames";
+import { TeamDisclosure, TeamEmpty, TeamGames, TeamBadge, TeamName, type LibraryTeam } from "./TeamGames";
 import {
   countOf, gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel,
 } from "./teamLabels";
@@ -53,7 +53,7 @@ function TeamHeader({ team, label, labels, coach, overview, heading, children }:
   return (
     <header className="my-team-header">
       <div className="my-team-identity" data-side={coach ? "coach" : "opponent"}>
-        <TeamInitials team={team} />
+        <TeamBadge team={team} />
         <div>
           <h1 ref={heading} tabIndex={-1} className="page-title">
             {labelText(label)}
@@ -319,7 +319,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
                   {teams.map((team) => (
                     <li key={team.id}>
                       <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(team)}>
-                        <TeamInitials team={team} />
+                        <TeamBadge team={team} />
                         <TeamName label={labelOf(team)} />
                       </button>
                     </li>
@@ -343,7 +343,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
                 type="button" className="my-team-button"
                 aria-pressed={current.id === coachTeamId} onClick={() => show()}
               >
-                {coachTeam && <TeamInitials team={coachTeam} />}
+                {coachTeam && <TeamBadge team={coachTeam} />}
                 {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
               </button>
               {others.length > 0 && (
@@ -363,7 +363,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
                               close();
                               show(team);
                             }}>
-                              <TeamInitials team={team} />
+                              <TeamBadge team={team} />
                               <TeamName label={labelOf(team)} />
                             </button>
                           </li>

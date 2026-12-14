@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
+import { TeamLogo } from "../teams/TeamLogo";
+import { teamInitials } from "../teams/teamLogos";
 import { labelText, nameLabel, teamKey, type TeamLabel as PageLabel } from "./teamLabels";
 import "./games.css";
 
@@ -39,10 +41,9 @@ function stageLabel(name: string | null) {
   return name;
 }
 
-function Monogram({ name }: { name: string | null | undefined }) {
-  const words = name?.match(/[\p{L}\p{N}]+/gu) ?? [];
-  const initials = words.slice(0, 2).map((word) => Array.from(word)[0]).join("");
-  return <span className="game-monogram" aria-hidden="true">{initials || "?"}</span>;
+// The tournament's initials. The match data has no tournament logo.
+function EventMonogram({ name }: { name: string | null | undefined }) {
+  return <span className="game-monogram" aria-hidden="true">{teamInitials(name) || "?"}</span>;
 }
 
 function CardPicture({ src }: { src: string | undefined }) {
@@ -58,7 +59,7 @@ function TeamLabel({ team, coachTeamId, labelOf }: { team?: Team } & Pick<GameCa
   const label = labelOf?.(team) ?? nameLabel(team);
   return (
     <span className="game-team" data-side={side}>
-      <Monogram name={label.unnamed ? null : label.name} />
+      <TeamLogo name={label.unnamed ? null : label.name} className="game-monogram" />
       <span className="game-team-label" title={labelText(label)}>
         <span className="game-team-name">{label.name}</span>
         {label.note && <small className="game-team-note"> ({label.note})</small>}
@@ -163,7 +164,7 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
           ) : <span className="game-chip">Date unavailable</span>}
           <span className="game-stage" title={game.event || "Tournament unavailable"}>
             <span className="sr-only">{game.event || "Tournament unavailable"}</span>
-            <Monogram name={game.event} />
+            <EventMonogram name={game.event} />
             <span
               className="game-stage-name"
               role="group"

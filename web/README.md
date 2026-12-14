@@ -51,8 +51,10 @@ the prototype's surfaces and text tones: `--color-raised` and `--color-selected`
 `--color-faint` for quieter secondary text, and `--color-border-hover`.
 
 Library and My team share the card in `src/games/GameCard.tsx`. They read the coach's team and saved
-evaluation statuses from the local work API. The match API has no team or tournament logo fields, so
-cards show initials. Cards use installed map artwork and show a placeholder when the picture is missing.
+evaluation statuses from the local work API. The match API has no logo fields, so the web app finds a
+team's logo by its name in `src/teams/team-logos.json` (`src/teams/README.md`, D-039). Teams on that list show their
+installed vlr.gg logo on the cards, My team and the game review. A team not on the list, or whose logo isn't installed,
+shows its initials, and so does the tournament. Cards use installed map artwork and show a placeholder when the picture is missing.
 Library lists unreadable games separately and lets the coach see why each game could not be read.
 
 The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time
@@ -98,7 +100,7 @@ npm run build
 
 ## Hosted site
 
-[render.yaml](../render.yaml) builds the web app and installs the game art on a free Render static site.
+[render.yaml](../render.yaml) builds the web app and installs the game art and team logos on a free Render static site.
 It sends `/api/*` to a free Python web service before falling back to `index.html` for page URLs.
 Both services deploy from `main` after its CI checks pass. On first setup, confirm the `/api/*` rewrite
 destination uses the API service's assigned `onrender.com` hostname. If Render adds a suffix, update
@@ -141,8 +143,10 @@ a player to inspect their recorded state. The production entry does not import t
 
 Run `npm run fetch:assets` from `web/` once before starting Vite or building the app. It downloads every
 available public minimap, map card picture, playable agent portrait and ability icon, plus the full map metadata, into
-the git-ignored `src/map/game-assets/` folder. The command takes no game input. If one picture fails,
-setup lists it in the console, marks it missing and continues with the rest of the catalog. Rerun the
+the git-ignored `src/map/game-assets/` folder. It also downloads the logo of every team in `src/teams/team-logos.json`
+into `src/map/game-assets/team-logo/`. The command takes no game input. If one picture fails,
+setup lists it in the console, marks it missing and continues with the rest of the catalog. A team whose logo
+failed shows its initials. Rerun the
 command to retry, then rebuild the production app after updating art. Without the folder the app uses its
 bundled area names and player initials. A message on the map says which pictures are missing. The developer
 console shows the setup command.

@@ -4,6 +4,7 @@ import { agentPortraitUrl, getMapByName, mapImageUrl } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
 import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE, mapProjection, type MapProjection } from "../../map/projection";
+import { TeamLogo } from "../../teams/TeamLogo";
 import { useMapImage } from "../../map/useMapImage";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
@@ -44,11 +45,6 @@ function FilterRow<T extends string>({ label, options, value, select }: {
   );
 }
 
-function Monogram({ name }: { name: string | null | undefined }) {
-  const initials = name?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("");
-  return <span className="review-monogram" aria-hidden="true">{initials || "?"}</span>;
-}
-
 function Portrait({ agent, size }: { agent: string | null; size: "big" | "small" }) {
   const [broken, setBroken] = useState(false);
   const url = agentPortraitUrl(agent);
@@ -83,14 +79,14 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
         {game.teams.map((team) => (
           <button key={team.id} type="button" className="heat-team" data-team={colours.get(team.id)}
             aria-pressed={team.id === state.teamId} onClick={() => state.setTeamId(team.id)}>
-            <Monogram name={team.name} />{team.name?.trim() || "Team unknown"}
+            <TeamLogo name={team.name} className="review-monogram" />{team.name?.trim() || "Team unknown"}
           </button>
         ))}
       </div>
       <div className="heat-players" role="group" aria-label="Players">
         <button type="button" className="heat-player" aria-pressed={state.playerId === null}
           data-team={state.teamId && colours.get(state.teamId)} onClick={() => state.setPlayerId(null)}>
-          <span className="heat-portrait heat-portrait-big heat-whole"><Monogram name={game.teams.find((team) => team.id === state.teamId)?.name} /></span>
+          <span className="heat-portrait heat-portrait-big heat-whole"><TeamLogo name={game.teams.find((team) => team.id === state.teamId)?.name} className="review-monogram" /></span>
           <span>Whole team</span>
         </button>
         {players.map((player) => (

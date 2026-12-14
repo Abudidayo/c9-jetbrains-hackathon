@@ -17,6 +17,9 @@ vi.mock(import("../map/installedAssets"), () => ({
   },
 }));
 
+// A real team's logo, installed.
+vi.mock(import("../teams/installedLogos"), () => ({ installedTeamLogos: { "188": "/logos/cloud9.png" } }));
+
 afterEach(cleanup);
 
 // An invented round with invented players.
@@ -190,4 +193,13 @@ it("explains the abilities only when there are some", () => {
   cleanup();
   show({}, { abilities: uses({ updraft: 1 }) });
   expect(screen.getByText(key)).toHaveTextContent("Faded with ?: not recorded.");
+});
+
+it("heads a team with its logo when it has one, and its initials otherwise", () => {
+  showWith({}, {});
+  expect(screen.getByRole("heading", { level: 3, name: /South/ }).querySelector(".review-monogram")).toHaveTextContent("S");
+  cleanup();
+  showWith({ teams: [{ ...team, name: "Cloud9" }] }, {});
+  const heading = screen.getByRole("heading", { level: 3, name: /Cloud9/ });
+  expect(heading.querySelector("img.team-logo")).toHaveAttribute("src", "/logos/cloud9.png");
 });

@@ -47,6 +47,9 @@ const buys = [
   buy(4, "a", 25500, "full buy"), buy(4, "b", 18000, "full buy"),
 ];
 
+// A real team's logo, installed.
+vi.mock(import("../../teams/installedLogos"), () => ({ installedTeamLogos: { "188": "/logos/cloud9.png" } }));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -580,4 +583,12 @@ it("splits a line at every value that was not recorded", () => {
 it("runs the round axis from 1 to the highest round named anywhere", () => {
   expect(roundAxis([2, 5], [1, 2, 3])).toEqual([1, 2, 3, 4, 5]);
   expect(roundAxis([], [])).toEqual([]);
+});
+
+it("names each team with its logo when it has one, as the prototype's Economy blocks do", () => {
+  open(economy(buys), { coach: { ...north, name: "Cloud9" }, selectedRound: 2 });
+  const coach = screen.getByRole("heading", { level: 4, name: /Cloud9 bought/ });
+  expect(coach.querySelector("img.team-logo")).toHaveAttribute("src", "/logos/cloud9.png");
+  expect(screen.getByRole("heading", { level: 4, name: /South bought/ }).querySelector(".review-monogram"))
+    .toHaveTextContent("S");
 });

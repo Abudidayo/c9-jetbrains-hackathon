@@ -1,6 +1,7 @@
 import type { CSSProperties, Ref } from "react";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
+import { TeamLogo } from "../../teams/TeamLogo";
 import { watchLeadSeconds } from "../stats/duelsGrid";
 import { AbilityIcon } from "./AbilityIcon";
 import { placeKey, placeOfUse, type Part, type PlaceUsage, type Side, type UtilityState, type UtilityStats } from "./useUtilityState";
@@ -56,8 +57,6 @@ function Choices<T extends string | null>({ name, label, options, value, choose 
     </div>
   );
 }
-
-const initials = (team: Team) => team.name?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("") || "?";
 
 /** A place and the rounds with a use there, over the rounds of the ability's count where it is known. */
 function PlaceRow({ place, count, kept, state }: {
@@ -161,7 +160,7 @@ export function UtilityPanel({ ref, coachTeam, opponentTeam, watch, state, inert
           <button key={team.id} type="button" aria-pressed={team.id === view?.teamId}
             data-team={team.id === coachTeam?.id ? "coach" : "opponent"} title={teamName(team)}
             onClick={() => state.setTeamId(team.id)}>
-            <span className="review-monogram" aria-hidden="true">{initials(team)}</span>
+            <TeamLogo name={team.name} className="review-monogram" />
             <span className="utility-team-name">{teamName(team)}</span>
           </button>
         ))}
