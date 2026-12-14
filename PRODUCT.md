@@ -39,9 +39,10 @@ data.
   - **Evaluations** - the coach's write-up: headings, text and camera snapshots, with a status shown on the game's
     card.
 - **Little homie** - the assistant on the game review. It answers questions, points at rounds, draws on the map and
-  can write a snapshot note. It can look at other games of the same team when asked what a team usually does.
+  can write a snapshot note. It can look at other games in the library when the question needs them, such as what a
+  team usually does or how another team plays.
 
-Not in it: combos, lineups, first kills.
+No screen for combos, lineups or first kills. Little homie can answer about ability order in its chat (D-038).
 
 ## Positioning
 
