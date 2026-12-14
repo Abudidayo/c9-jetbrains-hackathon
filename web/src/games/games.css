@@ -356,14 +356,24 @@ a.game-card:hover {
   text-align: left;
 }
 
+/* Only the name is cut short. The number that tells same-named opponents apart always stays in view. */
 .game-versus .game-team-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
+  align-items: baseline;
   white-space: nowrap;
 }
 
 .game-versus .game-team-name {
-  display: inline;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+}
+
+.game-versus .game-team-note {
+  flex: none;
+  white-space: pre;
 }
 
 .game-versus .game-score-value {

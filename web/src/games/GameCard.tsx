@@ -61,16 +61,20 @@ function TeamLabel({ team, coachTeamId, labelOf }: { team?: Team } & Pick<GameCa
       <Monogram name={label.unnamed ? null : label.name} />
       <span className="game-team-label" title={labelText(label)}>
         <span className="game-team-name">{label.name}</span>
-        {label.note && <small> ({label.note})</small>}
+        {label.note && <small className="game-team-note"> ({label.note})</small>}
       </span>
     </span>
   );
 }
 
 // The opponent and the score from one team's side, that team's score first, as on the prototype's My team board.
-function Versus({ own, opponent, labelOf }: { own: Team; opponent?: Team } & Pick<GameCardProps, "labelOf">) {
-  const ownScore = own.rounds_won ?? null;
-  const opponentScore = opponent?.rounds_won ?? null;
+// A game with two teams of the team's own ID has no opponent and no result, as the service reports it (`scored` is
+// false). Its score is missing, as neither slot can be taken as the team's own.
+function Versus({ own, opponent, scored, labelOf }: {
+  own: Team; opponent?: Team; scored: boolean;
+} & Pick<GameCardProps, "labelOf">) {
+  const ownScore = scored ? own.rounds_won ?? null : null;
+  const opponentScore = scored ? opponent?.rounds_won ?? null : null;
   const hasScore = ownScore !== null && opponentScore !== null;
   const name = (team?: Team) => labelText(labelOf?.(team) ?? nameLabel(team));
   const scoreLabel = `Rounds won in this game: ${name(own)} ${ownScore ?? "unknown"}, ${name(opponent)} ${
@@ -88,6 +92,7 @@ function Versus({ own, opponent, labelOf }: { own: Team; opponent?: Team } & Pic
           <span className="game-score-divider">-</span>
           <span data-leading={hasScore && opponentScore > ownScore}>{opponentScore ?? "?"}</span>
         </span>
+        <span className="game-score-label" aria-hidden="true">Rounds won</span>
       </span>
     </span>
   );
@@ -131,6 +136,9 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
   const mapName = cardMapName(game.map);
   const picture = mapImageUrl(mapName, "card");
   const own = team && game.teams.find((recorded) => teamKey(recorded) === teamKey(team));
+  // The service takes the other team to be the one with a different ID. With none, the game has no opponent.
+  const opponent = own && game.teams.find((recorded) => teamKey(recorded) !== teamKey(own));
+  const twin = own && game.teams.some((recorded) => recorded !== own && teamKey(recorded) === teamKey(own));
 
   const content = (
     <>
@@ -168,7 +176,7 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
         </span>
       </span>
       {own
-        ? <Versus own={own} opponent={game.teams.find((recorded) => recorded !== own)} labelOf={labelOf} />
+        ? <Versus own={own} opponent={opponent} scored={!twin} labelOf={labelOf} />
         : <Matchup teams={game.teams} coachTeamId={coachTeamId} labelOf={labelOf} />}
     </>
   );

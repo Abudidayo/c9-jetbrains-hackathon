@@ -592,7 +592,7 @@ it("uses the same card and saved status on each page, filtering My team by team 
   const teamArtWithoutOutcome = myTeamCard.querySelector(".game-art")!.cloneNode(true) as HTMLElement;
   teamArtWithoutOutcome.querySelector(".game-outcome")?.remove();
   await waitFor(() => expect(libraryCard.querySelector(".game-art")!.outerHTML).toBe(teamArtWithoutOutcome.outerHTML));
-  expect(myTeamCard.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0$/);
+  expect(myTeamCard.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0Rounds won$/);
   expect(libraryCard.querySelector(".game-versus")).toBeNull();
   expect(libraryCard).toHaveAttribute("href", myTeamCard.getAttribute("href"));
 
@@ -1581,6 +1581,54 @@ it("names each kind of opponent on a My team card, and says when a game recorded
   // With no opponent recorded, its score is missing too, never 0.
   const lastScore = [...document.querySelectorAll(".game-versus .game-score")].at(-1)!;
   expect(lastScore).toHaveTextContent("Rounds won in this game: The Extremely Long Practice Team Name 13, Opponent not recorded unknown13-?");
+});
+
+it("says on the My team card what the score counts, in words that stay on screen", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  respondWithTeam(teamOverview(blue, [blueGame]));
+
+  await openApp("/", true);
+  await cardOpponents();
+  const score = document.querySelector(".game-versus .game-score")!;
+  // A touchscreen has no hover title, so the words sit beside the numbers.
+  expect(within(score as HTMLElement).getByText("Rounds won", { exact: true })).toBeVisible();
+  expect(score).toHaveTextContent("13-0Rounds won");
+});
+
+it("shows the opponent and the score as missing when both recorded teams have the team's ID", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue]);
+  const [coach] = blueGame.game.teams;
+  // The service reports no opponent and no result for this game, so the card has no score to take from either slot.
+  const sameTeam = { ...blueGame, outcome: null, game: { ...blueGame.game, teams: [coach, { ...coach, rounds_won: 9 }] } };
+  respondWithTeam(teamOverview(blue, [sameTeam]));
+
+  await openApp("/", true);
+  expect(await cardOpponents()).toEqual(["Opponent not recorded"]);
+  const score = document.querySelector(".game-versus .game-score")!;
+  expect(score).toHaveTextContent(/unknown.*\?-\?/);
+  expect(score).not.toHaveTextContent(/13|9/);
+});
+
+it("keeps the number that tells same-named opponents apart outside the part of the name that is cut short", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  const unnamed = (id: string): LibraryTeam => ({ id, name: null, missing: { name: "Team name not recorded." } });
+  const [first, second] = [unnamed("invented-unnamed-a"), unnamed("invented-unnamed-b")];
+  respondWithTeams([blue, first, second]);
+  const games = [first, second].map((team): TeamGames["games"][number] => ({
+    ...blueGame,
+    game: { ...inventedGame, id: `invented-against-${team.id}`, teams: [inventedGame.teams[0], { ...inventedGame.teams[1], ...team }] },
+  }));
+  respondWithTeam(teamOverview(blue, games));
+
+  await openApp("/", true);
+  await cardOpponents();
+  const labels = [...document.querySelectorAll(".game-versus .game-team-label")];
+  expect(labels.map((label) => label.getAttribute("title"))).toEqual(["Unknown team (1)", "Unknown team (2)"]);
+  // Only the name is cut short, so the number is a sibling of it and never inside it.
+  expect(labels.map((label) => label.querySelector(".game-team-name")?.textContent)).toEqual(["Unknown team", "Unknown team"]);
+  expect(labels.map((label) => label.querySelector(".game-team-note")?.textContent)).toEqual([" (1)", " (2)"]);
 });
 
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {
