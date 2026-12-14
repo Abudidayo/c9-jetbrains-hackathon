@@ -196,10 +196,11 @@ class FindTools:
         """True for the team asked for, False for another team, None when the team's records can't tell."""
         if selector is None:
             return lambda team: True
-        selector = selector.strip()
         directory = named_teams(self.source.entries.values())
-        if selector in directory:
-            return lambda team: True if team.id == selector else None if not nonblank_text(team.id) else False
+        # An id as given, then without the spaces around it.
+        team_id = next((key for key in (selector, selector.strip()) if key in directory), None)
+        if team_id is not None:
+            return lambda team: True if team.id == team_id else None if not nonblank_text(team.id) else False
         name = plain_text(selector)
         if not name:
             return lambda team: False
@@ -211,7 +212,7 @@ class FindTools:
         }
         if len(matching_ids) > 1:
             listed = ", ".join(sorted(matching_ids))
-            raise ValueError(f"More than one team is called {selector!r} ({listed}). Ask for one by its id.")
+            raise ValueError(f"More than one team is called {selector.strip()!r} ({listed}). Ask for one by its id.")
 
         def matches(team: Team) -> Match:
             if not nonblank_text(team.id):
@@ -223,6 +224,17 @@ class FindTools:
             return False if nonblank_text(team.name) or (known and known.name) else None
 
         return matches
+
+    def team_label(self, team: Team) -> str:
+        """The team's name, with its id when another team in the library goes by the same name."""
+        label = team_name(team)
+        if nonblank_text(team.name) and any(
+            nonblank_text(other.id) and other.id != team.id and plain_text(other.name or "") == plain_text(team.name)
+            for entry in self.source.entries.values()
+            for other in entry.game.teams
+        ):
+            return f"{label} (id {team.id})"
+        return label
 
     def read(self, game_id: str) -> tuple[GameReplay | None, str | None]:
         self.check_time()
@@ -241,7 +253,8 @@ class FindTools:
                 self.check_time()
                 yield rounds[number]
 
-        players, teams_by_player = read_game_players(game_id, in_round_order(), {})
+        unnamed = []
+        players, teams_by_player = read_game_players(game_id, in_round_order(), {}, unnamed)
         roster_teams: dict[str, set[str]] = defaultdict(set)
         roster_names: dict[str, str] = {}
         for data in in_round_order():
@@ -283,6 +296,15 @@ class FindTools:
                     agent=None,
                 )
             )
+        # A report without a player id can't be matched to a player, but it still shows its team played its agent.
+        reports: dict[tuple[str | None, str | None], str | None] = {}
+        for sample in unnamed:
+            key = (nonblank_text(sample.team_id), (agent_name(sample.agent) if sample.agent else None) or None)
+            reports[key] = reports.get(key) or nonblank_text(sample.name)
+        rows += [
+            PlayerAgent(player_id=None, player_name=name, team_id=team_id, agent=agent)
+            for (team_id, agent), name in reports.items()
+        ]
         return rows
 
     @validate_call
@@ -334,6 +356,10 @@ class FindTools:
                 reason = "date not recorded"
             elif team is not None and len(eligible_teams) > 1:
                 reason = "team is ambiguous"
+            elif (
+                opponent is not None and [matches_opponent(candidate) for candidate in entry.game.teams].count(True) > 1
+            ):
+                reason = "opponent is ambiguous"
             elif filtered and not eligible_teams:
                 reason = unsure
             else:
@@ -430,7 +456,7 @@ class FindTools:
                     problems.append(ExcludedGame(label=row.label, reason=reason))
                 continue
             selected = teams[0]
-            display_team = display_team or team_name(selected)
+            display_team = display_team or self.team_label(selected)
             opponents = {other.id for other in game.teams if other is not selected and nonblank_text(other.id)}
             replay, problem = self.read(game_id)
             if problem:
@@ -501,7 +527,7 @@ class FindTools:
                 problems.append(ExcludedGame(label=label, reason=map_problem))
                 continue
             selected = candidates[0]
-            display_team = display_team or team_name(selected)
+            display_team = display_team or self.team_label(selected)
             replay, problem = self.read(entry.game.id)
             in_game = self.players_in_game(entry.game.id, replay[1]) if replay is not None else []
             if agent_keys:
@@ -521,7 +547,7 @@ class FindTools:
             game_teams = {team.id for team in detail.game.teams}
             # As in Utility, a cast counts for the team the game puts its player on. None when the records give the
             # player no team or two.
-            team_of = {player.player_id: player.team_id for player in in_game}
+            team_of = {player.player_id: player.team_id for player in in_game if player.player_id is not None}
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's
             # folder, as in the app, and an added copy's read with a problem may have left it out.
             casts_problem = None

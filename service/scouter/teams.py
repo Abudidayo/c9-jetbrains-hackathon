@@ -15,7 +15,7 @@ from .agents import agent_name
 from .catalog import Catalog, Entry
 from .feed import RoundData
 from .library import READ_ERRORS, FileVersion, file_version
-from .models import Game, Observation
+from .models import Game, Observation, PlayerSample
 from .totals import TotalsByPlayer
 
 type Source = Literal["invented", "local"]
@@ -123,9 +123,10 @@ class PlayerGame:
 
 
 def read_game_players(
-    game_id: str, rounds: Iterable[RoundData], totals: TotalsByPlayer
+    game_id: str, rounds: Iterable[RoundData], totals: TotalsByPlayer, unnamed: list[PlayerSample] | None = None
 ) -> tuple[dict[str, PlayerGame], dict[str, set[str]]]:
-    """Every player recorded in the game's rounds, and every team the records report each player on."""
+    """Every player recorded in the game's rounds, and every team the records report each player on. The reports
+    without a player ID are added to `unnamed`, when given."""
     players: dict[str, PlayerGame] = {}
     teams_by_player: dict[str, set[str]] = defaultdict(set)
     for round_data in rounds:
@@ -133,6 +134,8 @@ def read_game_players(
             teams_by_player[player_id] |= team_ids
         for sample in round_data.timeline(game_id).players or ():
             if not sample.player_id.strip():
+                if unnamed is not None:
+                    unnamed.append(sample)
                 continue  # A blank ID can't be matched to a player.
             teams_by_player[sample.player_id].add(sample.team_id)
             player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))

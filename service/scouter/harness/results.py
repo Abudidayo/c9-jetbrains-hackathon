@@ -50,7 +50,7 @@ class Sample(BaseModel):
 
 
 class PlayerAgent(Observation):
-    player_id: str
+    player_id: str | None = Field(description="The records don't give the player's id.")
     player_name: str | None
     team_id: str | None = Field(description="The records don't say which team the player was on.")
     agent: str | None
