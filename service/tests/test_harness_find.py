@@ -1,4 +1,5 @@
 import errno
+import json
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -364,6 +365,28 @@ def test_a_round_whose_end_was_not_recorded_leaves_out_what_it_does_not_show():
     for row in (coverage.ability_casts, coverage.caster_positions, coverage.spike_plant):
         assert (row.count, row.out_of) == (1, 1)
         assert [(r.round_number, r.reason) for r in row.left_out] == [(2, "round end not recorded")]
+
+
+def with_round_two_ended_early(feed):
+    """The invented feed records with round 2's end also reported early, before the round's kill."""
+    early = deepcopy(feed[-1])
+    early["occurredAt"] = "2026-01-01T12:01:44Z"
+    feed.insert(-2, early)
+    return feed
+
+
+def test_a_round_whose_end_was_reported_again_leaves_out_what_it_does_not_show(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    use_feed(monkeypatch, with_round_two_ended_early(list(records(original.feed))))
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    entry = replace(original, game=original.game.model_copy(update={"stage": "Invented: round 2's end reported again"}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    coverage = runner.run("check_coverage", team="blue")
+    problem = "The file ends the same round more than once."
+    assert [(g.label.game_id, g.reason) for g in coverage.unavailable_games] == [(GAME_ID, problem)]
+    # The round keeps its first end, so the kill reported between its two ends may have belonged to it.
+    assert (coverage.kills.count, coverage.kills.out_of) == (0, 1)
+    assert [(r.round_number, r.reason) for r in coverage.kills.left_out] == [(2, "round end recorded more than once")]
 
 
 def test_self_kills_are_not_counted_as_kills():
@@ -768,12 +791,25 @@ def test_an_original_game_goes_through_the_add_checks_an_added_copy_does(monkeyp
             {"blue": {"won": False, "winType": None}, "red": {"won": True, "winType": "elimination"}},
             {"blue won": "winner not recorded", "explosion": "end reason not recorded"},
         ),
+        (
+            "no winner",
+            {"blue": {"won": False, "winType": None}},
+            {"blue won": "winner not recorded", "explosion": "end reason not recorded"},
+        ),
         ("two endings", {"blue": {"winType": "elimination"}}, {"explosion": "end reason not recorded"}),
         ("one ending in other words", {"blue": {"winType": "SpikeExploded"}}, {}),
         # The round keeps the last result's end reason, as in the Replay, and this one gives none.
         ("no end reason", {"blue": {"winType": None}}, {"explosion": "end reason not recorded"}),
     ],
-    ids=["both sides", "one team's side", "two winners", "two endings", "one ending in other words", "no end reason"],
+    ids=[
+        "both sides",
+        "one team's side",
+        "two winners",
+        "no winner",
+        "two endings",
+        "one ending in other words",
+        "no end reason",
+    ],
 )
 def test_a_round_given_two_results_keeps_only_what_they_agree_on(monkeypatch, case, changes, left_out):
     original = sample_source().entries[GAME_ID]
@@ -797,6 +833,65 @@ def test_a_round_given_two_results_keeps_only_what_they_agree_on(monkeypatch, ca
         else:
             assert 1 in [r.round_number for r in result.rounds]
     assert found == left_out
+
+
+def with_round_two_started_again(feed, ended):
+    """The invented feed records with round 2 started again after its end. When `ended`, the new attempt ends too, with
+    a new report of the results."""
+    last = {envelope["events"][0]["type"]: envelope for envelope in feed}
+    start = deepcopy(last["game-started-round"])
+    start["occurredAt"] = "2026-01-01T12:01:50Z"
+    feed.append(start)
+    if ended:
+        end = deepcopy(last["game-ended-round"])
+        end["occurredAt"] = "2026-01-01T12:02:30Z"
+        feed.append(end)
+    return feed
+
+
+@pytest.mark.parametrize(
+    ("ended", "left_out"),
+    [
+        (False, {"red won": "winner not recorded", "elimination": "end reason not recorded"}),
+        (True, {}),
+    ],
+    ids=["not ended", "ended with a new report"],
+)
+def test_a_round_started_again_keeps_only_a_result_reported_after_the_new_start(monkeypatch, ended, left_out):
+    original = sample_source().entries[GAME_ID]
+    use_feed(monkeypatch, with_round_two_started_again(list(records(original.feed)), ended))
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = f"Invented: round 2 started again, {'ended' if ended else 'not ended'}"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    # The Replay still shows the result its report gave round 2, as before.
+    detail, _ = read_entry(entry)
+    assert (detail.rounds[1].winner_team_id, detail.rounds[1].end_reason) == ("red", "elimination")
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    games = runner.run("find_games")
+    found = {}
+    for name, options in (("red won", {"winner": "opponent"}), ("elimination", {"end_reason": "elimination"})):
+        result = runner.run("find_rounds", game_set=games.name, team="blue", **options)
+        excluded = {r.round_number: r.reason for r in result.excluded_rounds}
+        if 2 in excluded:
+            found[name] = excluded[2]
+        else:
+            assert 2 in [r.round_number for r in result.rounds]
+    # Without a report after the new start, the result given is for the attempt that start replaced.
+    assert found == left_out
+
+
+def test_a_round_started_again_shows_no_plant_from_the_attempt_it_replaced(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    # Round 2's second result says the spike was defused. Then the round is started again, and the new attempt has no
+    # end.
+    feed = with_a_second_result(list(records(original.feed)), 2, {"red": {"winType": "defusal"}})
+    use_feed(monkeypatch, with_round_two_started_again(feed, ended=False))
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = "Invented: round 2 started again after two results"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    row = runner.run("check_coverage", team="blue").spike_plant
+    assert [(r.round_number, r.reason) for r in row.left_out] == [(2, "round end not recorded")]
 
 
 def test_any_result_the_final_report_gives_a_round_can_show_its_plant(monkeypatch):
@@ -999,6 +1094,24 @@ def test_round_sets_keep_the_games_their_game_set_could_not_check():
         games = runner.run("find_games", game_id=game_id)
         rounds = runner.run("find_rounds", game_set=games.name, team="blue")
         assert [(g.label.game_id, g.reason) for g in rounds.unavailable_games] == [(broken.id, broken.reason)]
+
+
+def test_a_round_set_leaves_out_a_round_its_game_no_longer_has(tmp_path):
+    original = sample_source().entries[GAME_ID]
+    feed = list(records(original.feed))
+    path = tmp_path / "invented-ascent.json"
+    path.write_text(json.dumps(feed))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: replace(original, feed=path)}, [])), GAME_ID, "blue")
+    games = runner.run("find_games")
+    assert [r.round_number for r in games.sample.rounds] == [1, 2]
+    # The game's file changes before the round set is made: it now stops after round 1.
+    ends = [index for index, envelope in enumerate(feed) if envelope["events"][0]["type"] == "game-ended-round"]
+    path.write_text(json.dumps(feed[: ends[0] + 1]))
+    rounds = runner.run("find_rounds", game_set=games.name, team="blue")
+    problem = "The file is missing rounds from the recorded game score."
+    assert [r.round_number for r in rounds.rounds] == [1]
+    assert [(r.round_number, r.reason) for r in rounds.excluded_rounds] == [(2, problem)]
+    assert [(g.label.game_id, g.reason) for g in rounds.unavailable_games] == [(GAME_ID, problem)]
 
 
 def off_the_game_teams(timeline):

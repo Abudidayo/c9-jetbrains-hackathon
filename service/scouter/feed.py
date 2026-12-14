@@ -483,12 +483,18 @@ class RoundData:
     ended_at: datetime | None = None
     # Whether the feed reported the round's end, even when that end's time can't be read.
     ended: bool = False
+    # Whether the feed reported the round's end again after more events, which may have belonged to the round. The
+    # round keeps its first end.
+    ended_again: bool = False
     winner: str | None = None
     reason: str | None = None
-    # Each winner with its end reason, and each side for every team, that the final report gives the round. The round
-    # keeps the last of each.
+    # Each winner with its end reason, and each side for every team, that the final report gives the round. A result
+    # that names no winner gives (None, None). The round keeps the last winner and side given.
     results_given: list = field(default_factory=list)
     sides_given: dict = field(default_factory=dict)
+    # Whether the round was started again after the final report, whose result for it is then for the attempt that
+    # start replaced. The round keeps that result.
+    started_after_result: bool = False
     sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
     barriers_dropped_at: datetime | None = None
@@ -954,6 +960,8 @@ def read_game(
     final_segments = []
     # The rounds whose start or end was undone since those results were reported.
     undone_results = set()
+    # The rounds started again since those results were reported.
+    restarted = set()
     ended = set()
     latest_time = None
     clock_before_round = {}
@@ -996,6 +1004,7 @@ def read_game(
         if full and "segments" in game:
             final_segments = game["segments"] or []
             undone_results.clear()
+            restarted.clear()
         elif kind in ROUND_UNDOS:
             undone_results.add(round_number(target))
         if kind in {"game-started-round", "series-started-game", "series-ended-game"} or (
@@ -1030,12 +1039,17 @@ def read_game(
             number = round_number(target)
             current = RoundData(number, started_at=boundary_time) if number is not None else None
             if current:
+                if number in rounds:
+                    restarted.add(number)
                 # A start makes its round the latest one, even when it reuses a round number.
                 rounds.pop(number, None)
                 rounds[number] = current
                 clock_before_round[number] = before_event
         if current is None:
             if closed is not None:
+                if kind == "game-ended-round" and after_end and round_number(target) == closed.number:
+                    # The events since the round's first end may have belonged to it.
+                    closed.ended_again = True
                 after_end.append((recorded_at, event, teams, delta_teams))
             continue
         if kind == "game-ended-round":
@@ -1073,6 +1087,8 @@ def read_game(
                 continue
             rounds[number] = RoundData(number)
         result = rounds[number]
+        result.started_after_result = number in restarted
+        named_winner = False
         for team in segment.get("teams") or []:
             if team.get("side"):
                 if team["side"] not in (given := result.sides_given.setdefault(team["id"], [])):
@@ -1084,6 +1100,9 @@ def read_game(
                 result.winner = team["id"]
                 result.reason = team.get("winType") or None
                 result.results_given.append((result.winner, result.reason))
+                named_winner = True
+        if not named_winner:
+            result.results_given.append((None, None))
 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")

@@ -160,13 +160,15 @@ def rules_out(
 
 
 def without_contradictions(round_: Round, data: RoundData | None) -> Round:
-    """The round without what its final report gives two different values for (rule 10): the winner, how the round was
-    won, read as the Replay reads it, or a team's side. A result that gives no end reason disagrees with none."""
+    """The round without what its final report gives two different values for (rule 10): the winner (a result that
+    names none disagrees with one that does), how the round was won, read as the Replay reads it, or a team's side. A
+    result that gives no end reason disagrees with none. A round started again after that report has no known result,
+    as the one it gives is for the attempt the new start replaced."""
     if data is None:
         return round_
     update = {}
     winners = [winner for winner, _ in data.results_given]
-    if any(winner != winners[0] for winner in winners):
+    if data.started_after_result or any(winner != winners[0] for winner in winners):
         update |= {"winner_team_id": None, "end_reason": None}
     elif len({round_ending(reason) or plain_text(reason) for reason in given_reasons(data)}) > 1:
         update["end_reason"] = None
@@ -178,7 +180,10 @@ def without_contradictions(round_: Round, data: RoundData | None) -> Round:
 
 
 def given_reasons(data: RoundData) -> list[str]:
-    """The end reasons, as text, that the round's final report gives it."""
+    """The end reasons, as text, that the round's final report gives it. None count for a round started again after
+    that report."""
+    if data.started_after_result:
+        return []
     return [reason for _, reason in data.results_given if nonblank_text(reason)]
 
 
@@ -260,10 +265,11 @@ class Tally:
     present: list[RoundRef] = field(default_factory=list)
     left_out: list[ExcludedRound] = field(default_factory=list)
 
-    def check(self, ref: RoundRef, found: bool, *, ended: bool = True):
-        if not found and not ended:
-            # A round whose end was not recorded may have been cut short, so it may still have had the item.
-            self.leave_out(ref, "round end not recorded")
+    def check(self, ref: RoundRef, found: bool, *, unsure: str | None = None):
+        """Count a round checked for the item. `unsure` says why a round without the item may still have had it, and
+        leaves such a round out with that reason."""
+        if not found and unsure:
+            self.leave_out(ref, unsure)
             return
         self.checked.append(ref)
         if found:
@@ -622,14 +628,17 @@ class FindTools:
             replay, problem = self.read(game_id)
             if problem:
                 problems.append(ExcludedGame(label=row.label, reason=problem))
-            if replay is None or replay[0].rounds is None:
-                excluded.extend(exclude(ref, problem or "round records not available") for ref in row.rounds or [])
-                continue
-            # Every filter reads the round's own record, so a round whose timeline can't be used still counts here,
-            # as it does in Economy. The Count tools leave such rounds out where their panels do.
-            for round_ in sorted(replay[0].rounds, key=lambda record: record.number):
+            records = {record.number: record for record in replay[0].rounds or []} if replay is not None else {}
+            # The round set holds the game set's rounds. Every filter reads the round's own record, so a round whose
+            # timeline can't be used still counts here, as it does in Economy. The Count tools leave such rounds out
+            # where their panels do.
+            for ref in row.rounds or []:
                 self.check_time()
-                ref = round_ref(game_id, round_.number)
+                round_ = records.get(ref.round_number)
+                if round_ is None:
+                    # The game's records no longer have the round, as when its file changed since the game set.
+                    excluded.append(exclude(ref, problem or "round records not available"))
+                    continue
                 reason = round_filter_problem(
                     round_, selected, opponents, chosen_side, buy_level, pistol, plant_site, winner, end_reason
                 )
@@ -770,11 +779,18 @@ class FindTools:
                         tally.leave_out(ref, "round records not available")
                     continue
                 timeline = data.timeline(entry.game.id)
-                # A round whose end was not recorded may have been cut short, so what it lacks may have come later.
-                ended = data.ended
+                # A round whose end was not recorded may have been cut short, and one whose end was reported again
+                # may have had the events in between, so what such a round lacks may have come after its records stop.
+                unsure = (
+                    "round end not recorded"
+                    if not data.ended
+                    else "round end recorded more than once"
+                    if data.ended_again
+                    else None
+                )
                 players = [player for player in timeline.players or [] if player.team_id in game_teams]
                 if players:
-                    positions.check(ref, any(player.position is not None for player in players), ended=ended)
+                    positions.check(ref, any(player.position is not None for player in players), unsure=unsure)
                 else:
                     # As the Positions panel says of such a round.
                     positions.leave_out(ref, "no player was recorded in this round")
@@ -785,7 +801,7 @@ class FindTools:
                     continue
                 events = timeline.events
                 killed = any(isinstance(event, Kill) and counts_as_kill(event) for event in events)
-                kills.check(ref, killed, ended=ended)
+                kills.check(ref, killed, unsure=unsure)
                 # A cast by a player on neither of the game's teams doesn't count. One by a player whose team the
                 # records can't tell could be either team's.
                 round_casts = [event for event in events if isinstance(event, Cast)]
@@ -795,7 +811,7 @@ class FindTools:
                 team_casts = [cast for cast, found in zip(round_casts, caster_on_team, strict=True) if found is True]
                 unknown_casts = [cast for cast, found in zip(round_casts, caster_on_team, strict=True) if found is None]
                 if team_casts or not unknown_casts:
-                    casts.check(ref, bool(team_casts), ended=ended)
+                    casts.check(ref, bool(team_casts), unsure=unsure)
                 else:
                     casts.leave_out(ref, "caster's team unknown")
                 if any(cast.cast_position is not None for cast in team_casts):
@@ -805,14 +821,14 @@ class FindTools:
                 elif any(cast.cast_position is not None for cast in unknown_casts):
                     caster_positions.leave_out(ref, "caster's team unknown")
                 else:
-                    caster_positions.check(ref, False, ended=ended)
+                    caster_positions.check(ref, False, unsure=unsure)
                 if any(isinstance(event, Spike) and event.action.lower() == PLANT_ACTION for event in events):
                     plants.check(ref, True)
                 elif spike_was_planted(round_, data, events):
                     # The spike was planted first, but the plant was not recorded.
                     plants.leave_out(ref, "spike plant not recorded")
                 else:
-                    plants.check(ref, False, ended=ended)
+                    plants.check(ref, False, unsure=unsure)
         sample = Sample(rounds=refs, game_ids=[])
         definition = display_team or team.strip()
         if map and map.strip():
