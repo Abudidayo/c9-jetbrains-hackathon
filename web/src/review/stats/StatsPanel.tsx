@@ -1,10 +1,11 @@
 import type { KeyboardEvent, ReactNode, Ref } from "react";
+import { BuyLevels } from "./BuyLevels";
 import { DuelsView } from "./DuelsView";
 import { EconomyView } from "./EconomyView";
 import { statsViewNames, type StatsViewName, type StatsViewProps } from "./useStatsState";
 import "./stats.css";
 
-// One entry per view. The switch above names the view, so a view has no heading of its own.
+// One entry per view. The panel heads each view with its name, as the prototype's Stats boards do.
 const statsViews: Record<StatsViewName, (props: StatsViewProps) => ReactNode> = {
   Duels: (props) => <DuelsView {...props} />,
   Economy: (props) => <EconomyView {...props} />,
@@ -40,6 +41,10 @@ export function StatsPanel({ ref, inert, ...props }: StatsViewProps & { ref?: Re
         ))}
       </div>
       <div id="stats-view" role="tabpanel" aria-labelledby={`stats-tab-${view}`}>
+        <div className="stats-heading">
+          <h3>{view}</h3>
+          {view === "Economy" && props.state.economy.data && <BuyLevels rule={props.state.economy.data.rule} />}
+        </div>
         {statsViews[view](props)}
       </div>
     </section>

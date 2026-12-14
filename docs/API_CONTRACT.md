@@ -699,12 +699,16 @@ again from the match data each time. Its `kind` is one of:
 | `heat_player` | `heatmap`, with its `player_id`, `moment` | a player's small heat map |
 | `duel` | `row_player_id`, `col_player_id`, `moment` | a pair in Duels |
 | `economy_team` | `team_id`, `round_number`, `moment` | what one team bought in a round |
+| `stats_map` | `stats`, `pair`, `region`, `drawings`, `moment` | the map beside the Stats tab |
 
 `region` is a box in game units (`x_min`, `y_min`, `x_max`, `y_max`), or null for the whole map. `drawings` are the
 coach's drawings in the box when the snapshot was taken, as the drawings document keeps them. `utility` holds the
 Utility tab's side, part, team, player, agent, ability and kept place; `heatmap` holds the Heatmap tab's team, player
 (null for the whole team), side, part, layer, picked rounds (null for all) and other games. `moment` is where the
 round bar was (`round_number`, `seconds`), or null when the game has no rounds, so Open in review goes back to it.
+A `stats_map` view's `stats` is `duels` or `economy`. On Duels, `pair` (`row_player_id`, `col_player_id`) is the cell
+whose fights the map showed, and is required. On Economy the map showed every kill in the round the bar was on, so
+`pair` is null and `moment` is required.
 
 `view` is null for a snapshot saved before the camera kept where it came from (the API before C9-54 had no `view`),
 or for a saved view this version can't read. The evaluation still opens: that snapshot shows its title and note with

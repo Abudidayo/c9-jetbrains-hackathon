@@ -1,7 +1,7 @@
 .economy-view {
-  --plot-h: 176px;
-  --axis-h: 26px;
-  --edge: 104px;
+  --plot-h: 160px;
+  --axis-h: 24px;
+  --edge: 58px;
   --round-w: 16px; /* A regulation game plus overtime fits the desktop pane without scrolling. */
   --band-full: #5bd69a;
   --band-half: #8d989f;
@@ -14,30 +14,31 @@
 .economy-view [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
 .economy-view .review-team[data-team] { color: var(--team-colour); }
 
-.economy-sub, .economy-hint { margin: 0 0 12px; color: var(--color-muted); font-size: 13px; }
+.economy-sub, .economy-hint { margin: 2px 0 12px; color: var(--color-muted); font-size: 13px; }
 .economy-hint { margin-top: 8px; }
 
+/* The key sits under the chart, as on the prototype's Economy board: each team's line, then the round chosen. */
 .economy-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
-  font-size: 13px;
-  font-weight: 600;
+  gap: 4px 18px;
+  margin: 10px 0 0;
+  color: var(--color-muted);
+  font-size: 12.5px;
 }
-.economy-legend li { display: flex; align-items: center; gap: 8px; }
-.economy-legend-note { color: var(--color-muted); font-size: 12px; font-weight: 400; }
-.economy-legend-note:first-of-type { margin-left: auto; }
-.economy-key-sample line { stroke: var(--team-colour); stroke-width: 2.5; }
+.economy-legend li { display: flex; align-items: center; gap: 6px; }
+.economy-legend-note { font-size: 12px; }
+.economy-legend-round { margin-left: auto; }
+.economy-key-sample line { stroke: var(--team-colour); stroke-width: 3; }
 .economy-key-sample circle, .economy-key-sample rect { fill: var(--team-colour); }
-.economy-key-pistol, .economy-key-missing {
+.economy-key-missing {
+  box-sizing: border-box;
   width: 9px;
   height: 9px;
-  border: 2px solid var(--color-ink);
+  border: 1.5px dashed var(--color-ink);
   border-radius: 50%;
-  background: var(--color-canvas);
 }
-.economy-key-missing { border: 1.5px dashed var(--color-ink); background: none; }
 
 /* The labels stay put on the left. Only the rounds scroll. */
 .economy-chart {
@@ -67,9 +68,15 @@
   line-height: 1.2;
   white-space: nowrap;
 }
-.economy-edge { right: 8px; font-variant-numeric: tabular-nums; }
-.economy-band-name { display: flex; left: 0; align-items: center; gap: 6px; color: var(--color-ink) !important; }
-.economy-band-name i { width: 10px; height: 10px; background: var(--band); opacity: .75; }
+/* The levels' names, as on the prototype: muted, with a dotted line under them that gives the range on hover. */
+.economy-band-name {
+  left: 0;
+  font-weight: 500;
+  text-decoration: underline dotted #4a5b6b;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: help;
+}
 .economy-band-name[data-band="full"], .economy-band[data-band="full"] { --band: var(--band-full); }
 .economy-band-name[data-band="half"], .economy-band[data-band="half"] { --band: var(--band-half); }
 .economy-band-name[data-band="eco"], .economy-band[data-band="eco"] { --band: var(--band-eco); }
@@ -81,7 +88,8 @@
   height: var(--plot-h);
   overflow: visible;
 }
-.economy-band { fill: var(--band); fill-opacity: .12; }
+.economy-band { fill: var(--band); fill-opacity: .1; }
+.economy-band[data-band="half"] { fill-opacity: .06; }
 .economy-threshold, .economy-half {
   stroke: var(--color-border-strong);
   stroke-width: 1;
@@ -127,9 +135,9 @@
   flex: none;
   place-items: center;
   height: var(--axis-h);
-  font: 600 13px/1 var(--font-display);
+  font: 400 12px/1 var(--font-sans);
 }
-.economy-round[aria-pressed="true"] .economy-round-number { font-weight: 700; }
+.economy-round[aria-pressed="true"] .economy-round-number { font-weight: 600; }
 
 /* A round with nothing to draw (no entries, or no value for either team): a hatched column, so the line visibly stops. */
 .economy-round[data-gap] .economy-round-plot {
@@ -190,7 +198,7 @@
   min-width: 190px;
   padding: 9px 12px 10px;
   border: 1px solid var(--color-border-strong);
-  background: var(--color-header);
+  background: var(--color-card);
   box-shadow: 0 16px 40px rgb(0 0 0 / .6);
   color: var(--color-muted);
   font-size: 12.5px;
@@ -205,10 +213,6 @@
 .economy-tip-row span { color: var(--team-colour); font-weight: 600; }
 .economy-tip-row em { color: var(--color-ink); font-style: normal; }
 
-.economy-rule { margin: 12px 0 0; color: var(--color-muted); font-size: 12.5px; }
-.economy-rule summary { width: max-content; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-.economy-rule summary:hover { color: var(--color-ink); }
-.economy-rule p { max-width: 70ch; margin: 6px 0 0; }
 
 .economy-round-title {
   margin: 22px 0 0;
@@ -246,7 +250,8 @@
   letter-spacing: .06em;
   text-transform: uppercase;
 }
-.economy-team-title span:last-child { color: var(--color-muted); font-size: 14px; }
+/* One heading in the page's ink, "CLOUD9 BOUGHT", as on the prototype. */
+.economy-team-title .review-team[data-team] { color: inherit; }
 .economy-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -254,7 +259,7 @@
 }
 .economy-facts dt, .economy-facts dd { padding: 7px 0; border-bottom: 1px solid var(--color-border); font-size: 13.5px; }
 .economy-facts dt { color: var(--color-muted); }
-.economy-facts dd { margin: 0; padding-left: 20px; text-align: right; }
+.economy-facts dd { margin: 0; padding-left: 20px; color: var(--color-ink); text-align: right; }
 .economy-facts small { display: block; color: var(--color-muted); font-size: 12px; }
 .economy-players { margin: 10px 0 0; color: var(--color-muted); font-size: 12.5px; }
 .economy-players b { color: var(--color-ink); font-weight: 600; }

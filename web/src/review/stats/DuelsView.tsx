@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useEffect, type CSSProperties } from "react";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
@@ -125,7 +125,9 @@ function DuelsGridView({ grid, state, caption, watch }: {
   grid: DuelsGrid; state: StatsViewProps["state"]; caption: string; watch: Watch;
 }) {
   const roundsLeftOut = grid.excludedRounds.length > 0;
-  const { openPair: selected, setOpenPair: setSelected } = state;
+  const { openPair: selected, setOpenPair: setSelected, setPointedPair: point } = state;
+  // A cell pointed at when the grid goes away is not pointed at any more when the coach comes back.
+  useEffect(() => () => point(undefined), [point]);
   const row = grid.rows.find((player) => player.id === selected?.row);
   const col = grid.cols.find((player) => player.id === selected?.col);
   const open = row && col ? grid.cell(row, col) : undefined;
@@ -166,7 +168,9 @@ function DuelsGridView({ grid, state, caption, watch }: {
                         title={cell.kind === "fights"
                           ? `${plural(cell.fights.length, "fight")}, ${countedOver(cell)}`
                           : missingExplanation(cell, rowPlayer, colPlayer, roundsLeftOut)}
-                        onClick={() => setSelected(on ? undefined : { row: rowPlayer.id, col: colPlayer.id })}>
+                        onClick={() => setSelected(on ? undefined : { row: rowPlayer.id, col: colPlayer.id })}
+                        onPointerEnter={() => point({ row: rowPlayer.id, col: colPlayer.id })} onPointerLeave={() => point(undefined)}
+                        onFocus={() => point({ row: rowPlayer.id, col: colPlayer.id })} onBlur={() => point(undefined)}>
                         <span className="duels-score">{cellText(cell)}</span>
                         {scope && <>{" "}<small className="duels-of">{scope}</small></>}
                       </button>
@@ -248,11 +252,11 @@ export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, stat
   return (
     <div className="duels">
       <p className="duels-sub">
-        <span data-team="coach">{coachName}</span> down the side, <span data-team="opponent">{opponentName}</span> across
-        the top. Fights won - lost.{" "}
+        <span data-team="coach">{coachName}</span> down, <span data-team="opponent">{opponentName}</span> across.
+        Fights won - lost,{" "}
         {grid.roundsCounted
-          ? `Counted over ${plural(grid.roundsCounted, "round")} of this game.`
-          : "No round of this game could be counted."}
+          ? `counted over ${plural(grid.roundsCounted, "round")} of this game.`
+          : "but no round of this game could be counted."}
       </p>
       {grid.rows.length && grid.cols.length
         ? <DuelsGridView grid={grid} state={state} watch={watch}

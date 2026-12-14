@@ -298,6 +298,22 @@ EVERY_VIEW = [
         "moment": {"round_number": 1, "seconds": 12.5},
     },
     {"kind": "economy_team", "team_id": "red", "round_number": 13, "moment": {"round_number": 13, "seconds": 30}},
+    {
+        "kind": "stats_map",
+        "region": {"x_min": -10, "y_min": -10, "x_max": 10, "y_max": 10},
+        "drawings": [INVENTED_PEN],
+        "stats": "economy",
+        "pair": None,
+        "moment": {"round_number": 4, "seconds": 20},
+    },
+    {
+        "kind": "stats_map",
+        "region": None,
+        "drawings": [],
+        "stats": "duels",
+        "pair": {"row_player_id": "invented-blue-1", "col_player_id": "invented-red-1"},
+        "moment": None,
+    },
 ]
 
 
@@ -409,6 +425,41 @@ def test_snapshots_of_every_kind_come_back_after_a_restart(tmp_path):
         {"kind": "duel", "row_player_id": "", "col_player_id": "invented-red-1", "moment": None},
         {"kind": "economy_team", "team_id": "red", "round_number": 1, "moment": None, "loadout_value": 800},
         {"kind": "economy_team", "team_id": "red", "round_number": 1},
+        # The Stats map shows a Duels cell's fights, or the kills of the round bar's round on Economy.
+        {"kind": "stats_map", "region": None, "drawings": [], "stats": "duels", "pair": None, "moment": None},
+        {
+            "kind": "stats_map",
+            "region": None,
+            "drawings": [],
+            "stats": "economy",
+            "pair": None,
+            "moment": None,
+        },
+        {
+            "kind": "stats_map",
+            "region": None,
+            "drawings": [],
+            "stats": "economy",
+            "pair": {"row_player_id": "a", "col_player_id": "b"},
+            "moment": {"round_number": 1, "seconds": 0},
+        },
+        {
+            "kind": "stats_map",
+            "region": None,
+            "drawings": [],
+            "stats": "heatmap",
+            "pair": None,
+            "moment": {"round_number": 1, "seconds": 0},
+        },
+        {
+            "kind": "stats_map",
+            "region": None,
+            "drawings": [],
+            "stats": "economy",
+            "pair": None,
+            "moment": {"round_number": 1, "seconds": 0},
+            "kills": [{"x": 1, "y": 2}],
+        },
     ],
 )
 def test_snapshots_keep_where_they_came_from_and_nothing_counted(tmp_path, view):

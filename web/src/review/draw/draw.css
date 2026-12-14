@@ -49,7 +49,7 @@
 .draw-tool[data-tool="Spike"] svg { color: var(--color-sample); }
 
 .draw-settings { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 16px; }
-.draw-settings legend { margin-bottom: 4px; font-size: 12px; line-height: 16px; }
+.draw-settings legend { margin-bottom: 4px; color: var(--color-faint); font-size: 12px; line-height: 16px; }
 .draw-sizes, .draw-colours { display: flex; align-items: center; height: 32px; }
 .draw-sizes { margin-left: -4px; }
 .draw-sizes button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; }
@@ -60,6 +60,7 @@
   border: 1.5px solid var(--color-ink);
   border-radius: 50%;
 }
+.draw-editor .draw-sizes button[aria-pressed="true"] { color: var(--color-ink); }
 .draw-sizes i { width: 5px; height: 5px; border-radius: 50%; background-color: currentColor; }
 .draw-sizes i[data-size="Medium"] { width: 8px; height: 8px; }
 .draw-sizes i[data-size="Thick"] { width: 12px; height: 12px; }
@@ -70,7 +71,7 @@
 }
 .draw-markers-heading { margin-top: 22px; padding-top: 6px; border-top: 1px solid var(--color-border); }
 
-.draw-note { margin-top: 12px; font-size: 12px; }
+.draw-note { margin-top: 12px; color: var(--color-faint); font-size: 12px; }
 .draw-entry, .draw-message { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
 .draw-entry input, .draw-entry button, .draw-message button {
   min-width: 0;

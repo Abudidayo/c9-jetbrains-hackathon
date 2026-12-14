@@ -226,8 +226,32 @@ class EconomyTeamView(ViewModel):
         return data
 
 
+class StatsPair(ViewModel):
+    """A cell of the Duels grid: a player of the coach's team against one of the opponents."""
+
+    row_player_id: ViewId
+    col_player_id: ViewId
+
+
+class StatsMapView(MapPart):
+    """The map beside the Stats tab: the fights of a Duels cell, or every kill in the round bar's round on Economy."""
+
+    kind: Literal["stats_map"]
+    stats: Literal["duels", "economy"] = Field(description="The Stats view the map was beside.")
+    pair: StatsPair | None = Field(description="The Duels cell whose fights the map showed. Null on Economy.")
+    moment: RoundMoment | None = Field(description=f"{MOMENT_DESCRIPTION} On Economy it names the round shown.")
+
+    @model_validator(mode="after")
+    def shows_something(self) -> Self:
+        if self.stats == "duels" and self.pair is None:
+            raise ValueError("The Duels map needs the cell whose fights it showed.")
+        if self.stats == "economy" and (self.pair is not None or self.moment is None):
+            raise ValueError("The Economy map needs the round it showed, and no Duels cell.")
+        return self
+
+
 type SnapshotView = Annotated[
-    ReplayMapView | UtilityMapView | HeatMapView | HeatPlayerView | DuelView | EconomyTeamView,
+    ReplayMapView | UtilityMapView | HeatMapView | HeatPlayerView | DuelView | EconomyTeamView | StatsMapView,
     Field(discriminator="kind"),
 ]
 
