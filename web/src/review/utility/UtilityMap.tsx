@@ -1,7 +1,7 @@
 import { useContext, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import type { components } from "../../api/schema";
-import { getMapByName, MapView, type MapLayer } from "../../map";
+import { getMapByName, MapView, type BoardBox, type MapLayer } from "../../map";
 import { AppearanceContext, iconScale } from "../../map/appearance";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 import { useScreenUnit } from "../../map/useScreenUnit";
@@ -129,14 +129,22 @@ interface UtilityMapProps {
   game: components["schemas"]["Game"];
   coachTeam: Team | undefined;
   opponentTeam: Team | undefined;
-  state: UtilityState;
+  state: UtilityMapState;
   watch: Watch;
   /** The coach's drawings, above the marks. */
   children?: MapLayer;
+  /** Only this part of the map (a snapshot of a box on it). */
+  region?: BoardBox;
+  /** A picture that is only looked at (a snapshot): its marks are not ways into the Replay. */
+  still?: boolean;
 }
 
+/** What the map needs of the Utility tab: the choices and the answer shown. */
+export type UtilityMapState = Pick<UtilityState,
+  "teamId" | "player" | "abilityId" | "keptPlace" | "pointedPlace" | "shown" | "stale">;
+
 /** Each use of the chosen ability, drawn where the player stood when they used it. */
-export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, children }: UtilityMapProps) {
+export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, children, region, still }: UtilityMapProps) {
   const size = MARK_SIZE * iconScale[useContext(AppearanceContext).icons];
   const stats = state.shown;
   const view = stats ? utilityView(stats, state, opponentTeam?.id ?? coachTeam?.id) : undefined;
@@ -201,14 +209,14 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
 
   // The key explains the marks, so it shows only when there are marks to explain. It sits in the map's notices row.
   const key = ability && placed.length
-    ? `Each mark is where ${playerName} stood when using ${ability.info.name}, not where it landed. Click one to watch it.`
+    ? `Each mark is where ${playerName} stood when using ${ability.info.name}, not where it landed.${still ? "" : " Click one to watch it."}`
     : undefined;
   return (
     <div className="review-map-content">
       {getMapByName(game.map)
         ? (
           <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId="" showPlayers={false}
-            notices={key && <span className="utility-key">{key}</span>}>
+            region={region} notices={key && <span className="utility-key">{key}</span>}>
             {(projection) => <>{marks(projection)}{children?.(projection)}</>}
           </MapView>
         )

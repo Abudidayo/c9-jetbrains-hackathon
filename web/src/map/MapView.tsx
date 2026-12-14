@@ -41,10 +41,20 @@ export type MapViewProps = {
   children?: MapLayer;
   /** A line in the notices row above the map, before the map's own notices (e.g. a key to the marks). */
   notices?: ReactNode;
+  /** Only this part of the board, in board units, drawn at the size it has (a snapshot of a box on the map). */
+  region?: BoardBox;
 } & (
   | { timeline: Timeline; at: string; frame?: never; hasSamples?: never }
   | { frame: RoundFrame; hasSamples: boolean; timeline?: never; at?: never }
 );
+
+/** A box on the board, in the board's units (0 to MAP_SIZE across). */
+export interface BoardBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 function Portrait({ player, coach, carrier, x, y, size, broken, onError, onHover, onFocus }: {
   player: Player; coach: boolean; carrier: boolean; x: number; y: number; size: number;
@@ -75,7 +85,7 @@ function Portrait({ player, coach, carrier, x, y, size, broken, onError, onHover
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
-  glide = false, underlay, belowPlayers, children, notices }: MapViewProps) {
+  glide = false, underlay, belowPlayers, children, notices, region }: MapViewProps) {
   const { icons, iconBackground, nameplates, areaNames, viewFrom } = useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
   const map = getMapByName(mapName);
@@ -146,8 +156,10 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
 
   return (
     <figure className="map-view" aria-label={`${map.name} round map`} data-icon-background={iconBackground}>
-      <svg ref={board} className="map-board" viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} preserveAspectRatio="xMidYMid meet"
-        role="group" aria-label={`${map.name} map`}>
+      <svg ref={board} className="map-board"
+        viewBox={region ? `${region.x} ${region.y} ${region.width} ${region.height}` : `0 0 ${MAP_SIZE} ${MAP_SIZE}`}
+        style={region ? { aspectRatio: `${region.width} / ${region.height}` } : undefined}
+        preserveAspectRatio="xMidYMid meet" role="group" aria-label={`${map.name} map`}>
         {art.image && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}

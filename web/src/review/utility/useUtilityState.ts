@@ -53,7 +53,11 @@ export interface UtilityState {
   shown: UtilityStats | null;
   /** The answer shown is the last one, for other filters, while the one asked for is on its way. */
   stale: boolean;
+  /** Puts back the choices saved with a snapshot. */
+  restore: (choice: UtilityChoice) => void;
 }
+
+type UtilityChoice = components["schemas"]["UtilityChoice"];
 
 const loading = { loading: true, error: null, data: null } as const;
 const failure = "The ability uses could not be loaded.";
@@ -128,8 +132,18 @@ export function useUtilityState(gameId: string, active: boolean): UtilityState {
     setAbility((chosen) => chosen ?? shown.abilityId);
   }
 
+  function restore(choice: UtilityChoice) {
+    setSide(choice.side);
+    setPart(choice.part);
+    setTeam(choice.team_id ?? undefined);
+    setChosenPlayer(choice.player_id ? { playerId: choice.player_id, agent: choice.agent } : undefined);
+    setAbility(choice.ability_id ?? undefined);
+    setKeptPlace(choice.place ?? undefined);
+    setPointedPlace(undefined);
+  }
+
   return {
     side, setSide, part, setPart, teamId, setTeamId, player, setPlayer, abilityId, setAbilityId, keepChoices,
-    keptPlace, setKeptPlace, pointedPlace, setPointedPlace, stats, shown, stale,
+    keptPlace, setKeptPlace, pointedPlace, setPointedPlace, stats, shown, stale, restore,
   };
 }

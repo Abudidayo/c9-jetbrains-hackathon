@@ -6,8 +6,9 @@ import type { components } from "../../api/schema";
 
 export type EvaluationBlock = components["schemas"]["EvaluationBlock"];
 export type EvaluationStatus = components["schemas"]["EvaluationStatus"];
-/** The blocks a coach can add today. Snapshots come with the camera (C9-54) and little homie's text after C9-46. */
+/** The blocks a coach adds with the add buttons. Snapshots come from the camera, and little homie's text after C9-46. */
 export type NewBlockKind = "heading" | "text";
+export type SnapshotView = components["schemas"]["SnapshotView"];
 /** "failed" can be tried again as it is. "refused" can't: the coach has to change something first. */
 export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed" | "refused";
 
@@ -16,6 +17,15 @@ export interface Evaluation {
   blocks: EvaluationBlock[];
   status: EvaluationStatus;
 }
+
+/**
+ * How saving a snapshot went. It joins the evaluation only once it is saved, so one the service refuses never holds
+ * up later saves. `words` are the service's own plain words, when it sent some.
+ */
+export type SnapshotSave =
+  | { saved: true }
+  | { saved: false; reason: "failed"; words: string | null }
+  | { saved: false; reason: "refused" | "too_long" | "full" | "too_much_drawing" };
 
 /** A removed block and where it stood, so Undo can put it back. */
 export interface RemovedBlock {
@@ -28,6 +38,12 @@ export const evaluationStatuses: EvaluationStatus[] = ["Not started", "In progre
 // What the local service takes (service/scouter/store.py): each text up to 20,000 characters, up to 500 blocks.
 export const textLimit = 20_000;
 export const blockLimit = 500;
+// The most drawing one snapshot keeps, as the length of its drawings written as compact JSON (SNAPSHOT_DRAWINGS_LIMIT).
+export const snapshotDrawingsLimit = 200_000;
+
+/** Whether a snapshot holds more drawing than one keeps. A snapshot saved before the limit still opens. */
+export const tooMuchDrawing = (view: SnapshotView | null) =>
+  Boolean(view && "drawings" in view && JSON.stringify(view.drawings).length > snapshotDrawingsLimit);
 
 /** How many characters a text has, counted as the service counts them. */
 export const characters = (text: string) => Array.from(text).length;
@@ -310,6 +326,97 @@ export function useEvaluation(gameId: string, active: boolean) {
     return block.id;
   }, [change]);
 
+  /**
+   * Saves a snapshot at the end of the evaluation, as the camera takes it, after any save on its way. The snapshot
+   * joins the evaluation only once the service has it, so the camera's note can stay open with its text when it is
+   * not saved, and a snapshot the service refuses never holds up later saves.
+   */
+  const addSnapshot = useCallback(async (snapshot: { view: SnapshotView; title: string; note: string }): Promise<SnapshotSave> => {
+    if (tooMuchDrawing(snapshot.view)) return { saved: false, reason: "too_much_drawing" };
+    const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
+    // What is waiting for the typing pause goes first, then one save after another.
+    if (timer.current !== undefined) flush();
+    while (running.current) await running.current;
+    const withSnapshot = (current: Evaluation): Evaluation => {
+      const next = { ...current, blocks: [...current.blocks, block] };
+      return !statusSettled.current && next.status === "Not started" ? { ...next, status: "In progress" } : next;
+    };
+    // The evaluation this snapshot is added to, and that with the snapshot on its end.
+    let source = latest.current;
+    if (source.blocks.length >= blockLimit) return { saved: false, reason: "full" };
+    let draft = withSnapshot(source);
+    if (tooLong(draft)) return { saved: false, reason: "too_long" };
+    let outcome: SnapshotSave = { saved: true };
+    const notAdded = (result: SnapshotSave) => {
+      outcome = result;
+      // The evaluation is as it was. Changes that could not be saved before are still waiting.
+      const kept = unsaved.get(gameId);
+      setSave(kept ? { state: kept.state, message: kept.message } : { state: "idle", message: null });
+    };
+    const run = (async () => {
+      setSave({ state: "saving", message: null });
+      // The hosted sample keeps the evaluation in the tab and has no version, so the version can be null once saved.
+      let etag: string | null = null;
+      let sent = false;
+      while (!sent) {
+        try {
+          etag = await saveEvaluation(gameId, {
+            schema_version: schemaVersion,
+            updated_at: new Date().toISOString(),
+            content: { title: draft.title, blocks: draft.blocks },
+            status: draft.status,
+          }, saved.current.etag);
+          sent = true;
+        } catch (caught) {
+          let error = caught;
+          if (error instanceof ApiError && error.status === changedElsewhere) {
+            // Saved from another tab since this one read it: take that tab's version, keep this tab's changes on top
+            // of it and send the snapshot again with them.
+            try {
+              const read = await getEvaluation(gameId);
+              const theirs = fromDocument(read.document);
+              source = merge(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+              saved.current = { evaluation: theirs, etag: read.etag };
+              // A saved evaluation exists now, so its status is the one saved, never moved on by this snapshot.
+              statusSettled.current = true;
+              latest.current = source;
+              setEvaluation(source);
+              if (source.blocks.length >= blockLimit) return notAdded({ saved: false, reason: "full" });
+              draft = withSnapshot(source);
+              if (tooLong(draft)) return notAdded({ saved: false, reason: "too_long" });
+              continue;
+            } catch (readError) {
+              error = readError;
+            }
+          }
+          return notAdded(error instanceof ApiError && error.status === 422
+            ? { saved: false, reason: "refused" }
+            : { saved: false, reason: "failed", words: plainMessage(error, "") || null });
+        }
+      }
+      statusSettled.current = true;
+      saved.current = { evaluation: draft, etag };
+      // Anything changed while the snapshot was on its way is kept, with the snapshot added after it.
+      const current = latest.current;
+      const status = current.status === source.status ? draft.status : current.status;
+      const next = current === source ? draft : { ...current, blocks: [...current.blocks, block], status };
+      latest.current = next;
+      setEvaluation(next);
+      if (current === source) {
+        dirty.current = false;
+        allSaved(gameId);
+        setSave({ state: "saved", message: null });
+      } else {
+        dirty.current = true;
+      }
+    })().finally(() => { running.current = null; });
+    running.current = run;
+    trackEvaluationSave(run);
+    await run;
+    if (dirty.current && latest.current !== source) flush();
+    return outcome;
+  }, [flush, gameId]);
+
   const moveTo = useCallback((from: number, to: number) => change(current => {
     if (from === to || from < 0 || to < 0 || from >= current.blocks.length || to >= current.blocks.length) return current;
     return { ...current, blocks: moveItem(current.blocks, from, to) };
@@ -346,8 +453,8 @@ export function useEvaluation(gameId: string, active: boolean) {
   }, []);
 
   return {
-    load, evaluation, save, flush, retryLoad, setTitle, setText, setSnapshotTitle, add, moveTo, remove, restore,
-    setStatus,
+    load, evaluation, save, flush, retryLoad, setTitle, setText, setSnapshotTitle, add, addSnapshot, moveTo, remove,
+    restore, setStatus,
   };
 }
 
