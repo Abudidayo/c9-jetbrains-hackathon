@@ -106,7 +106,8 @@ def exclude(ref: RoundRef, reason: str) -> ExcludedRound:
 
 def agents_played(players: list[PlayerAgent], team: Team, agents: set[str]) -> Match:
     """Whether the team played all these agents in the game, or None when its records can't tell: a player on the
-    team with no recorded agent, or a player whose team is not recorded, could have played one of them."""
+    team with no recorded agent, or a player whose team is not recorded, could have played one of them. So could
+    another player without an id, as in each event the reader keeps one report for each player id."""
     if not nonblank_text(team.id):
         return None
     team_players = [player for player in players if player.team_id == team.id]
@@ -119,7 +120,22 @@ def agents_played(players: list[PlayerAgent], team: Team, agents: set[str]) -> M
         player.team_id is None and (player.agent is None or name_key(player.agent) in missing) for player in players
     ):
         return None
+    if any(player.player_id is None for player in players):
+        return None
     return False
+
+
+def rules_out(
+    players: list[PlayerAgent], records: list[Round] | None, team: Team, agents: set[str], side: Side | None
+) -> bool:
+    """Whether the agents or side asked for rule this team out: the records show it did not play all the agents, or
+    give its side in every round and none is this side."""
+    if agents and agents_played(players, team, agents) is False:
+        return True
+    if side is None or not records:
+        return False
+    sides = {recorded_side(reading.side) if reading else None for reading in (round_team(r, team) for r in records)}
+    return side not in sides and None not in sides
 
 
 def on_a_game_team(team_id: str | None, game: Game) -> Match:
@@ -371,11 +387,25 @@ class FindTools:
                 reason = unsure
             else:
                 reason = map_problem
-            if reason:
+            if reason and not (agent_keys or chosen_side):
                 unavailable.append(ExcludedGame(label=label, reason=reason))
                 continue
             replay, problem = self.read(entry.game.id)
             players = self.players_in_game(entry.game.id, replay[1]) if replay is not None else []
+            records = replay[0].rounds if replay is not None else None
+            # The agents or side asked for can rule a game out even when another filter can't be checked: they rule out
+            # every team that could be the one asked for. A read with a problem may have left out rounds, so it can't.
+            candidates = eligible_teams + unsure_teams
+            if (
+                candidates
+                and replay is not None
+                and not problem
+                and all(rules_out(players, records, candidate, agent_keys, chosen_side) for candidate in candidates)
+            ):
+                continue
+            if reason:
+                unavailable.append(ExcludedGame(label=label, reason=reason))
+                continue
             if agent_keys:
                 played = [agents_played(players, candidate, agent_keys) for candidate in eligible_teams]
                 if True not in played:
@@ -387,7 +417,6 @@ class FindTools:
                     ):
                         unavailable.append(ExcludedGame(label=label, reason=unsure))
                     continue
-            records = replay[0].rounds if replay is not None else None
             if chosen_side is not None:
                 # A side picks the games in which the team played it. `find_rounds` picks the rounds of a side and
                 # names it in the round set's definition (rule 14).

@@ -185,10 +185,14 @@ def record_roster(roster, event, teams, delta_teams, roster_teams=None):
     """Keep each player's last known name and team, including reports outside round playback.
 
     The roster only fills gaps in labels, so anything it can't read is skipped and never stops the replay. Every team
-    reported for a player is also added to `roster_teams`, when given, as the roster keeps only the last one.
+    reported for a player is also added to `roster_teams`, when given, as the roster keeps only the last one. As in a
+    round's own records, an event with the full state gives each player it reports only the team it reports there.
     """
+    posted = set()
+    if event.get("includesFullState", False):
+        posted = {player["id"] for _, player in readable_player_reports(teams)}
 
-    def remember(player_id, name, team_id):
+    def remember(player_id, name, team_id, *, full_report=False):
         if not isinstance(player_id, str) or not player_id:
             return
         player = roster.get(player_id)
@@ -197,7 +201,7 @@ def record_roster(roster, event, teams, delta_teams, roster_teams=None):
         if isinstance(name, str) and name != player.name and name.strip():
             player.name = name
         if isinstance(team_id, str) and team_id.strip():
-            if roster_teams is not None:
+            if roster_teams is not None and (full_report or player_id not in posted):
                 roster_teams.setdefault(player_id, set()).add(team_id)
             if team_id != player.team_id:
                 player.team_id = team_id
@@ -207,9 +211,10 @@ def record_roster(roster, event, teams, delta_teams, roster_teams=None):
             state = entity.get("state")
             state = state if isinstance(state, dict) else {}
             remember(entity.get("id"), state.get("name"), state.get("teamId"))
-    for reports in (delta_teams, teams):
-        for team_id, player in readable_player_reports(reports):
-            remember(player["id"], player.get("name"), team_id)
+    for team_id, player in readable_player_reports(delta_teams):
+        remember(player["id"], player.get("name"), team_id)
+    for team_id, player in readable_player_reports(teams):
+        remember(player["id"], player.get("name"), team_id, full_report=True)
 
 
 def listed_changes(report) -> dict[str, list[int | None]]:
@@ -922,6 +927,14 @@ def check_round_boundary(kind, target, rounds, current, ended):
         ended.add(number)
 
 
+def copy_roster(roster, roster_teams):
+    """A copy of the roster and the teams reported for each player, for a later round start to go back to."""
+    return (
+        {player_id: player.model_copy() for player_id, player in roster.items()},
+        {player_id: set(found) for player_id, found in roster_teams.items()},
+    )
+
+
 def read_game(
     entry: Entry, *, check_rounds: bool = False, observe: Callable[[dict, dict, bool], None] | None = None
 ) -> tuple[GameDetail, dict[int, RoundData]]:
@@ -962,10 +975,11 @@ def read_game(
         teams = game.get("teams") or []
         delta_teams = delta.get("teams") or []
         if kind == "game-started-round" and (number := round_number(target)) is not None:
-            roster_before_round[number] = (
-                {player_id: player.model_copy() for player_id, player in roster.items()},
-                {player_id: set(found) for player_id, found in roster_teams.items()},
-            )
+            if number in roster_before_round and next(reversed(rounds), None) == number:
+                # A new start of the latest round replaces its earlier attempt, as below, so that attempt's reports are
+                # taken back with it, as a cancelled start's are.
+                roster, roster_teams = copy_roster(*roster_before_round[number])
+            roster_before_round[number] = copy_roster(roster, roster_teams)
         elif kind == "game-!started-round" and (number := round_number(target)) in roster_before_round:
             # The cancelled attempt's reports are taken back with it, as its round is.
             roster, roster_teams = roster_before_round.pop(number)
