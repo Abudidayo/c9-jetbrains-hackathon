@@ -194,9 +194,9 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
   (D-030). The page keeps the evaluation in the tab's memory and says so: "Kept in this tab only. Reloading the page
   clears it." Nothing is written to browser storage.
 
-## D-037 What a snapshot keeps - Proposed
+## D-037 What a snapshot keeps - Accepted
 
-Proposed on 2026-12-11 (C9-54), for Abudi to confirm.
+Proposed on 2026-12-11 (C9-54) and decided by Abudi on 2026-12-14.
 
 - **Where it came from, not a picture:** a snapshot keeps a description of the view: the tab, the round and moment,
   the box on the map, the filters and the part (a duels pair, a team's buy in a round, a player's small heat map). It
