@@ -525,18 +525,20 @@ it("rewinds when the coach picks the current Economy column again", async () => 
 it("keeps the round's winner and the score out of the Economy view, and shows them on the other views", async () => {
   const { user } = await openStatsTab();
   const roundBar = within(screen.getByRole("region", { name: "Round selection" }));
+  // The bar sets the round's number smaller than the word, as in the prototype, so the two are separate pieces of text.
+  const roundName = (name: string) => roundBar.getByText((_, element) => element?.tagName === "B" && element.textContent === name);
   expect(roundBar.getByText("North won")).toBeVisible();
   expect(roundBar.getByText("after round 12")).toBeVisible();
 
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   await screen.findByRole("group", { name: "Choose a round on the chart" });
-  expect(roundBar.getByText("Round 12")).toBeVisible();
+  expect(roundName("Round 12")).toBeVisible();
   expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
   expect(roundBar.queryByText(/^after round/)).not.toBeInTheDocument();
   expect(screen.queryByText("Winner")).not.toBeInTheDocument();
   expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
-  expect(roundBar.getByText("Round 13")).toBeVisible();
+  expect(roundName("Round 13")).toBeVisible();
   expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("tab", { name: "Duels" }));

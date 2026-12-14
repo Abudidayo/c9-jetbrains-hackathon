@@ -338,7 +338,10 @@ it("keeps the chosen round and time across every view, including keyboard naviga
     expect(screen.getByRole("tab", { name, selected: true })).toHaveFocus();
     // The round bar names the round on every view. Utility, Stats and Heatmap show their numbers in the side panel, so
     // only the other views head the panel with the round too.
-    expect(within(screen.getByRole("region", { name: "Round selection" })).getByText("Round 13")).toBeVisible();
+    // The bar sets the number smaller than the word, as in the prototype, so the two are separate pieces of text.
+    const roundName = within(screen.getByRole("region", { name: "Round selection" }))
+      .getByText((_, element) => element?.tagName === "B" && element.textContent === "Round 13");
+    expect(roundName).toBeVisible();
     const panel = screen.getByRole("tabpanel", { name });
     if (name !== "Stats" && name !== "Utility" && name !== "Heatmap") {
       expect(within(panel).getByRole("heading", { name: "Round 13" })).toBeVisible();
