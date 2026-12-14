@@ -3,7 +3,9 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { buildSnapshot, installAssets, isUsableMap, SNAPSHOT_PATH, withoutDate } from "./fetch-map-metadata";
+import {
+  buildSnapshot, installAssets, installTeamLogos, isUsableMap, readTeamLogos, SNAPSHOT_PATH, withoutDate,
+} from "./fetch-map-metadata";
 
 const callout = (regionName: string, superRegionName: string, x: number, y: number) => ({
   regionName,
@@ -171,4 +173,40 @@ it("records a missing image, finishes later downloads and clears the missing ent
     vi.restoreAllMocks();
     rmSync(output, { recursive: true, force: true });
   }
+});
+
+it("installs every logo on the team list once, and lists the ones that fail", async () => {
+  const output = mkdtempSync(join(tmpdir(), "scouter-invented-logos-"));
+  // Invented entries: one installs, one answers with something other than a PNG, one points at another site.
+  const teams = [
+    { name: "Practice Blue", aliases: [], vlrTeamId: 1, logoUrl: "https://owcdn.net/img/blue.png" },
+    { name: "Practice Red", aliases: [], vlrTeamId: 2, logoUrl: "https://owcdn.net/img/red.png" },
+    { name: "Practice Green", aliases: [], vlrTeamId: 3, logoUrl: "https://example.test/green.png" },
+  ];
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const download = vi.fn(async (url: string) => new Response(url.endsWith("blue.png") ? png : "<html>"));
+  vi.stubGlobal("fetch", download);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await installTeamLogos(output, teams);
+    // The other site is never asked.
+    expect(download.mock.calls).toEqual([[teams[0].logoUrl], [teams[1].logoUrl]]);
+    expect(readdirSync(join(output, "team-logo"))).toEqual(["1.png"]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith(
+      "Team logos: 1 installed, 2 failed: Practice Red (team-logo/2.png), Practice Green (team-logo/3.png).",
+    );
+  } finally {
+    log.mockRestore();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+it("reads the committed team list, which only points at vlr.gg's image host", () => {
+  const teams = readTeamLogos();
+  expect(teams.length).toBeGreaterThan(0);
+  expect(teams.every((team) => new URL(team.logoUrl).origin === "https://owcdn.net")).toBe(true);
 });

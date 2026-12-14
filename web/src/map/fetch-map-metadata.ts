@@ -1,6 +1,6 @@
-// npm run fetch:assets installs public catalog metadata, minimaps, card art and portraits locally.
+// npm run fetch:assets installs public catalog metadata, minimaps, card art, portraits and team logos locally.
 // Running the script without --assets refreshes the tracked metadata-only fallback.
-// Only setup and maintenance contact VALORANT API.
+// Only setup and maintenance contact VALORANT API and the vlr.gg image host.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -37,6 +37,18 @@ interface MapMetadataSnapshot {
 export const MAPS_URL = "https://valorant-api.com/v1/maps";
 export const AGENTS_URL = "https://valorant-api.com/v1/agents?isPlayableCharacter=true";
 export const SNAPSHOT_PATH = fileURLToPath(new URL("./data/map-metadata.json", import.meta.url));
+/** The committed list of public team names and their vlr.gg logos (`src/teams/README.md`, D-039). */
+export const TEAM_LOGOS_PATH = fileURLToPath(new URL("../teams/team-logos.json", import.meta.url));
+const ASSETS_DIRECTORY = fileURLToPath(new URL("./game-assets/", import.meta.url));
+const TEAM_LOGO_ORIGIN = "https://owcdn.net";
+
+/** One team in `src/teams/team-logos.json`. */
+export interface TeamLogoEntry {
+  name: string;
+  aliases: readonly string[];
+  vlrTeamId: number;
+  logoUrl: string;
+}
 
 interface RawCallout {
   regionName: string;
@@ -180,10 +192,7 @@ function writeAtomic(file: string, contents: string | Buffer) {
   }
 }
 
-async function downloadImage(url: string, id: string, file: string) {
-  if (!/^[a-zA-Z0-9-]+$/.test(id) || new URL(url).origin !== "https://media.valorant-api.com") {
-    throw new Error("Invalid public game asset in catalog");
-  }
+async function downloadPng(url: string, file: string) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
@@ -191,6 +200,38 @@ async function downloadImage(url: string, id: string, file: string) {
     throw new Error("Expected a PNG image");
   }
   writeAtomic(file, bytes);
+}
+
+async function downloadImage(url: string, id: string, file: string) {
+  if (!/^[a-zA-Z0-9-]+$/.test(id) || new URL(url).origin !== "https://media.valorant-api.com") {
+    throw new Error("Invalid public game asset in catalog");
+  }
+  await downloadPng(url, file);
+}
+
+export function readTeamLogos(): TeamLogoEntry[] {
+  return (JSON.parse(readFileSync(TEAM_LOGOS_PATH, "utf8")) as { teams: TeamLogoEntry[] }).teams;
+}
+
+// Every logo on the committed list, once, at setup (D-039). Like the game art, it takes no game or team from the
+// match data, so the downloads say nothing about which games the coach has. A failed logo keeps the team's initials.
+export async function installTeamLogos(directory: string, teams: readonly TeamLogoEntry[]) {
+  const failures: string[] = [];
+  let installed = 0;
+  for (const team of teams) {
+    const path = `team-logo/${team.vlrTeamId}.png`;
+    try {
+      if (!Number.isInteger(team.vlrTeamId) || team.vlrTeamId <= 0 || new URL(team.logoUrl).origin !== TEAM_LOGO_ORIGIN) {
+        throw new Error("Invalid team logo in team-logos.json");
+      }
+      await downloadPng(team.logoUrl, join(directory, path));
+      installed++;
+    } catch (error) {
+      failures.push(`${team.name} (${path})`);
+      console.warn(`Skipping ${team.name}'s logo: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  console.log(`Team logos: ${installed} installed, ${failures.length} failed${failures.length ? ": " + failures.join(", ") : ""}.`);
 }
 
 // Setup uses only the two complete public responses. It takes no game, map or roster input.
@@ -251,13 +292,16 @@ export async function installAssets(directory: string, rawMaps: RawMap[], rawAge
 }
 
 async function main() {
+  const assets = process.argv.includes("--assets");
+  // Logos come from their own host, so they install even when VALORANT API can't be reached.
+  if (assets) await installTeamLogos(ASSETS_DIRECTORY, readTeamLogos());
   const [rawMaps, rawAgents] = await Promise.all([
     fetchData<RawMap[]>(MAPS_URL),
     fetchData<RawAgent[]>(AGENTS_URL),
   ]);
   const today = new Date().toISOString().slice(0, 10);
-  if (process.argv.includes("--assets")) {
-    await installAssets(fileURLToPath(new URL("./game-assets/", import.meta.url)), rawMaps, rawAgents, today);
+  if (assets) {
+    await installAssets(ASSETS_DIRECTORY, rawMaps, rawAgents, today);
     return;
   }
   const fresh = buildSnapshot(rawMaps, rawAgents, today);

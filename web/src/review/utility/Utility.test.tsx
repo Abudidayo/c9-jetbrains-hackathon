@@ -14,6 +14,8 @@ import { MARK_SIZE } from "./UtilityMap";
 
 // No game art installed, as in CI: the abilities come from the tracked catalog and have no icons.
 vi.mock(import("../../map/installedAssets"), () => ({ installedCatalog: undefined, installedImages: {} }));
+// A real team's logo, installed. The other tests' teams are invented and keep their initials.
+vi.mock(import("../../teams/installedLogos"), () => ({ installedTeamLogos: { "188": "/logos/cloud9.png" } }));
 
 type UtilityStats = components["schemas"]["UtilityStats"];
 type AbilityUse = components["schemas"]["AbilityUse"];
@@ -156,10 +158,10 @@ afterEach(() => {
 });
 
 async function openUtilityTab(answer: (query: URLSearchParams) => Response | Promise<Response> =
-  (query) => Response.json(query.get("side") === "attacker" ? onAttack : stats())) {
+  (query) => Response.json(query.get("side") === "attacker" ? onAttack : stats()), game = detail) {
   const user = userEvent.setup();
   const fetchApi = vi.fn(async (url: string) => {
-    if (url === `/api${path}`) return Response.json(detail);
+    if (url === `/api${path}`) return Response.json(game);
     if (url === "/api/work/my-team") return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/stats/utility`)) return answer(new URL(url, "http://invented").searchParams);
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
@@ -761,4 +763,13 @@ it("ends a team name too long for its button in an ellipsis, with the whole name
   expect(nameRule).toMatch(/overflow:\s*hidden/);
   expect(nameRule).toMatch(/text-overflow:\s*ellipsis/);
   expect(nameRule).toMatch(/white-space:\s*nowrap/);
+});
+
+it("shows a team's logo on its Utility button, and the initials of a team without one", async () => {
+  const [north, south] = detail.game.teams;
+  await openUtilityTab(undefined, { ...detail, game: { ...detail.game, teams: [{ ...north, name: "Cloud9" }, south] } });
+  const teams = within(panel()).getByRole("group", { name: "Team" });
+  expect(within(teams).getByRole("button", { name: "Cloud9" }).querySelector("img.team-logo"))
+    .toHaveAttribute("src", "/logos/cloud9.png");
+  expect(within(teams).getByRole("button", { name: "South" }).querySelector(".review-monogram")).toHaveTextContent("S");
 });

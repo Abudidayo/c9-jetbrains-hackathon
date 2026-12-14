@@ -1,0 +1,13 @@
+/* A logo takes the size of the initials it replaces, without their frame. */
+img.team-logo {
+  object-fit: contain;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+/* Dark logos as a light silhouette, as the prototype draws them. */
+img.team-logo[data-invert] {
+  filter: brightness(0) invert(1);
+  opacity: .9;
+}

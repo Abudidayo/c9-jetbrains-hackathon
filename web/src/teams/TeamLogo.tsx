@@ -1,0 +1,20 @@
+import { useState } from "react";
+import { teamInitials, teamLogo } from "./teamLogos";
+import "./team-logo.css";
+
+// A team's logo where the prototype shows one. A team that isn't on the logo list, or whose logo isn't installed or
+// doesn't load, keeps its initials ("?" without a name), so a missing logo shows as missing and never as a blank box.
+// `className` gives both the size the screen uses.
+export function TeamLogo({ name, className }: { name: string | null | undefined; className: string }) {
+  const logo = teamLogo(name);
+  const [failed, setFailed] = useState<string>();
+  if (logo && failed !== logo.src) {
+    return (
+      <img
+        className={`${className} team-logo`} src={logo.src} alt="" data-invert={logo.invert || undefined}
+        onError={() => setFailed(logo.src)}
+      />
+    );
+  }
+  return <span className={className} aria-hidden="true">{teamInitials(name) || "?"}</span>;
+}

@@ -13,6 +13,8 @@ import { GameReview } from "../GameReview";
 vi.mock(import("../../map/useMapImage"), () => ({ useMapImage: vi.fn() }));
 // jsdom cannot read a picture's pixels, so the floor is not known, as when the browser cannot read them.
 vi.mock(import("./floor"), async (importOriginal) => ({ ...await importOriginal(), readFloor: () => null }));
+// A real team's logo, installed. The other tests' teams are invented and keep their initials.
+vi.mock(import("../../teams/installedLogos"), () => ({ installedTeamLogos: { "188": "/logos/cloud9.png" } }));
 const picture = (): HTMLImageElement => Object.assign(document.createElement("img"), { src: "/invented/ascent.png" });
 const loadedPicture = (): MapImageState => ({ image: picture(), status: "loaded" });
 beforeEach(() => {
@@ -739,4 +741,18 @@ it("turns the heat, the small maps and the square pointed at with the map", asyn
   expect(main.querySelector(".heat-square")).toBeNull();
   pointAtBusiest(spots(main));
   expect(within(main).getByText(/^9 moments in this square/)).toBeInTheDocument();
+});
+
+it("shows a team's logo in the round bar's key and on Heatmap's team and whole-team buttons", async () => {
+  const [north, south] = detail.game.teams;
+  const game = { ...detail, game: { ...detail.game, teams: [{ ...north, name: "Cloud9" }, south] } };
+  const { user } = openHeatmap(undefined, game);
+  const panel = await heatmapTab(user);
+  const logo = (element: Element | null) => element?.querySelector("img.team-logo")?.getAttribute("src");
+
+  const key = screen.getByRole("list", { name: "Team colours" });
+  expect(logo(within(key).getByText("Cloud9"))).toBe("/logos/cloud9.png");
+  expect(within(key).getByText("South").querySelector(".review-monogram")).toHaveTextContent("S");
+  expect(logo(panel.getByRole("button", { name: "Cloud9" }))).toBe("/logos/cloud9.png");
+  expect(logo(await panel.findByRole("button", { name: "Whole team" }))).toBe("/logos/cloud9.png");
 });

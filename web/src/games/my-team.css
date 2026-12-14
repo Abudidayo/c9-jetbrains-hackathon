@@ -60,6 +60,10 @@
 .my-team-identity > .my-team-initials {
   width: 56px;
   height: 56px;
+}
+
+/* A team without a logo keeps its initials in a framed square of the crest's size. */
+.my-team-identity > span.my-team-initials {
   font: 600 25px/1 var(--font-display);
   background: var(--team-panel);
   border: 1px solid currentColor;
@@ -295,6 +299,9 @@
 }
 
 .my-team-tags button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   min-height: 28px;
   padding: 2px 8px 2px 10px;
   border: 1px solid var(--color-border-strong);
@@ -307,9 +314,21 @@
   border-color: var(--color-accent);
 }
 
-.my-team-tags span {
-  margin-left: 5px;
+.my-team-tag-remove {
   color: var(--color-muted);
+}
+
+/* The opponent's logo in its tag, as on the prototype. */
+.my-team-tags .my-team-initials {
+  width: 18px;
+  height: 18px;
+  font-size: 9px;
+}
+
+/* A logo in the opponent list sits at the prototype's 20px; initials keep their 22px square. */
+.my-team-opponents img.my-team-initials {
+  width: 20px;
+  height: 20px;
 }
 
 /* As on the prototype: a muted filter icon and no arrow, on My team and in the Library. */

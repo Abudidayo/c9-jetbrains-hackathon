@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
+import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
 import { gameCount, labelFor, labelText, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 
@@ -25,10 +26,9 @@ export function TeamName({ label }: { label: TeamLabel }) {
   return <>{label.name}{label.note && <small className="text-muted"> ({label.note})</small>}</>;
 }
 
-export function TeamInitials({ team }: { team: LibraryTeam }) {
-  const words = team.name?.match(/[\p{L}\p{N}]+/gu) ?? [];
-  const initials = words.slice(0, 2).map((word) => Array.from(word)[0]).join("");
-  return <span className="my-team-initials" aria-hidden="true">{initials || "?"}</span>;
+// The team's logo, or its initials when it has none.
+export function TeamBadge({ team }: { team: LibraryTeam }) {
+  return <TeamLogo name={team.name} className="my-team-initials" />;
 }
 
 export function TeamEmpty({ children, canAddGames }: { children: ReactNode; canAddGames: boolean }) {
@@ -211,7 +211,7 @@ export function GameFilterPanel({
                 type="button" key={key} aria-pressed={key === selectedTeam}
                 onClick={() => onTeam(toggleSelected && key === selectedTeam ? undefined : key)}
               >
-                <TeamInitials team={team} />
+                <TeamBadge team={team} />
                 <span>{label && <TeamName label={label} />}</span>
                 <span className="my-team-option-count">
                   {team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span>
@@ -275,8 +275,9 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
   const games = custom ? matches.data : overview.game_list;
   const loading = (custom && matches.loading) || evaluations.loading;
   const opponentLabel = opponent && labels.get(opponent);
-  const tags = [
-    opponentLabel && { label: labelText(opponentLabel), remove: () => setOpponent(undefined) },
+  const opponentTeam = overview.opponents.find((team) => teamKey(team) === opponent);
+  const tags: (false | undefined | "" | { label: string; team?: LibraryTeam; remove: () => void })[] = [
+    opponentLabel && { label: labelText(opponentLabel), team: opponentTeam, remove: () => setOpponent(undefined) },
     map && { label: map, remove: () => setMap(undefined) },
     result !== "all" && { label: resultTags[result], remove: () => setResult("all") },
     order !== "newest" && { label: "Oldest first", remove: () => setOrder("newest") },
@@ -315,7 +316,8 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
             {tags.map((tag, index) => tag && (
               <li key={index}>
                 <button type="button" aria-label={`Remove ${tag.label}`} onClick={() => removeWith(tag.remove)}>
-                  {tag.label} <span aria-hidden="true">×</span>
+                  {tag.team && <TeamBadge team={tag.team} />}
+                  {tag.label} <span className="my-team-tag-remove" aria-hidden="true">×</span>
                 </button>
               </li>
             ))}
