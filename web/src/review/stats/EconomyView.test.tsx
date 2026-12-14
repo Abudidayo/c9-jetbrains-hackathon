@@ -130,11 +130,41 @@ it("opens from the keyboard and Escape closes it again while the button keeps fo
   expect(card).not.toHaveAttribute("data-open");
 });
 
-it("shows the card only by hover or its open state, so Escape can close it whatever has focus", () => {
+it("shows the card only by its open state, so Escape closes it even under the pointer", () => {
   const statsCss = readFileSync(resolve(process.cwd(), "src/review/stats/stats.css"), "utf8");
-  const revealing = statsCss.split("}").filter((rule) => /\.buy-levels[^{]*\.buy-levels-card[^{]*\{[^}]*visibility:\s*visible/.test(`${rule}}`))
+  const revealing = statsCss.split("}").filter((rule) => /\.buy-levels-card[^{]*\{[^}]*visibility:\s*visible/.test(`${rule}}`))
     .map((rule) => rule.split("{")[0].trim());
-  expect(revealing).toEqual([".buy-levels:hover .buy-levels-card, .buy-levels-card[data-open]"]);
+  expect(revealing).toEqual([".buy-levels-card[data-open]"]);
+});
+
+it("opens while the mouse is over it, and Escape closes it there until the mouse leaves", async () => {
+  const user = userEvent.setup();
+  render(<BuyLevels rule={{ pistol_rounds: [1, 13], full_buy_from: 20000, half_buy_from: 12000, summary: "Invented rule summary." }} />);
+  const button = screen.getByRole("button", { name: "Buy levels" });
+  const card = screen.getByRole("region", { name: "Buy levels" });
+  await user.hover(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(card).toHaveAttribute("data-open");
+  await user.unhover(button);
+  expect(card).not.toHaveAttribute("data-open");
+  // Escape closes a card the mouse opened while the focus is elsewhere, and it stays closed under the mouse.
+  await user.hover(button);
+  await user.keyboard("{Escape}");
+  expect(card).not.toHaveAttribute("data-open");
+  await user.unhover(button);
+
+  // Clicked open, then Escape with the pointer still on the button: the button and the card both say closed.
+  await user.hover(button);
+  await user.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  await user.keyboard("{Escape}");
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(card).not.toHaveAttribute("data-open");
+  // A click opens it again, and moving away from a card opened by a click leaves it open.
+  await user.click(button);
+  expect(card).toHaveAttribute("data-open");
+  await user.unhover(button);
+  expect(card).toHaveAttribute("data-open");
 });
 
 it("has no heading of its own, because the Stats switch names the view", () => {

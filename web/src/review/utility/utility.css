@@ -4,7 +4,7 @@
 
 /* The team being looked at, and the side and part of the round: the prototype's Heatmap team buttons and filter rows,
    so the Utility controls look like the rest of the review. */
-.utility-teams { display: flex; gap: 8px; margin: 0 0 12px; }
+.utility-teams { display: flex; gap: 8px; margin: 0 0 12px; container-type: inline-size; }
 .utility-teams button {
   display: flex;
   flex: 1;
@@ -13,6 +13,7 @@
   gap: 10px;
   min-width: 0;
   height: 44px;
+  padding: 0 10px;
   overflow: hidden;
   border: 1px solid #354554;
   background: var(--color-raised);
@@ -23,6 +24,12 @@
   transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
 }
 .utility-teams .review-monogram { flex: none; }
+/* A name too long for its button ends in an ellipsis; the button's title holds the whole name. In a narrow panel the
+   buttons give the name more of their room, so a short name still fits whole. */
+.utility-team-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 260px) {
+  .utility-teams button { gap: 6px; padding: 0 6px; }
+}
 .utility-teams button:hover { border-color: var(--color-border-hover); background: #182735; color: var(--color-ink); }
 .utility-teams button[aria-pressed="true"] {
   border-color: var(--color-accent);

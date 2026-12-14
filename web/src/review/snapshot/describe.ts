@@ -8,8 +8,8 @@ import { clockLabel } from "../roundClock";
 import type { UtilityState } from "../utility/useUtilityState";
 import { utilityView } from "../utility/utilityView";
 import {
-  drawingsIn, placeName, regionOf, type HeatChoice, type PartTarget, type RoundMoment, type SnapshotView, type Taken,
-  type UtilityChoice,
+  drawingsIn, placeName, regionOf, type HeatChoice, type PartTarget, type RoundMoment, type SnapshotView, type StatsPair,
+  type Taken, type UtilityChoice,
 } from "./snapshotView";
 
 /** The map on screen when the camera is used: which map, the coach's drawings, and what the map shows. */
@@ -23,7 +23,11 @@ export interface MapNow {
   shows:
     | { kind: "replay_map"; round_number: number; seconds: number }
     | { kind: "utility_map"; utility: UtilityChoice; words: string }
-    | { kind: "heat_map"; heatmap: HeatChoice; words: string };
+    | { kind: "heat_map"; heatmap: HeatChoice; words: string }
+    // The Stats map: a Duels cell's fights, or every kill in the round bar's round on Economy. Without a cell, the
+    // Duels map has no fights to show.
+    | { kind: "stats_map"; stats: "duels"; pair: StatsPair | null; words: string }
+    | { kind: "stats_map"; stats: "economy"; words: string };
 }
 
 /** What the review shows when the camera is used, as far as a snapshot needs it. */
@@ -137,6 +141,9 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
     case "map": {
       const map = now.map;
       if (!map) return { why: "No round of this game is on record, so the map has nothing to show in a snapshot." };
+      if (map.shows.kind === "stats_map" && map.shows.stats === "duels" && !map.shows.pair) {
+        return { why: "Point at or open a cell in the Duels table first, so the map has fights to show." };
+      }
       const info = getMapByName(map.mapName);
       if (!info) {
         return {
@@ -166,6 +173,13 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
         case "heat_map":
           return {
             view: { kind: "heat_map", heatmap: shows.heatmap, moment, ...base }, title: `Map - ${place}, ${shows.words}`,
+          };
+        case "stats_map":
+          return {
+            view: {
+              kind: "stats_map", stats: shows.stats, pair: shows.stats === "duels" ? shows.pair : null, moment, ...base,
+            },
+            title: `Map - ${place}, ${shows.words}`,
           };
       }
     }

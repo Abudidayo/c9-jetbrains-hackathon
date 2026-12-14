@@ -1,15 +1,15 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getRound } from "../../api/client";
 import type { components } from "../../api/schema";
-import { agentDisplayName, agentPortraitUrl, getMapByName, MapView, type MapLayer } from "../../map";
+import { timestampMicros } from "../../api/timestamps";
+import { agentDisplayName, agentPortraitUrl, getMapByName, MapView, type BoardBox, type MapLayer } from "../../map";
 import { AppearanceContext, iconScale } from "../../map/appearance";
-import { indexRound, type Timeline } from "../../map/frame";
+import type { Timeline } from "../../map/frame";
 import { playerName } from "../../map/playerDisplay";
 import type { GamePoint } from "../../map/types";
 import { useScreenUnit } from "../../map/useScreenUnit";
 import { clockLabel, roundDuration } from "../roundClock";
-import { buildDuelsGrid } from "./duelsGrid";
-import type { StatsState } from "./useStatsState";
+import { shownPair, type StatsMapState } from "./shownPair";
 
 type Game = components["schemas"]["Game"];
 type Round = components["schemas"]["Round"];
@@ -45,28 +45,64 @@ interface Located extends Kill {
 
 type Loaded = { data: Timeline } | { error: string };
 type RoundRequest = { data: Timeline | null; error: Error | null };
+/** Reads one round's timeline. */
+export type ReadRound = (round: number, signal: AbortSignal) => Promise<Timeline>;
 
-// A round's index is built once per timeline, however often the map is drawn.
-const indexes = new WeakMap<Timeline, ReturnType<typeof indexRound>>();
-function frameAtOf(timeline: Timeline) {
-  let frameAt = indexes.get(timeline);
-  if (!frameAt) {
-    frameAt = indexRound(timeline);
-    indexes.set(timeline, frameAt);
+type Sample = NonNullable<Timeline["players"]>[number];
+type Recorded = { time: number; sample: Sample };
+
+/**
+ * Each player's recorded samples in time order, built once per timeline. Of the samples that share a time only the
+ * first is kept: the service sends them in the order things happened, so the later ones can already hold what that
+ * moment changed, such as the kill itself.
+ */
+const recordings = new WeakMap<Timeline, Map<string, Recorded[]>>();
+function recordedOf(timeline: Timeline) {
+  let tracks = recordings.get(timeline);
+  if (tracks) return tracks;
+  tracks = new Map();
+  for (const sample of timeline.players ?? []) {
+    const time = timestampMicros(sample.at);
+    const track = tracks.get(sample.player_id) ?? [];
+    if (!track.length) tracks.set(sample.player_id, track);
+    if (track.at(-1)?.time !== time) track.push({ time, sample });
   }
-  return frameAt;
+  recordings.set(timeline, tracks);
+  return tracks;
+}
+
+/**
+ * The player's last sample recorded at or before `at`. A kill is drawn from where the players were reported then,
+ * never from a place reported after it: unlike the Replay, it does not glide a player toward their next sample.
+ */
+function sampleAt(timeline: Timeline, playerId: string, at: string): Sample | undefined {
+  const track = recordedOf(timeline).get(playerId) ?? [];
+  const time = timestampMicros(at);
+  let start = 0;
+  let end = track.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    if (track[middle].time <= time) start = middle + 1;
+    else end = middle;
+  }
+  return track[start - 1]?.sample;
 }
 
 /**
  * The timelines of the rounds asked for, each read once per game. The round the round bar is on was read by the replay
  * already, so it is passed in as `known` and not read again.
  */
-function useTimelines(gameId: string, wanted: readonly number[], known: { round: number } & RoundRequest | undefined) {
+function useTimelines(gameId: string, wanted: readonly number[], known: { round: number } & RoundRequest | undefined,
+  readRound: ReadRound) {
   const [answers, setAnswers] = useState<{ gameId: string; rounds: ReadonlyMap<number, Loaded> }>(
     { gameId, rounds: new Map() });
   // Rounds asked for or answered, so a round is read only once.
   const asked = useRef(new Set<string>());
   const key = wanted.filter((round) => round !== known?.round).join(",");
+  const reader = useRef(readRound);
+  useLayoutEffect(() => {
+    reader.current = readRound;
+  });
 
   useEffect(() => {
     const pending = new Set<string>();
@@ -77,7 +113,7 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
       if (askedNow.has(id)) continue;
       askedNow.add(id);
       pending.add(id);
-      getRound(gameId, round, controller.signal).then(
+      reader.current(round, controller.signal).then(
         (data): Loaded => ({ data }),
         (cause: unknown): Loaded => ({ error: cause instanceof Error ? cause.message : "The round could not be loaded." }),
       ).then((answer) => {
@@ -120,18 +156,48 @@ function Face({ agent, size, at, team }: { agent: string | null; size: number; a
   );
 }
 
-/** Kills that share a midpoint share one tag: the tags are joined, so none hides under another. */
-function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[]) {
-  const places = new Map<string, { x: number; y: number; tags: string[] }>();
-  for (const { from, to, tag } of marks) {
-    const x = (from.x + to.x) / 2;
-    const y = (from.y + to.y) / 2;
-    const key = `${Math.round(x)}:${Math.round(y)}`;
-    const place = places.get(key) ?? { x, y, tags: [] };
-    if (!place.tags.includes(tag)) place.tags.push(tag);
-    places.set(key, place);
+// A tag's size on screen, in pixels, as stats.css draws it: 18px lines in a 1px border, about 7.5px a character at
+// 12.5px, and 6px of padding each side. The width is a little generous, so tags that nearly touch are joined too.
+const TAG_HEIGHT = 20;
+const TAG_CHARACTER = 7.5;
+const TAG_SIDES = 14;
+// The least room between two tags on screen.
+const TAG_GAP = 2;
+
+const tagWidth = (tags: string[]) => tags.join(", ").length * TAG_CHARACTER + TAG_SIDES;
+
+type TagPlace = { x: number; y: number; tags: string[]; weight: number };
+
+/**
+ * Where the tags go: each at the middle of its line, and tags that would cover each other on screen joined into one at
+ * the middle of their lines, so none hides under another. `unit` is board units to one pixel on screen.
+ */
+function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[], unit: number) {
+  const places: TagPlace[] = marks.map(({ from, to, tag }) =>
+    ({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, tags: [tag], weight: 1 }));
+  const cover = (a: TagPlace, b: TagPlace) =>
+    Math.abs(a.x - b.x) < ((tagWidth(a.tags) + tagWidth(b.tags)) / 2 + TAG_GAP) * unit
+    && Math.abs(a.y - b.y) < (TAG_HEIGHT + TAG_GAP) * unit;
+  // Joining two tags makes a wider one, which can then cover another: join until no two cover each other.
+  for (let joined = true; joined;) {
+    joined = false;
+    for (let first = 0; first < places.length && !joined; first += 1) {
+      for (let second = first + 1; second < places.length; second += 1) {
+        const a = places[first];
+        const b = places[second];
+        if (!cover(a, b)) continue;
+        const weight = a.weight + b.weight;
+        places[first] = {
+          x: (a.x * a.weight + b.x * b.weight) / weight, y: (a.y * a.weight + b.y * b.weight) / weight, weight,
+          tags: [...a.tags, ...b.tags.filter((tag) => !a.tags.includes(tag))],
+        };
+        places.splice(second, 1);
+        joined = true;
+        break;
+      }
+    }
   }
-  return [...places.entries()];
+  return places;
 }
 
 /** Each kill as a line from the killer to the player who died, with its tag in the middle. */
@@ -165,13 +231,16 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
         );
       })}
       {/* Tags are drawn above every face and keep their size on screen, however large the map is drawn. */}
-      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag }))).map(([key, place]) => (
-        <g key={key} transform={`translate(${place.x} ${place.y}) scale(${unit})`} aria-hidden="true">
-          <foreignObject x={-60} y={-11} width={120} height={22} overflow="visible">
-            <span className="stats-kill-tag">{place.tags.join(", ")}</span>
-          </foreignObject>
-        </g>
-      ))}
+      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag })), unit).map((place) => {
+        const width = Math.max(120, tagWidth(place.tags) + 20);
+        return (
+          <g key={place.tags.join(",")} transform={`translate(${place.x} ${place.y}) scale(${unit})`} aria-hidden="true">
+            <foreignObject x={-width / 2} y={-11} width={width} height={22} overflow="visible">
+              <span className="stats-kill-tag">{place.tags.join(", ")}</span>
+            </foreignObject>
+          </g>
+        );
+      })}
     </g>
   );
 }
@@ -180,17 +249,12 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 const roundList = (rounds: number[]) => rounds.length === 1 ? `round ${rounds[0]}` : `rounds ${rounds.join(", ")}`;
 
 /** The fights of the cell pointed at, or else of the open one, and the line that explains them. */
-function duelKills(state: StatsState, game: Game, rounds: Round[] | null | undefined, coachTeamId?: string,
+function duelKills(state: StatsMapState, game: Game, rounds: Round[] | null | undefined, coachTeamId?: string,
   opponentTeamId?: string): { kills: Kill[]; hint: string } {
-  const pair = state.pointedPair ?? state.openPair;
-  const data = state.duels.data;
-  if (!pair || !data || !coachTeamId || !opponentTeamId) return { kills: [], hint: pointHint };
-  const grid = buildDuelsGrid(data, rounds, game.id, coachTeamId, opponentTeamId);
-  const row = grid.rows.find((player) => player.id === pair.row);
-  const col = grid.cols.find((player) => player.id === pair.col);
-  if (!row || !col) return { kills: [], hint: pointHint };
+  const shown = shownPair(state, game, rounds, coachTeamId, opponentTeamId);
+  if (!shown) return { kills: [], hint: pointHint };
+  const { grid, row, col, names } = shown;
   const cell = grid.cell(row, col);
-  const names = `${playerName(row.name)} vs ${playerName(col.name)}`;
   if (cell.kind !== "fights" || !cell.fights.length) return { kills: [], hint: `${names}: no fights to show.` };
   const nameOf = (id: string) => playerName((id === row.id ? row : col).name);
   return {
@@ -224,24 +288,30 @@ interface StatsMapProps {
   rounds: Round[] | null | undefined;
   coachTeamId: string | undefined;
   opponentTeamId: string | undefined;
-  state: StatsState;
+  state: StatsMapState;
   /** The round the round bar is on, and its timeline as the replay reads it. */
   round: Round | undefined;
   request: RoundRequest;
   /** The coach's drawings, above the kills. */
   children?: MapLayer;
+  /** The part of the board to show, for a snapshot's picture. The whole map when left out. */
+  region?: BoardBox;
+  /** Reads the other rounds the map needs. The service's round answer when left out. */
+  readRound?: ReadRound;
 }
 
 /**
  * The map beside the Stats tab, as on the prototype's Stats boards. Duels: the fights of the cell pointed at. Economy:
  * every kill in the round the round bar is on. Each kill is drawn where the two players were when it happened.
  */
-export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, round, request, children }: StatsMapProps) {
+export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, round, request, children, region,
+  readRound }: StatsMapProps) {
   const duels = state.view === "Duels";
   const fights = duels ? duelKills(state, game, rounds, coachTeamId, opponentTeamId) : undefined;
   const wanted = fights ? [...new Set(fights.kills.map((kill) => kill.roundNumber))].sort((a, b) => a - b)
     : round ? [round.number] : [];
-  const timelineOf = useTimelines(game.id, wanted, round && { round: round.number, ...request });
+  const timelineOf = useTimelines(game.id, wanted, round && { round: round.number, ...request },
+    readRound ?? ((number, signal) => getRound(game.id, number, signal)));
 
   const roundAnswer = !duels && round ? timelineOf(round.number) : undefined;
   const kills = fights?.kills ?? (round && roundAnswer && "data" in roundAnswer ? roundKills(round, roundAnswer.data) : []);
@@ -259,9 +329,8 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
   for (const kill of kills) {
     const answer = timelineOf(kill.roundNumber);
     if (!answer || !("data" in answer)) continue;
-    const { players } = frameAtOf(answer.data)(kill.at);
-    const killer = players.find((player) => player.player_id === kill.killerId);
-    const victim = players.find((player) => player.player_id === kill.victimId);
+    const killer = sampleAt(answer.data, kill.killerId, kill.at);
+    const victim = sampleAt(answer.data, kill.victimId, kill.at);
     if (!killer?.position || !victim?.position) {
       unplaced += 1;
       continue;
@@ -298,7 +367,7 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
   return (
     <div className="review-map-content">
       <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId="" showPlayers={false}
-        notices={notices}>
+        notices={notices} region={region}>
         {(projection) => <>
           <KillMarks kills={located} project={projection.project} />
           {children?.(projection)}

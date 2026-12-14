@@ -68,7 +68,7 @@
   transform: translateY(4px);
   transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s linear .16s;
 }
-.buy-levels:hover .buy-levels-card, .buy-levels-card[data-open] {
+.buy-levels-card[data-open] {
   opacity: 1;
   visibility: visible;
   transform: none;

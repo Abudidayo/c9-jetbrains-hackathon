@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
+import { getMapByName } from "../../map";
+import { mapProjection } from "../../map/projection";
 import { GameReview } from "../GameReview";
 
 // Invented, partial practice game: two rounds, two players a side.
@@ -664,4 +666,64 @@ it("explains a failed Economy request", async () => {
   vi.mocked(fetch).mockImplementation(async () => Response.json({ detail: "The buys could not be read." }, { status: 503 }));
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the economy. The buys could not be read.");
+});
+
+/** The centre of each face of a kill on the map, the killer's first, in the map's board units. */
+function faceCentres(kill: HTMLElement) {
+  return [...kill.querySelectorAll("foreignObject")].reverse().map((face) => ({
+    x: Number(face.getAttribute("x")) + Number(face.getAttribute("width")) / 2,
+    y: Number(face.getAttribute("y")) + Number(face.getAttribute("height")) / 2,
+  }));
+}
+
+it("draws a kill where both players were at or before it, never from a place recorded after it", async () => {
+  const sample = (id: string, team: string, name: string, agent: string, seconds: number, x: number) => ({
+    ...placed(id, team, name, agent, x), at: at(12, seconds),
+  });
+  const { user } = await openStatsTab({
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {},
+      players: [
+        // Ana is next recorded 4 seconds after the kill, far away: the Replay glides her there, the kill does not.
+        sample("ana", "a", "Ana", "Jett", 0, -2000), sample("cy", "b", "Cy", "Omen", 0, 2000),
+        // Two places for Cy at the moment of the kill: the first was sent before the kill changed anything.
+        sample("cy", "b", "Cy", "Omen", 4, 1000), sample("cy", "b", "Cy", "Omen", 4, 3000),
+        sample("ana", "a", "Ana", "Jett", 8, 2000),
+      ],
+      roster: [player("ana", "a", "Ana", "Jett"), player("cy", "b", "Cy", "Omen")],
+      events: [kill(12, 4, "ana", "cy")],
+    },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  const drawn = await map.findByRole("img", { name: "0:04: Ana killed Cy" });
+  const project = mapProjection(getMapByName("Ascent")!, "attacker").project;
+  const [killer, victim] = faceCentres(drawn);
+  expect(killer.x).toBeCloseTo(project({ x: -2000, y: 200 }).x);
+  expect(killer.y).toBeCloseTo(project({ x: -2000, y: 200 }).y);
+  expect(victim.x).toBeCloseTo(project({ x: 1000, y: 200 }).x);
+  expect(victim.y).toBeCloseTo(project({ x: 1000, y: 200 }).y);
+});
+
+it("joins round tags that would cover each other on screen, and keeps tags apart that do not", async () => {
+  const { user } = await openStatsTab({
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {},
+      // Ana's and Ben's kills cross the map a few pixels apart; Ben's second is far from both.
+      players: [
+        placed("ana", "a", "Ana", "Jett", -2000), placed("cy", "b", "Cy", "Omen", 2000),
+        { ...placed("ben", "a", "Ben", "Sage", -2000), position: { x: -2000, y: 300 } },
+        { ...placed("dee", "b", "Dee", "Raze", 2000), position: { x: 2000, y: 300 } },
+      ],
+      roster: [player("ana", "a", "Ana", "Jett"), player("cy", "b", "Cy", "Omen"), player("ben", "a", "Ben", "Sage"),
+        player("dee", "b", "Dee", "Raze")],
+      events: [kill(12, 4, "ana", "cy"), kill(12, 20, "ben", "dee"), kill(12, 30, "ben", "ana")],
+    },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  await map.findAllByRole("img");
+  expect(document.querySelectorAll(".stats-kill-tag")).toHaveLength(2);
+  expect(map.getByText("0:04, 0:20")).toBeVisible();
+  expect(map.getByText("0:30")).toBeVisible();
 });

@@ -38,6 +38,7 @@ import { newPictureCache } from "./snapshot/pictureData";
 import { mapSquare, pickedNow, SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
 import type { PartTarget, Rect, SnapshotView, Taken } from "./snapshot/snapshotView";
 import "./snapshot/snapshot.css";
+import { shownPair } from "./stats/shownPair";
 import { StatsMap } from "./stats/StatsMap";
 import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
@@ -341,7 +342,17 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     } else if (tab === "Utility") {
       const { choice, words } = utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id);
       shows = { kind: "utility_map", utility: choice, words };
-    } else if (round) {
+    } else if (tab === "Stats" && stats.view === "Duels") {
+      // The fights the Stats map shows: the cell pointed at, or else the open one.
+      const shown = shownPair(stats, detail.game, detail.rounds, coachTeam?.id, opponentTeam?.id);
+      shows = shown
+        ? { kind: "stats_map", stats: "duels", pair: { row_player_id: shown.pair.row, col_player_id: shown.pair.col },
+          words: `${shown.names} fights` }
+        : { kind: "stats_map", stats: "duels", pair: null, words: "" };
+    } else if (tab === "Stats" && round) {
+      // Economy: every kill in the round bar's round.
+      shows = { kind: "stats_map", stats: "economy", words: `kills in round ${round.number}` };
+    } else if (tab !== "Stats" && round) {
       shows = { kind: "replay_map", round_number: round.number, seconds };
     } else return null;
     const square = mapSquare(mapArea.current);
@@ -423,6 +434,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       case "economy_team":
         stats.setView("Economy");
         goTo(view.round_number, 0);
+        next = "Stats";
+        break;
+      case "stats_map":
+        if (view.pair) {
+          stats.setView("Duels");
+          stats.setPointedPair(undefined);
+          stats.setOpenPair({ row: view.pair.row_player_id, col: view.pair.col_player_id });
+        } else stats.setView("Economy");
         next = "Stats";
         break;
     }

@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -747,4 +749,16 @@ it("has no view of combinations or set throws anywhere in the review", async () 
   await user.click(screen.getByRole("button", { name: "Evaluations" }));
   expect(screen.getByRole("dialog", { name: "Evaluations" })).toBeVisible();
   expect(document.body.textContent).not.toMatch(/lineup|line-up|combo/i);
+});
+
+it("ends a team name too long for its button in an ellipsis, with the whole name a hover away", async () => {
+  await openUtilityTab();
+  const south = await within(panel()).findByRole("button", { name: "South" });
+  expect(south).toHaveAttribute("title", "South");
+  expect(south.querySelector(".utility-team-name")).toHaveTextContent("South");
+  const utilityCss = readFileSync(resolve(process.cwd(), "src/review/utility/utility.css"), "utf8");
+  const nameRule = utilityCss.match(/\.utility-team-name\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(nameRule).toMatch(/overflow:\s*hidden/);
+  expect(nameRule).toMatch(/text-overflow:\s*ellipsis/);
+  expect(nameRule).toMatch(/white-space:\s*nowrap/);
 });

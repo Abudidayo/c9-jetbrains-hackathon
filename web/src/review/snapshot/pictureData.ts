@@ -10,7 +10,8 @@ export type PictureCache = Map<string, Promise<unknown>>;
 
 export const newPictureCache = (): PictureCache => new Map();
 
-function keptAnswer<T>(kept: PictureCache, key: string, load: () => Promise<T>): Promise<T> {
+/** The answer kept under `key` on this visit, asked for with `load` when there is none yet or it failed. */
+export function keptAnswer<T>(kept: PictureCache, key: string, load: () => Promise<T>): Promise<T> {
   let answer = kept.get(key) as Promise<T> | undefined;
   if (!answer) {
     answer = load();

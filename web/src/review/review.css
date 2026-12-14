@@ -563,7 +563,9 @@
 }
 
 @media (max-width: 52rem) {
-  .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  /* Stacked, the grid takes the height of what it holds and the page scrolls, so the round bar comes after the tools
+     and the side panel instead of over them. */
+  .review-grid { flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
   .review-map { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
   .review-tools, .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-top: 1px solid var(--color-border); }
   .review-draw-tools { contain: none; overflow-y: visible; }

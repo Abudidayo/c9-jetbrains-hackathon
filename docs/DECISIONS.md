@@ -204,7 +204,8 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
 Proposed on 2026-12-11 (C9-54) and decided by Abudi on 2026-12-14.
 
 - **Where it came from, not a picture:** a snapshot keeps a description of the view: the tab, the round and moment,
-  the box on the map, the filters and the part (a duels pair, a team's buy in a round, a player's small heat map). It
+  the box on the map, the filters and the part (a duels pair, a team's buy in a round, a player's small heat map).
+  The Stats tab's map keeps its view (Duels or Economy) and the Duels cell whose fights it showed. It
   keeps no picture and no number. Each time the evaluation opens, the picture is drawn again from the service's match
   data, the same way the review draws it. So the evaluation still holds no match data (D-036), and it stays small.
 - **Box in game units:** a box on the map is kept in the map's own coordinates, as the drawings are, so it is the same

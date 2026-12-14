@@ -159,9 +159,10 @@ export function UtilityPanel({ ref, coachTeam, opponentTeam, watch, state, inert
       <div className="utility-teams" role="group" aria-label="Team">
         {teams.map((team) => (
           <button key={team.id} type="button" aria-pressed={team.id === view?.teamId}
-            data-team={team.id === coachTeam?.id ? "coach" : "opponent"}
+            data-team={team.id === coachTeam?.id ? "coach" : "opponent"} title={teamName(team)}
             onClick={() => state.setTeamId(team.id)}>
-            <span className="review-monogram" aria-hidden="true">{initials(team)}</span>{teamName(team)}
+            <span className="review-monogram" aria-hidden="true">{initials(team)}</span>
+            <span className="utility-team-name">{teamName(team)}</span>
           </button>
         ))}
       </div>
