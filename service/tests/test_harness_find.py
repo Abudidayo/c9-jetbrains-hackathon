@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, date, datetime
 
@@ -5,11 +6,12 @@ import pytest
 
 from scouter.catalog import Catalog
 from scouter.economy import economy
-from scouter.feed import record_roster
+from scouter.feed import record_roster, records
 from scouter.harness.results import Coverage, GameSet, RoundMention, RoundSet, Sample
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, read_entry, sample_source
-from scouter.models import Cast, Kill, ReplayPlayer, RoundRef, UnreadableGame
+from scouter.library import UNFINISHED
+from scouter.models import Cast, Kill, ReplayPlayer, RoundRef, Spike, UnreadableGame
 
 GAME_ID = "practice.1.ascent"
 
@@ -389,20 +391,117 @@ def test_a_round_without_a_buy_phase_report_is_left_out_of_loadout_values():
     assert [(r.round_number, r.reason) for r in row.left_out] == [(1, "round records not available")]
 
 
-def test_an_original_game_missing_rounds_from_its_score_says_so(monkeypatch):
+def first_round_only(feed):
+    """The invented feed records up to the end of round 1, as if the recording stopped there."""
+    kept = []
+    for envelope in feed:
+        kept.append(envelope)
+        if any(event["type"] == "game-ended-round" for event in envelope["events"]):
+            return kept
+    raise AssertionError("The sample records no round end.")
+
+
+def round_one_twice(feed):
+    """The invented feed records with a second result for round 1, with the sides swapped."""
+    last = next(
+        event for envelope in reversed(feed) for event in envelope["events"] if event["type"] == "game-ended-round"
+    )
+    segments = last["seriesState"]["games"][0]["segments"]
+    second = deepcopy(segments[0])
+    for team in second["teams"]:
+        team["side"] = "defender" if team["side"] == "attacker" else "attacker"
+    segments.append(second)
+    return feed
+
+
+@pytest.mark.parametrize(
+    ("edit", "finished", "problem", "kept"),
+    [
+        (first_round_only, False, UNFINISHED, [1]),
+        (first_round_only, True, "The file is missing rounds from the recorded game score.", [1]),
+        (round_one_twice, True, "The file contains two results for the same round.", [1, 2]),
+    ],
+    ids=["unfinished", "missing rounds", "a round's result twice"],
+)
+def test_an_original_game_goes_through_the_add_checks_an_added_copy_does(monkeypatch, edit, finished, problem, kept):
+    original = sample_source().entries[GAME_ID]
+    feed = edit(list(records(original.feed)))
+    real_records = records
+    monkeypatch.setattr(
+        "scouter.feed.records", lambda path: iter(deepcopy(feed)) if path == original.feed else real_records(path)
+    )
+    for added in (False, True):
+        # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+        update = {"added": added, "stage": f"Invented: {problem}"}
+        if not finished:
+            update["teams"] = [team.model_copy(update={"rounds_won": None}) for team in original.game.teams]
+        entry = replace(original, game=original.game.model_copy(update=update), finished=finished)
+        detail, rounds = read_entry(entry)
+        # The game keeps the rounds it has, with the reason.
+        assert (detail.missing.get("rounds"), sorted(rounds)) == (problem, kept)
+        runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+        coverage = runner.run("check_coverage", team="blue")
+        assert [(g.label.game_id, g.reason) for g in coverage.unavailable_games] == [(GAME_ID, problem)]
+
+
+@pytest.mark.parametrize(
+    ("spike_actions", "end_reason", "left_out"),
+    [
+        ({"player-completed-explodebomb"}, "explosion", True),
+        (set(), "explosion", True),
+        (set(), "SpikeDefused", True),
+        (set(), "Elimination", False),
+    ],
+    ids=["explosion recorded", "explosion as the end reason", "defuse as the end reason", "no sign of a plant"],
+)
+def test_a_spike_that_went_off_without_a_recorded_plant_is_left_out_of_plants(spike_actions, end_reason, left_out):
     source = sample_source()
-    entry = source.entries[GAME_ID]
     detail, data = source.read_game(GAME_ID)
-    assert "rounds" not in read_entry(entry)[0].missing
-    # The score records two rounds. Only the first is in the replay.
-    first = detail.model_copy(update={"rounds": [r for r in detail.rounds if r.number == 1]})
-    monkeypatch.setattr("scouter.harness.source.read_version", lambda version: (first, {1: data[1]}))
-    problem = "The file is missing rounds from the recorded game score."
-    assert read_entry(entry)[0].missing["rounds"] == problem
-    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, []), read_entry), GAME_ID, "blue")
-    defense = runner.run("find_games", team="blue", side="defense")
-    assert defense.games == []
-    assert [(g.label.game_id, g.reason) for g in defense.unavailable_games] == [(GAME_ID, problem)]
+
+    def without_plant(timeline):
+        events = [
+            event for event in timeline.events if not isinstance(event, Spike) or event.action.lower() in spike_actions
+        ]
+        return timeline.model_copy(update={"events": events})
+
+    variant = detail.model_copy(deep=True)
+    variant.rounds[0].end_reason = end_reason
+    runner = variant_runner(variant, {**data, 1: EditedRound(data[1], without_plant)})
+    row = runner.run("check_coverage", team="blue").spike_plant
+    expected = [(1, "spike plant not recorded")] if left_out else []
+    assert (row.count, row.out_of, [(r.round_number, r.reason) for r in row.left_out]) == (
+        0,
+        2 - len(expected),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(
+    ("third_team", "row", "left_out"),
+    [(True, (0, 2), []), (False, (0, 1), [(1, "caster's team unknown")])],
+    ids=["a player on neither team", "a player without a recorded team"],
+)
+def test_casts_count_only_for_players_on_the_game_teams(third_team, row, left_out):
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+
+    def cast_by_someone_else(timeline):
+        events = [
+            event.model_copy(update={"player_id": "invented-observer"}) if isinstance(event, Cast) else event
+            for event in timeline.events
+        ]
+        players = timeline.players
+        if third_team:
+            update = {"player_id": "invented-observer", "team_id": "invented-third-team"}
+            players = [*players, players[0].model_copy(update=update)]
+        return timeline.model_copy(update={"events": events, "players": players})
+
+    runner = variant_runner(detail, {**data, 1: EditedRound(data[1], cast_by_someone_else)})
+    coverage = runner.run("check_coverage", team="blue")
+    for found in (coverage.ability_casts, coverage.caster_positions):
+        assert ((found.count, found.out_of), [(r.round_number, r.reason) for r in found.left_out]) == (row, left_out)
+    # The observer is not counted as a player either.
+    assert (coverage.positions.count, coverage.positions.out_of, coverage.positions.left_out) == (2, 2, [])
 
 
 def test_a_roster_player_the_reports_put_on_two_teams_has_no_team():

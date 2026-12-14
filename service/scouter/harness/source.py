@@ -1,11 +1,22 @@
 """The catalog and corrected replay a question can read."""
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from functools import lru_cache
 from typing import Protocol
 
 from ..catalog import SAMPLE, Catalog, Entry, catalog
-from ..feed import RoundData
-from ..library import PickError, ReplayReadFallback, copy_version, read_version, validate_rounds, validate_timelines
+from ..feed import InvalidRounds, RoundData
+from ..library import (
+    UNFINISHED,
+    CopyVersion,
+    PickError,
+    ReplayReadFallback,
+    copy_version,
+    read_playable_game,
+    read_version,
+    validate_rounds,
+)
 from ..models import GameDetail, UnreadableGame
 
 type GameReplay = tuple[GameDetail, dict[int, RoundData]]
@@ -23,20 +34,35 @@ class GameSource(Protocol):
 
 
 def read_entry(entry: Entry) -> GameReplay:
-    try:
-        detail, rounds = read_version(copy_version(entry))
-    except ReplayReadFallback as fallback:
-        detail, rounds = fallback.replay
-    # Added copies, including the fallback, have passed the timeline checks in the replay reader.
+    version = copy_version(entry)
     if not entry.game.added:
-        validate_timelines(entry, rounds)
-        # The replay reader checks an added copy's rounds against its recorded score. Check an original's too, so a
-        # game missing rounds says so.
-        if rounds and "rounds" not in detail.missing:
-            try:
-                validate_rounds(entry, rounds)
-            except PickError as exc:
-                detail = detail.with_rounds_problem(str(exc))
+        return read_original(version)
+    # Added copies, including the fallback, have passed the timeline checks in the replay reader.
+    try:
+        return read_version(version)
+    except ReplayReadFallback as fallback:
+        return fallback.replay
+
+
+@lru_cache(maxsize=1)
+def read_original(version: CopyVersion) -> GameReplay:
+    """An original game read through the Library's add checks, as the replay reader reads an added copy, so a game that
+    is unfinished, misses rounds or records a round's result twice says so. It keeps the rounds it has, and the ability
+    file is read as Review reads it."""
+    entry = version.entry
+    if version.supplement is None and entry.supplement is not None:
+        entry = replace(entry, supplement=None)
+    if not entry.finished:
+        detail, rounds = read_playable_game(entry)
+        return detail.with_rounds_problem(UNFINISHED), rounds
+    try:
+        detail, rounds = read_playable_game(entry, check_rounds=True)
+        validate_rounds(entry, rounds)
+    except InvalidRounds as exc:
+        detail, rounds = read_playable_game(entry)
+        return detail.with_rounds_problem(str(exc)), rounds
+    except PickError as exc:
+        return detail.with_rounds_problem(str(exc)), rounds
     return detail, rounds
 
 

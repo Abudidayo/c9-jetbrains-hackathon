@@ -118,9 +118,9 @@ class CoverageRow(Observation):
 
 class Coverage(BaseModel):
     """What the library records in a team's rounds, each kind as "n of m rounds". A round counts when it records
-    that kind of data at all, by either team, except loadout values, which each team has its own of. It is a first
-    look: each Count tool reports the rounds its panel can count, which can be fewer. Duels, Utility and Positions
-    leave out rounds whose times can't be used, and Positions also needs the barrier drop time."""
+    that kind of data at all, not only for this team, except loadout values, which each team has its own of. It is a
+    first look: each Count tool reports the rounds its panel can count, which can be fewer. Duels, Utility and
+    Positions leave out rounds whose times can't be used, and Positions also needs the barrier drop time."""
 
     name: str
     definition: str

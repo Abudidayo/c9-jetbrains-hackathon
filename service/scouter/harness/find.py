@@ -1,7 +1,9 @@
 """Find games and rounds in the question's local library."""
 
+import re
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
 
@@ -13,7 +15,20 @@ from ..duels import counts_as_fight
 from ..economy import buy_kind
 from ..feed import RoundData
 from ..library import ABILITIES_UNREADABLE, READ_ERRORS, PickError
-from ..models import BuyKind, Cast, Game, Kill, Round, RoundRef, RoundTeam, Side, Spike, Team, UnreadableGame
+from ..models import (
+    BuyKind,
+    Cast,
+    Game,
+    Kill,
+    Round,
+    RoundEvent,
+    RoundRef,
+    RoundTeam,
+    Side,
+    Spike,
+    Team,
+    UnreadableGame,
+)
 from ..teams import game_date_key, map_key, named_teams, nonblank_text, plain_text, read_game_players, start_date
 from ..utility import PLANT_ACTION, recorded_side
 from .results import (
@@ -37,6 +52,11 @@ DOES_NOT_HAVE = (
     "Tournament names, map picks and bans",
     "Video",
 )
+# The spike actions the Replay reads as the spike defused or exploded (web/src/map/frame.ts). Both follow a plant.
+AFTER_PLANT = frozenset({"player-completed-defusebomb", "player-completed-explodebomb"})
+# An end reason that says the spike was defused or exploded, in the words the Replay reads (web/src/review/
+# roundResult.ts), also when run together, as in "SpikeDefused".
+SPIKE_ENDING = re.compile(r"defus|explo|deton")
 type SideQuery = Literal["attack", "defense", "attacker", "defender"]
 type Winner = Literal["team", "opponent"]
 type Match = bool | None  # None when the records can't tell.
@@ -108,9 +128,35 @@ def round_team(round_: Round, team: Team) -> RoundTeam | None:
     return next((reading for reading in round_.teams if team.id == reading.team_id), None)
 
 
-def coverage_row(checked: list[RoundRef], present: list[RoundRef], left_out: list[ExcludedRound]) -> CoverageRow:
-    checked, present = list(dict.fromkeys(checked)), list(dict.fromkeys(present))
-    return CoverageRow(count=len(present) if checked else None, out_of=len(checked), rounds=present, left_out=left_out)
+def spike_went_off(round_: Round, events: Sequence[RoundEvent]) -> bool:
+    """Whether the round's records say the spike was defused or exploded, which needs a plant."""
+    if any(isinstance(event, Spike) and event.action.lower() in AFTER_PLANT for event in events):
+        return True
+    return bool(round_.end_reason and SPIKE_ENDING.search(plain_text(round_.end_reason)))
+
+
+@dataclass
+class Tally:
+    """A coverage row as it is counted: the rounds it was checked in, the ones that record the item, and the ones it
+    could not be checked in."""
+
+    checked: list[RoundRef] = field(default_factory=list)
+    present: list[RoundRef] = field(default_factory=list)
+    left_out: list[ExcludedRound] = field(default_factory=list)
+
+    def check(self, ref: RoundRef, found: bool):
+        self.checked.append(ref)
+        if found:
+            self.present.append(ref)
+
+    def leave_out(self, ref: RoundRef, reason: str):
+        self.left_out.append(exclude(ref, reason))
+
+    def row(self) -> CoverageRow:
+        checked, present = list(dict.fromkeys(self.checked)), list(dict.fromkeys(self.present))
+        return CoverageRow(
+            count=len(present) if checked else None, out_of=len(checked), rounds=present, left_out=self.left_out
+        )
 
 
 class FindTools:
@@ -436,9 +482,8 @@ class FindTools:
         agent_names = [agent_name(agent) for agent in agents or []]
         agent_keys = {name_key(agent) for agent in agent_names}
         matches_team = self.team_matcher(team)
-        labels, refs, placed, timed, excluded, problems = {}, [], [], [], [], []
-        unplaced, untimed, cast_checked, cast_unread, loadout_checked, loadout_unread = [], [], [], [], [], []
-        kills, casts, positions, caster_positions, loadouts, plants = [], [], [], [], [], []
+        labels, refs, excluded, problems = {}, [], [], []
+        kills, casts, positions, caster_positions, loadouts, plants = (Tally() for _ in range(6))
         display_team = None
         for entry, map_problem in self.entries(map, game_id):
             self.check_time()
@@ -458,11 +503,9 @@ class FindTools:
             selected = candidates[0]
             display_team = display_team or team_name(selected)
             replay, problem = self.read(entry.game.id)
+            in_game = self.players_in_game(entry.game.id, replay[1]) if replay is not None else []
             if agent_keys:
-                played = None
-                if replay is not None:
-                    players = self.players_in_game(entry.game.id, replay[1])
-                    played = agents_played(players, selected, agent_keys)
+                played = agents_played(in_game, selected, agent_keys) if replay is not None else None
                 # A read with a problem may have left out rounds, and the players recorded only in them.
                 if played is None or (not played and problem):
                     problems.append(ExcludedGame(label=label, reason=problem or "agents not recorded"))
@@ -476,6 +519,9 @@ class FindTools:
             detail, rounds = replay
             # As in the Positions panel, a player counts only on one of the game's teams.
             game_teams = {team.id for team in detail.game.teams}
+            # As in Utility, a cast counts for the team the game puts its player on. None when the records give the
+            # player no team or two.
+            team_of = {player.player_id: player.team_id for player in in_game}
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's
             # folder, as in the app, and an added copy's read with a problem may have left it out.
             casts_problem = None
@@ -497,47 +543,54 @@ class FindTools:
                 labels.setdefault(entry.game.id, label)
                 data = rounds.get(round_.number)
                 if reading is not None and reading.loadout_value is not None:
-                    loadouts.append(ref)
-                    loadout_checked.append(ref)
+                    loadouts.check(ref, True)
                 elif data is not None and selected.id in data.economy:
                     # The report at the end of the buy phase gives the team no loadout value.
-                    loadout_checked.append(ref)
+                    loadouts.check(ref, False)
                 else:
-                    reason = "round records not available" if data is None else "buy phase not recorded"
-                    loadout_unread.append(exclude(ref, reason))
+                    loadouts.leave_out(ref, "round records not available" if data is None else "buy phase not recorded")
                 if data is None:
-                    unplaced.append(exclude(ref, "round records not available"))
-                    untimed.append(unplaced[-1])
+                    for tally in (kills, casts, positions, caster_positions, plants):
+                        tally.leave_out(ref, "round records not available")
                     continue
                 timeline = data.timeline(entry.game.id)
                 players = [player for player in timeline.players or [] if player.team_id in game_teams]
-                if not players:
-                    # As the Positions panel says of such a round.
-                    unplaced.append(exclude(ref, "no player was recorded in this round"))
+                if players:
+                    positions.check(ref, any(player.position is not None for player in players))
                 else:
-                    placed.append(ref)
-                    if any(player.position is not None for player in players):
-                        positions.append(ref)
+                    # As the Positions panel says of such a round.
+                    positions.leave_out(ref, "no player was recorded in this round")
                 if timeline.events is None:
                     # The feed drops a round's events when the round's start was not recorded.
-                    untimed.append(exclude(ref, "round start not recorded"))
+                    for tally in (kills, casts, caster_positions, plants):
+                        tally.leave_out(ref, "round start not recorded")
                     continue
-                timed.append(ref)
                 events = timeline.events
-                if any(isinstance(event, Kill) and counts_as_fight(event) for event in events):
-                    kills.append(ref)
+                kills.check(ref, any(isinstance(event, Kill) and counts_as_fight(event) for event in events))
+                # A cast by a player on neither of the game's teams doesn't count. One by a player whose team the
+                # records can't tell could be either team's.
                 round_casts = [event for event in events if isinstance(event, Cast)]
-                if round_casts:
-                    casts.append(ref)
-                if any(cast.cast_position is not None for cast in round_casts):
-                    cast_checked.append(ref)
-                    caster_positions.append(ref)
-                elif round_casts and casts_problem:
-                    cast_unread.append(exclude(ref, casts_problem))
+                team_casts = [cast for cast in round_casts if team_of.get(cast.player_id) in game_teams]
+                unknown_casts = [cast for cast in round_casts if team_of.get(cast.player_id) is None]
+                if team_casts or not unknown_casts:
+                    casts.check(ref, bool(team_casts))
                 else:
-                    cast_checked.append(ref)
+                    casts.leave_out(ref, "caster's team unknown")
+                if any(cast.cast_position is not None for cast in team_casts):
+                    caster_positions.check(ref, True)
+                elif casts_problem and (team_casts or unknown_casts):
+                    caster_positions.leave_out(ref, casts_problem)
+                elif any(cast.cast_position is not None for cast in unknown_casts):
+                    caster_positions.leave_out(ref, "caster's team unknown")
+                else:
+                    caster_positions.check(ref, False)
                 if any(isinstance(event, Spike) and event.action.lower() == PLANT_ACTION for event in events):
-                    plants.append(ref)
+                    plants.check(ref, True)
+                elif spike_went_off(round_, events):
+                    # The spike was planted first, but the plant was not recorded.
+                    plants.leave_out(ref, "spike plant not recorded")
+                else:
+                    plants.check(ref, False)
         sample = Sample(rounds=refs, game_ids=[])
         definition = display_team or team.strip()
         if map and map.strip():
@@ -551,12 +604,12 @@ class FindTools:
             definition=definition,
             games=[labels[game_id] for game_id in sample.game_ids],
             sample=sample,
-            kills=coverage_row(timed, kills, untimed),
-            ability_casts=coverage_row(timed, casts, untimed),
-            positions=coverage_row(placed, positions, unplaced),
-            caster_positions=coverage_row(cast_checked, caster_positions, untimed + cast_unread),
-            loadout_value=coverage_row(loadout_checked, loadouts, loadout_unread),
-            spike_plant=coverage_row(timed, plants, untimed),
+            kills=kills.row(),
+            ability_casts=casts.row(),
+            positions=positions.row(),
+            caster_positions=caster_positions.row(),
+            loadout_value=loadouts.row(),
+            spike_plant=plants.row(),
             does_not_have=list(DOES_NOT_HAVE),
             excluded_rounds=excluded,
             unavailable_games=problems + unreadable,
