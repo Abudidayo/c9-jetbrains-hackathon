@@ -104,6 +104,8 @@
   padding: 0 24px;
   overflow-x: auto;
   border-bottom: 1px solid var(--color-border);
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
 }
 .review-tabs button {
   min-height: 36px;
@@ -408,11 +410,14 @@
   opacity: 0;
   cursor: pointer;
 }
+.review-round { --chip-tint: 13%; }
+.review-round[data-team="coach"] { --chip-tint: 14%; }
+.review-round[data-team="opponent"] { --chip-tint: 12%; }
 .review-round span {
   display: grid;
   place-items: center;
   height: 26px;
-  background: color-mix(in srgb, currentColor 13%, transparent);
+  background: color-mix(in srgb, currentColor var(--chip-tint), transparent);
   font: 600 14px/1 var(--font-display);
   transition: background-color .18s ease-out, color .18s ease-out, box-shadow .18s ease-out;
 }
@@ -448,36 +453,48 @@
 .review-clock-lead {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   font-size: 12.5px;
   white-space: nowrap;
 }
-.review-clock-lead b {
+
+/* The prototype's controls: a round play button, then the speed in a small square box in its soft grey. */
+.review-clock-lead button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 26px;
+  border: 1px solid var(--color-border-strong);
+  color: #b7c1c8;
+  cursor: pointer;
+  transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
+}
+.review-clock-lead button:hover:not(:disabled) { border-color: var(--color-border-hover); color: var(--color-ink); }
+.review-clock-lead button:disabled { cursor: default; }
+.review-round-bar:not([data-idle]) .review-clock-lead button:disabled { opacity: .4; }
+.review-clock-lead .review-play-toggle { width: 38px; height: 38px; border-radius: 50%; color: var(--color-ink); }
+.review-clock-lead .review-play-toggle:hover:not(:disabled) { background: var(--color-raised); }
+.review-play-toggle svg { width: 14px; height: 16px; }
+/* The triangle's weight sits left of its box, so it moves right to look centred, as in the prototype. */
+.review-play-toggle svg[data-glyph="play"] { margin-left: 3px; }
+.review-clock-lead .review-speed { font: 600 13px/1 var(--font-display); }
+/* "ROUND" big, its number small and muted, then the clock, all on one line. */
+.review-playback-time {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.review-playback-time b {
   color: var(--color-ink);
   font: 600 18px/1 var(--font-display);
   letter-spacing: .06em;
   text-transform: uppercase;
 }
-
-.review-playback-buttons { display: flex; align-items: center; gap: 4px; }
-.review-clock-lead button {
-  display: grid;
-  place-items: center;
-  min-width: 30px;
-  height: 30px;
-  border: 1px solid var(--color-border-strong);
-  color: var(--color-ink);
-  cursor: pointer;
-}
-.review-clock-lead button:hover:not(:disabled) { background: var(--color-header); }
-.review-clock-lead button:disabled { cursor: default; }
-.review-round-bar:not([data-idle]) .review-clock-lead button:disabled { opacity: .4; }
-.review-clock-lead svg { width: 15px; height: 15px; }
-.review-clock-lead .review-play-toggle { width: 38px; height: 38px; border-radius: 50%; }
-.review-clock-lead .review-speed { width: 38px; font: 600 15px/1 var(--font-display); }
-/* Stack the round and its clock beside the buttons in the prototype's lead column. */
-.review-playback-time { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.review-playback-time b span { color: var(--color-muted); font-size: 12.5px; }
 .review-clock { position: relative; min-width: 0; }
 .review-events-unavailable { font-size: 12px; }
 
@@ -564,7 +581,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .review-tabs button, .review-round span, .review-roster-portrait, .review-roster-identity strong, .review-abilities li > *,
-  .review-clock-lead, .review-clock, .review-round-score, .review-round-result { transition: none; }
+  .review-clock-lead, .review-clock-lead button, .review-clock, .review-round-score, .review-round-result { transition: none; }
+}
+
+/* On a phone the tabs get smaller so all five fit on one row; narrower still, the row scrolls. */
+@media (max-width: 36rem) {
+  .review-tabs, .review-tab-list { gap: 16px; }
+  .review-tabs button { font-size: 20px; }
 }
 
 @media (max-width: 52rem) {
