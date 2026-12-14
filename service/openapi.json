@@ -3355,6 +3355,7 @@
             "heat_map": "#/components/schemas/HeatMapView",
             "heat_player": "#/components/schemas/HeatPlayerView",
             "replay_map": "#/components/schemas/ReplayMapView",
+            "stats_map": "#/components/schemas/StatsMapView",
             "utility_map": "#/components/schemas/UtilityMapView"
           },
           "propertyName": "kind"
@@ -3377,6 +3378,9 @@
           },
           {
             "$ref": "#/components/schemas/EconomyTeamView"
+          },
+          {
+            "$ref": "#/components/schemas/StatsMapView"
           }
         ]
       },
@@ -3438,6 +3442,91 @@
           "missing"
         ],
         "title": "Spike",
+        "type": "object"
+      },
+      "StatsMapView": {
+        "additionalProperties": false,
+        "description": "The map beside the Stats tab: the fights of a Duels cell, or every kill in the round bar's round on Economy.",
+        "properties": {
+          "drawings": {
+            "$ref": "#/components/schemas/SnapshotDrawings",
+            "description": "The coach's drawings when the snapshot was taken."
+          },
+          "kind": {
+            "const": "stats_map",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds. On Economy it names the round shown."
+          },
+          "pair": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatsPair"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Duels cell whose fights the map showed. Null on Economy."
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapRegion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the coach took the whole map."
+          },
+          "stats": {
+            "description": "The Stats view the map was beside.",
+            "enum": [
+              "duels",
+              "economy"
+            ],
+            "title": "Stats",
+            "type": "string"
+          }
+        },
+        "required": [
+          "region",
+          "drawings",
+          "kind",
+          "stats",
+          "pair",
+          "moment"
+        ],
+        "title": "StatsMapView",
+        "type": "object"
+      },
+      "StatsPair": {
+        "additionalProperties": false,
+        "description": "A cell of the Duels grid: a player of the coach's team against one of the opponents.",
+        "properties": {
+          "col_player_id": {
+            "$ref": "#/components/schemas/ViewId"
+          },
+          "row_player_id": {
+            "$ref": "#/components/schemas/ViewId"
+          }
+        },
+        "required": [
+          "row_player_id",
+          "col_player_id"
+        ],
+        "title": "StatsPair",
         "type": "object"
       },
       "Team": {

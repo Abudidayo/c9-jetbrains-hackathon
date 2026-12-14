@@ -176,7 +176,7 @@
   min-width: 0;
   padding: 4px 12px;
   border: 1px solid var(--color-border-strong);
-  background: var(--color-header);
+  background: var(--color-control);
   color: var(--color-ink);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -382,7 +382,7 @@
 .my-team-segment button {
   min-height: 30px;
   padding: 2px 10px;
-  background: var(--color-header);
+  background: var(--color-control);
   color: var(--color-muted);
   font-size: 13.5px;
   overflow-wrap: anywhere;

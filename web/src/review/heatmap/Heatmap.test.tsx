@@ -275,7 +275,8 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   expect(await screen.findByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
   await user.click(panel.getByRole("button", { name: "All rounds" }));
   expect(screen.getByRole("region", { name: "Round selection" })).toBeVisible();
-  expect(screen.getByRole("slider", { name: "Time in round" })).toBeEnabled();
+  // Off the Replay the time slider stays still, with or without Pick rounds.
+  expect(screen.getByRole("slider", { name: "Time in round" })).toBeDisabled();
 });
 
 it("adds other games on this map only, and turns Pick rounds off for them", async () => {

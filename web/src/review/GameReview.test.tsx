@@ -695,14 +695,15 @@ it("takes the drawing shortcuts from the same places on the other tabs with a ma
     await user.keyboard("t");
     pressed("Text");
 
+    // Off the Replay the time slider changes nothing, so it is still and out of the way.
     const slider = scrubber();
-    slider.focus();
-    await user.keyboard("p");
-    pressed("Pen");
-    expect(slider).toHaveFocus();
+    expect(slider).toBeDisabled();
+    expect(screen.getByRole("region", { name: "Round selection" })).toHaveAttribute("data-idle");
 
     const round = screen.getByRole("radio", { name: "Round 12, North" });
     round.focus();
+    await user.keyboard("p");
+    pressed("Pen");
     await user.keyboard("e");
     pressed("Erase");
 
@@ -789,7 +790,7 @@ it("leaves typing to the text fields, and the arrow keys to the round buttons an
   expect(playbackButton("Play")).toBeDisabled();
 });
 
-it("seeks the Stats map without enabling Replay controls or shortcuts", async () => {
+it("keeps the clock still on Stats, whose map shows no players, and leaves playback to Replay", async () => {
   const round = { ...detail.rounds[1], ended_at: "2030-01-01T13:00:05.500Z" };
   const rounds = [detail.rounds[0], round, { ...round, number: 14 }];
   const player = {
@@ -806,16 +807,11 @@ it("seeks the Stats map without enabling Replay controls or shortcuts", async ()
   await user.click(chosen);
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   const map = within(screen.getByRole("region", { name: "Stats map" }));
-  const marker = await map.findByRole("button", { name: /Lark/ });
-  expect(marker).toHaveAttribute("data-dead", "false");
+  expect(await map.findByText("Point at a cell in the table to see those fights on the map.")).toBeVisible();
+  expect(map.queryByRole("button", { name: /Lark/ })).not.toBeInTheDocument();
   const slider = scrubber();
-  expect(slider).toBeEnabled();
+  expect(slider).toBeDisabled();
   expect(slider.max).toBe("5.5");
-  for (const [key, value] of [["ArrowRight", "1"], ["PageUp", "5.5"], ["ArrowLeft", "4.5"], ["Home", "0"], ["End", "5.5"]]) {
-    fireEvent.keyDown(slider, { key });
-    expect(slider).toHaveValue(value);
-  }
-  expect(marker).toHaveAttribute("data-dead", "true");
 
   for (const name of ["Play", "Previous round", "Next round", "Playback speed, 4x"]) {
     expect(screen.getByRole("button", { name })).toBeDisabled();
@@ -825,10 +821,11 @@ it("seeks the Stats map without enabling Replay controls or shortcuts", async ()
     fireEvent.keyDown(slider, { key });
     expect(playbackButton("Play")).toBeDisabled();
     expect(chosen).toBeChecked();
-    expect(slider).toHaveValue("5.5");
+    expect(slider).toHaveValue("0");
   }
   await user.click(screen.getByRole("tab", { name: "Replay" }));
-  expect(scrubber()).toHaveValue("5.5");
+  expect(scrubber()).toBeEnabled();
+  expect(scrubber()).toHaveValue("0");
 });
 
 it("keeps the exact time on the slider of every other tab that has one", async () => {
@@ -840,7 +837,9 @@ it("keeps the exact time on the slider of every other tab that has one", async (
     expect(scrubber()).toHaveValue("4.2");
     expect(scrubber()).toHaveAttribute("step", "any");
     expect(scrubber()).toHaveAttribute("aria-valuetext", "0:04 of 1:30");
+    expect(scrubber()).toBeDisabled();
   }
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
   scrubber().focus();
   await user.keyboard("{ArrowRight}");
   expect(scrubber()).toHaveValue("5.2");
@@ -1010,10 +1009,11 @@ it("draws a kill over the area names and under the players, and says above the m
   expect(map.querySelector(".map-areas")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(line.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
+  // The Stats map does not reuse the Replay's players or its key.
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   const statsMap = within(screen.getByRole("region", { name: "Stats map" }));
-  expect(statsMap.getByRole("img", { name: "Lark killed Fern" })).toBeVisible();
-  expect(statsMap.getByText("Teal: Team unknown. Red: North. Faded: dead this round.")).toBeVisible();
+  expect(statsMap.queryByRole("img", { name: "Lark killed Fern" })).not.toBeInTheDocument();
+  expect(statsMap.queryByText("Teal: Team unknown. Red: North. Faded: dead this round.")).not.toBeInTheDocument();
 });
 
 it.each([

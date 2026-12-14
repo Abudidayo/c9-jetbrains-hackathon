@@ -16,6 +16,8 @@ export interface Fight {
   roundNumber: number;
   /** Seconds from the start of the round to the kill, or null when the round start is not recorded. */
   seconds: number | null;
+  /** When the kill happened, as the service recorded it. */
+  at: string;
   killerId: string;
   victimId: string;
 }
@@ -119,6 +121,7 @@ export function buildDuelsGrid(
           .map((fight) => ({
             roundNumber: fight.round_number,
             seconds: roundDuration(roundStart.get(fight.round_number), fight.at),
+            at: fight.at,
             killerId: fight.killer_id,
             victimId: fight.victim_id,
           })),
