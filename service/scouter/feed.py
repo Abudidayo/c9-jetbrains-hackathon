@@ -939,8 +939,9 @@ def read_game(
     after_end = []
     roster = {}
     roster_teams = {}
-    # The teams reported for each player before each round's start, for a cancelled start to go back to.
-    teams_before_round = {}
+    # The roster and the teams reported for each player before each round's start, for a cancelled start to go back
+    # to.
+    roster_before_round = {}
     events = GameEventStream(
         (parse_event_time(at), event, game, delta)
         for at, event, game, delta in game_events(records(entry.feed), entry, observe)
@@ -961,10 +962,13 @@ def read_game(
         teams = game.get("teams") or []
         delta_teams = delta.get("teams") or []
         if kind == "game-started-round" and (number := round_number(target)) is not None:
-            teams_before_round[number] = {player_id: set(found) for player_id, found in roster_teams.items()}
-        elif kind == "game-!started-round" and (number := round_number(target)) in teams_before_round:
+            roster_before_round[number] = (
+                {player_id: player.model_copy() for player_id, player in roster.items()},
+                {player_id: set(found) for player_id, found in roster_teams.items()},
+            )
+        elif kind == "game-!started-round" and (number := round_number(target)) in roster_before_round:
             # The cancelled attempt's reports are taken back with it, as its round is.
-            roster_teams = teams_before_round.pop(number)
+            roster, roster_teams = roster_before_round.pop(number)
         record_roster(roster, event, teams, delta_teams, roster_teams)
         if full and "segments" in game:
             final_segments = game["segments"] or []

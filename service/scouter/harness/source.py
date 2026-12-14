@@ -47,8 +47,9 @@ def read_entry(entry: Entry) -> GameReplay:
 @lru_cache(maxsize=1)
 def read_original(version: CopyVersion) -> GameReplay:
     """An original game read through the Library's add checks, as the replay reader reads an added copy, so a game that
-    is unfinished, misses rounds or records a round's result twice says so. It keeps the rounds it has, and the ability
-    file is read as Review reads it."""
+    is unfinished, misses rounds or records a round's result twice says so. A game that fails the checks on its rounds
+    is read again without them, as an added copy is, and keeps the rounds it has. The ability file is read as Review
+    reads it."""
     entry = version.entry
     if version.supplement is None and entry.supplement is not None:
         entry = replace(entry, supplement=None)

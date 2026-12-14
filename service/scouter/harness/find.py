@@ -122,6 +122,15 @@ def agents_played(players: list[PlayerAgent], team: Team, agents: set[str]) -> M
     return False
 
 
+def on_a_game_team(team_id: str | None, game: Game) -> Match:
+    """Whether a player the records put on this team is on one of the game's teams. None when the records give the
+    player no team, or a team other than the game's while one of the game's teams has no id, as it may be that one."""
+    known = {team.id for team in game.teams if nonblank_text(team.id)}
+    if team_id in known:
+        return True
+    return False if team_id is not None and len(known) == len(game.teams) else None
+
+
 def round_team(round_: Round, team: Team) -> RoundTeam | None:
     if not nonblank_text(team.id):
         return None
@@ -271,19 +280,17 @@ class FindTools:
                 if player_id.strip():
                     roster_teams[player_id] |= {team_id for team_id in team_ids if nonblank_text(team_id)}
         # As in game_players, a player the records put on two teams counts for neither, but keeps their agent. Here
-        # every team the game's reports gave a player counts, in the rounds or outside them.
-        rows = [
-            PlayerAgent(
-                player_id=player_id,
-                player_name=player.name,
-                team_id=nonblank_text(player.team_id)
-                if len(teams_by_player[player_id] | roster_teams.get(player_id, set())) == 1
-                else None,
-                agent=agent,
-            )
-            for player_id, player in players.items()
-            for agent in (sorted(player.agents) or [None])
-        ]
+        # every team the game's reports gave a player counts, in the rounds or outside them. A report with a blank team
+        # gives none.
+        rows = []
+        for player_id, player in players.items():
+            teams = {team_id for team_id in teams_by_player[player_id] if nonblank_text(team_id)}
+            teams |= roster_teams.get(player_id, set())
+            team_id = next(iter(teams)) if len(teams) == 1 else None
+            rows += [
+                PlayerAgent(player_id=player_id, player_name=player.name, team_id=team_id, agent=agent)
+                for agent in sorted(player.agents) or [None]
+            ]
         for player_id, teams in roster_teams.items():
             if player_id in players:
                 continue
@@ -545,9 +552,13 @@ class FindTools:
             detail, rounds = replay
             # As in the Positions panel, a player counts only on one of the game's teams.
             game_teams = {team.id for team in detail.game.teams}
-            # As in Utility, a cast counts for the team the game puts its player on. None when the records give the
-            # player no team or two.
-            team_of = {player.player_id: player.team_id for player in in_game if player.player_id is not None}
+            # As in Utility, a cast counts when the game puts its player on one of its teams. None when the records
+            # can't tell, such as for a player they give no team or two.
+            on_game_team = {
+                player.player_id: on_a_game_team(player.team_id, detail.game)
+                for player in in_game
+                if player.player_id is not None
+            }
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's
             # folder, as in the app, and an added copy's read with a problem may have left it out.
             casts_problem = None
@@ -596,8 +607,8 @@ class FindTools:
                 # A cast by a player on neither of the game's teams doesn't count. One by a player whose team the
                 # records can't tell could be either team's.
                 round_casts = [event for event in events if isinstance(event, Cast)]
-                team_casts = [cast for cast in round_casts if team_of.get(cast.player_id) in game_teams]
-                unknown_casts = [cast for cast in round_casts if team_of.get(cast.player_id) is None]
+                team_casts = [cast for cast in round_casts if on_game_team.get(cast.player_id) is True]
+                unknown_casts = [cast for cast in round_casts if on_game_team.get(cast.player_id) is None]
                 if team_casts or not unknown_casts:
                     casts.check(ref, bool(team_casts))
                 else:
