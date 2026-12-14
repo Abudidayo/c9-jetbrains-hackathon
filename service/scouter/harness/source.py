@@ -5,7 +5,7 @@ from typing import Protocol
 
 from ..catalog import SAMPLE, Catalog, Entry, catalog
 from ..feed import RoundData
-from ..library import ReplayReadFallback, copy_version, read_version, validate_timelines
+from ..library import PickError, ReplayReadFallback, copy_version, read_version, validate_rounds, validate_timelines
 from ..models import GameDetail, UnreadableGame
 
 type GameReplay = tuple[GameDetail, dict[int, RoundData]]
@@ -30,6 +30,13 @@ def read_entry(entry: Entry) -> GameReplay:
     # Added copies, including the fallback, have passed the timeline checks in the replay reader.
     if not entry.game.added:
         validate_timelines(entry, rounds)
+        # The replay reader checks an added copy's rounds against its recorded score. Check an original's too, so a
+        # game missing rounds says so.
+        if rounds and "rounds" not in detail.missing:
+            try:
+                validate_rounds(entry, rounds)
+            except PickError as exc:
+                detail = detail.with_rounds_problem(str(exc))
     return detail, rounds
 
 

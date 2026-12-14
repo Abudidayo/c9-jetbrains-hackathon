@@ -168,9 +168,12 @@ class FindTools:
             raise ValueError(f"More than one team is called {selector!r} ({listed}). Ask for one by its id.")
 
         def matches(team: Team) -> Match:
+            if not nonblank_text(team.id):
+                # Without an id, even a different name may be the same team's, from before a rename.
+                return None
             if team.id in matching_ids or plain_text(team.name or "") == name:
-                return True if nonblank_text(team.id) else None
-            known = directory.get(nonblank_text(team.id) or "")
+                return True
+            known = directory.get(team.id)
             return False if nonblank_text(team.name) or (known and known.name) else None
 
         return matches
@@ -205,8 +208,11 @@ class FindTools:
                     teams.add(team_id)
                 if player_name := nonblank_text(member.name):
                     roster_names.setdefault(player_id, player_name)
-        # As in game_players, a player the records put on two teams counts for neither, but keeps their agent. Here the
-        # roster's reports from outside the rounds count as records too.
+            for player_id, team_ids in data.roster_teams.items():
+                if player_id.strip():
+                    roster_teams[player_id] |= {team_id for team_id in team_ids if nonblank_text(team_id)}
+        # As in game_players, a player the records put on two teams counts for neither, but keeps their agent. Here
+        # every team the game's reports gave a player counts, in the rounds or outside them.
         rows = [
             PlayerAgent(
                 player_id=player_id,
@@ -431,7 +437,7 @@ class FindTools:
         agent_keys = {name_key(agent) for agent in agent_names}
         matches_team = self.team_matcher(team)
         labels, refs, placed, timed, excluded, problems = {}, [], [], [], [], []
-        unplaced, untimed, cast_checked, cast_unread = [], [], [], []
+        unplaced, untimed, cast_checked, cast_unread, loadout_checked, loadout_unread = [], [], [], [], [], []
         kills, casts, positions, caster_positions, loadouts, plants = [], [], [], [], [], []
         display_team = None
         for entry, map_problem in self.entries(map, game_id):
@@ -470,11 +476,14 @@ class FindTools:
             detail, rounds = replay
             # As in the Positions panel, a player counts only on one of the game's teams.
             game_teams = {team.id for team in detail.game.teams}
-            # The ability file holds most caster positions. A read with a problem may have left it out, and an original
-            # game opens without it when it is missing from the game's folder, as in the app.
+            # The ability file holds most caster positions. A game opens without it when it is missing from the game's
+            # folder, as in the app, and an added copy's read with a problem may have left it out.
             casts_problem = None
             if entry.supplement is not None:
-                casts_problem = problem or (None if entry.supplement.is_file() else ABILITIES_UNREADABLE)
+                if not entry.supplement.is_file():
+                    casts_problem = ABILITIES_UNREADABLE
+                elif entry.game.added:
+                    casts_problem = problem
             for round_ in sorted(detail.rounds or [], key=lambda record: record.number):
                 self.check_time()
                 ref = round_ref(entry.game.id, round_.number)
@@ -486,9 +495,16 @@ class FindTools:
                         continue
                 refs.append(ref)
                 labels.setdefault(entry.game.id, label)
+                data = rounds.get(round_.number)
                 if reading is not None and reading.loadout_value is not None:
                     loadouts.append(ref)
-                data = rounds.get(round_.number)
+                    loadout_checked.append(ref)
+                elif data is not None and selected.id in data.economy:
+                    # The report at the end of the buy phase gives the team no loadout value.
+                    loadout_checked.append(ref)
+                else:
+                    reason = "round records not available" if data is None else "buy phase not recorded"
+                    loadout_unread.append(exclude(ref, reason))
                 if data is None:
                     unplaced.append(exclude(ref, "round records not available"))
                     untimed.append(unplaced[-1])
@@ -539,7 +555,7 @@ class FindTools:
             ability_casts=coverage_row(timed, casts, untimed),
             positions=coverage_row(placed, positions, unplaced),
             caster_positions=coverage_row(cast_checked, caster_positions, untimed + cast_unread),
-            loadout_value=coverage_row(sample.rounds, loadouts, []),
+            loadout_value=coverage_row(loadout_checked, loadouts, loadout_unread),
             spike_plant=coverage_row(timed, plants, untimed),
             does_not_have=list(DOES_NOT_HAVE),
             excluded_rounds=excluded,

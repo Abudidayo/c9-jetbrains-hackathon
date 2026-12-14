@@ -5,9 +5,10 @@ import pytest
 
 from scouter.catalog import Catalog
 from scouter.economy import economy
+from scouter.feed import record_roster
 from scouter.harness.results import Coverage, GameSet, RoundMention, RoundSet, Sample
 from scouter.harness.runner import ToolRunner
-from scouter.harness.source import CatalogGameSource, sample_source
+from scouter.harness.source import CatalogGameSource, read_entry, sample_source
 from scouter.models import Cast, Kill, ReplayPlayer, RoundRef, UnreadableGame
 
 GAME_ID = "practice.1.ascent"
@@ -368,6 +369,80 @@ def test_a_game_read_without_some_of_its_rounds_is_listed_when_a_side_or_agent_i
     assert [row.rounds_problem for row in attack.games] == [problem]
 
 
+def test_a_round_without_a_buy_phase_report_is_left_out_of_loadout_values():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    variant = detail.model_copy(deep=True)
+    for record in variant.rounds:
+        next(team for team in record.teams if team.team_id == "blue").loadout_value = None
+    # Round 1 has no report from the end of its buy phase. Round 2's gives blue no loadout value.
+    rounds = {
+        1: replace(data[1], economy={}),
+        2: replace(data[2], economy={**data[2].economy, "blue": {"money": 0, "loadoutValue": None}}),
+    }
+    row = variant_runner(variant, rounds).run("check_coverage", team="blue").loadout_value
+    assert (row.count, row.out_of) == (0, 1)
+    assert [(r.round_number, r.reason) for r in row.left_out] == [(1, "buy phase not recorded")]
+    # A round with no records at all is left out too.
+    row = variant_runner(variant, {2: rounds[2]}).run("check_coverage", team="blue").loadout_value
+    assert (row.count, row.out_of) == (0, 1)
+    assert [(r.round_number, r.reason) for r in row.left_out] == [(1, "round records not available")]
+
+
+def test_an_original_game_missing_rounds_from_its_score_says_so(monkeypatch):
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    detail, data = source.read_game(GAME_ID)
+    assert "rounds" not in read_entry(entry)[0].missing
+    # The score records two rounds. Only the first is in the replay.
+    first = detail.model_copy(update={"rounds": [r for r in detail.rounds if r.number == 1]})
+    monkeypatch.setattr("scouter.harness.source.read_version", lambda version: (first, {1: data[1]}))
+    problem = "The file is missing rounds from the recorded game score."
+    assert read_entry(entry)[0].missing["rounds"] == problem
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, []), read_entry), GAME_ID, "blue")
+    defense = runner.run("find_games", team="blue", side="defense")
+    assert defense.games == []
+    assert [(g.label.game_id, g.reason) for g in defense.unavailable_games] == [(GAME_ID, problem)]
+
+
+def test_a_roster_player_the_reports_put_on_two_teams_has_no_team():
+    roster, roster_teams = {}, {}
+    for team_id in ("red", "blue"):
+        teams = [{"id": team_id, "players": [{"id": "moss", "name": "Moss"}]}]
+        record_roster(roster, {"type": "series-started-game"}, teams, [], roster_teams)
+    # The roster keeps the last team reported, so every team reported is kept beside it.
+    assert (roster["moss"].team_id, roster_teams) == ("blue", {"moss": {"red", "blue"}})
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    rounds = {
+        number: replace(
+            record, roster=[*record.roster, roster["moss"]], roster_teams={**record.roster_teams, **roster_teams}
+        )
+        for number, record in data.items()
+    }
+    runner = variant_runner(detail, rounds)
+    players = runner.run("find_games").games[0].players
+    assert [(p.player_id, p.team_id, p.agent) for p in players if p.player_id == "moss"] == [("moss", None, None)]
+    # Moss could be on red, with an agent the records don't give.
+    omen = runner.run("find_games", team="red", agents=["Omen"])
+    assert omen.games == []
+    assert [(g.label.game_id, g.reason) for g in omen.unavailable_games] == [(GAME_ID, "agents not recorded")]
+
+
+def test_a_team_without_an_id_is_not_recorded_when_asked_for_by_name():
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    detail, data = source.read_game(GAME_ID)
+    blue, red = entry.game.teams
+    # Without an id, a team under another name may still be Cloud9, from before a rename.
+    renamed = entry.game.model_copy(update={"teams": [blue.model_copy(update={"id": " ", "name": "Old name"}), red]})
+    listing = Catalog({GAME_ID: replace(entry, game=renamed)}, [])
+    runner = ToolRunner(CatalogGameSource(listing, lambda _: (detail, data)), GAME_ID, "blue")
+    for question in (runner.run("find_games", team="Cloud9"), runner.run("check_coverage", team="Cloud9")):
+        assert question.sample.rounds == []
+        assert [(g.label.game_id, g.reason) for g in question.unavailable_games] == [(GAME_ID, "team not recorded")]
+
+
 def test_round_sets_keep_the_games_their_game_set_could_not_check():
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
@@ -415,13 +490,18 @@ def test_casts_without_a_position_are_left_out_when_the_ability_file_may_not_hav
     rounds = {**data, 1: EditedRound(data[1], without_positions)}
     problem = "The game's ability records could not be read."
     missing = tmp_path / "invented-casts.json"
-    for read_problem, casts_file, left_out in (
-        (problem, entry.supplement, [(1, problem)]),
-        (None, missing, [(1, problem)]),
-        (None, entry.supplement, []),
+    added = entry.game.model_copy(update={"added": True})
+    for game, read_problem, casts_file, left_out in (
+        # An added copy's read with a problem may have left the ability file out.
+        (added, problem, entry.supplement, [(1, problem)]),
+        # An original game reads its ability file whatever is wrong with its rounds.
+        (entry.game, "The file is missing rounds from the recorded game score.", entry.supplement, []),
+        # A game opens without an ability file missing from its folder.
+        (entry.game, None, missing, [(1, problem)]),
+        (entry.game, None, entry.supplement, []),
     ):
         read = detail.with_rounds_problem(read_problem) if read_problem else detail
-        listing = Catalog({GAME_ID: replace(entry, supplement=casts_file)}, [])
+        listing = Catalog({GAME_ID: replace(entry, game=game, supplement=casts_file)}, [])
         runner = ToolRunner(CatalogGameSource(listing, lambda _, read=read: (read, rounds)), GAME_ID, "blue")
         row = runner.run("check_coverage", team="blue").caster_positions
         assert row.count == 0

@@ -181,10 +181,11 @@ def readable_player_reports(teams):
                 yield team.get("id"), player
 
 
-def record_roster(roster, event, teams, delta_teams):
+def record_roster(roster, event, teams, delta_teams, roster_teams=None):
     """Keep each player's last known name and team, including reports outside round playback.
 
-    The roster only fills gaps in labels, so anything it can't read is skipped and never stops the replay.
+    The roster only fills gaps in labels, so anything it can't read is skipped and never stops the replay. Every team
+    reported for a player is also added to `roster_teams`, when given, as the roster keeps only the last one.
     """
 
     def remember(player_id, name, team_id):
@@ -195,8 +196,11 @@ def record_roster(roster, event, teams, delta_teams):
             player = roster[player_id] = ReplayPlayer(player_id=player_id, name=None, team_id=None)
         if isinstance(name, str) and name != player.name and name.strip():
             player.name = name
-        if isinstance(team_id, str) and team_id.strip() and team_id != player.team_id:
-            player.team_id = team_id
+        if isinstance(team_id, str) and team_id.strip():
+            if roster_teams is not None:
+                roster_teams.setdefault(player_id, set()).add(team_id)
+            if team_id != player.team_id:
+                player.team_id = team_id
 
     for entity in (event.get("actor"), event.get("target")):
         if isinstance(entity, dict) and entity.get("type") == "player":
@@ -477,6 +481,8 @@ class RoundData:
     times_unusable: bool = False
     pending_end: RoundEnd | None = None
     roster: list[ReplayPlayer] = field(default_factory=list)
+    # Every team the game's reports gave each roster player, in rounds or outside them. The roster keeps the last one.
+    roster_teams: dict[str, set[str]] = field(default_factory=dict)
     states: dict = field(default_factory=dict)
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
@@ -932,6 +938,7 @@ def read_game(
     closed = None
     after_end = []
     roster = {}
+    roster_teams = {}
     events = GameEventStream(
         (parse_event_time(at), event, game, delta)
         for at, event, game, delta in game_events(records(entry.feed), entry, observe)
@@ -951,7 +958,7 @@ def read_game(
         full = event.get("includesFullState", False)
         teams = game.get("teams") or []
         delta_teams = delta.get("teams") or []
-        record_roster(roster, event, teams, delta_teams)
+        record_roster(roster, event, teams, delta_teams, roster_teams)
         if full and "segments" in game:
             final_segments = game["segments"] or []
             undone_results.clear()
@@ -1046,6 +1053,7 @@ def read_game(
     players = list(roster.values())
     for record in rounds.values():
         record.roster = players
+        record.roster_teams = roster_teams
     scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
     summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
     return GameDetail(game=entry.game, rounds=summaries or None), rounds
