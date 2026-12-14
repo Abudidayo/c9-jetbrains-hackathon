@@ -168,8 +168,9 @@ def rules_out(
 def without_contradictions(round_: Round, data: RoundData | None) -> Round:
     """The round without what its final report gives two different values for (rule 10): the winner (a result that
     names none disagrees with one that does), how the round was won, read as the Replay reads it, or a team's side. A
-    result that gives no end reason disagrees with none. A round started after that report has no known result, as the
-    one it gives is for an earlier attempt, and only its own reports give its sides."""
+    result that gives no end reason disagrees with none. A round started after a report named its winner, and not ended
+    by the final report, has no known result, as the one that report gives is for an earlier attempt, and only its own
+    reports give its sides."""
     if data is None:
         return round_
     update = {}
@@ -187,8 +188,8 @@ def without_contradictions(round_: Round, data: RoundData | None) -> Round:
 
 
 def given_reasons(data: RoundData) -> list[str]:
-    """The end reasons, as text, that the round's final report gives it. None count for a round started after that
-    report."""
+    """The end reasons, as text, that the round's final report gives it. None count when that result is for an earlier
+    attempt."""
     if data.started_after_result:
         return []
     return [reason for _, reason in data.results_given if nonblank_text(reason)]

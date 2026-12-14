@@ -512,11 +512,15 @@ class RoundData:
     # that names no winner gives (None, None). The round keeps the last winner and side given.
     results_given: list = field(default_factory=list)
     sides_given: dict = field(default_factory=dict)
-    # Whether the round was started after the final report, whose result for it, sides included, is then for an
-    # earlier attempt, such as one that start replaced. The round keeps that result.
+    # Whether the round was started after a report named its winner, and had not ended by the final report. A result
+    # that report gives it, sides included, is then for an earlier attempt, such as one the start replaced. The round
+    # keeps that result.
     started_after_result: bool = False
+    # Which of the game's events ended the round, to tell whether a report came after its end.
+    end_index: int | None = None
     sides: dict = field(default_factory=dict)
-    # Each team's side as the round's own reports give it. In `sides`, the final report's sides replace these.
+    # Each team's side as the round's own reports give it, in a list of changes or a report of the state. In `sides`,
+    # which reads only the reports of the state, the final report's sides replace these.
     own_sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
     barriers_dropped_at: datetime | None = None
@@ -591,6 +595,10 @@ class RoundData:
                 self.economy = {
                     t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
                 }
+        for team in delta_teams:
+            # A list of changes can give a side too. A report of the state in the same event replaces it below.
+            if isinstance(team, dict) and team.get("side"):
+                self.own_sides[team.get("id")] = team["side"]
         for team in teams:
             if team.get("side"):
                 self.sides[team["id"]] = self.own_sides[team["id"]] = team["side"]
@@ -978,6 +986,18 @@ def copy_roster(roster, roster_teams):
     )
 
 
+def names_winner(segments, number: int) -> bool:
+    """Whether a report's results name a winner for the round. Anything that can't be read names none."""
+    for segment in segments if isinstance(segments, list) else []:
+        if not isinstance(segment, dict) or segment.get("type") != "round":
+            continue
+        teams = segment.get("teams")
+        if round_number(segment | {"state": segment}) == number and isinstance(teams, list):
+            if any(isinstance(team, dict) and team.get("won") for team in teams):
+                return True
+    return False
+
+
 def read_game(
     entry: Entry, *, check_rounds: bool = False, observe: Callable[[dict, dict, bool], None] | None = None
 ) -> tuple[GameDetail, dict[int, RoundData]]:
@@ -986,10 +1006,10 @@ def read_game(
     rounds = {}
     current = None
     final_segments = []
+    # Which of the game's events reported those results.
+    results_index = -1
     # The rounds whose start or end was undone since those results were reported.
     undone_results = set()
-    # The rounds started since those results were reported. A result there for such a round is for an earlier attempt.
-    started_since_results = set()
     ended = set()
     latest_time = None
     clock_before_round = {}
@@ -1004,7 +1024,7 @@ def read_game(
         (parse_event_time(at), event, game, delta)
         for at, event, game, delta in game_events(records(entry.feed), entry, observe)
     )
-    for recorded_at, event, game, delta in events:
+    for index, (recorded_at, event, game, delta) in enumerate(events):
         kind = event["type"]
         target = event.get("target") or {}
         if check_rounds:
@@ -1031,8 +1051,8 @@ def read_game(
         record_roster(roster, event, teams, delta_teams, roster_teams)
         if full and "segments" in game:
             final_segments = game["segments"] or []
+            results_index = index
             undone_results.clear()
-            started_since_results.clear()
         elif kind in ROUND_UNDOS:
             undone_results.add(round_number(target))
         if kind in {"game-started-round", "series-started-game", "series-ended-game"} or (
@@ -1069,7 +1089,8 @@ def read_game(
             number = round_number(target)
             current = RoundData(number, started_at=boundary_time) if number is not None else None
             if current:
-                started_since_results.add(number)
+                # A winner already reported for the round is for an earlier attempt, such as one this start replaces.
+                current.started_after_result = names_winner(final_segments, number)
                 # A start makes its round the latest one, even when it reuses a round number.
                 rounds.pop(number, None)
                 rounds[number] = current
@@ -1084,7 +1105,7 @@ def read_game(
         if kind == "game-ended-round":
             # A later undo may move this end earlier. Keep its original time until its placement is settled.
             current.pending_end = RoundEnd(before_event, recorded_at, event, teams, delta_teams)
-            current.ended, current.ended_at = True, boundary_time
+            current.ended, current.ended_at, current.end_index = True, boundary_time, index
             closed = current
             after_end.clear()
             current = None
@@ -1096,6 +1117,9 @@ def read_game(
             end = record.pending_end
             end.observe(record, placed_time(end.recorded_at, end.clock_before), supplement)
             record.pending_end = None
+        if record.ended and record.end_index is not None and record.end_index <= results_index:
+            # The final report came at or after the round's end, so the result it gives is this attempt's.
+            record.started_after_result = False
 
     result_numbers = set()
     team_ids = {team.id for team in entry.game.teams}
@@ -1116,7 +1140,6 @@ def read_game(
                 continue
             rounds[number] = RoundData(number)
         result = rounds[number]
-        result.started_after_result = number in started_since_results
         named_winner = False
         for team in segment.get("teams") or []:
             if team.get("side"):

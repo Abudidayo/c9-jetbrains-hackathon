@@ -1101,23 +1101,29 @@ def test_a_round_started_again_keeps_only_a_result_reported_after_the_new_start(
 
 
 @pytest.mark.parametrize(
-    ("sides", "left_out"),
+    ("sides", "in_changes", "left_out"),
     [
-        ({}, {"attack": "side not recorded", "defense": "side not recorded"}),
-        ({"blue": "attacker", "red": "defender"}, {"defense": "different side"}),
+        ({}, False, {"attack": "side not recorded", "defense": "side not recorded"}),
+        ({"blue": "attacker", "red": "defender"}, False, {"defense": "different side"}),
+        ({"blue": "attacker", "red": "defender"}, True, {"defense": "different side"}),
     ],
-    ids=["no side", "its own sides"],
+    ids=["no side", "its own sides", "its own sides in a list of changes"],
 )
-def test_a_round_started_again_has_only_the_sides_the_new_attempt_reports(monkeypatch, sides, left_out):
+def test_a_round_started_again_has_only_the_sides_the_new_attempt_reports(monkeypatch, sides, in_changes, left_out):
     original = sample_source().entries[GAME_ID]
     feed = with_round_two_started_again(list(records(original.feed)), ended=False)
-    for team in feed[-1]["events"][0]["seriesState"]["games"][0]["teams"]:
+    start = feed[-1]["events"][0]
+    game = start["seriesState"]["games"][0]
+    for team in game["teams"]:
         team.pop("side")
-        if team["id"] in sides:
+        if team["id"] in sides and not in_changes:
             team["side"] = sides[team["id"]]
+    if in_changes:
+        changes = [{"id": team_id, "side": side} for team_id, side in sides.items()]
+        start["seriesStateDelta"] = {"games": [{"id": game["id"], "teams": changes}]}
     use_feed(monkeypatch, feed)
     # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
-    stage = f"Invented: round 2 started again with {sides or 'no side'}"
+    stage = f"Invented: round 2 started again with {sides or 'no side'}{' in its changes' if in_changes else ''}"
     entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
     # The Replay still shows the sides the final report gave round 2, as before.
     detail, _ = read_entry(entry)
@@ -1134,6 +1140,49 @@ def test_a_round_started_again_has_only_the_sides_the_new_attempt_reports(monkey
             assert 2 in [r.round_number for r in result.rounds]
     # The final report's sides are for the attempt the new start replaced.
     assert found == left_out
+
+
+@pytest.mark.parametrize("first_start", [True, False], ids=["after its first start", "with no earlier start recorded"])
+def test_a_report_before_the_end_of_a_round_started_again_does_not_bring_back_its_result(monkeypatch, first_start):
+    original = sample_source().entries[GAME_ID]
+    feed = with_round_two_started_again(list(records(original.feed)), ended=False)
+    if not first_start:
+        starts = [index for index, envelope in enumerate(feed) if envelope["events"][0]["type"] == "game-started-round"]
+        del feed[starts[1]]
+    # In the new attempt blue attacks. Its buy phase ends with a report of the full state that still gives the result
+    # of the attempt it replaced, in which blue defended and red won by elimination.
+    last = {envelope["events"][0]["type"]: envelope for envelope in feed}
+    buy_phase = deepcopy(last["round-ended-freezetime"])
+    buy_phase["occurredAt"] = "2026-01-01T12:02:00Z"
+    results = deepcopy(last["game-ended-round"]["events"][0]["seriesState"]["games"][0]["segments"])
+    buy_phase["events"][0]["seriesState"]["games"][0]["segments"] = results
+    for envelope in (feed[-1], buy_phase):
+        for team in envelope["events"][0]["seriesState"]["games"][0]["teams"]:
+            team["side"] = {"blue": "attacker", "red": "defender"}[team["id"]]
+    use_feed(monkeypatch, [*feed, buy_phase])
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = f"Invented: a report repeats round 2's result after it started again, first start {first_start}"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    games = runner.run("find_games")
+    found = {}
+    for name, options in (
+        ("red won", {"winner": "opponent"}),
+        ("elimination", {"end_reason": "elimination"}),
+        ("blue attacked", {"side": "attack"}),
+        ("blue defended", {"side": "defense"}),
+    ):
+        result = runner.run("find_rounds", game_set=games.name, team="blue", **options)
+        excluded = {r.round_number: r.reason for r in result.excluded_rounds}
+        if 2 in excluded:
+            found[name] = excluded[2]
+        else:
+            assert 2 in [r.round_number for r in result.rounds]
+    assert found == {
+        "red won": "winner not recorded",
+        "elimination": "end reason not recorded",
+        "blue defended": "different side",
+    }
 
 
 def test_a_round_started_again_shows_no_plant_from_the_attempt_it_replaced(monkeypatch):
