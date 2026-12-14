@@ -245,7 +245,13 @@ class FindTools:
             game = self.source.entries[game_id].game
             teams = [candidate for candidate in game.teams if matches_team(candidate)]
             if len(teams) != 1 or not nonblank_text(teams[0].id):
-                reason = "team is ambiguous" if len(teams) > 1 else "team not recorded"
+                reason = (
+                    "team is ambiguous"
+                    if len(teams) > 1
+                    else "team not recorded"
+                    if teams
+                    else "team not found in this game"
+                )
                 excluded.extend(exclude(ref, reason) for ref in row.rounds or [])
                 if row.rounds is None:
                     problems.append(ExcludedGame(label=row.label, reason=reason))

@@ -140,6 +140,14 @@ def test_round_winner_end_reason_and_missing_plant_site(runner):
     ]
 
 
+def test_rounds_of_a_team_not_in_the_game_are_left_out(runner):
+    games = runner.run("find_games")
+    result = runner.run("find_rounds", game_set=games.name, team="Invented Team")
+    assert result.rounds == [] and result.sample.game_count == 0
+    assert {r.reason for r in result.excluded_rounds} == {"team not found in this game"}
+    assert len(result.excluded_rounds) == games.sample.round_count
+
+
 def test_unusable_round_is_left_out_with_panel_reason():
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
