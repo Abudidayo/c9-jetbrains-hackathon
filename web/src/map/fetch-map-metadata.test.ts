@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -234,6 +234,48 @@ it("gives up on a logo the host never answers, so a stuck host costs seconds and
     expect(warn).toHaveBeenCalledTimes(12);
     expect(log.mock.calls.at(-1)?.[0]).toMatch(/^Team logos: 0 installed, 12 failed: Practice 1 \(team-logo\/1\.png\), Practice 2/);
   } finally {
+    log.mockRestore();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+it("stops waiting on logos once the whole time allowed for them is spent", async () => {
+  const output = mkdtempSync(join(tmpdir(), "scouter-invented-logos-"));
+  vi.stubGlobal("fetch", silentHost());
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const started = Date.now();
+    // Each logo alone could wait a second, but all of them together get 60ms.
+    await installTeamLogos(output, logoTeams(12), { timeoutMs: 1000, concurrency: 4, totalMs: 60 });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(log.mock.calls.at(-1)?.[0]).toMatch(/^Team logos: 0 installed, 12 failed/);
+  } finally {
+    log.mockRestore();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
+it("finishes setup when an old logo can't be replaced or removed", async () => {
+  const output = mkdtempSync(join(tmpdir(), "scouter-invented-logos-"));
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const teams = logoTeams(2);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(png)));
+    await installTeamLogos(output, teams);
+    // The folder turns read-only: the new picture can't be written, and the old one can't be removed either.
+    chmodSync(join(output, "team-logo"), 0o555);
+    await expect(installTeamLogos(output, teams)).resolves.toBeUndefined();
+    expect(log.mock.calls.at(-1)?.[0]).toMatch(/^Team logos: 0 installed, 2 failed/);
+    expect(warn.mock.calls.some(([message]) => /Could not remove/.test(String(message)))).toBe(true);
+  } finally {
+    chmodSync(join(output, "team-logo"), 0o755);
     log.mockRestore();
     warn.mockRestore();
     vi.unstubAllGlobals();

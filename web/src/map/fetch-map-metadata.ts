@@ -213,8 +213,12 @@ export function readTeamLogos(): TeamLogoEntry[] {
   return (JSON.parse(readFileSync(TEAM_LOGOS_PATH, "utf8")) as { teams: TeamLogoEntry[] }).teams;
 }
 
-/** How long one logo may take, and how many are fetched at once. A stuck host costs seconds, not minutes. */
+/**
+ * How long one logo may take, how long all of them together may take, and how many are fetched at once. A stuck host
+ * costs seconds, not minutes, and the logos install alongside the game art, so they never hold it up.
+ */
 const LOGO_TIMEOUT_MS = 15_000;
+const LOGO_TOTAL_MS = 45_000;
 const LOGO_CONCURRENCY = 6;
 
 // Every logo on the committed list, once, at setup (D-039). Like the game art, it takes no game or team from the
@@ -224,9 +228,11 @@ const LOGO_CONCURRENCY = 6;
 export async function installTeamLogos(
   directory: string,
   teams: readonly TeamLogoEntry[],
-  { timeoutMs = LOGO_TIMEOUT_MS, concurrency = LOGO_CONCURRENCY }: { timeoutMs?: number; concurrency?: number } = {},
+  { timeoutMs = LOGO_TIMEOUT_MS, totalMs = LOGO_TOTAL_MS, concurrency = LOGO_CONCURRENCY }:
+    { timeoutMs?: number; totalMs?: number; concurrency?: number } = {},
 ) {
   const failed: (string | undefined)[] = [];
+  const allowed = AbortSignal.timeout(totalMs);
   let next = 0;
   async function install(index: number) {
     const team = teams[index];
@@ -236,11 +242,19 @@ export async function installTeamLogos(
       if (!validId || new URL(team.logoUrl).origin !== TEAM_LOGO_ORIGIN) {
         throw new Error("Invalid team logo in team-logos.json");
       }
-      await downloadPng(team.logoUrl, join(directory, path), AbortSignal.timeout(timeoutMs));
+      // Once the time for all logos is spent, the rest are skipped without asking the host.
+      allowed.throwIfAborted();
+      await downloadPng(team.logoUrl, join(directory, path), AbortSignal.any([AbortSignal.timeout(timeoutMs), allowed]));
     } catch (error) {
       failed[index] = `${team.name} (${path})`;
-      if (validId) rmSync(join(directory, path), { force: true });
       console.warn(`Skipping ${team.name}'s logo: ${error instanceof Error ? error.message : String(error)}`);
+      // A logo is optional: a folder that can't be written to is reported, never a reason to stop the rest of setup.
+      try {
+        if (validId) rmSync(join(directory, path), { force: true });
+      } catch (removeError) {
+        console.warn(`Could not remove ${team.name}'s old logo (${path}), so it may be out of date: ${
+          removeError instanceof Error ? removeError.message : String(removeError)}`);
+      }
     }
   }
   async function worker() {
@@ -312,8 +326,17 @@ export async function installAssets(directory: string, rawMaps: RawMap[], rawAge
 
 async function main() {
   const assets = process.argv.includes("--assets");
-  // Logos come from their own host, so they install even when VALORANT API can't be reached.
-  if (assets) await installTeamLogos(ASSETS_DIRECTORY, readTeamLogos());
+  // Logos come from their own host and install alongside the game art: a slow logo host never delays the art, and the
+  // logos still install when VALORANT API can't be reached.
+  const logos = assets ? installTeamLogos(ASSETS_DIRECTORY, readTeamLogos()) : undefined;
+  try {
+    await fetchAndInstall(assets);
+  } finally {
+    await logos;
+  }
+}
+
+async function fetchAndInstall(assets: boolean) {
   const [rawMaps, rawAgents] = await Promise.all([
     fetchData<RawMap[]>(MAPS_URL),
     fetchData<RawAgent[]>(AGENTS_URL),
