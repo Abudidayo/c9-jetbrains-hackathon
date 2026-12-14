@@ -159,7 +159,6 @@ function queueSave(gameId: string, drawings: Drawing[]) {
   guardLeaving();
 }
 
-export const redoShortcut = "Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y";
 export const undoShortcut = "Control+Z Meta+Z";
 // Fields the coach types into keep their own keys. The time slider and the round choices are inputs that aren't typed
 // into, so the drawing shortcuts still work while one has focus.
@@ -285,8 +284,8 @@ export function useDrawingEditor(gameId: string, available: boolean) {
 
   return {
     drawings: current.present, enabled, tool, select, colour, setColour, size, setSize, markerLabel, setMarkerLabel,
-    textPoint, setTextPoint, submitText, onKeyDown, commit, undo, redo,
-    canUndo: current.past.length > 0, canRedo: current.future.length > 0,
+    textPoint, setTextPoint, submitText, onKeyDown, commit, undo,
+    canUndo: current.past.length > 0,
     clear: () => { if (current.present.length) commit([]); },
     loading, error, retryLoad: () => setAttempt(value => value + 1),
     saveError, retrySave: () => queueSave(gameId, current.present),
