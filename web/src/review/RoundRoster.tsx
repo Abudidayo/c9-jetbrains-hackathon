@@ -71,8 +71,9 @@ function aliveText(players: Player[]) {
   return unknown < players.length ? `${alive} alive, ${unknown} unknown` : `${unknown} unknown`;
 }
 
-const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, weapon, abilities, missing, carrier }: {
-  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"]; weapon: Player["weapon"];
+// As on the prototype, the row names the agent only; the weapon is not shown.
+const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities, missing, carrier }: {
+  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"];
   abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean;
 }) {
   const displayAgent = agentDisplayName(agent);
@@ -91,8 +92,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, weapon, ab
         {carrier && <span className="review-spike-carrier" role="img" aria-label="Has the spike" title="Has the spike"><SpikeIcon /></span>}
         {alive !== null && <span className="sr-only">{alive ? "Alive" : "Dead"}</span>}
         <small>
-          <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>,{" "}
-          <span title={missing.weapon}>{weapon ?? "weapon unavailable"}</span>
+          <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>
           {alive === null && <>, <span title={missing.alive}>status unknown</span></>}
         </small>
       </div>
@@ -154,8 +154,8 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
               {roster.length > 0 && <span>{aliveText(roster)}</span>}
             </div>
             <ul aria-label={`${team.name?.trim() || "Unknown team"} players`}>
-              {roster.map(({ player_id, name, agent, alive, weapon, abilities, missing }) => (
-                <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} weapon={weapon} abilities={abilities}
+              {roster.map(({ player_id, name, agent, alive, abilities, missing }) => (
+                <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} abilities={abilities}
                   missing={missing} carrier={carrier === player_id && alive !== false} />
               ))}
             </ul>

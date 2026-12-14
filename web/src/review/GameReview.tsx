@@ -19,6 +19,7 @@ import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
+import { LittleHomieFace } from "./evaluation/LittleHomieFace";
 import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
@@ -480,10 +481,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           {/* Little homie's place on the map: the camera sits beside it, as the prototype puts it beside the pencil. */}
           <div className="ask-dock">
             {cameraButton}
-            <button ref={askOpener} type="button" className="ask-button ask-opener" aria-label="Ask little homie"
+            <button ref={askOpener} type="button" className="ask-opener" aria-label="Ask little homie"
               aria-controls={askPanelId} aria-expanded={showAsk} onClick={showAsk ? closeAsk : () => setAskOpen(true)}>
-              <svg viewBox="0 0 20 20" stroke="currentColor" aria-hidden="true"><path d="M3 4h14v10H9l-4 3v-3H3z" /></svg>
-              Ask
+              <LittleHomieFace />
             </button>
           </div>
         </section>
