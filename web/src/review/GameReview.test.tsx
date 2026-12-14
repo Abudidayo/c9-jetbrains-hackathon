@@ -934,7 +934,8 @@ it("updates the map and roster together while scrubbing and labels the events in
   const larkRow = within(roster.getByRole("list", { name: "South players" }));
   expect(larkRow.getByText("Sage")).toBeVisible();
   expect(larkRow.getByText("Alive")).toBeVisible();
-  expect(larkRow.getByText("Sheriff")).toBeVisible();
+  // The roster row names the agent only, as on the prototype; the map marker still names the weapon.
+  expect(larkRow.queryByText("Sheriff")).not.toBeInTheDocument();
   expect(marker).toHaveAccessibleName("Lark, Sage, Sheriff, Carrying the spike");
   expect(larkRow.getByRole("img", { name: "Has the spike" })).toBeVisible();
   expect(larkRow.getByText("Slow Orb, 2 left")).toBeVisible();
@@ -958,7 +959,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(roster.getByText("Spike planted")).toBeVisible();
   expect(larkRow.queryByRole("img", { name: "Has the spike" })).not.toBeInTheDocument();
   expect(larkRow.getByText("Slow Orb, 1 left")).toBeVisible();
-  expect(larkRow.getByText("Operator")).toBeVisible();
+  expect(larkRow.queryByText("Operator")).not.toBeInTheDocument();
   expect(map.getByRole("button", { name: "Lark, Sage, Operator" })).toBeVisible();
   expect(map.getByRole("button", { name: /^Fern/ })).toHaveAttribute("data-dead", "true");
   expect(roster.getByText("Dead").closest("li")).toHaveAttribute("data-dead", "true");
@@ -1206,7 +1207,8 @@ it("shows the two kill-only players in the roster from the kill on without drawi
   expect(opponent.getByText("status unknown")).toBeVisible();
   expect(coach.getByText("Kite")).toBeVisible();
   expect(coach.getByText("Dead")).toBeVisible();
-  for (const label of ["Unknown agent", "weapon unavailable", "Abilities unavailable"]) {
+  // The roster row names the agent only, so there is no weapon to mark as unavailable.
+  for (const label of ["Unknown agent", "Abilities unavailable"]) {
     expect(coach.getByText(label)).toBeVisible();
     expect(opponent.getByText(label)).toHaveAttribute("title", "No record of this player in this round.");
   }

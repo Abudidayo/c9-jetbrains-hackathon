@@ -11,7 +11,7 @@
   font-size: 12.5px;
   transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
 }
-.ask-panel svg, .ask-opener svg {
+.ask-panel svg {
   width: 20px;
   height: 20px;
   flex: none;
@@ -35,12 +35,19 @@
   align-items: center;
   gap: 8px;
 }
-.ask-opener { background: var(--color-canvas); }
-.ask-opener[aria-expanded="true"] {
-  color: var(--color-accent);
-  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border-strong));
-  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-canvas));
+/* The opener is little homie itself, 64 x 52 as on the prototype's Replay board, with no label of its own. */
+.ask-opener {
+  display: block;
+  flex: none;
+  width: 64px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
+.ask-opener .little-homie-face { display: block; width: 100%; height: 100%; }
+.ask-opener:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
 /* The panel slides in from the grid edge without widening the page. */
 .review-grid:has(> .ask-panel:not([hidden])) { overflow-x: clip; }

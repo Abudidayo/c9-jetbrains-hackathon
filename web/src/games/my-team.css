@@ -312,6 +312,15 @@
   color: var(--color-muted);
 }
 
+/* As on the prototype: a muted filter icon and no arrow, on My team and in the Library. */
+.my-team-filters > .my-team-button {
+  padding-right: 14px;
+}
+
+.my-team-filters > .my-team-button > svg {
+  color: var(--color-muted);
+}
+
 .my-team-filters .my-team-panel:not([hidden]) {
   display: grid;
   width: 620px;

@@ -74,10 +74,6 @@
   min-height: 36px;
 }
 
-.library-tools .my-team-chevron {
-  display: none;
-}
-
 .library-tools .my-team-segment button {
   padding-inline: 7px;
 }
@@ -162,15 +158,29 @@ a.game-card:hover {
   color: var(--color-muted);
 }
 
-.game-map-name,
-.game-meta,
-.game-evaluation {
+.game-art-foot,
+.game-meta {
   position: absolute;
   z-index: 1;
 }
 
+/* The map name and the evaluation status share a row when both fit. When they don't (a long map name beside "Status
+   unavailable" on a 224px card), the status moves up to its own row, so the map name is never cut short for it. */
+.game-art-foot {
+  inset: auto 10px 8px 14px;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: flex-end;
+  gap: 4px 8px;
+}
+
+.game-art-foot .game-evaluation {
+  margin-left: auto;
+}
+
 .game-map-name {
-  inset: auto 116px 8px 14px;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   font: 600 24px/1.2 var(--font-display);
   letter-spacing: .08em;
@@ -234,8 +244,9 @@ a.game-card:hover {
 }
 
 .game-evaluation {
-  inset: auto 10px 10px auto;
   display: flex;
+  flex: none;
+  margin-bottom: 2px;
   align-items: center;
   gap: 6px;
 }
@@ -325,6 +336,67 @@ a.game-card:hover {
 
 .game-score-divider {
   font-size: 16px;
+}
+
+/* A team's own page: "vs Opponent" on the left and that team's score first, on one line. */
+.game-versus {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0 12px;
+}
+
+.game-versus-team {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.game-versus-word {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.game-versus .game-team {
+  min-width: 0;
+  flex-direction: row;
+  font-size: 17px;
+  text-align: left;
+}
+
+/* Only the name is cut short. The number that tells same-named opponents apart always stays in view. */
+.game-versus .game-team-label {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.game-versus .game-team-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+}
+
+.game-versus .game-team-note {
+  flex: none;
+  white-space: pre;
+}
+
+/* "Rounds won" sits under the score, right-aligned, and takes no width of its own, so the opponent's name keeps the
+   room the prototype gives it on a 224px card. Its text runs leftwards under the end of the name. */
+.game-versus .game-score {
+  justify-items: end;
+}
+
+.game-versus .game-score-label {
+  width: 0;
+  direction: rtl;
+  white-space: nowrap;
+}
+
+.game-versus .game-score-value {
+  font-size: 21px;
 }
 
 .game-skeleton::before {
