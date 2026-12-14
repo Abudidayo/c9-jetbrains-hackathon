@@ -1,7 +1,10 @@
-import { useMemo, type CSSProperties, type ReactNode } from "react";
-import { getEconomy, getGameDuels, getGameHeatmap, getGameUtility, getHeatmap } from "../../api/client";
+import { useContext, useMemo, type CSSProperties, type ReactNode } from "react";
+import { getEconomy, getGameDuels, getGameHeatmap, getGameUtility, getHeatmap, getRound } from "../../api/client";
 import type { components } from "../../api/schema";
+import { timestampMicros } from "../../api/timestamps";
 import { getMapByName, mapImageUrl, MapView } from "../../map";
+import { AppearanceContext } from "../../map/appearance";
+import { emptyFrame, indexRound } from "../../map/frame";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { StillDrawings } from "../draw/CoachDrawings";
@@ -36,6 +39,7 @@ export interface PictureGame {
 
 const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {} };
 const emptyTime = "1970-01-01T00:00:00Z";
+const noLoad = () => Promise.resolve(null);
 // The tallest a map picture is drawn, as on the prototype.
 const MAP_HEIGHT = 260;
 
@@ -52,13 +56,19 @@ function Waiting({ error, what }: { error: Error | null; what: string }) {
     : <Missing><span role="status">Loading {what}...</span></Missing>;
 }
 
+/** The map turned the way the coach's review shows it, as every map picture is drawn. */
+function useProjection(mapName: string | null) {
+  const map = getMapByName(mapName);
+  const { viewFrom } = useContext(AppearanceContext);
+  return useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
+}
+
 /** The box saved, as wide as it can be up to the picture's height, at the box's own shape. */
 function MapFrame({ mapName, view, children }: {
   mapName: string | null; view: MapSnapshotView;
   children: (box: ReturnType<typeof boxOf> | undefined) => ReactNode;
 }) {
-  const map = getMapByName(mapName);
-  const projection = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const projection = useProjection(mapName);
   const box = view.region && projection ? boxOf(view.region, projection) : undefined;
   const ratio = box ? box.width / box.height : 1;
   return (
@@ -72,15 +82,22 @@ function MapFrame({ mapName, view, children }: {
 }
 
 function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "replay_map" }>; game: PictureGame }) {
+  const gameId = game.detail.game.id;
   const round = game.detail.rounds?.find((item) => item.number === view.round_number);
   const duration = roundDuration(round?.started_at, round?.ended_at);
+  const seconds = duration === null ? view.seconds : Math.min(view.seconds, duration);
+  const start = round?.started_at ? timestampMicros(round.started_at) : NaN;
+  const request = usePictureData(game.cache, `round|${gameId}|${round?.number ?? ""}`,
+    () => round ? getRound(gameId, round.number) : noLoad());
+  const frameAt = useMemo(() => request.data ? indexRound(request.data) : null, [request.data]);
+  const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
   const drawings = readSnapshotDrawings(view);
   if (!round) return <Missing>Round {view.round_number} is not in this game's record.</Missing>;
   return (
     <MapFrame mapName={game.detail.game.map} view={view}>
       {(box) => (
         <ReplayMap game={game.detail.game} round={round} blueTeamId={game.coachTeamId} region={box}
-          seconds={duration === null ? view.seconds : Math.min(view.seconds, duration)}>
+          frame={frame} frameAt={frameAt} start={start} seconds={seconds} glide={false} request={request}>
           {(projection) => <StillDrawings drawings={drawings} view={projection} />}
         </ReplayMap>
       )}
@@ -160,8 +177,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
   const data = answer.data ?? null;
   const teamId = choice.team_id ?? game.coachTeamId;
   const shown = shownOf(data, { teamId, playerId: choice.player_id, kind: choice.kind }, detail.game.teams);
-  const map = getMapByName(detail.game.map);
-  const projection = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const projection = useProjection(detail.game.map);
   const { layer } = shown;
   const cellSize = data?.grid.cell_size ?? 400;
   const thin = layer ? thinPicture(shown.roundCount, layer.total, layer.unit) : null;
@@ -203,7 +219,7 @@ function HeatPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind:
   const { answer, noPicks } = useHeat(game.cache, detail.game.id, choice);
   const art = useMapImage(mapImageUrl(detail.game.map));
   const map = getMapByName(detail.game.map);
-  const projection = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const projection = useProjection(detail.game.map);
   const teamId = choice.team_id ?? game.coachTeamId;
   const data = answer.data ?? null;
   const players = useMemo(() => data?.teams.find((team) => team.team_id === teamId)?.players ?? [], [data, teamId]);

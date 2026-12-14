@@ -1,5 +1,5 @@
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import Game, Team, UnreadableGame
@@ -15,12 +15,15 @@ class Entry:
     session: int
     feed: Path
     supplement: Path | None
+    # Whether the games index marks the game as finished. Only finished games can be added.
+    finished: bool = True
 
 
 @dataclass
 class Catalog:
     entries: dict[str, Entry]
     unreadable: list[UnreadableGame]
+    unreadable_folders: dict[str, str] = field(default_factory=dict)
 
     def contains(self, game_id: str) -> bool:
         return game_id in self.entries or any(problem.id == game_id for problem in self.unreadable)
@@ -35,6 +38,13 @@ def rows(path: Path):
         yield from csv.DictReader(stream)
 
 
+def indexed_game_id(row: dict) -> str:
+    return f"{row['series_id']}.{row['session']}.{row['game_id']}"
+
+
+SAMPLE_GAME_IDS = frozenset(indexed_game_id(row) for row in rows(SAMPLE / "meta/games.csv"))
+
+
 def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *, added: bool) -> Entry:
     teams = []
     for prefix in ("team1", "team2"):
@@ -43,6 +53,8 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
             rounds_won = int(score) if score and (row["finished"] or "").lower() == "true" else None
         except ValueError:
             raise InvalidScore from None
+        if rounds_won is not None and rounds_won < 0:
+            raise InvalidScore
         teams.append(
             Team(
                 id=row[f"{prefix}_id"],
@@ -50,10 +62,11 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
                 rounds_won=rounds_won,
             )
         )
+    invented = root == SAMPLE or game_id in SAMPLE_GAME_IDS or row.get("source") == "invented"
     game = Game(
         id=game_id,
         added=added,
-        source="invented" if root == SAMPLE else "local",
+        source="invented" if invented else "local",
         map=row["map"] or None,
         started_at=row["started_at"] or None,
         stage=info["stage"] or None,
@@ -66,6 +79,7 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
         session,
         root / info["file"],
         root / info["ability_supplement"] if info["ability_supplement"] else None,
+        (row["finished"] or "").lower() == "true",
     )
 
 
@@ -74,7 +88,7 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
     for row in rows(root / "meta/games.csv"):
         if row["title"] != "val" or (row["session_valid"] or "").lower() != "true":
             continue
-        indexed_id = f"{row['series_id']}.{row['session']}.{row['game_id']}"
+        indexed_id = indexed_game_id(row)
         if game_id is not None and indexed_id != game_id:
             continue
         try:
@@ -92,7 +106,7 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
         except InvalidScore:
             yield UnreadableGame(id=indexed_id, reason="The recorded final score could not be read.")
         except ValueError, TypeError, KeyError, OSError:
-            yield UnreadableGame(id=indexed_id, reason="The game details could not be read from the index.")
+            yield UnreadableGame(id=indexed_id, reason="The game details could not be read from its files.")
         else:
             yield row, info, entry
 

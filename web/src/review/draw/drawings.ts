@@ -1,8 +1,6 @@
 import type { GamePoint } from "../../map/types";
 
-export const drawTools = {
-  Move: "v", Pen: "p", Arrow: "a", Text: "t", Eraser: "e", Line: "l", Rectangle: "r", Circle: "c",
-} as const;
+export const drawTools = { Move: "v", Pen: "p", Arrow: "a", Text: "t", Erase: "e" } as const;
 export const markerTools = ["Spike", "Vision", "Danger", "Unsure", "Star", "Flag"] as const;
 export const colours = { White: "#ece8e1", Red: "#ff4655", Teal: "#2fd9b6", Yellow: "#e9c46a" } as const;
 export const sizes = { Thin: 3, Medium: 5, Thick: 9 } as const;
@@ -13,6 +11,7 @@ export type Tool = DrawTool | MarkerTool;
 export type Colour = keyof typeof colours;
 export type Size = keyof typeof sizes;
 
+// Line, Rectangle and Circle are no longer offered as tools, but drawings saved with them still open.
 type Shape = "Pen" | "Line" | "Arrow" | "Rectangle" | "Circle";
 type Placement = "Text" | MarkerTool;
 type Points = [GamePoint, ...GamePoint[]];
@@ -29,8 +28,8 @@ export const markerLabelLimit = 24;
 export const textLimit = 80;
 export const drawingVersion = 2;
 
-export function isMarker(tool: Tool): tool is MarkerTool {
-  return markerTools.some(marker => marker === tool);
+export function isMarker(kind: string): kind is MarkerTool {
+  return markerTools.some(marker => marker === kind);
 }
 
 export function isLabel(drawing: Drawing): drawing is Drawing & { kind: Placement; label: string } {

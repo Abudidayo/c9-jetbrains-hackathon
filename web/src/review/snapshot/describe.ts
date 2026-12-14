@@ -1,4 +1,5 @@
 import { getMapByName } from "../../map";
+import type { Side } from "../../map/orientation";
 import { mapProjection } from "../../map/projection";
 import type { Drawing } from "../draw/drawings";
 import { sideWords } from "../heatmap/shown";
@@ -14,6 +15,8 @@ import {
 /** The map on screen when the camera is used: which map, the coach's drawings, and what the map shows. */
 export interface MapNow {
   mapName: string | null;
+  /** Which way the map is turned on screen, so a box picked on it is read the same way. */
+  viewFrom: Side;
   drawings: Drawing[];
   shows:
     | { kind: "replay_map"; round_number: number; seconds: number }
@@ -101,7 +104,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | null {
       const map = now.map;
       const info = getMapByName(map?.mapName ?? null);
       if (!map || !info) return null;
-      const projection = mapProjection(info, "attacker");
+      const projection = mapProjection(info, map.viewFrom);
       const box = target.box;
       const region = box ? regionOf(box, projection) : null;
       const drawings = drawingsIn(map.drawings, box, projection);

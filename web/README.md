@@ -117,11 +117,14 @@ local service, including its Library, coach-work and sign-in routes.
 
 Import `MapView` and the optional `MapLayer` type from `src/map`. Pass `game.map` from `getGame`, the
 timeline from `getRound`, the coach's team ID and an ISO timestamp on the same clock as the samples.
-The default view puts the attacker spawn at the bottom. Set `side="defender"` to turn it around.
+The default view puts the attacker spawn at the bottom. Put the map inside an `AppearanceContext` to turn it around,
+or to change its icons, its names or the area names. The game review does this with the coach's choices.
 The map fits a sized container and holds each player at the most recent recorded position.
 
-Layers return SVG elements. Both slots receive the same `project` function as the player markers.
-Use `children` for Replay drawings or Utility cast positions and `underlay` for Heatmap cells below the labels.
+Layers return SVG elements. Every slot receives the same `project` function as the player markers.
+Use `children` for Replay drawings or Utility cast positions, `belowPlayers` for marks under the players such as the
+kill lines, and `underlay` for Heatmap cells below the labels. `belowPlayers` also receives where each player's icon is
+now, because the map moves icons aside when they would overlap or cross its edge.
 Set `showPlayers={false}` for a layer-only view.
 
 ```tsx
@@ -150,5 +153,5 @@ All screens can import `mapImageUrl(name)` for a minimap, `mapImageUrl(name, "ca
 an installed icon, show the name instead.
 Use `VITE_MAP_IMAGES=off` to hide map pictures.
 
-The timeline supplies no held weapon, initial spike carrier or spike coordinates. Recorded spike actions
-identify a carrier when possible. A yellow status shows a confirmed plant.
+The timeline supplies no initial spike carrier or spike coordinates. Recorded spike actions identify a carrier
+when possible. A yellow status shows a confirmed plant. A player whose gun isn't known shows "Weapon unavailable".

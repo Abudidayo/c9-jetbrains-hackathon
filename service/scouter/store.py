@@ -331,6 +331,11 @@ class CoachStore:
         payload = _read_bytes(self.game_dir(game_id) / "evaluation.json")
         return None if payload is None else (_parse_evaluation(payload), _etag(payload))
 
+    def evaluation_status(self, game_id: str) -> EvaluationStatus:
+        """Raises 503 when the saved evaluation could not be read."""
+        saved = self.read_evaluation(game_id)
+        return saved[0].status if saved else "Not started"
+
     def load_drawings(self, game_id: str) -> tuple[WorkDocument, str]:
         payload = _read_bytes(self.game_dir(game_id) / "drawings.json")
         if payload is None:
@@ -401,11 +406,9 @@ def work_router(store: CoachStore, game_ids: Callable[[], Iterable[str]]) -> API
         statuses: dict[str, EvaluationStatus | None] = {}
         for game_id in game_ids():
             try:
-                saved = store.read_evaluation(game_id)
+                statuses[game_id] = store.evaluation_status(game_id)
             except HTTPException:
                 statuses[game_id] = None
-                continue
-            statuses[game_id] = saved[0].status if saved else "Not started"
         return statuses
 
     tagged = {"headers": {"ETag": {"required": True, "schema": {"type": "string"}}}}

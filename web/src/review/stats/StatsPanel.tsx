@@ -10,7 +10,7 @@ const statsViews: Record<StatsViewName, (props: StatsViewProps) => ReactNode> = 
   Economy: (props) => <EconomyView {...props} />,
 };
 
-export function StatsPanel({ ref, ...props }: StatsViewProps & { ref?: Ref<HTMLElement> }) {
+export function StatsPanel({ ref, inert, ...props }: StatsViewProps & { ref?: Ref<HTMLElement>; inert?: boolean }) {
   const { view, setView } = props.state;
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -29,7 +29,7 @@ export function StatsPanel({ ref, ...props }: StatsViewProps & { ref?: Ref<HTMLE
   }
 
   return (
-    <section ref={ref} className="stats-panel" aria-label="Stats">
+    <section ref={ref} className="stats-panel" aria-label="Stats" inert={inert}>
       <div className="stats-switch" role="tablist" aria-label="Stats views">
         {statsViewNames.map((name, index) => (
           <button key={name} type="button" id={`stats-tab-${name}`} role="tab" aria-selected={name === view}

@@ -135,7 +135,7 @@ describe("titles", () => {
   const now: ReviewNow = {
     heatmap,
     moment: { round_number: 7, seconds: 32.6 },
-    map: { mapName: "Ascent", drawings: [], shows: { kind: "replay_map", round_number: 7, seconds: 32.6 } },
+    map: { mapName: "Ascent", viewFrom: "attacker", drawings: [], shows: { kind: "replay_map", round_number: 7, seconds: 32.6 } },
   };
 
   it("names a box by the place in it, with the round and the moment", () => {

@@ -153,9 +153,13 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
 
     for number, timeline in timelines.items():
         data = rounds[number]
-        if timeline.events is None or data.started_at is None:
+        if timeline.events is None or data.started_at is None or data.times_unusable:
             evidence.excluded_rounds.append(
-                UtilityExcludedRound(game_id=game.id, round_number=number, reason="no_timeline")
+                UtilityExcludedRound(
+                    game_id=game.id,
+                    round_number=number,
+                    reason="times_unusable" if data.times_unusable else "no_timeline",
+                )
             )
             continue
         evidence.scope.round_numbers.append(number)
@@ -181,15 +185,11 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
             for player_id, (name, agent) in names.items()
         }
 
-        started = datetime.fromisoformat(data.started_at)
+        started = data.started_at
         planted = plant_seconds(timeline.events, started)
         if planted is not None:
             evidence.planted.add(here)
-        barriers_dropped = (
-            seconds_since(started, datetime.fromisoformat(data.barriers_dropped_at))
-            if data.barriers_dropped_at
-            else None
-        )
+        barriers_dropped = seconds_since(started, data.barriers_dropped_at) if data.barriers_dropped_at else None
 
         agent_of = {player_id: agent for player_id, (_, agent) in names.items()}
         for player_id, (name, agent) in names.items():

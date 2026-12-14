@@ -6,7 +6,7 @@ import type { Timeline } from "./frame";
 const at = (seconds: number) => new Date(Date.UTC(2030, 0, 1, 12, 0, seconds)).toISOString();
 function player(name: string, agent: string, team: string, x: number, y: number, seconds = 0, alive = true) {
   return { player_id: name, name, agent, team_id: team, position: { x, y }, at: at(seconds),
-    alive, abilities: null, missing: { abilities: "Invented round has no ability inventory." } };
+    previous_event_at: null, alive, weapon: "Vandal", abilities: null, missing: { abilities: "Invented round has no ability inventory." } };
 }
 
 const timeline: Timeline = {
@@ -27,9 +27,9 @@ const timeline: Timeline = {
     player("Ember", "Omen", "sky", 6100, -6150, 8),
   ],
   events: [
-    { kind: "spike", action: "player-started-plantBomb", player_id: "Ember", at: at(8), missing: {} },
-    { kind: "spike", action: "player-completed-plantBomb", player_id: "Ember", at: at(12), missing: {} },
-    { kind: "spike", action: "player-completed-defuseBomb", player_id: "Echo", at: at(20), missing: {} },
+    { kind: "spike", time_recorded: true, action: "player-started-plantBomb", player_id: "Ember", at: at(8), missing: {} },
+    { kind: "spike", time_recorded: true, action: "player-completed-plantBomb", player_id: "Ember", at: at(12), missing: {} },
+    { kind: "spike", time_recorded: true, action: "player-completed-defuseBomb", player_id: "Echo", at: at(20), missing: {} },
   ],
 };
 

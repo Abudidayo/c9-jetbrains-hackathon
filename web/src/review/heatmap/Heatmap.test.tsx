@@ -1,10 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
+import { MAP_SIZE } from "../../map/projection";
 import { useMapImage, type MapImageState } from "../../map/useMapImage";
 import { GameReview } from "../GameReview";
 
@@ -262,6 +263,7 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   expect(asked).toHaveLength(1);
 
   const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
+  expect(bar.getByRole("slider", { name: "Time in round" })).toBeDisabled();
   // North defends in round 13, so only round 12 can be picked for North on attack.
   expect(bar.getByRole("checkbox", { name: "Round 13: not on the side shown" })).toBeDisabled();
   await user.click(bar.getByRole("checkbox", { name: "Round 12, North" }));
@@ -273,6 +275,7 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   expect(await screen.findByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
   await user.click(panel.getByRole("button", { name: "All rounds" }));
   expect(screen.getByRole("region", { name: "Round selection" })).toBeVisible();
+  expect(screen.getByRole("slider", { name: "Time in round" })).toBeEnabled();
 });
 
 it("adds other games on this map only, and turns Pick rounds off for them", async () => {
@@ -690,4 +693,49 @@ it("dims the picture last shown, not the last one fetched, while a new one is co
 
   release!();
   expect(await screen.findByText(/14 moments on attack before the plant over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
+});
+
+it("turns the heat, the small maps and the square pointed at with the map", async () => {
+  // jsdom lays nothing out, so here a pixel on screen is a unit of the map.
+  vi.stubGlobal("DOMPoint", class {
+    x: number;
+    y: number;
+    constructor(x: number, y: number) { this.x = x; this.y = y; }
+    matrixTransform() { return this; }
+  });
+  const { user } = openHeatmap();
+  const panel = await heatmapTab(user);
+  await screen.findByText(/14 moments on attack over 2 rounds of this game\./, { selector: ".heat-key" });
+  const main = screen.getByRole("region", { name: "Heat map" });
+  const ana = panel.getByRole("button", { name: /^Ana, 13 moments/ });
+  const board = Object.assign(main.querySelector(".map-board")!, { getScreenCTM: () => ({ inverse: () => null }) });
+  const spots = (map: Element) => [...map.querySelectorAll(".heat-spots circle")]
+    .map((spot) => ({ x: Number(spot.getAttribute("cx")), y: Number(spot.getAttribute("cy")) }));
+  const turned = (points: ReturnType<typeof spots>) =>
+    points.map(({ x, y }) => ({ x: expect.closeTo(MAP_SIZE - x, 5), y: expect.closeTo(MAP_SIZE - y, 5) }));
+  const [before, anaBefore] = [spots(main), spots(ana)];
+  expect(before).toHaveLength(3);
+  expect(anaBefore).toHaveLength(2);
+  expect(ana.querySelector("svg")).toHaveAttribute("viewBox", "128 96 800 900");
+  const pointAtBusiest = ([{ x, y }]: ReturnType<typeof spots>) => fireEvent.pointerMove(board, { clientX: x, clientY: y });
+  pointAtBusiest(before);
+  expect(within(main).getByText(/^9 moments in this square/)).toBeInTheDocument();
+
+  // Turned from the keyboard, so the pointer is still over the map.
+  screen.getByRole("button", { name: "Appearance" }).focus();
+  await user.keyboard("{Enter}");
+  screen.getByRole("button", { name: "Defender side" }).focus();
+  await user.keyboard("{Enter}");
+  // The old spots are gone at once. They don't fade out on the turned map.
+  expect(spots(main)).toEqual(turned(before));
+  expect(spots(ana)).toEqual(turned(anaBefore));
+  // Ana's small map leaves out the same edges of the map as before.
+  expect(ana.querySelector("svg")).toHaveAttribute("viewBox", "96 28 800 900");
+  // The heat is still kept to the floor of the picture as it is drawn now.
+  const turn = (part: string) => main.querySelector(part)!.getAttribute("transform");
+  expect(turn(".heat-spots mask image")).toBe(turn(".map-art"));
+  expect(within(main).queryByText(/in this square/)).not.toBeInTheDocument();
+  expect(main.querySelector(".heat-square")).toBeNull();
+  pointAtBusiest(spots(main));
+  expect(within(main).getByText(/^9 moments in this square/)).toBeInTheDocument();
 });

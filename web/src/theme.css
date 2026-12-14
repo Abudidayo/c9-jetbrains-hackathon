@@ -71,15 +71,16 @@ body {
 }
 
 /* On a game review the match takes the room the account side does not need, so its details stay readable. The nav
-   moves right of centre to make that room, less so on a wide window. */
+   moves right of centre to make that room, less so on a wide window. This is set by the page, not by where the match
+   is shown, so the room the match is measured against does not change when it moves. */
 @media (width > 42rem) {
-  .app-header:has(.review-match) {
-    grid-template-columns: minmax(0, 1fr) auto max-content;
+  .app-header-review {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, max-content);
   }
 }
 
 @media (width >= 1500px) {
-  .app-header:has(.review-match) {
+  .app-header-review {
     grid-template-columns: minmax(0, 2fr) auto minmax(max-content, 1fr);
   }
 }
@@ -88,6 +89,7 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
+  min-width: 0;
 }
 
 .app-mark {
@@ -112,8 +114,10 @@ body {
   transform: rotate(90deg);
 }
 
+/* The slot takes the rest of the start side, even when empty, so a page can measure the room it has. */
 .app-header-context {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   gap: 16px;
   min-width: 0;
@@ -122,7 +126,7 @@ body {
   text-transform: uppercase;
 }
 
-.app-header-context:empty {
+.app-header-context:empty::before {
   display: none;
 }
 
@@ -205,6 +209,7 @@ body {
 
 .app-coach {
   min-width: 0;
+  max-width: 13rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

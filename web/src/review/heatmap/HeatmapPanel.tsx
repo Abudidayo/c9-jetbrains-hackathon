@@ -1,6 +1,8 @@
-import { useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { agentPortraitUrl, getMapByName, mapImageUrl } from "../../map";
+import { AppearanceContext } from "../../map/appearance";
+import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE, mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { PartCamera } from "../snapshot/PartCamera";
@@ -59,15 +61,19 @@ interface HeatmapPanelProps {
   game: Game;
   colours: TeamColours;
   state: HeatmapState;
+  /** The ask panel lies over this panel. */
+  covered?: boolean;
 }
 
 /** The Heatmap's side panel: whose heat, which filters, and a small map for each player. */
-export function HeatmapPanel({ game, colours, state }: HeatmapPanelProps) {
+export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapPanelProps) {
   const { data, roster } = state.answer;
   // Who plays can be chosen from the last answer, whatever its filters. Their numbers come only from the answer drawn.
   const players = shownOf(data ?? roster, state, game.teams).team?.players ?? [];
   const shown = shownOf(data, state, game.teams);
   const [gamesAnchor, setGamesAnchor] = useState<DOMRect | null>(null);
+  // Opening Ask over the panel closes the game picker, as a click outside it does. The games chosen stay chosen.
+  if (covered && gamesAnchor) setGamesAnchor(null);
   const several = state.otherGames.length > 0;
   const unit = shown.layer?.unit ?? (state.kind === "positions" ? "moments" : state.kind);
 
@@ -142,6 +148,11 @@ export function HeatmapPanel({ game, colours, state }: HeatmapPanelProps) {
   );
 }
 
+// The small maps leave out the edges of the map picture. They show the same part of it however the map is turned.
+const smallMapFrame: Record<Rotation, string> = {
+  0: "96 96 900 800", 90: "128 96 800 900", 180: "28 128 900 800", 270: "96 28 800 900",
+};
+
 /** What a small map shows for one player, ready to draw: its numbers only when they can be shown. */
 export interface HeatMiniProps {
   player: HeatPlayer;
@@ -171,14 +182,13 @@ function miniWords(mini: MiniFacts, noTeamText: string | null) {
 /** A player's small map and name, as the Each player list draws it, and as a snapshot of it is drawn. */
 export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, layerKey }: HeatMiniProps) {
   const { missing, placeless, total, unsure: noneSure } = miniFacts(player[kind], unsure);
-  const viewBox = view && view.rotation % 180 ? "128 96 800 900" : "96 96 900 800";
   return (
     <>
       <span className="heat-mini-art">
-        <svg viewBox={viewBox} aria-hidden="true">
+        <svg viewBox={smallMapFrame[view?.rotation ?? 0]} aria-hidden="true">
           {art && view && <image href={art.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
             transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
-          {view && art && <HeatSpots layerKey={layerKey} spots={spots} mask={{ href: art.src, rotation: view.rotation }} />}
+          {view && art && <HeatSpots key={view.rotation} layerKey={layerKey} spots={spots} mask={{ href: art.src, rotation: view.rotation }} />}
         </svg>
         {missing && <span className="heat-mini-missing">Not recorded</span>}
         {placeless && !stale && <span className="heat-mini-missing">Place not recorded</span>}
@@ -200,7 +210,8 @@ export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, 
  */
 function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState; players: HeatPlayer[] }) {
   const map = getMapByName(game.map);
-  const view = useMemo(() => map && mapProjection(map, "attacker"), [map]);
+  const { viewFrom } = useContext(AppearanceContext);
+  const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
   const art = useMapImage(mapImageUrl(game.map));
   const { data, stale, waitingForPicks } = state.answer;
   const cellSize = data?.grid.cell_size ?? 400;

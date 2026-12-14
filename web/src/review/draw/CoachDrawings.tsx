@@ -175,7 +175,7 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
       event.preventDefault();
       editor.setTextPoint(point);
       return;
-    } else if (tool === "Eraser") {
+    } else if (tool === "Erase") {
       const plates = new Map(drawings.map(drawing => [drawing, measuredPlate(drawing)]));
       const erasing = { ...base, kind: "erase" as const, erased: new Set<number>(), plates };
       erase(erasing, start);
@@ -277,11 +277,10 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     cancel(event);
     if (!next || active.tool !== tool) return;
     const result = update(active, next);
-    // Judge a new shape by what will be drawn, since a circle started by an edge stops growing there.
+    // Judge a new shape by what will be drawn, since an arrow started by an edge is moved back from it.
     if (active.kind === "add" && !isLabel(active.drawing) && active.drawing.kind !== "Pen") {
       const [from, to] = active.drawing.points.map(project);
       if (!to || distance(from, to) < 3 * unit) return;
-      if (active.drawing.kind === "Rectangle" && Math.min(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) < 2 * unit) return;
     }
     editor.commit(result, active.before);
   }
