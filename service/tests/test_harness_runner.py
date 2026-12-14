@@ -1,4 +1,6 @@
 from dataclasses import replace
+from threading import Event
+from time import monotonic
 
 import pytest
 
@@ -48,7 +50,7 @@ def test_time_limit_carries_completed_results_at_deadline():
 
 
 def test_time_limit_after_a_tool_keeps_its_result():
-    times = iter([100.0, 100.0, 100.0 + QUESTION_SECONDS])
+    times = iter([100.0, 100.0, 100.0, 100.0 + QUESTION_SECONDS])
     runner = ToolRunner(source.sample_source(), GAME_ID, "blue", clock=lambda: next(times))
     with pytest.raises(LimitReached, match="ran out of time") as error:
         runner.run("map_areas", map="Ascent")
@@ -71,6 +73,26 @@ def test_time_limit_during_a_read_keeps_only_completed_results():
     with pytest.raises(LimitReached) as error:
         runner.run("find_games")
     assert error.value.results == runner.results == (areas,)
+
+
+def test_time_limit_does_not_wait_for_a_blocked_read():
+    sample = source.sample_source()
+    release = Event()
+
+    def blocked_read(entry):
+        release.wait(5)
+        return sample.read_game(entry.game.id)
+
+    listing = Catalog(dict(sample.entries), [])
+    runner = ToolRunner(source.CatalogGameSource(listing, blocked_read), GAME_ID, "blue", seconds=0.5)
+    started = monotonic()
+    try:
+        with pytest.raises(LimitReached, match="ran out of time") as error:
+            runner.run("find_games")
+    finally:
+        release.set()
+    assert monotonic() - started < 3
+    assert error.value.results == ()
 
 
 def test_map_areas_names_and_nearest_fallback():

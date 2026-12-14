@@ -41,6 +41,7 @@ def test_find_tools_return_named_evidence(runner):
     ]
     assert games.sample.game_ids == [GAME_ID]
     assert games.sample.game_count == 1
+    assert games.unavailable_games == []
     assert games.sample.rounds == game.rounds
     assert games.sample.round_count == 2
     assert rounds.definition == "Cloud9 on defense, buy level eco"
@@ -73,7 +74,9 @@ def test_game_order_and_sample_round_deduplication():
         Sample(rounds=[*reversed(result.sample.rounds), result.sample.rounds[0]], game_ids=result.sample.game_ids)
         == result.sample
     )
-    assert [row.label.game_id for row in runner.run("find_games", date_to="2026-01-01").games] == [GAME_ID, "earlier"]
+    dated = runner.run("find_games", date_to="2026-01-01")
+    assert [row.label.game_id for row in dated.games] == [GAME_ID, "earlier"]
+    assert [(game.label.game_id, game.reason) for game in dated.unavailable_games] == [("undated", "date not recorded")]
 
 
 @pytest.mark.parametrize("team", ["blue", "red"])
@@ -108,6 +111,9 @@ def test_missing_loadout_is_excluded_and_does_not_change_pistol_rule():
     ]
     pistol = runner.run("find_rounds", game_set=games.name, team="blue", pistol=True)
     assert [r.round_number for r in pistol.rounds] == [1]
+    non_pistol = runner.run("find_rounds", game_set=games.name, team="blue", pistol=False)
+    assert [r.round_number for r in non_pistol.rounds] == [2]
+    assert [(r.round_number, r.reason) for r in non_pistol.excluded_rounds] == [(1, "pistol round")]
     coverage = runner.run("check_coverage", team="blue")
     assert (coverage.loadout_value.count, coverage.loadout_value.out_of) == (0, 2)
 
@@ -148,7 +154,7 @@ def test_rounds_of_a_team_not_in_the_game_are_left_out(runner):
     assert len(result.excluded_rounds) == games.sample.round_count
 
 
-def test_unusable_round_is_left_out_with_panel_reason():
+def test_unusable_round_times_limit_only_the_timeline_coverage():
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
     variant = {**data, 2: replace(data[2], times_unusable=True)}
@@ -156,12 +162,16 @@ def test_unusable_round_is_left_out_with_panel_reason():
         CatalogGameSource(Catalog(dict(source.entries), []), lambda _: (detail, variant)), GAME_ID, "blue"
     )
     games = runner.run("find_games")
-    rounds = runner.run("find_rounds", game_set=games.name, team="blue")
+    rounds = runner.run("find_rounds", game_set=games.name, team="blue", buy_level="eco")
     coverage = runner.run("check_coverage", team="blue")
-    assert [r.round_number for r in rounds.rounds] == [1]
-    assert [(r.round_number, r.reason) for r in rounds.excluded_rounds] == [(2, "round times unusable")]
-    assert coverage.excluded_rounds == rounds.excluded_rounds
+    # Buy level reads the round's record, as Economy does, so the round still counts.
+    expected = [buy.round_number for buy in economy(detail, team_id="blue").buys if buy.kind == "eco"]
+    assert [r.round_number for r in rounds.rounds] == expected == [2]
+    assert [(r.round_number, r.reason) for r in coverage.timeline_problems] == [(2, "round times unusable")]
+    assert coverage.sample.round_count == 2 and coverage.excluded_rounds == []
+    assert (coverage.loadout_value.count, coverage.loadout_value.out_of) == (2, 2)
     assert (coverage.kills.count, coverage.kills.out_of) == (0, 1)
+    assert (coverage.caster_positions.count, coverage.caster_positions.out_of) == (1, 1)
 
 
 def test_unreadable_round_records_keep_the_game_label_and_reason():
@@ -176,12 +186,58 @@ def test_unreadable_round_records_keep_the_game_label_and_reason():
     assert game.label.game_id == GAME_ID
     assert game.players is None and game.rounds is None
     assert game.missing["rounds"] == "The game's round records could not be read."
+    assert games.sample.game_count == 0
     rounds = runner.run("find_rounds", game_set=games.name, team="blue")
     coverage = runner.run("check_coverage", team="blue")
     assert rounds.unavailable_games == coverage.unavailable_games
     assert rounds.unavailable_games[0].reason == game.missing["rounds"]
-    assert coverage.sample.game_count == 1
+    assert coverage.sample.game_count == 0 and coverage.games == []
     assert coverage.kills.count is None
+    with_agent = runner.run("find_games", agents=["Jett"])
+    assert with_agent.games == []
+    assert [(g.label.game_id, g.reason) for g in with_agent.unavailable_games] == [(GAME_ID, game.missing["rounds"])]
+    agent_coverage = runner.run("check_coverage", team="blue", agents=["Jett"])
+    assert [g.reason for g in agent_coverage.unavailable_games] == [game.missing["rounds"]]
+
+
+def test_games_whose_agents_are_not_recorded_are_reported():
+    source = sample_source()
+    detail, _ = source.read_game(GAME_ID)
+    runner = ToolRunner(CatalogGameSource(Catalog(dict(source.entries), []), lambda _: (detail, {})), GAME_ID, "blue")
+    games = runner.run("find_games", team="blue", agents=["Jett"])
+    assert games.games == []
+    assert [(g.label.game_id, g.reason) for g in games.unavailable_games] == [(GAME_ID, "agents not recorded")]
+    coverage = runner.run("check_coverage", team="blue", agents=["Jett"])
+    assert [g.reason for g in coverage.unavailable_games] == ["agents not recorded"]
+    assert coverage.sample.round_count == 0
+
+
+def test_games_without_a_recorded_map_are_reported():
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    unmapped = Catalog({GAME_ID: replace(entry, game=entry.game.model_copy(update={"map": None}))}, [])
+    runner = ToolRunner(CatalogGameSource(unmapped, lambda e: source.read_game(e.game.id)), GAME_ID, "blue")
+    games = runner.run("find_games", map="Ascent")
+    assert games.games == []
+    assert [(g.label.game_id, g.reason) for g in games.unavailable_games] == [(GAME_ID, "map not recorded")]
+    coverage = runner.run("check_coverage", team="blue", map="Ascent")
+    assert [g.reason for g in coverage.unavailable_games] == ["map not recorded"]
+    assert runner.run("find_games").sample.game_count == 1
+
+
+def test_a_name_two_teams_share_is_refused():
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    detail, data = source.read_game(GAME_ID)
+    teams = [team.model_copy(update={"id": f"{team.id}-2"}) for team in entry.game.teams]
+    other = replace(entry, game=entry.game.model_copy(update={"id": "other", "teams": teams}))
+    listing = Catalog({GAME_ID: entry, "other": other}, [])
+    runner = ToolRunner(
+        CatalogGameSource(listing, lambda e: (detail.model_copy(update={"game": e.game}), data)), GAME_ID, "blue"
+    )
+    with pytest.raises(ValueError, match="More than one team is called 'Cloud9'"):
+        runner.run("find_games", team="Cloud9")
+    assert [row.label.game_id for row in runner.run("find_games", team="blue-2").games] == ["other"]
 
 
 def test_coverage_counts_and_capabilities(runner):
@@ -189,14 +245,23 @@ def test_coverage_counts_and_capabilities(runner):
         "check_coverage", team="Cloud9", map=" ascent ", agents=["add6443a-41bd-e414-f6ad-e58d267f4e95"]
     )
     assert (result.sample.game_count, result.sample.round_count) == (1, 2)
-    rows = [result.kills, result.ability_casts, result.positions, result.loadout_value, result.spike_plant]
+    rows = [
+        result.kills,
+        result.ability_casts,
+        result.positions,
+        result.caster_positions,
+        result.loadout_value,
+        result.spike_plant,
+    ]
     assert [(row.count, row.out_of, [r.round_number for r in row.rounds]) for row in rows] == [
         (1, 2, [2]),
         (1, 2, [1]),
         (2, 2, [1, 2]),
+        (1, 2, [1]),
         (2, 2, [1, 2]),
         (1, 2, [1]),
     ]
+    assert result.timeline_problems == []
     assert result.does_not_have == [
         "Continuous movement",
         "Where an ability landed",

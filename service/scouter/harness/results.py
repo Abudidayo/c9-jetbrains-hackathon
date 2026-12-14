@@ -68,12 +68,6 @@ class GameRow(Observation):
         return missing
 
 
-class GameSet(BaseModel):
-    name: str
-    games: list[GameRow]
-    sample: Sample
-
-
 class ExcludedRound(RoundRef):
     reason: str
 
@@ -81,6 +75,17 @@ class ExcludedRound(RoundRef):
 class ExcludedGame(BaseModel):
     label: GameLabel
     reason: str
+
+
+class GameSet(BaseModel):
+    """The games that match. The sample holds the games whose rounds could be read."""
+
+    name: str
+    games: list[GameRow]
+    unavailable_games: list[ExcludedGame] = Field(
+        description="Games that may match but could not be checked against every filter, each with the reason."
+    )
+    sample: Sample
 
 
 class RoundSet(BaseModel):
@@ -94,23 +99,30 @@ class RoundSet(BaseModel):
 
 
 class CoverageRow(Observation):
-    """Rounds with a recorded item, out of all the usable rounds in the coverage sample."""
+    """Rounds with a recorded item, out of the rounds of the sample where it could be checked."""
 
-    count: int | None = Field(description="No usable rounds were available to check.")
+    count: int | None = Field(description="No round was available to check.")
     out_of: int
     rounds: list[RoundRef]
 
 
 class Coverage(BaseModel):
+    """What the library has for a team. Loadout values are checked in every round of the sample, as Economy counts
+    them. Kills, ability casts, positions, caster positions and spike plants are checked only in the rounds whose
+    timeline can be used, as Duels, Utility and Positions count them; the other rounds are in `timeline_problems`, with
+    the reason."""
+
     name: str
     definition: str
     games: list[GameLabel]
     sample: Sample
     kills: CoverageRow
     ability_casts: CoverageRow
-    positions: CoverageRow
+    positions: CoverageRow = Field(description="Player positions, the ones the Positions panel counts.")
+    caster_positions: CoverageRow = Field(description="Where a player stood when they cast an ability.")
     loadout_value: CoverageRow
     spike_plant: CoverageRow
     does_not_have: list[str]
+    timeline_problems: list[ExcludedRound]
     excluded_rounds: list[ExcludedRound]
     unavailable_games: list[ExcludedGame]
