@@ -1,3 +1,4 @@
+import errno
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -10,7 +11,7 @@ from scouter.feed import record_roster, records
 from scouter.harness.results import Coverage, GameSet, RoundMention, RoundSet, Sample
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, read_entry, sample_source
-from scouter.library import UNFINISHED
+from scouter.library import ABILITIES_UNREADABLE, ROUNDS_UNREADABLE, UNFINISHED, library_choice
 from scouter.models import Cast, Kill, ReplayPlayer, RoundRef, Spike, UnreadableGame
 
 GAME_ID = "practice.1.ascent"
@@ -287,6 +288,35 @@ def test_round_winner_end_reason_and_missing_plant_site(runner):
         (1, "plant site not recorded"),
         (2, "plant site not recorded"),
     ]
+    # A filter that rules a round out gives its reason before one that can't be checked.
+    lost = runner.run("find_rounds", game_set=games.name, team="blue", plant_site="B", winner="opponent")
+    assert [(r.round_number, r.reason) for r in lost.excluded_rounds] == [
+        (1, "different winner"),
+        (2, "plant site not recorded"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("recorded", "asked", "reason"),
+    [
+        ("SpikeExploded", "explosion", None),
+        ("BOMB_DETONATED", "Spike exploded", None),
+        ("Elimination", "explosion", "different end reason"),
+        ("Exploit", "exploit", None),
+        ("Exploit", "explosion", "end reason not recognised"),
+        (" ", "explosion", "end reason not recorded"),
+    ],
+)
+def test_end_reasons_are_read_as_the_replay_reads_them(recorded, asked, reason):
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    variant = detail.model_copy(deep=True)
+    variant.rounds[0].end_reason = recorded
+    runner = variant_runner(variant, data)
+    games = runner.run("find_games")
+    result = runner.run("find_rounds", game_set=games.name, team="blue", end_reason=asked)
+    assert {r.round_number: r.reason for r in result.excluded_rounds}.get(1) == reason
+    assert (1 in [r.round_number for r in result.rounds]) == (reason is None)
 
 
 def test_rounds_of_a_team_not_in_the_game_are_left_out(runner):
@@ -324,6 +354,18 @@ def test_a_round_without_a_start_leaves_out_only_its_events():
     assert (coverage.loadout_value.count, coverage.loadout_value.out_of) == (2, 2)
 
 
+def test_a_round_whose_end_was_not_recorded_leaves_out_what_it_does_not_show():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    runner = variant_runner(detail, {**data, 2: replace(data[2], ended=False)})
+    coverage = runner.run("check_coverage", team="blue")
+    # Round 2's kill still counts. What the round does not show may have come after its records stop.
+    assert (coverage.kills.count, coverage.kills.out_of, coverage.kills.left_out) == (1, 2, [])
+    for row in (coverage.ability_casts, coverage.caster_positions, coverage.spike_plant):
+        assert (row.count, row.out_of) == (1, 1)
+        assert [(r.round_number, r.reason) for r in row.left_out] == [(2, "round end not recorded")]
+
+
 def test_self_kills_are_not_counted_as_kills():
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
@@ -339,6 +381,23 @@ def test_self_kills_are_not_counted_as_kills():
 
     coverage = variant_runner(detail, {**data, 2: EditedRound(data[2], self_kill)}).run("check_coverage", team="blue")
     assert (coverage.kills.count, coverage.kills.out_of) == (0, 2)
+
+
+def test_a_kill_between_players_without_an_id_still_counts():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+
+    def kill_without_ids(timeline):
+        events = [
+            event.model_copy(update={"killer_id": "", "victim_id": ""}) if isinstance(event, Kill) else event
+            for event in timeline.events
+        ]
+        return timeline.model_copy(update={"events": events})
+
+    runner = variant_runner(detail, {**data, 2: EditedRound(data[2], kill_without_ids)})
+    coverage = runner.run("check_coverage", team="blue")
+    # The feed records it as a kill. Two blank ids don't show the same player on both sides of it.
+    assert (coverage.kills.count, coverage.kills.out_of) == (1, 2)
 
 
 @pytest.mark.parametrize("team_id", ["blue", None])
@@ -472,15 +531,31 @@ def first_round_only(feed):
     raise AssertionError("The sample records no round end.")
 
 
-def round_one_twice(feed):
-    """The invented feed records with a second result for round 1, with the sides swapped."""
+def final_results(feed):
+    """The round results in the invented feed's last report."""
     last = next(
         event for envelope in reversed(feed) for event in envelope["events"] if event["type"] == "game-ended-round"
     )
-    segments = last["seriesState"]["games"][0]["segments"]
+    return last["seriesState"]["games"][0]["segments"]
+
+
+def round_one_twice(feed):
+    """The invented feed records with a second result for round 1, with the sides swapped."""
+    segments = final_results(feed)
     second = deepcopy(segments[0])
     for team in second["teams"]:
         team["side"] = "defender" if team["side"] == "attacker" else "attacker"
+    segments.append(second)
+    return feed
+
+
+def round_one_won_twice(feed):
+    """The invented feed records with a second result for round 1, in which red won it by elimination."""
+    segments = final_results(feed)
+    second = deepcopy(segments[0])
+    for team in second["teams"]:
+        team["won"] = team["id"] == "red"
+        team["winType"] = "elimination" if team["won"] else None
     segments.append(second)
     return feed
 
@@ -650,23 +725,63 @@ def test_an_original_game_goes_through_the_add_checks_an_added_copy_does(monkeyp
 
 
 @pytest.mark.parametrize(
-    ("spike_actions", "end_reason", "left_out"),
-    [
-        ({"player-completed-explodebomb"}, "explosion", True),
-        (set(), "explosion", True),
-        (set(), "SpikeDefused", True),
-        (set(), "Elimination", False),
-    ],
-    ids=["explosion recorded", "explosion as the end reason", "defuse as the end reason", "no sign of a plant"],
+    ("edit", "unknown"),
+    [(round_one_twice, "side"), (round_one_won_twice, "result")],
+    ids=["two sides", "two winners"],
 )
-def test_a_spike_that_went_off_without_a_recorded_plant_is_left_out_of_plants(spike_actions, end_reason, left_out):
+def test_a_round_given_two_results_keeps_only_what_they_agree_on(monkeypatch, edit, unknown):
+    original = sample_source().entries[GAME_ID]
+    use_feed(monkeypatch, edit(list(records(original.feed))))
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    entry = replace(original, game=original.game.model_copy(update={"stage": f"Invented: two of a round's {unknown}"}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    games = runner.run("find_games")
+    round_one = {}
+    for name, options in {
+        "attacked": {"side": "attack"},
+        "won": {"winner": "team"},
+        "exploded": {"end_reason": "explosion"},
+    }.items():
+        result = runner.run("find_rounds", game_set=games.name, team="blue", **options)
+        assert [g.reason for g in result.unavailable_games] == ["The file contains two results for the same round."]
+        round_one[name] = {r.round_number: r.reason for r in result.excluded_rounds}.get(1)
+    if unknown == "side":
+        assert round_one == {"attacked": "side not recorded", "won": None, "exploded": None}
+    else:
+        assert round_one == {"attacked": None, "won": "winner not recorded", "exploded": "end reason not recorded"}
+
+
+@pytest.mark.parametrize(
+    ("spike_action", "end_reason", "left_out"),
+    [
+        ("player-completed-explodeBomb", "explosion", True),
+        ("player-completed-beginDefuseBomb", "Elimination", True),
+        (None, "explosion", True),
+        (None, "SpikeDefused", True),
+        (None, "Elimination", False),
+        (None, "Exploit", False),
+    ],
+    ids=[
+        "explosion recorded",
+        "defuse begun",
+        "explosion as the end reason",
+        "defuse as the end reason",
+        "no sign of a plant",
+        "an end reason that is not the spike's",
+    ],
+)
+def test_a_spike_planted_without_a_recorded_plant_is_left_out_of_plants(spike_action, end_reason, left_out):
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
 
     def without_plant(timeline):
-        events = [
-            event for event in timeline.events if not isinstance(event, Spike) or event.action.lower() in spike_actions
-        ]
+        # The plant is dropped. The explosion is recorded as the action given, or dropped too.
+        events = []
+        for event in timeline.events:
+            if not isinstance(event, Spike):
+                events.append(event)
+            elif spike_action and event.action.lower() == "player-completed-explodebomb":
+                events.append(event.model_copy(update={"action": spike_action}))
         return timeline.model_copy(update={"events": events})
 
     variant = detail.model_copy(deep=True)
@@ -734,6 +849,31 @@ def test_a_cast_by_a_player_on_a_team_the_game_gives_no_id_is_left_out():
             (0, 1),
             [(1, "caster's team unknown")],
         )
+
+
+@pytest.mark.parametrize(
+    ("teams", "row", "left_out"),
+    [(["blue"], (1, 2), []), (["blue", "red"], (0, 1), [(1, "caster's team unknown")])],
+    ids=["one team", "two teams"],
+)
+def test_a_cast_without_a_player_id_is_placed_by_the_reports_without_one(teams, row, left_out):
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+
+    def cast_by_an_unnamed_player(timeline):
+        events = [
+            event.model_copy(update={"player_id": ""}) if isinstance(event, Cast) else event
+            for event in timeline.events
+        ]
+        unnamed = [
+            timeline.players[0].model_copy(update={"player_id": "", "name": "Invented Unknown", "team_id": team_id})
+            for team_id in teams
+        ]
+        return timeline.model_copy(update={"events": events, "players": [*timeline.players, *unnamed]})
+
+    runner = variant_runner(detail, {**data, 1: EditedRound(data[1], cast_by_an_unnamed_player)})
+    found = runner.run("check_coverage", team="blue").ability_casts
+    assert ((found.count, found.out_of), [(r.round_number, r.reason) for r in found.left_out]) == (row, left_out)
 
 
 def test_a_roster_player_the_reports_put_on_two_teams_has_no_team():
@@ -821,10 +961,16 @@ def test_casts_without_a_position_are_left_out_when_the_ability_file_may_not_hav
     rounds = {**data, 1: EditedRound(data[1], without_positions)}
     problem = "The game's ability records could not be read."
     missing = tmp_path / "invented-casts.json"
+    corrupt = tmp_path / "invented-corrupt-casts.json"
+    corrupt.write_text("Invented: not ability records")
     added = entry.game.model_copy(update={"added": True})
     for game, read_problem, casts_file, left_out in (
         # An added copy's read with a problem may have left the ability file out.
         (added, problem, entry.supplement, [(1, problem)]),
+        # It leaves the file out only when the file can't be read, whatever problem it found first.
+        (added, UNFINISHED, corrupt, [(1, problem)]),
+        (added, UNFINISHED, entry.supplement, []),
+        (added, "The file is missing rounds from the recorded game score.", entry.supplement, []),
         # An original game reads its ability file whatever is wrong with its rounds.
         (entry.game, "The file is missing rounds from the recorded game score.", entry.supplement, []),
         # A game opens without an ability file missing from its folder.
@@ -856,6 +1002,11 @@ def test_a_team_the_records_cannot_name_is_reported():
     assert rounds.rounds == [] and {r.reason for r in rounds.excluded_rounds} == {"team not recorded"}
     coverage = runner.run("check_coverage", team="Team Liquid")
     assert [g.reason for g in coverage.unavailable_games] == ["team not recorded"]
+    # The team that may be Team Liquid played no Omen, so the game is ruled out.
+    omen = runner.run("check_coverage", team="Team Liquid", agents=["Omen"])
+    assert (omen.sample.round_count, omen.unavailable_games) == (0, [])
+    sage = runner.run("check_coverage", team="Team Liquid", agents=["Sage"])
+    assert [g.reason for g in sage.unavailable_games] == ["team not recorded"]
 
 
 def test_agents_filter_keeps_an_unsure_opponent_pairing():
@@ -933,6 +1084,30 @@ def test_unreadable_round_records_keep_the_game_label_and_reason():
     assert [g.reason for g in agent_coverage.unavailable_games] == [game.missing["rounds"]]
 
 
+def test_an_unreadable_game_gives_the_reason_the_library_gives(tmp_path):
+    original = sample_source().entries[GAME_ID]
+    corrupt = tmp_path / "invented-corrupt-casts.json"
+    corrupt.write_text("Invented: not ability records")
+    entry = replace(original, supplement=corrupt)
+    listing = Catalog({GAME_ID: entry}, [])
+    # The rounds read without the ability file, so the fault is put on that file.
+    assert library_choice(listing, entry.game).library_copy_problem == ABILITIES_UNREADABLE
+    coverage = ToolRunner(CatalogGameSource(listing), GAME_ID, "blue").run("check_coverage", team="blue")
+    assert [g.reason for g in coverage.unavailable_games] == [ABILITIES_UNREADABLE]
+
+    def failed_read(path):
+        def read(_entry):
+            raise OSError(errno.EIO, "Invented read failure", str(path))
+
+        return read
+
+    # A failed read from disk is put on the file that failed.
+    for path, reason in ((original.supplement, ABILITIES_UNREADABLE), (original.feed, ROUNDS_UNREADABLE)):
+        listing = Catalog({GAME_ID: original}, [])
+        runner = ToolRunner(CatalogGameSource(listing, failed_read(path)), GAME_ID, "blue")
+        assert [g.reason for g in runner.run("check_coverage", team="blue").unavailable_games] == [reason]
+
+
 def test_games_whose_agents_are_not_recorded_are_reported():
     source = sample_source()
     detail, _ = source.read_game(GAME_ID)
@@ -955,6 +1130,11 @@ def test_games_without_a_recorded_map_are_reported():
     assert [(g.label.game_id, g.reason) for g in games.unavailable_games] == [(GAME_ID, "map not recorded")]
     coverage = runner.run("check_coverage", team="blue", map="Ascent")
     assert [g.reason for g in coverage.unavailable_games] == ["map not recorded"]
+    # Blue played no Omen, so the game is ruled out whatever its map.
+    omen = runner.run("check_coverage", team="blue", map="Ascent", agents=["Omen"])
+    assert (omen.sample.round_count, omen.unavailable_games) == (0, [])
+    jett = runner.run("check_coverage", team="blue", map="Ascent", agents=["Jett"])
+    assert [g.reason for g in jett.unavailable_games] == ["map not recorded"]
     assert runner.run("find_games").sample.game_count == 1
 
 

@@ -14,7 +14,16 @@ from ..catalog import Entry
 from ..duels import counts_as_fight
 from ..economy import buy_kind
 from ..feed import RoundData
-from ..library import ABILITIES_UNREADABLE, READ_ERRORS, PickError
+from ..library import (
+    ABILITIES_UNREADABLE,
+    READ_ERRORS,
+    ROUNDS_UNREADABLE,
+    PickError,
+    ability_file_failed,
+    ability_read_error,
+    copy_version,
+    failed_records,
+)
 from ..models import (
     BuyKind,
     Cast,
@@ -52,11 +61,22 @@ DOES_NOT_HAVE = (
     "Tournament names, map picks and bans",
     "Video",
 )
-# The spike actions the Replay reads as the spike defused or exploded (web/src/map/frame.ts). Both follow a plant.
-AFTER_PLANT = frozenset({"player-completed-defusebomb", "player-completed-explodebomb"})
-# An end reason that says the spike was defused or exploded, in the words the Replay reads (web/src/review/
-# roundResult.ts), also when run together, as in "SpikeDefused".
-SPIKE_ENDING = re.compile(r"defus|explo|deton")
+# A spike action that needs a planted spike: any step of a defuse, such as "player-completed-beginDefuseBomb" in
+# GRID's event list, or the explosion. Compared in lower case.
+AFTER_PLANT = re.compile(r"defusebomb|explodebomb")
+# The words the Replay reads a round's end reason from (web/src/review/roundResult.ts).
+NEUTRAL_WORDS = frozenset(
+    {"spike", "bomb", "round", "team", "opponent", "opponents", "all", "player", "players", "win", "won", "type"}
+)
+REASON_WORDS = NEUTRAL_WORDS | {
+    *("forfeit", "forfeited", "surrender", "surrendered", "elimination", "eliminated", "defuse", "defused"),
+    *("defusal", "explosion", "exploded", "detonation", "detonated", "time", "timer", "up", "over", "out", "of"),
+    *("limit", "expired", "elapsed", "reached", "ran", "run"),
+}
+TIME_RAN_OUT = re.compile(
+    r"time ?up|time ?over|out ?of ?time|timer? (?:limit )?(?:expired|elapsed|reached|ran out|run out)"
+)
+type Ending = Literal["surrendered", "eliminated", "defused", "exploded", "time ran out"]
 type SideQuery = Literal["attack", "defense", "attacker", "defender"]
 type Winner = Literal["team", "opponent"]
 type Match = bool | None  # None when the records can't tell.
@@ -138,6 +158,22 @@ def rules_out(
     return side not in sides and None not in sides
 
 
+def without_contradictions(round_: Round, data: RoundData | None) -> Round:
+    """The round without the winner and end reason, or the sides, that its final report gives two different values."""
+    update = {}
+    if data is not None and data.winner_disagrees:
+        update |= {"winner_team_id": None, "end_reason": None}
+    if data is not None and data.sides_disagree:
+        update["teams"] = [team.model_copy(update={"side": None}) for team in round_.teams]
+    return round_.model_copy(update=update) if update else round_
+
+
+def counts_as_kill(kill: Kill) -> bool:
+    """As in Duels, a kill counts unless the feed labels it a teamkill or self-kill (D-031). Two players without an id
+    are not known to be the same player."""
+    return counts_as_fight(kill) or (kill.label == "kill" and not kill.killer_id.strip())
+
+
 def on_a_game_team(team_id: str | None, game: Game) -> Match:
     """Whether a player the records put on this team is on one of the game's teams. None when the records give the
     player no team, or a team other than the game's while one of the game's teams has no id, as it may be that one."""
@@ -153,11 +189,50 @@ def round_team(round_: Round, team: Team) -> RoundTeam | None:
     return next((reading for reading in round_.teams if team.id == reading.team_id), None)
 
 
-def spike_went_off(round_: Round, events: Sequence[RoundEvent]) -> bool:
-    """Whether the round's records say the spike was defused or exploded, which needs a plant."""
-    if any(isinstance(event, Spike) and event.action.lower() in AFTER_PLANT for event in events):
+def split_run_together(word: str) -> list[str]:
+    """A word the Replay reads as the known words it is made of exactly, as in "spikedefused"."""
+    if word in REASON_WORDS:
+        return [word]
+    splits: list[list[str] | None] = [[], *([None] * len(word))]
+    for end in range(1, len(word) + 1):
+        for start in range(end):
+            head = splits[start]
+            if head is not None and word[start:end] in REASON_WORDS:
+                splits[end] = [*head, word[start:end]]
+                break
+    return splits[len(word)] or [word]
+
+
+def round_ending(reason: str | None) -> Ending | None:
+    """How a round ended, read from its end reason as the Replay reads it (web/src/review/roundResult.ts), whatever the
+    case and spacing. None when the wording isn't one the Replay recognises."""
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", (reason or "").strip()).lower()
+    words = [part for word in re.split(r"[^a-z0-9]+", spaced) if word for part in split_run_together(word)]
+    # Overtime says when the round was played. The other neutral words name the participants or the round.
+    cause = [word for word in re.sub(r"\bover ?time\b", "", " ".join(words)).split(" ") if word not in NEUTRAL_WORDS]
+    cause = [word for word in cause if word]
+    if all(word in REASON_WORDS for word in words) and any(
+        re.fullmatch(r"forfeit(ed)?|surrender(ed)?", word) for word in words
+    ):
+        return "surrendered"
+    for ending, pattern in (
+        ("eliminated", r"elimination|eliminated"),
+        ("defused", r"defuse|defused|defusal"),
+        ("exploded", r"explosion|exploded|detonation|detonated"),
+    ):
+        if cause and all(re.fullmatch(pattern, word) for word in cause):
+            return ending
+    if TIME_RAN_OUT.fullmatch(" ".join(cause)):
+        return "time ran out"
+    return None
+
+
+def spike_was_planted(round_: Round, events: Sequence[RoundEvent]) -> bool:
+    """Whether the round's records show the spike was planted: a defuse was begun or finished, the spike exploded, or
+    the end reason says it was defused or exploded, as the Replay reads it."""
+    if any(isinstance(event, Spike) and AFTER_PLANT.search(event.action.lower()) for event in events):
         return True
-    return bool(round_.end_reason and SPIKE_ENDING.search(plain_text(round_.end_reason)))
+    return round_ending(round_.end_reason) in {"defused", "exploded"}
 
 
 @dataclass
@@ -169,7 +244,11 @@ class Tally:
     present: list[RoundRef] = field(default_factory=list)
     left_out: list[ExcludedRound] = field(default_factory=list)
 
-    def check(self, ref: RoundRef, found: bool):
+    def check(self, ref: RoundRef, found: bool, *, ended: bool = True):
+        if not found and not ended:
+            # A round whose end was not recorded may have been cut short, so it may still have had the item.
+            self.leave_out(ref, "round end not recorded")
+            return
         self.checked.append(ref)
         if found:
             self.present.append(ref)
@@ -267,10 +346,27 @@ class FindTools:
             detail, rounds = self.source.read_game(game_id)
         except PickError as exc:
             return None, str(exc)
-        except READ_ERRORS:
-            return None, "The game's round records could not be read."
+        except READ_ERRORS as exc:
+            return None, self.unreadable_reason(game_id, exc)
         self.check_time()
+        if detail.rounds and any(data.winner_disagrees or data.sides_disagree for data in rounds.values()):
+            # A round's final report can give it two different results. Its winner or sides are then unknown (rule 10).
+            records = [without_contradictions(record, rounds.get(record.number)) for record in detail.rounds]
+            detail = detail.model_copy(update={"rounds": records})
         return (detail, rounds), detail.missing.get("rounds")
+
+    def unreadable_reason(self, game_id: str, exc: Exception) -> str:
+        """The reason the Library gives: the ability file is named only when the rounds read without it, and after a
+        failed read from disk only when the ability file failed."""
+        entry = self.source.entries.get(game_id)
+        if entry is None or entry.supplement is None:
+            return ROUNDS_UNREADABLE
+        if isinstance(exc, OSError):
+            return ABILITIES_UNREADABLE if ability_file_failed(entry, exc) else ROUNDS_UNREADABLE
+        try:
+            return failed_records(copy_version(entry))
+        except (PickError, *READ_ERRORS):
+            return ROUNDS_UNREADABLE
 
     def players_in_game(self, game_id: str, rounds: dict[int, RoundData]) -> list[PlayerAgent]:
         def in_round_order():
@@ -551,21 +647,30 @@ class FindTools:
             self.check_time()
             checks = [(candidate, matches_team(candidate)) for candidate in entry.game.teams]
             candidates = [candidate for candidate, found in checks if found]
-            if not candidates and not any(found is None for _, found in checks):
+            unsure = [candidate for candidate, found in checks if found is None]
+            if not candidates and not unsure:
                 continue
             label = game_label(entry.game)
-            if len(candidates) != 1:
-                problems.append(
-                    ExcludedGame(label=label, reason="team is ambiguous" if candidates else "team not recorded")
-                )
+            reason = "team is ambiguous" if len(candidates) > 1 else "team not recorded" if not candidates else None
+            reason = reason or map_problem
+            if reason and not agent_keys:
+                problems.append(ExcludedGame(label=label, reason=reason))
                 continue
-            if map_problem:
-                problems.append(ExcludedGame(label=label, reason=map_problem))
+            replay, problem = self.read(entry.game.id)
+            in_game = self.players_in_game(entry.game.id, replay[1]) if replay is not None else []
+            if reason:
+                # The agents asked for can rule a game out even when its team or map can't be checked: they rule out
+                # every team that could be the one asked for. A read with a problem may have left out rounds, so it
+                # can't.
+                if not (
+                    replay is not None
+                    and not problem
+                    and all(agents_played(in_game, team, agent_keys) is False for team in candidates or unsure)
+                ):
+                    problems.append(ExcludedGame(label=label, reason=reason))
                 continue
             selected = candidates[0]
             display_team = display_team or self.team_label(selected)
-            replay, problem = self.read(entry.game.id)
-            in_game = self.players_in_game(entry.game.id, replay[1]) if replay is not None else []
             if agent_keys:
                 played = agents_played(in_game, selected, agent_keys) if replay is not None else None
                 # A read with a problem may have left out rounds, and the players recorded only in them.
@@ -588,14 +693,20 @@ class FindTools:
                 for player in in_game
                 if player.player_id is not None
             }
+            # A cast by a player without an id is placed by the reports without an id, when they give one team.
+            unnamed_teams = {player.team_id for player in in_game if player.player_id is None and player.team_id}
+            unnamed = on_a_game_team(next(iter(unnamed_teams)), detail.game) if len(unnamed_teams) == 1 else None
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's
             # folder, as in the app, and an added copy's read with a problem may have left it out.
             casts_problem = None
             if entry.supplement is not None:
                 if not entry.supplement.is_file():
                     casts_problem = ABILITIES_UNREADABLE
-                elif entry.game.added:
-                    casts_problem = problem
+                elif entry.game.added and problem:
+                    # An added copy with a problem is read without its ability file when the file can't be read. Its
+                    # problem can name another fault found first, such as the copy being unfinished.
+                    if problem == ABILITIES_UNREADABLE or ability_read_error(entry) is not None:
+                        casts_problem = ABILITIES_UNREADABLE
             for round_ in sorted(detail.rounds or [], key=lambda record: record.number):
                 self.check_time()
                 ref = round_ref(entry.game.id, round_.number)
@@ -620,9 +731,11 @@ class FindTools:
                         tally.leave_out(ref, "round records not available")
                     continue
                 timeline = data.timeline(entry.game.id)
+                # A round whose end was not recorded may have been cut short, so what it lacks may have come later.
+                ended = data.ended
                 players = [player for player in timeline.players or [] if player.team_id in game_teams]
                 if players:
-                    positions.check(ref, any(player.position is not None for player in players))
+                    positions.check(ref, any(player.position is not None for player in players), ended=ended)
                 else:
                     # As the Positions panel says of such a round.
                     positions.leave_out(ref, "no player was recorded in this round")
@@ -632,14 +745,18 @@ class FindTools:
                         tally.leave_out(ref, "round start not recorded")
                     continue
                 events = timeline.events
-                kills.check(ref, any(isinstance(event, Kill) and counts_as_fight(event) for event in events))
+                killed = any(isinstance(event, Kill) and counts_as_kill(event) for event in events)
+                kills.check(ref, killed, ended=ended)
                 # A cast by a player on neither of the game's teams doesn't count. One by a player whose team the
                 # records can't tell could be either team's.
                 round_casts = [event for event in events if isinstance(event, Cast)]
-                team_casts = [cast for cast in round_casts if on_game_team.get(cast.player_id) is True]
-                unknown_casts = [cast for cast in round_casts if on_game_team.get(cast.player_id) is None]
+                caster_on_team = [
+                    on_game_team.get(cast.player_id) if cast.player_id.strip() else unnamed for cast in round_casts
+                ]
+                team_casts = [cast for cast, found in zip(round_casts, caster_on_team, strict=True) if found is True]
+                unknown_casts = [cast for cast, found in zip(round_casts, caster_on_team, strict=True) if found is None]
                 if team_casts or not unknown_casts:
-                    casts.check(ref, bool(team_casts))
+                    casts.check(ref, bool(team_casts), ended=ended)
                 else:
                     casts.leave_out(ref, "caster's team unknown")
                 if any(cast.cast_position is not None for cast in team_casts):
@@ -649,14 +766,14 @@ class FindTools:
                 elif any(cast.cast_position is not None for cast in unknown_casts):
                     caster_positions.leave_out(ref, "caster's team unknown")
                 else:
-                    caster_positions.check(ref, False)
+                    caster_positions.check(ref, False, ended=ended)
                 if any(isinstance(event, Spike) and event.action.lower() == PLANT_ACTION for event in events):
                     plants.check(ref, True)
-                elif spike_went_off(round_, events):
+                elif spike_was_planted(round_, events):
                     # The spike was planted first, but the plant was not recorded.
                     plants.leave_out(ref, "spike plant not recorded")
                 else:
-                    plants.check(ref, False)
+                    plants.check(ref, False, ended=ended)
         sample = Sample(rounds=refs, game_ids=[])
         definition = display_team or team.strip()
         if map and map.strip():
@@ -693,31 +810,50 @@ def round_filter_problem(
     winner: Winner | None,
     end_reason: str | None,
 ) -> str | None:
+    """Why the round is left out, or None when it matches. A filter that rules the round out gives its reason before
+    one that can't be checked, as the round is left out whatever that one would find."""
+    different, unknown = [], []
     # The corrected Spike records have no site or plant coordinates. A player's position cannot supply them.
     if plant_site is not None:
-        return "plant site not recorded"
+        unknown.append("plant site not recorded")
     reading = round_team(round_, team)
     if side is not None:
         side_found = recorded_side(reading.side) if reading else None
-        if side_found != side:
-            return "side not recorded" if side_found is None else "different side"
+        if side_found is None:
+            unknown.append("side not recorded")
+        elif side_found != side:
+            different.append("different side")
     if buy_level is not None:
         kind = buy_kind(round_.number, reading.loadout_value if reading else None)
         if kind is None:
-            return "buy level not recorded"
-        if kind != buy_level:
-            return "different buy level"
+            unknown.append("buy level not recorded")
+        elif kind != buy_level:
+            different.append("different buy level")
     # The round number alone makes a pistol round (D-032), so this filter needs no loadout value.
     if pistol is not None and pistol != (buy_kind(round_.number, None) == "pistol"):
-        return "not a pistol round" if pistol else "pistol round"
+        different.append("not a pistol round" if pistol else "pistol round")
     if winner is not None:
         if round_.winner_team_id not in {team.id, *opponents}:
-            return "winner not recorded"
-        if (round_.winner_team_id == team.id) != (winner == "team"):
-            return "different winner"
+            unknown.append("winner not recorded")
+        elif (round_.winner_team_id == team.id) != (winner == "team"):
+            different.append("different winner")
     if end_reason is not None:
-        if not nonblank_text(round_.end_reason):
-            return "end reason not recorded"
-        if plain_text(round_.end_reason) != plain_text(end_reason):
-            return "different end reason"
-    return None
+        same = same_ending(end_reason, round_.end_reason)
+        if same is None:
+            recorded = nonblank_text(round_.end_reason)
+            unknown.append("end reason not recognised" if recorded else "end reason not recorded")
+        elif not same:
+            different.append("different end reason")
+    return next(iter(different + unknown), None)
+
+
+def same_ending(asked: str, reason: str | None) -> Match:
+    """Whether a round with this end reason ended as asked, read as the Replay reads endings, so "explosion" and "spike
+    exploded" are the same ending. None when the reason is missing, or its wording is not one the Replay recognises and
+    not the one asked for."""
+    if not nonblank_text(reason):
+        return None
+    if plain_text(asked) == plain_text(reason):
+        return True
+    ending = round_ending(reason)
+    return None if ending is None else round_ending(asked) == ending
