@@ -164,15 +164,22 @@ a.game-card:hover {
   z-index: 1;
 }
 
+/* The map name and the evaluation status share a row when both fit. When they don't (a long map name beside "Status
+   unavailable" on a 224px card), the status moves up to its own row, so the map name is never cut short for it. */
 .game-art-foot {
   inset: auto 10px 8px 14px;
   display: flex;
+  flex-wrap: wrap-reverse;
   align-items: flex-end;
-  gap: 8px;
+  gap: 4px 8px;
+}
+
+.game-art-foot .game-evaluation {
+  margin-left: auto;
 }
 
 .game-map-name {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   font: 600 24px/1.2 var(--font-display);

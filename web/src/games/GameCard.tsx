@@ -149,7 +149,7 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
             {outcome ? outcomeLabels[outcome] : "Result unavailable"}
           </span>
         )}
-        {/* The map name takes the room the evaluation status leaves, so it fits on a narrow card. */}
+        {/* The map name and the evaluation status share a row when both fit; otherwise the status moves above it. */}
         <span className="game-art-foot">
           <span className="game-map-name">{mapName ?? "Unknown map"}</span>
           <span className="game-chip game-evaluation" data-status={status ?? undefined}>
