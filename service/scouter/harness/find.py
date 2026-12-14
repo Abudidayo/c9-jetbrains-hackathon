@@ -302,8 +302,8 @@ class FindTools:
                     continue
             records = replay[0].rounds if replay is not None else None
             if chosen_side is not None:
-                # A side picks the games in which the team played it. `find_rounds` picks the rounds of a side, so a
-                # round set always says its side and sides are never mixed (rule 14).
+                # A side picks the games in which the team played it. `find_rounds` picks the rounds of a side and
+                # names it in the round set's definition (rule 14).
                 if records is None:
                     unavailable.append(ExcludedGame(label=label, reason=problem or "round records not available"))
                     continue
