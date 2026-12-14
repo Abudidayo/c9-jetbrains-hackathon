@@ -159,13 +159,26 @@ def rules_out(
 
 
 def without_contradictions(round_: Round, data: RoundData | None) -> Round:
-    """The round without the winner and end reason, or the sides, that its final report gives two different values."""
+    """The round without what its final report gives two different values for (rule 10): the winner, how the round was
+    won, read as the Replay reads it, or a team's side. A result that gives no end reason disagrees with none."""
+    if data is None:
+        return round_
     update = {}
-    if data is not None and data.winner_disagrees:
+    winners = [winner for winner, _ in data.results_given]
+    if any(winner != winners[0] for winner in winners):
         update |= {"winner_team_id": None, "end_reason": None}
-    if data is not None and data.sides_disagree:
-        update["teams"] = [team.model_copy(update={"side": None}) for team in round_.teams]
+    elif len({round_ending(reason) or plain_text(reason) for reason in given_reasons(data)}) > 1:
+        update["end_reason"] = None
+    disputed = {team_id for team_id, sides in data.sides_given.items() if len(sides) > 1}
+    if disputed:
+        teams = [team.model_copy(update={"side": None}) if team.team_id in disputed else team for team in round_.teams]
+        update["teams"] = teams
     return round_.model_copy(update=update) if update else round_
+
+
+def given_reasons(data: RoundData) -> list[str]:
+    """The end reasons, as text, that the round's final report gives it."""
+    return [reason for _, reason in data.results_given if nonblank_text(reason)]
 
 
 def counts_as_kill(kill: Kill) -> bool:
@@ -227,12 +240,14 @@ def round_ending(reason: str | None) -> Ending | None:
     return None
 
 
-def spike_was_planted(round_: Round, events: Sequence[RoundEvent]) -> bool:
-    """Whether the round's records show the spike was planted: a defuse was begun or finished, the spike exploded, or
-    the end reason says it was defused or exploded, as the Replay reads it."""
+def spike_was_planted(round_: Round, data: RoundData, events: Sequence[RoundEvent]) -> bool:
+    """Whether the round's records show the spike was planted: any step of a defuse, the explosion, or an end reason the
+    Replay reads as defused or exploded. When the final report gives the round more than one result, any of them can
+    show it."""
     if any(isinstance(event, Spike) and AFTER_PLANT.search(event.action.lower()) for event in events):
         return True
-    return round_ending(round_.end_reason) in {"defused", "exploded"}
+    reasons = [round_.end_reason, *(given_reasons(data) if len(data.results_given) > 1 else [])]
+    return any(round_ending(reason) in {"defused", "exploded"} for reason in reasons)
 
 
 @dataclass
@@ -349,9 +364,9 @@ class FindTools:
         except READ_ERRORS as exc:
             return None, self.unreadable_reason(game_id, exc)
         self.check_time()
-        if detail.rounds and any(data.winner_disagrees or data.sides_disagree for data in rounds.values()):
-            # A round's final report can give it two different results. Its winner or sides are then unknown (rule 10).
-            records = [without_contradictions(record, rounds.get(record.number)) for record in detail.rounds]
+        # A round's final report can give it two different results. What they disagree on is then unknown (rule 10).
+        records = [without_contradictions(record, rounds.get(record.number)) for record in detail.rounds or []]
+        if any(record is not kept for record, kept in zip(records, detail.rounds or [], strict=True)):
             detail = detail.model_copy(update={"rounds": records})
         return (detail, rounds), detail.missing.get("rounds")
 
@@ -693,8 +708,13 @@ class FindTools:
                 for player in in_game
                 if player.player_id is not None
             }
-            # A cast by a player without an id is placed by the reports without an id, when they give one team.
+            # A cast by a player with a blank id goes to the one team the reports without an id give, as Utility places
+            # it. One such report can hide another in the same event, so each report's own team counts too.
             unnamed_teams = {player.team_id for player in in_game if player.player_id is None and player.team_id}
+            for round_data in rounds.values():
+                for player_id, found in round_data.reported_teams.items():
+                    if not player_id.strip():
+                        unnamed_teams |= {team_id for team_id in found if nonblank_text(team_id)}
             unnamed = on_a_game_team(next(iter(unnamed_teams)), detail.game) if len(unnamed_teams) == 1 else None
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's
             # folder, as in the app, and an added copy's read with a problem may have left it out.
@@ -769,7 +789,7 @@ class FindTools:
                     caster_positions.check(ref, False, ended=ended)
                 if any(isinstance(event, Spike) and event.action.lower() == PLANT_ACTION for event in events):
                     plants.check(ref, True)
-                elif spike_was_planted(round_, events):
+                elif spike_was_planted(round_, data, events):
                     # The spike was planted first, but the plant was not recorded.
                     plants.leave_out(ref, "spike plant not recorded")
                 else:

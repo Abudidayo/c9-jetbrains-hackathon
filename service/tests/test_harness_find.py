@@ -549,13 +549,12 @@ def round_one_twice(feed):
     return feed
 
 
-def round_one_won_twice(feed):
-    """The invented feed records with a second result for round 1, in which red won it by elimination."""
+def with_a_second_result(feed, number, changes):
+    """The invented feed records with a second result for the round, with these changes to each team's entry."""
     segments = final_results(feed)
-    second = deepcopy(segments[0])
+    second = deepcopy(segments[number - 1])
     for team in second["teams"]:
-        team["won"] = team["id"] == "red"
-        team["winType"] = "elimination" if team["won"] else None
+        team.update(changes.get(team["id"], {}))
     segments.append(second)
     return feed
 
@@ -725,30 +724,63 @@ def test_an_original_game_goes_through_the_add_checks_an_added_copy_does(monkeyp
 
 
 @pytest.mark.parametrize(
-    ("edit", "unknown"),
-    [(round_one_twice, "side"), (round_one_won_twice, "result")],
-    ids=["two sides", "two winners"],
+    ("case", "changes", "left_out"),
+    [
+        (
+            "both sides",
+            {"blue": {"side": "defender"}, "red": {"side": "attacker"}},
+            {"blue attacked": "side not recorded", "red defended": "side not recorded"},
+        ),
+        ("one team's side", {"red": {"side": "attacker"}}, {"red defended": "side not recorded"}),
+        (
+            "two winners",
+            {"blue": {"won": False, "winType": None}, "red": {"won": True, "winType": "elimination"}},
+            {"blue won": "winner not recorded", "explosion": "end reason not recorded"},
+        ),
+        ("two endings", {"blue": {"winType": "elimination"}}, {"explosion": "end reason not recorded"}),
+        ("one ending in other words", {"blue": {"winType": "SpikeExploded"}}, {}),
+        # The round keeps the last result's end reason, as in the Replay, and this one gives none.
+        ("no end reason", {"blue": {"winType": None}}, {"explosion": "end reason not recorded"}),
+    ],
+    ids=["both sides", "one team's side", "two winners", "two endings", "one ending in other words", "no end reason"],
 )
-def test_a_round_given_two_results_keeps_only_what_they_agree_on(monkeypatch, edit, unknown):
+def test_a_round_given_two_results_keeps_only_what_they_agree_on(monkeypatch, case, changes, left_out):
     original = sample_source().entries[GAME_ID]
-    use_feed(monkeypatch, edit(list(records(original.feed))))
+    use_feed(monkeypatch, with_a_second_result(list(records(original.feed)), 1, changes))
     # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
-    entry = replace(original, game=original.game.model_copy(update={"stage": f"Invented: two of a round's {unknown}"}))
+    entry = replace(original, game=original.game.model_copy(update={"stage": f"Invented: round 1 twice, {case}"}))
     runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
     games = runner.run("find_games")
-    round_one = {}
-    for name, options in {
-        "attacked": {"side": "attack"},
-        "won": {"winner": "team"},
-        "exploded": {"end_reason": "explosion"},
-    }.items():
-        result = runner.run("find_rounds", game_set=games.name, team="blue", **options)
+    found = {}
+    for name, team, options in (
+        ("blue attacked", "blue", {"side": "attack"}),
+        ("red defended", "red", {"side": "defense"}),
+        ("blue won", "blue", {"winner": "team"}),
+        ("explosion", "blue", {"end_reason": "explosion"}),
+    ):
+        result = runner.run("find_rounds", game_set=games.name, team=team, **options)
         assert [g.reason for g in result.unavailable_games] == ["The file contains two results for the same round."]
-        round_one[name] = {r.round_number: r.reason for r in result.excluded_rounds}.get(1)
-    if unknown == "side":
-        assert round_one == {"attacked": "side not recorded", "won": None, "exploded": None}
-    else:
-        assert round_one == {"attacked": None, "won": "winner not recorded", "exploded": "end reason not recorded"}
+        excluded = {r.round_number: r.reason for r in result.excluded_rounds}
+        if 1 in excluded:
+            found[name] = excluded[1]
+        else:
+            assert 1 in [r.round_number for r in result.rounds]
+    assert found == left_out
+
+
+def test_any_result_the_final_report_gives_a_round_can_show_its_plant(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    # Round 2 has no spike events. Its second result says the spike was defused, its first that red eliminated blue.
+    use_feed(monkeypatch, with_a_second_result(list(records(original.feed)), 2, {"red": {"winType": "defusal"}}))
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    entry = replace(original, game=original.game.model_copy(update={"stage": "Invented: round 2 ended twice"}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    row = runner.run("check_coverage", team="blue").spike_plant
+    assert (row.count, row.out_of, [(r.round_number, r.reason) for r in row.left_out]) == (
+        1,
+        1,
+        [(2, "spike plant not recorded")],
+    )
 
 
 @pytest.mark.parametrize(
@@ -852,13 +884,21 @@ def test_a_cast_by_a_player_on_a_team_the_game_gives_no_id_is_left_out():
 
 
 @pytest.mark.parametrize(
-    ("teams", "row", "left_out"),
-    [(["blue"], (1, 2), []), (["blue", "red"], (0, 1), [(1, "caster's team unknown")])],
-    ids=["one team", "two teams"],
+    ("teams", "hidden", "row", "left_out"),
+    [
+        (["blue"], None, (1, 2), []),
+        (["blue", "red"], None, (0, 1), [(1, "caster's team unknown")]),
+        (["blue"], "red", (0, 1), [(1, "caster's team unknown")]),
+    ],
+    ids=["one team", "two teams", "a report hidden by another"],
 )
-def test_a_cast_without_a_player_id_is_placed_by_the_reports_without_one(teams, row, left_out):
+def test_a_cast_without_a_player_id_is_placed_by_the_reports_without_one(teams, hidden, row, left_out):
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
+    round_one = data[1]
+    if hidden:
+        # A report without an id on this team came in the same event as another and was hidden by it, as in Utility.
+        round_one = replace(round_one, reported_teams={**round_one.reported_teams, "": {*teams, hidden}})
 
     def cast_by_an_unnamed_player(timeline):
         events = [
@@ -871,7 +911,7 @@ def test_a_cast_without_a_player_id_is_placed_by_the_reports_without_one(teams, 
         ]
         return timeline.model_copy(update={"events": events, "players": [*timeline.players, *unnamed]})
 
-    runner = variant_runner(detail, {**data, 1: EditedRound(data[1], cast_by_an_unnamed_player)})
+    runner = variant_runner(detail, {**data, 1: EditedRound(round_one, cast_by_an_unnamed_player)})
     found = runner.run("check_coverage", team="blue").ability_casts
     assert ((found.count, found.out_of), [(r.round_number, r.reason) for r in found.left_out]) == (row, left_out)
 

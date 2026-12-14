@@ -480,10 +480,10 @@ class RoundData:
     ended: bool = False
     winner: str | None = None
     reason: str | None = None
-    # Whether the final report gives the round two different winners or end reasons, or a team two different sides.
-    # The round keeps the last of each.
-    winner_disagrees: bool = False
-    sides_disagree: bool = False
+    # Each winner with its end reason, and each side for every team, that the final report gives the round. The round
+    # keeps the last of each.
+    results_given: list = field(default_factory=list)
+    sides_given: dict = field(default_factory=dict)
     sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
     barriers_dropped_at: datetime | None = None
@@ -1050,8 +1050,6 @@ def read_game(
             record.pending_end = None
 
     result_numbers = set()
-    # The sides and the result the final report has given each round so far.
-    given_sides, given_results = {}, {}
     team_ids = {team.id for team in entry.game.teams}
     for segment in final_segments:
         if segment.get("type") != "round":
@@ -1072,16 +1070,15 @@ def read_game(
         result = rounds[number]
         for team in segment.get("teams") or []:
             if team.get("side"):
-                if given_sides.setdefault(number, {}).setdefault(team["id"], team["side"]) != team["side"]:
-                    result.sides_disagree = True
+                if team["side"] not in (given := result.sides_given.setdefault(team["id"], [])):
+                    given.append(team["side"])
                 result.sides[team["id"]] = team["side"]
             if team.get("won") and number not in undone_results:
                 if check_rounds and (result.winner is not None or team["id"] not in team_ids):
                     raise InvalidRounds("A round result must name a single winning team from this game.")
                 result.winner = team["id"]
                 result.reason = team.get("winType") or None
-                if given_results.setdefault(number, (result.winner, result.reason)) != (result.winner, result.reason):
-                    result.winner_disagrees = True
+                result.results_given.append((result.winner, result.reason))
 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
