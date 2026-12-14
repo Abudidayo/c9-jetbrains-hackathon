@@ -10,7 +10,7 @@
 .draw-editor button:disabled { cursor: default; opacity: .5; }
 .draw-editor button:focus-visible { outline-offset: -2px; }
 
-.draw-heading { display: flex; align-items: center; gap: 2px; min-height: 40px; }
+.draw-heading { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .draw-heading h2 { flex: 1; color: var(--color-muted); }
 .draw-heading button {
   display: inline-flex;
@@ -38,7 +38,6 @@
   font-size: 13px;
   line-height: 1.1;
 }
-.draw-tool[data-tool="Rectangle"] { grid-column: span 2; }
 .draw-tool svg { width: 20px; height: 20px; flex: none; }
 .draw-tool span { max-width: 100%; overflow-wrap: anywhere; }
 .draw-editor button:hover:not(:disabled) { color: var(--color-ink); background-color: rgb(236 232 225 / .06); }
@@ -85,7 +84,7 @@
 
 .draw-surface { pointer-events: none; }
 .draw-surface[data-active="true"] { pointer-events: all; touch-action: none; cursor: crosshair; }
-.draw-surface[data-active="true"][data-tool="Eraser"] { cursor: cell; }
+.draw-surface[data-active="true"][data-tool="Erase"] { cursor: cell; }
 .coach-drawings[data-move="true"] [data-drawing] { cursor: grab; touch-action: none; }
 .draw-map-label {
   display: flex;
