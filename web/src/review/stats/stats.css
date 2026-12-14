@@ -30,11 +30,12 @@
 #stats-view { padding-top: 22px; }
 
 /* The view's name, "DUELS" or "ECONOMY", as on the prototype's Stats boards. */
-.stats-heading { display: flex; align-items: center; gap: 6px; }
+.stats-heading { position: relative; display: flex; align-items: center; gap: 6px; }
 .stats-heading h3 { margin: 0; font: 600 22px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
 
-/* The Economy heading's info button and its card of buy levels. */
-.buy-levels { position: relative; display: flex; }
+/* The Economy heading's info button and its card of buy levels. The card hangs from the heading, so it is never wider
+   than the pane, and it is shown by hover or its open state only (Escape and a click away clear that state). */
+.buy-levels { display: flex; }
 .buy-levels-button {
   display: grid;
   place-items: center;
@@ -50,10 +51,11 @@
   position: absolute;
   z-index: 40;
   top: calc(100% + 8px);
-  left: -6px;
+  left: 0;
   display: flex;
   flex-direction: column;
-  width: 308px;
+  box-sizing: border-box;
+  width: min(308px, 100%);
   padding: 11px 14px 12px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-card);
@@ -66,7 +68,7 @@
   transform: translateY(4px);
   transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s linear .16s;
 }
-.buy-levels:hover .buy-levels-card, .buy-levels:has(:focus-visible) .buy-levels-card, .buy-levels-card[data-open] {
+.buy-levels:hover .buy-levels-card, .buy-levels-card[data-open] {
   opacity: 1;
   visibility: visible;
   transform: none;

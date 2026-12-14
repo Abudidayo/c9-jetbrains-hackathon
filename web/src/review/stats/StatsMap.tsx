@@ -120,6 +120,20 @@ function Face({ agent, size, at, team }: { agent: string | null; size: number; a
   );
 }
 
+/** Kills that share a midpoint share one tag: the tags are joined, so none hides under another. */
+function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[]) {
+  const places = new Map<string, { x: number; y: number; tags: string[] }>();
+  for (const { from, to, tag } of marks) {
+    const x = (from.x + to.x) / 2;
+    const y = (from.y + to.y) / 2;
+    const key = `${Math.round(x)}:${Math.round(y)}`;
+    const place = places.get(key) ?? { x, y, tags: [] };
+    if (!place.tags.includes(tag)) place.tags.push(tag);
+    places.set(key, place);
+  }
+  return [...places.entries()];
+}
+
 /** Each kill as a line from the killer to the player who died, with its tag in the middle. */
 function KillMarks({ kills, project }: { kills: Located[]; project: (point: GamePoint) => { x: number; y: number } }) {
   const anchor = useRef<SVGGElement>(null);
@@ -127,11 +141,10 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
   const scale = iconScale[useContext(AppearanceContext).icons];
   const killer = KILLER_SIZE * scale;
   const victim = VICTIM_SIZE * scale;
+  const projected = kills.map((kill) => ({ kill, from: project(kill.from), to: project(kill.to) }));
   return (
     <g ref={anchor} className="stats-kills">
-      {kills.map((kill, index) => {
-        const from = project(kill.from);
-        const to = project(kill.to);
+      {projected.map(({ kill, from, to }, index) => {
         const length = Math.hypot(to.x - from.x, to.y - from.y);
         const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
         // The line runs between the two faces, and its head touches the face of the player who died.
@@ -148,15 +161,17 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
             )}
             <Face agent={kill.victimAgent} size={victim} at={to} />
             <Face agent={kill.killerAgent} size={killer} at={from} team={kill.team} />
-            {/* The tag keeps its size on screen, however large the map is drawn. */}
-            <g transform={`translate(${(from.x + to.x) / 2} ${(from.y + to.y) / 2}) scale(${unit})`}>
-              <foreignObject x={-40} y={-11} width={80} height={22} overflow="visible">
-                <span className="stats-kill-tag" aria-hidden="true">{kill.tag}</span>
-              </foreignObject>
-            </g>
           </g>
         );
       })}
+      {/* Tags are drawn above every face and keep their size on screen, however large the map is drawn. */}
+      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag }))).map(([key, place]) => (
+        <g key={key} transform={`translate(${place.x} ${place.y}) scale(${unit})`} aria-hidden="true">
+          <foreignObject x={-60} y={-11} width={120} height={22} overflow="visible">
+            <span className="stats-kill-tag">{place.tags.join(", ")}</span>
+          </foreignObject>
+        </g>
+      ))}
     </g>
   );
 }
@@ -256,7 +271,10 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
       killerAgent: killer.agent, victimAgent: victim.agent,
     });
   }
-  const noKills = !duels && round && roundAnswer && "data" in roundAnswer && !kills.length;
+  // A round with no event list has unknown kills, which is not the same as no kills.
+  const roundData = !duels && round && roundAnswer && "data" in roundAnswer ? roundAnswer.data : undefined;
+  const killsUnavailable = Boolean(round && roundData && !roundData.events);
+  const noKills = Boolean(round && roundData?.events && !kills.length);
 
   if (!getMapByName(game.map)) {
     return (
@@ -267,10 +285,11 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
   }
   const notices = (
     <>
-      {!noKills && <span className="review-map-key">{hint}</span>}
+      {!noKills && !killsUnavailable && <span className="review-map-key">{hint}</span>}
       {loading.length > 0 && <span role="status">Loading {roundList(loading)}...</span>}
       {failed.length > 0 && <span role="alert">Could not load {roundList(failed)}.</span>}
-      {noKills && <span>No kill was recorded in round {round.number}.</span>}
+      {killsUnavailable && <span>The kills of round {round?.number} are unavailable.</span>}
+      {noKills && <span>No kill was recorded in round {round?.number}.</span>}
       {unplaced > 0 && (
         <span>{plural(unplaced, "kill")} not drawn: where the players were was not recorded.</span>
       )}

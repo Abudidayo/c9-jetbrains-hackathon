@@ -35,7 +35,7 @@
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
   align-items: center;
-  height: 40px;
+  min-height: 40px;
   border-top: 1px solid var(--color-border);
 }
 .utility-filter > span {
@@ -48,13 +48,14 @@
 .utility-seg button {
   flex: 1 1 0;
   min-width: 0;
-  height: 30px;
-  padding: 0 6px;
+  min-height: 30px;
+  padding: 3px 2px;
   color: var(--color-muted);
   cursor: pointer;
-  font: 600 12.5px var(--font-display);
+  font: 600 12.5px/1.15 var(--font-display);
   text-align: center;
-  white-space: nowrap;
+  /* In a narrow pane a label wraps inside its own segment instead of crossing the dividers. */
+  overflow-wrap: break-word;
   transition: color .15s ease-out, background-color .15s ease-out;
 }
 .utility-seg button + button { border-left: 1px solid var(--color-border-strong); }
@@ -104,7 +105,7 @@
   transition: border-color .15s ease-out, color .15s ease-out;
 }
 .utility-ability .utility-icon { width: 20px; height: 20px; opacity: .6; }
-.utility-ability span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.utility-ability span { flex: 1; min-width: 0; overflow-wrap: break-word; }
 .utility-ability em { flex: none; font-size: 12.5px; font-style: normal; }
 .utility-ability:hover { border-color: var(--color-border-strong); }
 .utility-ability[aria-pressed="true"] { border-color: var(--utility-team); color: var(--color-ink); }

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -109,6 +111,30 @@ it("names the buy levels and the rule in plain words on the Buy levels card", as
   expect(card).toHaveTextContent("Invented rule summary. A pistol round is drawn as a hollow point.");
   await user.keyboard("{Escape}");
   expect(button).toHaveAttribute("aria-expanded", "false");
+});
+
+it("opens from the keyboard and Escape closes it again while the button keeps focus", async () => {
+  const user = userEvent.setup();
+  render(<BuyLevels rule={{ pistol_rounds: [1, 13], full_buy_from: 20000, half_buy_from: 12000, summary: "Invented rule summary." }} />);
+  const button = screen.getByRole("button", { name: "Buy levels" });
+  const card = screen.getByRole("region", { name: "Buy levels" });
+  await user.tab();
+  expect(button).toHaveFocus();
+  // The card is shown only by its open state, which is the one source, however the button was reached.
+  await user.keyboard("{Enter}");
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(card).toHaveAttribute("data-open");
+  await user.keyboard("{Escape}");
+  expect(button).toHaveFocus();
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(card).not.toHaveAttribute("data-open");
+});
+
+it("shows the card only by hover or its open state, so Escape can close it whatever has focus", () => {
+  const statsCss = readFileSync(resolve(process.cwd(), "src/review/stats/stats.css"), "utf8");
+  const revealing = statsCss.split("}").filter((rule) => /\.buy-levels[^{]*\.buy-levels-card[^{]*\{[^}]*visibility:\s*visible/.test(`${rule}}`))
+    .map((rule) => rule.split("{")[0].trim());
+  expect(revealing).toEqual([".buy-levels:hover .buy-levels-card, .buy-levels-card[data-open]"]);
 });
 
 it("has no heading of its own, because the Stats switch names the view", () => {

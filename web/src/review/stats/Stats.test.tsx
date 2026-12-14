@@ -579,7 +579,8 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
     "Round 13: Cy killed Ana", "Round 13: Ana killed Cy",
   ]);
   expect(map.getByRole("img", { name: "Round 13: Cy killed Ana" })).toHaveAttribute("data-team", "opponent");
-  expect(map.getAllByText(/^R1[23]$/).map((tag) => tag.textContent)).toEqual(["R12", "R13", "R13"]);
+  // All three fights share one midpoint, so their round tags are one tag and none is hidden under another.
+  expect(map.getAllByText(/^R1[23]/).map((tag) => tag.textContent)).toEqual(["R12, R13"]);
 
   await user.unhover(cell);
   expect(map.getByText("Point at a cell in the table to see those fights on the map.")).toBeVisible();
@@ -613,6 +614,34 @@ it("says when no kill was recorded in the chosen round, without a key for kills 
   const map = within(screen.getByRole("region", { name: "Stats map" }));
   expect(await map.findByText("No kill was recorded in round 12.")).toBeVisible();
   expect(map.queryByText(/Tag: the time in the round/)).not.toBeInTheDocument();
+});
+
+it("says the kills are unavailable, not that none were recorded, when a round has no event list", async () => {
+  const { user } = await openStatsTab({
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {}, events: null, players: [placed("ana", "a", "Ana", "Jett", 100)],
+    },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  expect(await map.findByText("The kills of round 12 are unavailable.")).toBeVisible();
+  expect(map.queryByText(/No kill was recorded/)).not.toBeInTheDocument();
+  expect(map.queryByText(/Tag: the time in the round/)).not.toBeInTheDocument();
+});
+
+it("combines the time tags of Economy kills that share a midpoint, so each stays readable", async () => {
+  const { user } = await openStatsTab({
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {},
+      players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
+      roster: [player("ana", "a", "Ana", "Jett"), player("cy", "b", "Cy", "Omen")],
+      events: [kill(12, 4, "ana", "cy"), kill(12, 20, "cy", "ana")],
+    },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  expect(await map.findByText("0:04, 0:20")).toBeVisible();
+  expect(map.getAllByRole("img")).toHaveLength(2);
 });
 
 it("omits the round result from the Economy tooltip and restores it on Replay", async () => {
