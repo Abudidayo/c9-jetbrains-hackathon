@@ -462,6 +462,8 @@ class FindTools:
             if replay is None:
                 continue
             detail, rounds = replay
+            # As in the Positions panel, a player counts only on one of the game's teams.
+            game_teams = {team.id for team in detail.game.teams}
             # A read with a problem may have left out the ability file, which holds most caster positions.
             casts_problem = problem if problem and entry.supplement is not None else None
             for round_ in sorted(detail.rounds or [], key=lambda record: record.number):
@@ -483,12 +485,13 @@ class FindTools:
                     untimed.append(unplaced[-1])
                     continue
                 timeline = data.timeline(entry.game.id)
-                if timeline.players is None:
+                players = [player for player in timeline.players or [] if player.team_id in game_teams]
+                if not players:
                     # As the Positions panel says of such a round.
                     unplaced.append(exclude(ref, "no player was recorded in this round"))
                 else:
                     placed.append(ref)
-                    if any(player.position is not None for player in timeline.players):
+                    if any(player.position is not None for player in players):
                         positions.append(ref)
                 if timeline.events is None:
                     # The feed drops a round's events when the round's start was not recorded.

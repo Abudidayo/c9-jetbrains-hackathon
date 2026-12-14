@@ -355,10 +355,20 @@ def test_round_sets_keep_the_games_their_game_set_could_not_check():
         assert [(g.label.game_id, g.reason) for g in rounds.unavailable_games] == [(broken.id, broken.reason)]
 
 
-def test_a_round_without_any_player_is_left_out_of_positions():
+def off_the_game_teams(timeline):
+    players = [player.model_copy(update={"team_id": "invented-third-team"}) for player in timeline.players]
+    return timeline.model_copy(update={"players": players})
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [lambda timeline: timeline.model_copy(update={"players": None}), off_the_game_teams],
+    ids=["no players", "players on neither team"],
+)
+def test_a_round_without_any_player_is_left_out_of_positions(edit):
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
-    nobody = EditedRound(data[2], lambda timeline: timeline.model_copy(update={"players": None}))
+    nobody = EditedRound(data[2], edit)
     coverage = variant_runner(detail, {**data, 2: nobody}).run("check_coverage", team="blue")
     assert (coverage.positions.count, coverage.positions.out_of) == (1, 1)
     assert [(r.round_number, r.reason) for r in coverage.positions.left_out] == [
