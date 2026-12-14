@@ -1,7 +1,8 @@
 # Little homie agent harness - design
 
 Status: **design, revised on 2026-12-10 in C9-79 and again on 2026-12-11 with Jessica's answers to the five
-points asked in C9-79. Abdullah still has to read and agree it.** First written 2026-12-04. Nothing here is built.
+points asked in C9-79. Abdullah agreed it on 2026-12-14 (`docs/DECISIONS.md` D-038).** First written 2026-12-04. Only
+the ask panel is built so far, with a stand-in answer (C9-52).
 The prototype board "How the assistant works" shows the same design, with the boards "Ask little homie" and "Little
 homie sprite". The boards, this document and the sub-issues of the big issue
 "Little homie agent harness" (C9-71) must say the same thing: if one changes, update the others.
@@ -490,7 +491,5 @@ Not looked at: Sentinels on other maps                          [Include - weake
 - How many other games a wider look reads at most, and which come first.
 - Whether a patch or roster change should cut off older games.
 - Whether evidence from other maps is ever shown by default, or only when asked.
-- D-023 lists combos and lineups as out of the product. Little homie now answers about ability order (combos) in the
-  chat, so D-023 should say there is no screen for them rather than nothing at all.
 - Whether the lineup library comes back so little homie can answer about lineups in the chat. The data has no landing
   spots, so a lineup needs our own entry: where to stand, where it lands and a video link. Who would add the entries.

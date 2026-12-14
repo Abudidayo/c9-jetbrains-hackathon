@@ -26,8 +26,13 @@ Pre-commit hook plus CI job running `scripts/check_no_restricted_data.py` (DATA_
 
 VALORANT category. The product is Team Scouter as described in `PRODUCT.md`: My team, Library, game review (Replay,
 Utility by ability, Stats with Duels and Economy, Heatmap, Evaluations) and little homie. The clickable prototype is
-the source of truth for look and behaviour. Out: combos, lineups, first kills. Abudi agreed the design on 2026-12-07;
-Proposed until Jessica has agreed.
+the source of truth for look and behaviour. No screen for combos, lineups or first kills. Abudi agreed the design on
+2026-12-07; Proposed until Jessica has agreed.
+
+Changed on 2026-12-14 (C9-79), proposed by Jessica and agreed by Abudi: this said "Out: combos, lineups, first kills".
+Little homie now answers about ability order (combos) in its chat (D-038), so the line says there is no screen for
+them. Whether little homie may answer about lineups waits on the lineup library (C9-71). First kills stay out of little
+homie too.
 
 ## D-024 Stack - Accepted
 
@@ -193,3 +198,31 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
 - **The hosted sample site keeps nothing:** its service has no coach-work routes and takes no writes from visitors
   (D-030). The page keeps the evaluation in the tab's memory and says so: "Kept in this tab only. Reloading the page
   clears it." Nothing is written to browser storage.
+
+## D-038 How little homie works - Accepted
+
+Jessica answered the five open points of C9-79 on 2026-12-11 and Abudi agreed on 2026-12-14. The design is
+`docs/research/assistant-harness.md`; this entry records what was settled.
+
+- **Other teams' games:** little homie reads them when the question needs them. A question about another team ("How
+  would Sentinels play defense on this part of the map?") reads that team's games, even when it is not in the open
+  game. A question about how teams play against a setup ("How do teams get onto B against this?") reads every team's
+  rounds that look like the open one (`find_similar_rounds`, then `responses_to`), split per team, on the same map
+  unless the coach asks for others. It only reads games in the library on this machine.
+- **Answers the map can't show go in the chat:** a tool does not stay out because no map or panel can show its
+  answer. `ability_order`, `responses_to`, `compare` and `suggest_briefing_card` answer in the little homie chat as a
+  few short lines or a small table, each count with its sample and round chips, and go through the same checker.
+  There is no briefing page.
+- **Same numbers as the panels:** each Count tool uses the counting code of the panel its facts open in (Duels,
+  Economy, Utility, Heatmap or Replay), so a number in an answer and the number on screen always agree.
+- **Still out:** `highlight`, now part of `open_view`; `find_lineups` and `suggest_lineup`, which need a lineup
+  library (whether it comes back is open on C9-71); and first kills, so `count_kills` does not split by first kill.
+- **Under the minimum number of rounds:** the answer says it is only a few rounds, for example "2 of 2 eco rounds,
+  only a few rounds", and uses no habit word such as usually, always or most. The minimum itself is open on C9-71;
+  the examples use 4.
+- **Game state:** what was happening in the game when the coach asks or takes a snapshot with the camera: the game's
+  details (teams, map, date), the round and replay time, score and buys, who is alive and where, and what has
+  happened in the round so far. A snapshot keeps the game state from the moment it was taken, and "snapshot" only
+  ever means what the coach takes with the camera.
+- **One sub-issue per part:** each part of the spec is built under one sub-issue of C9-71 (section 2 of the spec,
+  "Build parts"). The points still open are in its section 12 and on C9-71 under "Decide here".
