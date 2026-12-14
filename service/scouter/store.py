@@ -7,7 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Header, HTTPException, Response
 from pydantic import (
@@ -19,10 +19,13 @@ from pydantic import (
     JsonValue,
     ValidationError,
     ValidationInfo,
+    ValidatorFunctionWrapHandler,
     field_validator,
+    model_validator,
 )
 
-from .models import ErrorResponse
+from .models import ErrorResponse, HeatLayerKind, Side
+from .round_parts import RoundPart
 
 DEFAULT_STORE = Path(__file__).resolve().parents[2] / "data" / "coach-work"
 type EvaluationStatus = Literal["Not started", "In progress", "Done"]
@@ -76,13 +79,190 @@ class TextBlock(Block):
     text: BlockText
 
 
+type ViewId = Annotated[str, Field(min_length=1, max_length=200)]
+type RoundNumber = Annotated[int, Field(strict=True, ge=1)]
+# The most drawing one snapshot keeps, as the length of its drawings written as compact JSON: a long pen line or two
+# fits, a whole board of long lines does not. A snapshot saved before the limit still opens and saves as it is.
+SNAPSHOT_DRAWINGS_LIMIT = 200_000
+TOO_MUCH_DRAWING = (
+    f"A snapshot keeps up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters of drawings. "
+    "Take a smaller box or clear some drawings."
+)
+
+
+def drawings_size(drawings: list[JsonValue]) -> int:
+    return len(json.dumps(drawings, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+
+
+# A drawing is kept as the web app saved it in the drawings document, which the service keeps opaque too.
+type SnapshotDrawings = Annotated[
+    list[JsonValue],
+    Field(
+        max_length=500,
+        json_schema_extra={"description": f"Up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters written as compact JSON."},
+    ),
+]
+
+
+class ViewModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class MapRegion(ViewModel):
+    """The box the coach dragged on the map, in game coordinates, the units the drawings are saved in."""
+
+    x_min: float
+    y_min: float
+    x_max: float
+    y_max: float
+
+    @model_validator(mode="after")
+    def has_area(self) -> Self:
+        if self.x_max <= self.x_min or self.y_max <= self.y_min:
+            raise ValueError("A region needs a width and a height.")
+        return self
+
+
+class MapPart(ViewModel):
+    """The map or a box on it. The marks on it are drawn again from the match data each time it is shown."""
+
+    region: MapRegion | None = Field(description="Null when the coach took the whole map.")
+    drawings: SnapshotDrawings = Field(description="The coach's drawings when the snapshot was taken.")
+
+
+class UtilityChoice(ViewModel):
+    """The Utility tab's filters and choices, as far as the view needs them."""
+
+    side: Side | None
+    part: RoundPart | None
+    team_id: ViewId | None
+    player_id: ViewId | None
+    agent: ViewId | None
+    ability_id: ViewId | None
+    place: Annotated[str, Field(max_length=200)] | None = Field(description="The place kept in the WHERE list.")
+
+
+class HeatChoice(ViewModel):
+    """The Heatmap tab's filters and choices."""
+
+    team_id: ViewId | None
+    player_id: ViewId | None = Field(description="Null for the whole team.")
+    side: Side
+    part: RoundPart | None = Field(description="Null for the whole round.")
+    kind: HeatLayerKind
+    rounds: Annotated[list[RoundNumber], Field(max_length=100)] | None = Field(description="Picked rounds, or null.")
+    other_games: Annotated[list[ViewId], Field(max_length=50)] = Field(description="Games added to this one.")
+
+
+type Seconds = Annotated[float, Field(ge=0, le=36_000)]
+
+
+class RoundMoment(ViewModel):
+    """The round and moment the round bar was on, so Open in review goes back to them."""
+
+    round_number: RoundNumber
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
+class ReplayMapView(MapPart):
+    kind: Literal["replay_map"]
+    round_number: RoundNumber
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
+# The tabs that show the round bar without drawing a moment of it keep where the bar was.
+MOMENT_DESCRIPTION = "The round and moment the round bar was on, or null when the game has no rounds."
+
+
+class UtilityMapView(MapPart):
+    kind: Literal["utility_map"]
+    utility: UtilityChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class HeatMapView(MapPart):
+    kind: Literal["heat_map"]
+    heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class HeatPlayerView(ViewModel):
+    """One player's small map on the Heatmap tab."""
+
+    kind: Literal["heat_player"]
+    heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+    @model_validator(mode="after")
+    def names_a_player(self) -> Self:
+        if self.heatmap.player_id is None:
+            raise ValueError("A player's heat needs the player.")
+        return self
+
+
+class DuelView(ViewModel):
+    """One cell of the Duels grid: a player of the coach's team against one of the opponents."""
+
+    kind: Literal["duel"]
+    row_player_id: ViewId
+    col_player_id: ViewId
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class EconomyTeamView(ViewModel):
+    """What one team bought in one round, on the Economy view."""
+
+    kind: Literal["economy_team"]
+    team_id: ViewId
+    round_number: RoundNumber
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+    @model_validator(mode="before")
+    @classmethod
+    def earlier_without_moment(cls, data: object, info: ValidationInfo) -> object:
+        # Saved before an Economy snapshot kept the moment: it opens at the start of its round.
+        if _stored(info) and isinstance(data, dict) and "moment" not in data:
+            return data | {"moment": None}
+        return data
+
+
+type SnapshotView = Annotated[
+    ReplayMapView | UtilityMapView | HeatMapView | HeatPlayerView | DuelView | EconomyTeamView,
+    Field(discriminator="kind"),
+]
+
+
 class SnapshotBlock(Block):
-    """A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54)."""
+    """A part of the review the coach took with the camera, and the coach's note. It keeps where it came from, never
+    what was counted there: the picture is drawn again from the match data each time it is shown (DECISIONS D-037)."""
 
     kind: Literal["snapshot"]
     title: BlockText
     note: BlockText
     note_by_little_homie: bool = Field(description="Little homie wrote the note, at the coach's request.")
+    view: SnapshotView | None = Field(
+        description="Where the snapshot came from. Null for a snapshot saved before the camera kept it, or one this "
+        "version can no longer read: it has no picture, and its note is kept."
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def earlier_without_view(cls, data: object, info: ValidationInfo) -> object:
+        # The previous API kept a snapshot with no view. Read from disk, it opens with no picture.
+        if _stored(info) and isinstance(data, dict) and "view" not in data:
+            return data | {"view": None}
+        return data
+
+    @field_validator("view", mode="wrap")
+    @classmethod
+    def unreadable_view(cls, value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> object:
+        # A saved view this version can't read loses its picture, never the whole evaluation. A save is still checked.
+        try:
+            return handler(value)
+        except ValidationError:
+            if _stored(info):
+                return None
+            raise
 
 
 class LittleHomieBlock(Block):
@@ -177,6 +357,33 @@ def _parse_evaluation(payload: bytes) -> EvaluationDocument:
         return _from_earlier(EarlierEvaluation.model_validate_json(payload, context=STORED))
     except ValidationError:
         raise HTTPException(503, "The saved work could not be read.") from None
+
+
+def _snapshot_drawings(document: EvaluationDocument) -> dict[str, list[JsonValue]]:
+    return {
+        block.id: block.view.drawings
+        for block in document.content.blocks
+        if isinstance(block, SnapshotBlock) and isinstance(block.view, MapPart)
+    }
+
+
+def _check_snapshot_drawings(document: EvaluationDocument, store: CoachStore, game_id: str) -> None:
+    """Refuses a snapshot with more drawing than one keeps. One already saved with that much, before the limit, is
+    saved again as it is, so the coach can still edit the rest of the evaluation."""
+    over = {
+        block_id: drawings
+        for block_id, drawings in _snapshot_drawings(document).items()
+        if drawings_size(drawings) > SNAPSHOT_DRAWINGS_LIMIT
+    }
+    if not over:
+        return
+    try:
+        saved = store.read_evaluation(game_id)
+    except HTTPException:
+        saved = None
+    kept = _snapshot_drawings(saved[0]) if saved else {}
+    if any(kept.get(block_id) != drawings for block_id, drawings in over.items()):
+        raise HTTPException(422, TOO_MUCH_DRAWING)
 
 
 class CoachStore:
@@ -316,6 +523,7 @@ def work_router(store: CoachStore, game_ids: Callable[[], Iterable[str]]) -> API
     ) -> None:
         """Saves the whole evaluation. With If-Match (or If-None-Match: * for a first save) it only replaces the version
         the coach's changes were made from, so a save from another tab is never overwritten unseen."""
+        _check_snapshot_drawings(document, store, game_id)
         response.headers["ETag"] = store.save(
             store.game_dir(game_id) / "evaluation.json",
             document,

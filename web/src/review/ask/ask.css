@@ -24,14 +24,18 @@
 .ask-button svg { width: 15px; height: 15px; }
 .ask-button:hover { color: var(--color-ink); border-color: var(--color-border-hover); }
 /* Where the prototype's character rests: over the map area's right edge, above the Heatmap's key and note.
-   It also lies above the backdrop of the Heatmap's game picker, so a click on it opens Ask, which closes the picker. */
-.ask-opener {
+   It also lies above the backdrop of the Heatmap's game picker, so a click on it opens Ask, which closes the picker.
+   Little homie's tools sit on its left, as the camera does (C9-54). */
+.ask-dock {
   position: absolute;
   right: 8px;
   bottom: min(104px, 18%);
   z-index: 31;
-  background: var(--color-canvas);
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
+.ask-opener { background: var(--color-canvas); }
 .ask-opener[aria-expanded="true"] {
   color: var(--color-accent);
   border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border-strong));

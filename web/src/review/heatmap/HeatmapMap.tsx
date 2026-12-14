@@ -6,11 +6,9 @@ import { AppearanceContext } from "../../map/appearance";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "./floor";
-import {
-  busiestPlaces, heatAt, heatStyle, leftOutMayHold, leftOutNote, noTeamNote, placeNotRecorded, plural, thinPicture, unitWord,
-} from "./heatDrawing";
+import { busiestPlaces, heatAt, heatStyle, plural, thinPicture, unitWord } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
-import { drawnSpots, partWords, pictureKey, shownOf, sideWords } from "./shown";
+import { drawnSpots, heatMapWords, pictureKey, shownOf } from "./shown";
 import type { HeatmapState } from "./useHeatmapState";
 import "./heatmap.css";
 
@@ -50,7 +48,6 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
   const board = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number; view: MapProjection } | null>(null);
-  const several = (data?.game_ids.length ?? 1) > 1;
 
   const { teamId, playerId, kind } = state;
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
@@ -59,10 +56,8 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const cellSize = data?.grid.cell_size ?? 400;
   // Every label says what the answer drawn was counted for, from its own filters: while the answer for new filters is
   // on its way the one drawn is for the old filters, and it must not be named by the new ones.
-  const asked = data?.filters;
-  const side = sideWords[asked?.side ?? state.side];
-  const part = asked?.part ? ` ${partWords[asked.part]}` : "";
-  const pickedRounds = asked?.rounds ?? null;
+  const words = heatMapWords({ data, shown, teamId: state.teamId, kind: state.kind, side: state.side });
+  const { part, builtFrom } = words;
   const thin = layer ? thinPicture(roundCount, layer.total, layer.unit) : null;
 
   const cellSide = useMemo(() => {
@@ -107,47 +102,17 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     .map(([dx, dy]) => view.project({ x: (cell.cell_x + dx) * cellSize, y: (cell.cell_y + dy) * cellSize }))
     .map(({ x, y }) => `${x},${y}`).join(" ");
 
-  const scope = pickedRounds
-    ? pickedRounds.length === 1 ? `round ${pickedRounds[0]}` : `the picked rounds`
-    : several ? "these games" : "this game";
-  const builtFrom = pickedRounds
-    ? plural(roundCount, "picked round")
-    : `${plural(roundCount, "round")} of ${several ? "these games" : "this game"}`;
   const total = layer?.total;
-  const unplaced = layer?.unplaced ?? 0;
-  // What the count shown was counted for, from the answer's own filters: the side, the part and the rounds.
-  const counted = (count: number, unit: NonNullable<typeof layer>["unit"]) => `${unitWord(count, unit)} on ${side}${part}`;
-  // Kills or deaths with no recorded team, and rounds left out, could hold some of this layer: then a zero over the
-  // rounds counted is never written as none at all.
-  const noTeam = data && state.kind !== "positions" ? noTeamNote(data.unassigned_by_kind, state.kind, several) : null;
-  const leftOutHolds = Boolean(data && leftOutMayHold(data.excluded_rounds, state.teamId ?? "", state.kind));
-  const nonePlaced = total === 0 && unplaced === 0 && Boolean(noTeam || leftOutHolds);
-  let message: string | null = null;
-  if (error) message = null;
-  else if (state.answer.waitingForPicks) message = "Pick rounds in the round bar below.";
-  else if (!data) message = loading ? "Counting where players were..." : null;
-  else if (!layer) message = "Not recorded.";
-  else if (total === null) message = `Not recorded: ${who} played no counted rounds on ${side} in ${scope}.`;
-  else if (total === 0 && unplaced > 0) {
-    message = `${who} ${shown.player ? "has" : "have"} ${counted(unplaced, layer.unit)} over ${builtFrom}, ${placeNotRecorded(unplaced)}.`;
-  } else if (nonePlaced) {
-    message = [
-      `No ${layer.unit}${part} on ${side} were placed for ${who} over ${builtFrom}.`,
-      noTeam && `${noTeam.text}.`,
-      leftOutHolds && "Rounds left out (below) may hold some.",
-    ].filter(Boolean).join(" ");
-  } else if (total === 0) message = `${who} ${shown.player ? "has" : "have"} no ${layer.unit}${part} on ${side} over ${builtFrom}.`;
+  const message = error ? null
+    : state.answer.waitingForPicks ? "Pick rounds in the round bar below."
+      : !data ? loading ? "Counting where players were..." : null
+        : words.empty;
   const showHeat = Boolean(layer?.total);
   const drawHeat = showHeat && Boolean(art.image);
 
   const notes = [
-    data && leftOutNote(data.excluded_rounds, state.teamId ?? "", state.kind, several),
-    layer?.unplaced && total
-      ? `${unitWord(layer.unplaced, layer.unit).replace(" ", " more ")} on ${side}${part} over ${builtFrom} had no recorded position, so ${layer.unplaced === 1 ? "it is" : "they are"} not drawn.`
-      : null,
-    state.droppedPlayer && `${state.droppedPlayer} is not in ${several ? "these games" : "this game"}, so the whole team is shown.`,
-    // Said in the message when the layer has nothing placed, so only said here otherwise.
-    noTeam && !nonePlaced ? `${noTeam.text}, so ${noTeam.one ? "it is" : "they are"} on neither team's map.` : null,
+    ...words.notes,
+    state.droppedPlayer && `${state.droppedPlayer} is not in ${words.several ? "these games" : "this game"}, so the whole team is shown.`,
   ].filter((note): note is string => Boolean(note));
   const places = layer && map ? busiestPlaces(layer.cells, cellSize, map.callouts, 3) : [];
   const placesText = layer ? places.map((place) => `${place.name ? `near ${place.name}` : "a square"}, ${unitWord(place.count, layer.unit)}`).join("; ") : "";
@@ -162,7 +127,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     <div className="heat-map" aria-busy={loading}>
       <p className="heat-key" role="status">
         {showHeat && layer && total
-          ? <>{counted(total, layer.unit)} over {builtFrom}.{drawHeat && " Point at a bright area to see how many there."}</>
+          ? <>{words.key}{drawHeat && " Point at a bright area to see how many there."}</>
           : <span aria-hidden="true">&nbsp;</span>}
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>
@@ -209,7 +174,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       </div>
       {showHeat && layer && total ? (
         <p className="sr-only">
-          {`Heat map of ${who}: ${counted(total, layer.unit)} over ${builtFrom}. `}
+          {`Heat map of ${who}: ${words.key} `}
           {`Busiest places: ${placesText}.`}
         </p>
       ) : null}

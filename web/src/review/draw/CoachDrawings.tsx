@@ -56,6 +56,21 @@ function DrawingMark({ drawing, project, unit, plateRef }: {
     {...stroke} strokeLinecap="round" strokeLinejoin="round" />;
 }
 
+const noPlate = () => {};
+
+/** The coach's drawings as they were, for a snapshot: drawn the same way, with nothing to pick or move. */
+export function StillDrawings({ drawings, view }: { drawings: Drawing[]; view: MapProjection }) {
+  const anchor = useRef<SVGGElement>(null);
+  const unit = useScreenUnit(anchor);
+  return (
+    <g ref={anchor} className="draw-still" pointerEvents="none">
+      {drawings.map(drawing => (
+        <DrawingMark key={drawing.id} drawing={drawing} project={view.project} unit={unit} plateRef={noPlate} />
+      ))}
+    </g>
+  );
+}
+
 type Gesture = {
   pointerId: number;
   before: Drawing[];

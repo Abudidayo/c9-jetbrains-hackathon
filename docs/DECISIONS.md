@@ -179,12 +179,12 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
   match data, so it can stay after the hackathon data is gone. A new evaluation's title is empty: the page shows the
   match (teams, map and date) in its place, and only a title the coach types is saved.
 - **One shape, owned by the service:** the evaluation is a title and a list of blocks: heading, body text, snapshot and
-  little homie's text, each with its own ID. The service refuses a block it can't show. Snapshots (C9-54) and little
-  homie's text (after C9-46) are in the shape already, so the page shows them when they are there, but nothing adds
-  them yet. Each text holds up to 20,000 characters and an evaluation up to 500 blocks; the page says when a text or
-  the block count is over and sends nothing until it fits. An evaluation saved in the earlier shape (a list as its
-  content) is read as blocks, and a saved one over the limits still opens so the coach can shorten it. One that can't
-  be read shows as unavailable on its own card only.
+  little homie's text, each with its own ID. The service refuses a block it can't show. Snapshots come from the camera
+  (C9-54, D-037). Little homie's text (after C9-46) is in the shape already, so the page shows it when it is there,
+  but nothing adds it yet. Each text holds up to 20,000 characters and an evaluation up to 500 blocks; the page says
+  when a text or the block count is over and sends nothing until it fits. An evaluation saved in the earlier shape (a
+  list as its content) is read as blocks, and a saved one over the limits still opens so the coach can shorten it. One
+  that can't be read shows as unavailable on its own card only.
 - **Saved as the coach writes:** typing is saved after a short pause and every other change straight away, one save
   after another, so the last change wins. Leaving the review sends what is waiting. The game cards wait for a save on
   its way, so a card always shows the status the coach just set. Changes that could not be saved, even after the coach
@@ -198,6 +198,40 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
 - **The hosted sample site keeps nothing:** its service has no coach-work routes and takes no writes from visitors
   (D-030). The page keeps the evaluation in the tab's memory and says so: "Kept in this tab only. Reloading the page
   clears it." Nothing is written to browser storage.
+
+## D-037 What a snapshot keeps - Accepted
+
+Proposed on 2026-12-11 (C9-54) and decided by Abudi on 2026-12-14.
+
+- **Where it came from, not a picture:** a snapshot keeps a description of the view: the tab, the round and moment,
+  the box on the map, the filters and the part (a duels pair, a team's buy in a round, a player's small heat map). It
+  keeps no picture and no number. Each time the evaluation opens, the picture is drawn again from the service's match
+  data, the same way the review draws it. So the evaluation still holds no match data (D-036), and it stays small.
+- **Box in game units:** a box on the map is kept in the map's own coordinates, as the drawings are, so it is the same
+  place whichever way the map is turned. The coach's drawings that show in the box (any part of a line, an arrowhead,
+  a ring or a label's plate) are copied into the snapshot as they were, up to 200,000 characters of them written as
+  compact JSON; the note says so in plain words when a snapshot holds more, and one saved with more before the limit
+  still opens and saves as it is. Each
+  side of a box is at least an eighth of the map, so a straight or short drag still takes a box whose picture reads.
+- **One shape, owned by the service:** the view is a `SnapshotView` with a `kind` for each place a snapshot comes
+  from. The service refuses an unknown kind, a missing or extra field and a box with no area in a save. A saved
+  snapshot it can't read (one from before the camera kept a view, or one this version no longer knows) opens with its
+  note and no picture, so it never hides the rest of the evaluation.
+- **Missing shows as missing:** when the data a snapshot needs is not there (the map picture is not installed, the
+  round, player or pair is not in the record, an answer can't be loaded), the picture says so in words. It is never
+  drawn empty and never shows a zero.
+- **Titles in the screen's words, without counts:** "Map - B Lobby, round 12, 0:32", "Duels - Ana vs Cy", "Economy -
+  North bought, round 12". The prototype puts scores in some titles; they are left out so the saved text holds no
+  number counted from the match.
+- **Open in review** goes back to the tab, round, moment and filters. The tabs that show the round bar without
+  drawing a moment (Utility, Heatmap, Duels, Economy) keep where the bar was too. A box goes back to the whole map, which the
+  review always shows.
+- **Saved before it says so:** a snapshot joins the evaluation only once the service has it. Until then the note stays
+  open; if it was not saved, the note keeps its text and says why in plain words. A snapshot the service refuses is
+  left out, so it never holds up later saves.
+- The cost: a snapshot shows what the data says now. A game whose record changes (a re-import) changes its
+  snapshots. A bitmap would keep the old look, but it would be match data kept in the evaluation. The data behind
+  the pictures is asked for once per visit to the review, so a re-import shows on the next visit.
 
 ## D-038 How little homie works - Accepted
 

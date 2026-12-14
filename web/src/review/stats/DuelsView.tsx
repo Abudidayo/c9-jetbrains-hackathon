@@ -2,6 +2,8 @@ import type { CSSProperties } from "react";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
+import { PartCamera } from "../snapshot/PartCamera";
+import { snapshotPart } from "../snapshot/snapshotParts";
 import type { StatsViewProps } from "./useStatsState";
 
 type Team = components["schemas"]["Team"];
@@ -65,6 +67,9 @@ function cellLabel(cell: Cell, row: Contender, col: Contender, scope: string | n
     ? `${who}: ${cell.rowWins} won, ${cell.colWins} lost, ${countedOver(cell)}`
     : `${who}: ${missingExplanation(cell, row, col, roundsLeftOut)}`;
 }
+
+/** The pair's name as a snapshot names it, as "bang vs neT". */
+const pairName = (row: Contender, col: Contender) => `${playerName(row)} vs ${playerName(col)}`;
 
 function PlayerLabel({ player }: { player: Contender }) {
   const portrait = agentPortraitUrl(player.agent);
@@ -152,8 +157,9 @@ function DuelsGridView({ grid, state, caption, watch }: {
                   const cell = grid.cell(rowPlayer, colPlayer);
                   const on = selected?.row === rowPlayer.id && selected.col === colPlayer.id;
                   const scope = ownScope(cell, grid);
+                  const pair = { part: "duel" as const, row: rowPlayer.id, col: colPlayer.id, name: pairName(rowPlayer, colPlayer) };
                   return (
-                    <td key={colPlayer.id}>
+                    <td key={colPlayer.id} {...snapshotPart(pair, `Duels: ${pair.name}`)}>
                       <button type="button" className="duels-cell" data-lead={cellLead(cell)}
                         aria-expanded={on} aria-controls={on ? "duels-open" : undefined}
                         aria-label={cellLabel(cell, rowPlayer, colPlayer, scope, roundsLeftOut)}
@@ -180,11 +186,17 @@ function DuelsGridView({ grid, state, caption, watch }: {
           : ""}
       </p>
       {row && col && open && (
-        <section id="duels-open" className="duels-open" aria-labelledby="duels-open-title">
-          <h3 id="duels-open-title">
-            <span data-team="coach">{playerName(row)}</span> vs <span data-team="opponent">{playerName(col)}</span>
-            {open.kind === "fights" && ` - ${plural(open.fights.length, "fight")}`}
-          </h3>
+        <section id="duels-open" className="duels-open" aria-labelledby="duels-open-title"
+          {...snapshotPart({ part: "duel", row: row.id, col: col.id, name: pairName(row, col) }, `Duels: ${pairName(row, col)}`)}>
+          <div className="duels-open-head">
+            <h3 id="duels-open-title">
+              <span data-team="coach">{playerName(row)}</span> vs <span data-team="opponent">{playerName(col)}</span>
+              {open.kind === "fights" && ` - ${plural(open.fights.length, "fight")}`}
+            </h3>
+            {/* On the pair's own heading, not on the cell: a corner of a cell would cover its neighbour's score. */}
+            <PartCamera target={{ part: "duel", row: row.id, col: col.id, name: pairName(row, col) }}
+              label={`Duels: ${pairName(row, col)}`} className="duels-open-camera" />
+          </div>
           <p className="duels-scope">
             {open.kind === "fights"
               ? `${open.rowWins} won, ${open.colWins} lost, ${countedOver(open)}.`
@@ -247,6 +259,49 @@ export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, stat
             caption={`Fights won - lost. ${coachName} down the side, ${opponentName} across the top.`} />
         : <p>The players on each team were not recorded for this game.</p>}
       {notes.length > 0 && <ul className="duels-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+    </div>
+  );
+}
+
+// A snapshot shows the first fights of the pair, and says how many more there are.
+const CARD_FIGHTS = 4;
+
+/** One pair of players as a snapshot shows it: who, the score, and their first fights. */
+export function DuelCard({ grid, rowId, colId }: { grid: DuelsGrid; rowId: string; colId: string }) {
+  const row = grid.rows.find((player) => player.id === rowId);
+  const col = grid.cols.find((player) => player.id === colId);
+  if (!row || !col) return <p className="snapshot-missing">These two players are not in this game's fights any more.</p>;
+  const cell = grid.cell(row, col);
+  const fights = cell.kind === "fights" ? cell.fights : [];
+  const more = fights.length - CARD_FIGHTS;
+  return (
+    <div className="duel-card">
+      <div className="duel-card-head">
+        <PlayerLabel player={row} />
+        <b className="duel-card-score" data-lead={cellLead(cell)}>{cellText(cell)}</b>
+        <PlayerLabel player={col} />
+      </div>
+      {cell.kind === "fights" ? (
+        <ul className="duel-card-fights">
+          {fights.slice(0, CARD_FIGHTS).map((fight) => (
+            <li key={`${fight.roundNumber}-${fight.seconds}-${fight.killerId}-${fight.victimId}`}>
+              <span className="duels-round">Round {fight.roundNumber}</span>
+              <span className="duels-time">{clock(fight.seconds)}</span>
+              <span className="duels-kill">
+                <b data-team={fight.killerId === row.id ? "coach" : "opponent"}>
+                  {playerName(fight.killerId === row.id ? row : col)}
+                </b>
+                {" killed "}
+                <b data-team={fight.victimId === row.id ? "coach" : "opponent"}>
+                  {playerName(fight.victimId === row.id ? row : col)}
+                </b>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="duel-card-none">{missingExplanation(cell, row, col, grid.excludedRounds.length > 0)}</p>}
+      {more > 0 && <p className="duel-card-more">+ {plural(more, "more fight")}</p>}
+      <p className="duel-card-scope">Fights won - lost, {countedOver(cell)}.</p>
     </div>
   );
 }

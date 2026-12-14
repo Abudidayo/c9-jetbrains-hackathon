@@ -5,14 +5,13 @@ import { watchLeadSeconds } from "../stats/duelsGrid";
 import { AbilityIcon } from "./AbilityIcon";
 import { placeKey, placeOfUse, type Part, type PlaceUsage, type Side, type UtilityState, type UtilityStats } from "./useUtilityState";
 import {
-  countedOverLabel, countedOverText, filtersText, notUsedText, placeCountLabel, placeCountText, placeDetail, placeLabel, plural,
-  timeCountText, timeText, usedText,
+  countedOverLabel, countedOverText, filtersText, notUsedText, placeCountLabel, placeCountText, placeDetail, placeLabel, playerName,
+  plural, timeCountText, timeText, usedText, utilityNotes,
 } from "./utilityText";
 import { utilityView, type UtilityView } from "./utilityView";
 import "./utility.css";
 
 type Team = components["schemas"]["Team"];
-type RoundRef = components["schemas"]["RoundRef"];
 type Count = components["schemas"]["UtilityCount"];
 
 export interface UtilityPanelProps {
@@ -23,12 +22,10 @@ export interface UtilityPanelProps {
 }
 
 const teamName = (team: Team) => team.name?.trim() || "Team unknown";
-const playerName = (player: { name: string | null } | undefined) => player?.name?.trim() || "Unknown player";
 // The feed can give an agent by its ID: it is named from the installed game data, and an unknown ID is never shown.
 const agentName = (agent: string | null) => agentDisplayName(agent) ?? "Agent unknown";
 // A face with no portrait shows the agent's first letters, or a question mark when the agent is unknown.
 const agentInitials = (agent: string | null) => agentDisplayName(agent)?.slice(0, 2) ?? "?";
-const roundList = (rounds: RoundRef[]) => rounds.map((round) => round.round_number).join(", ");
 
 const sides: { value: Side | null; label: string }[] = [
   { value: null, label: "Both sides" },
@@ -54,50 +51,6 @@ function Choices<T extends string | null>({ label, options, value, choose }: {
       ))}
     </div>
   );
-}
-
-/**
- * Rounds and uses that are missing from the counts, and why. Nothing is left out without saying so. The side is the
- * one the answer was counted for, which differs from the one picked while the next answer loads.
- */
-function notesFor(stats: UtilityStats, view: UtilityView) {
-  const notes: string[] = [];
-  const { player, ability } = view;
-  const side = stats.filters.side;
-  if (player?.rounds_without_inventory.length) {
-    const rounds = player.rounds_without_inventory;
-    notes.push(`Inventory not recorded in ${plural(rounds.length, "round")} (${roundList(rounds)}), so an ability not used there is unknown, not unused.`);
-  }
-  if (ability) {
-    const uses = ability.row.uses;
-    const noPosition = uses.filter((use) => !use.cast_position).length;
-    if (noPosition) notes.push(`${plural(noPosition, "use")} with no recorded position ${noPosition === 1 ? "is" : "are"} not on the map.`);
-    const untimed = ability.row.overall.uses_untimed;
-    if (untimed) notes.push(`${plural(untimed, "use")} ${untimed === 1 ? "has" : "have"} no time, because the round did not record when the barriers dropped.`);
-    if (!side) {
-      const noSide = uses.filter((use) => !use.side).length;
-      if (noSide) notes.push(`${plural(noSide, "use")} in rounds with no recorded side ${noSide === 1 ? "is" : "are"} counted only with both sides.`);
-    }
-  }
-  // A player whose team is not confirmed has no face to pick, so their uses are noted for the whole game.
-  const left = stats.excluded_uses.length;
-  if (left) {
-    const rounds = stats.excluded_use_rounds;
-    notes.push(`${plural(left, "use")} left out because the player's team could not be confirmed (${rounds.length === 1 ? "round" : "rounds"} ${roundList(rounds)}).`);
-  }
-  const noTimeline = stats.excluded_rounds.filter((round) => round.reason === "no_timeline");
-  if (noTimeline.length) {
-    notes.push(`${noTimeline.length === 1 ? "Round" : "Rounds"} ${roundList(noTimeline)} left out: no recording of what happened.`);
-  }
-  const badTimes = stats.excluded_rounds.filter((round) => round.reason === "times_unusable");
-  if (badTimes.length) {
-    notes.push(`${badTimes.length === 1 ? "Round" : "Rounds"} ${roundList(badTimes)} left out: some event times were missing or out of order.`);
-  }
-  const noSide = stats.excluded_rounds.filter((round) => round.reason === "no_side" && round.team_id === view.teamId);
-  if (noSide.length) {
-    notes.push(`${noSide.length === 1 ? "Round" : "Rounds"} ${roundList(noSide)}: side not recorded, so not in the attack or defense counts.`);
-  }
-  return notes;
 }
 
 /** A place and the rounds with a use there, over the rounds of the ability's count where it is known. */
@@ -215,7 +168,7 @@ function UtilityBody({ stats, view, state, watch }: {
   stats: UtilityStats; view: UtilityView; state: UtilityState; watch: UtilityPanelProps["watch"];
 }) {
   const { players, player, abilities, ability } = view;
-  const notes = notesFor(stats, view);
+  const notes = utilityNotes(stats, view);
   const notesList = notes.length > 0 && <ul className="utility-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>;
   // With rounds left out, what has no record here may still be recorded in them, as Replay shows.
   const scope = stats.excluded_rounds.length ? "the rounds counted" : "this game";
