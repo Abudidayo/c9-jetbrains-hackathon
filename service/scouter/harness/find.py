@@ -14,7 +14,7 @@ from ..economy import buy_kind
 from ..feed import RoundData
 from ..library import READ_ERRORS, PickError
 from ..models import BuyKind, Cast, Game, Kill, Round, RoundRef, RoundTeam, Side, Spike, Team, UnreadableGame
-from ..teams import game_date_key, game_players, map_key, named_teams, nonblank_text, plain_text, start_date
+from ..teams import game_date_key, map_key, named_teams, nonblank_text, plain_text, read_game_players, start_date
 from ..utility import PLANT_ACTION, recorded_side
 from .results import (
     Coverage,
@@ -192,23 +192,21 @@ class FindTools:
                 self.check_time()
                 yield rounds[number]
 
-        players = game_players(game_id, in_round_order(), {})
+        players, teams_by_player = read_game_players(game_id, in_round_order(), {})
+        # As in game_players, a player the records put on two teams counts for neither, but keeps their agent.
         rows = [
             PlayerAgent(
                 player_id=player_id,
                 player_name=player.name,
-                team_id=nonblank_text(player.team_id),
+                team_id=nonblank_text(player.team_id) if len(teams_by_player[player_id]) == 1 else None,
                 agent=agent,
             )
             for player_id, player in players.items()
             for agent in (sorted(player.agents) or [None])
         ]
         roster_teams: dict[str, set[str]] = defaultdict(set)
-        reported_teams: dict[str, set[str]] = defaultdict(set)
         roster_names: dict[str, str] = {}
         for data in in_round_order():
-            for player_id, team_ids in data.reported_teams.items():
-                reported_teams[player_id] |= {team_id for team_id in team_ids if nonblank_text(team_id)}
             for member in data.roster:
                 player_id = member.player_id
                 if not player_id.strip() or player_id in players:
@@ -219,8 +217,7 @@ class FindTools:
                 if player_name := nonblank_text(member.name):
                     roster_names.setdefault(player_id, player_name)
         for player_id, teams in roster_teams.items():
-            # As in game_players, a player the records put on two teams counts for neither.
-            teams |= reported_teams.get(player_id, set())
+            teams |= {team_id for team_id in teams_by_player.get(player_id, ()) if nonblank_text(team_id)}
             rows.append(
                 PlayerAgent(
                     player_id=player_id,
@@ -352,7 +349,8 @@ class FindTools:
             f"won by the {winner}" if winner else None,
             f"ended by {end_reason}" if end_reason else None,
         ]
-        refs, excluded, problems = [], [], []
+        # Games the game set could not check may hold such rounds too.
+        refs, excluded, problems = [], [], list(game_set.unavailable_games)
         display_team = None
         for row in game_set.games:
             self.check_time()
@@ -426,8 +424,8 @@ class FindTools:
         agent_names = [agent_name(agent) for agent in agents or []]
         agent_keys = {name_key(agent) for agent in agent_names}
         matches_team = self.team_matcher(team)
-        labels, refs, recorded, timed, excluded, problems = {}, [], [], [], [], []
-        unread, untimed = [], []
+        labels, refs, placed, timed, excluded, problems = {}, [], [], [], [], []
+        unplaced, untimed, cast_checked, cast_unread = [], [], [], []
         kills, casts, positions, caster_positions, loadouts, plants = [], [], [], [], [], []
         display_team = None
         for entry, map_problem in self.entries(map, game_id):
@@ -464,6 +462,8 @@ class FindTools:
             if replay is None:
                 continue
             detail, rounds = replay
+            # A read with a problem may have left out the ability file, which holds most caster positions.
+            casts_problem = problem if problem and entry.supplement is not None else None
             for round_ in sorted(detail.rounds or [], key=lambda record: record.number):
                 self.check_time()
                 ref = round_ref(entry.game.id, round_.number)
@@ -479,13 +479,17 @@ class FindTools:
                     loadouts.append(ref)
                 data = rounds.get(round_.number)
                 if data is None:
-                    unread.append(exclude(ref, "round records not available"))
-                    untimed.append(unread[-1])
+                    unplaced.append(exclude(ref, "round records not available"))
+                    untimed.append(unplaced[-1])
                     continue
-                recorded.append(ref)
                 timeline = data.timeline(entry.game.id)
-                if any(player.position is not None for player in timeline.players or []):
-                    positions.append(ref)
+                if timeline.players is None:
+                    # As the Positions panel says of such a round.
+                    unplaced.append(exclude(ref, "no player was recorded in this round"))
+                else:
+                    placed.append(ref)
+                    if any(player.position is not None for player in timeline.players):
+                        positions.append(ref)
                 if timeline.events is None:
                     # The feed drops a round's events when the round's start was not recorded.
                     untimed.append(exclude(ref, "round start not recorded"))
@@ -494,10 +498,16 @@ class FindTools:
                 events = timeline.events
                 if any(isinstance(event, Kill) and counts_as_fight(event) for event in events):
                     kills.append(ref)
-                if any(isinstance(event, Cast) for event in events):
+                round_casts = [event for event in events if isinstance(event, Cast)]
+                if round_casts:
                     casts.append(ref)
-                if any(isinstance(event, Cast) and event.cast_position is not None for event in events):
+                if any(cast.cast_position is not None for cast in round_casts):
+                    cast_checked.append(ref)
                     caster_positions.append(ref)
+                elif round_casts and casts_problem:
+                    cast_unread.append(exclude(ref, casts_problem))
+                else:
+                    cast_checked.append(ref)
                 if any(isinstance(event, Spike) and event.action.lower() == PLANT_ACTION for event in events):
                     plants.append(ref)
         sample = Sample(rounds=refs, game_ids=[])
@@ -515,8 +525,8 @@ class FindTools:
             sample=sample,
             kills=coverage_row(timed, kills, untimed),
             ability_casts=coverage_row(timed, casts, untimed),
-            positions=coverage_row(recorded, positions, unread),
-            caster_positions=coverage_row(timed, caster_positions, untimed),
+            positions=coverage_row(placed, positions, unplaced),
+            caster_positions=coverage_row(cast_checked, caster_positions, untimed + cast_unread),
             loadout_value=coverage_row(sample.rounds, loadouts, []),
             spike_plant=coverage_row(timed, plants, untimed),
             does_not_have=list(DOES_NOT_HAVE),

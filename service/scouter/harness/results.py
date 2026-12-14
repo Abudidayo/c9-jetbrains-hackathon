@@ -99,7 +99,10 @@ class RoundSet(BaseModel):
     definition: str
     rounds: list[RoundRef]
     excluded_rounds: list[ExcludedRound]
-    unavailable_games: list[ExcludedGame]
+    unavailable_games: list[ExcludedGame] = Field(
+        description="Games that may hold such rounds but could not be checked, with the reason, including the ones "
+        "the game set could not check."
+    )
     sample: Sample
 
 

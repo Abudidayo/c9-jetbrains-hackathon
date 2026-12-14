@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -8,7 +9,7 @@ from scouter.economy import economy
 from scouter.harness.results import Coverage, GameSet, RoundMention, RoundSet, Sample
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
-from scouter.models import Kill, ReplayPlayer, RoundRef, UnreadableGame
+from scouter.models import Cast, Kill, ReplayPlayer, RoundRef, UnreadableGame
 
 GAME_ID = "practice.1.ascent"
 
@@ -324,15 +325,69 @@ def test_a_roster_player_without_positions_leaves_the_agents_unknown(team_id):
     assert [g.reason for g in coverage.unavailable_games] == ["agents not recorded"]
 
 
-def test_a_player_the_records_put_on_two_teams_has_no_team():
+def test_a_player_the_records_put_on_two_teams_has_no_team_but_keeps_their_agent():
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
-    roster = [p.model_copy(update={"team_id": "red"}) if p.player_id == "kite" else p for p in data[1].roster]
+    roster = [p.model_copy(update={"team_id": "blue"}) if p.player_id == "fern" else p for p in data[1].roster]
     rounds = {number: replace(record, roster=roster) for number, record in data.items()}
-    rounds[1] = replace(rounds[1], reported_teams={**data[1].reported_teams, "kite": {"blue", "red"}})
-    games = variant_runner(detail, rounds).run("find_games")
-    (kite,) = [p for p in games.games[0].players if p.player_id == "kite"]
-    assert (kite.team_id, kite.agent) == (None, None)
+    rounds[1] = replace(rounds[1], reported_teams={**data[1].reported_teams, "fern": {"blue", "red"}})
+    runner = variant_runner(detail, rounds)
+    games = runner.run("find_games")
+    assert [(p.player_id, p.team_id, p.agent) for p in games.games[0].players] == [
+        ("kite", "blue", "Jett"),
+        ("fern", None, "Sage"),
+    ]
+    # Fern played Sage, so they can't be the Omen blue might have had; they could be blue's Sage.
+    omen = runner.run("find_games", team="blue", agents=["Omen"])
+    assert omen.games == [] and omen.unavailable_games == []
+    sage = runner.run("find_games", team="blue", agents=["Sage"])
+    assert [(g.label.game_id, g.reason) for g in sage.unavailable_games] == [(GAME_ID, "agents not recorded")]
+
+
+def test_round_sets_keep_the_games_their_game_set_could_not_check():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    broken = UnreadableGame(id="broken", reason="Invented read failure")
+    runner = variant_runner(detail, data, unreadable=[broken])
+    for game_id in (None, broken.id):
+        games = runner.run("find_games", game_id=game_id)
+        rounds = runner.run("find_rounds", game_set=games.name, team="blue")
+        assert [(g.label.game_id, g.reason) for g in rounds.unavailable_games] == [(broken.id, broken.reason)]
+
+
+def test_a_round_without_any_player_is_left_out_of_positions():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    nobody = EditedRound(data[2], lambda timeline: timeline.model_copy(update={"players": None}))
+    coverage = variant_runner(detail, {**data, 2: nobody}).run("check_coverage", team="blue")
+    assert (coverage.positions.count, coverage.positions.out_of) == (1, 1)
+    assert [(r.round_number, r.reason) for r in coverage.positions.left_out] == [
+        (2, "no player was recorded in this round")
+    ]
+
+
+def test_casts_without_a_position_are_left_out_when_the_ability_file_may_not_have_been_read():
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    detail, data = source.read_game(GAME_ID)
+
+    def without_positions(timeline):
+        events = [
+            event.model_copy(update={"cast_position": None}) if isinstance(event, Cast) else event
+            for event in timeline.events or []
+        ]
+        return timeline.model_copy(update={"events": events if timeline.events is not None else None})
+
+    rounds = {**data, 1: EditedRound(data[1], without_positions)}
+    problem = "The game's ability records could not be read."
+    listing = Catalog({GAME_ID: replace(entry, supplement=Path("invented-casts.csv"))}, [])
+    for read_problem, left_out in ((problem, [(1, problem)]), (None, [])):
+        read = detail.with_rounds_problem(read_problem) if read_problem else detail
+        runner = ToolRunner(CatalogGameSource(listing, lambda _, read=read: (read, rounds)), GAME_ID, "blue")
+        row = runner.run("check_coverage", team="blue").caster_positions
+        assert row.count == 0
+        assert row.out_of == 2 - len(left_out)
+        assert [(r.round_number, r.reason) for r in row.left_out] == left_out
 
 
 def test_a_team_the_records_cannot_name_is_reported():
