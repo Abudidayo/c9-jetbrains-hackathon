@@ -193,7 +193,12 @@ def record_roster(roster, event, teams, delta_teams, roster_teams=None):
         posted = {player["id"] for _, player in readable_player_reports(teams)}
 
     def remember(player_id, name, team_id, *, full_report=False):
-        if not isinstance(player_id, str) or not player_id:
+        if not isinstance(player_id, str):
+            return
+        if not player_id:
+            # A report without an id can't be matched to a player, but its team shows such a player was there.
+            if roster_teams is not None and isinstance(team_id, str) and team_id.strip():
+                roster_teams.setdefault(player_id, set()).add(team_id)
             return
         player = roster.get(player_id)
         if player is None:

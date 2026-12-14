@@ -29,6 +29,7 @@ from ..models import (
     Cast,
     Game,
     Kill,
+    PlayerSample,
     Round,
     RoundEvent,
     RoundRef,
@@ -383,16 +384,22 @@ class FindTools:
         except (PickError, *READ_ERRORS):
             return ROUNDS_UNREADABLE
 
-    def players_in_game(self, game_id: str, rounds: dict[int, RoundData]) -> list[PlayerAgent]:
+    def players_in_game(
+        self, game_id: str, rounds: dict[int, RoundData], unnamed: list[PlayerSample] | None = None
+    ) -> list[PlayerAgent]:
+        """Every player the game's reports give, with each agent they played. The rounds' reports without a player id
+        are added to `unnamed`, when given."""
+
         def in_round_order():
             for number in sorted(rounds):
                 self.check_time()
                 yield rounds[number]
 
-        unnamed = []
+        unnamed = [] if unnamed is None else unnamed
         players, teams_by_player = read_game_players(game_id, in_round_order(), {}, unnamed)
         roster_teams: dict[str, set[str]] = defaultdict(set)
         roster_names: dict[str, str] = {}
+        unnamed_teams: set[str] = set()
         for data in in_round_order():
             for member in data.roster:
                 player_id = member.player_id
@@ -404,8 +411,11 @@ class FindTools:
                 if player_name := nonblank_text(member.name):
                     roster_names.setdefault(player_id, player_name)
             for player_id, team_ids in data.roster_teams.items():
+                known = {team_id for team_id in team_ids if nonblank_text(team_id)}
                 if player_id.strip():
-                    roster_teams[player_id] |= {team_id for team_id in team_ids if nonblank_text(team_id)}
+                    roster_teams[player_id] |= known
+                else:
+                    unnamed_teams |= known
         # As in game_players, a player the records put on two teams counts for neither, but keeps their agent. Here
         # every team the game's reports gave a player counts, in the rounds or outside them. A report with a blank team
         # gives none.
@@ -435,6 +445,10 @@ class FindTools:
         for sample in unnamed:
             key = (nonblank_text(sample.team_id), (agent_name(sample.agent) if sample.agent else None) or None)
             reports[key] = reports.get(key) or nonblank_text(sample.name)
+        # So does one the rounds don't keep, such as one before the first round or one another report hid, with the
+        # agent missing.
+        for team_id in sorted(unnamed_teams - {team_id for team_id, _ in reports}):
+            reports[(team_id, None)] = None
         rows += [
             PlayerAgent(player_id=None, player_name=name, team_id=team_id, agent=agent)
             for (team_id, agent), name in reports.items()
@@ -668,19 +682,21 @@ class FindTools:
             label = game_label(entry.game)
             reason = "team is ambiguous" if len(candidates) > 1 else "team not recorded" if not candidates else None
             reason = reason or map_problem
-            if reason and not agent_keys:
+            if reason and not (agent_keys or chosen_side):
                 problems.append(ExcludedGame(label=label, reason=reason))
                 continue
             replay, problem = self.read(entry.game.id)
-            in_game = self.players_in_game(entry.game.id, replay[1]) if replay is not None else []
+            unnamed_samples: list[PlayerSample] = []
+            in_game = self.players_in_game(entry.game.id, replay[1], unnamed_samples) if replay is not None else []
             if reason:
-                # The agents asked for can rule a game out even when its team or map can't be checked: they rule out
-                # every team that could be the one asked for. A read with a problem may have left out rounds, so it
-                # can't.
+                # As in find_games, the agents or side asked for can rule a game out even when its team or map can't be
+                # checked: they rule out every team that could be the one asked for. A read with a problem may have
+                # left out rounds, so it can't.
+                records = replay[0].rounds if replay is not None else None
                 if not (
                     replay is not None
                     and not problem
-                    and all(agents_played(in_game, team, agent_keys) is False for team in candidates or unsure)
+                    and all(rules_out(in_game, records, team, agent_keys, chosen_side) for team in candidates or unsure)
                 ):
                     problems.append(ExcludedGame(label=label, reason=reason))
                 continue
@@ -708,9 +724,10 @@ class FindTools:
                 for player in in_game
                 if player.player_id is not None
             }
-            # A cast by a player with a blank id goes to the one team the reports without an id give, as Utility places
-            # it. One such report can hide another in the same event, so each report's own team counts too.
-            unnamed_teams = {player.team_id for player in in_game if player.player_id is None and player.team_id}
+            # A cast by a player with a blank id goes to the one team the rounds' reports without an id give, as Utility
+            # places it. One such report can hide another in the same event, so each report's own team counts too. A
+            # report outside the rounds counts in an agent search, but Utility doesn't place a cast by it.
+            unnamed_teams = {team_id for sample in unnamed_samples if (team_id := nonblank_text(sample.team_id))}
             for round_data in rounds.values():
                 for player_id, found in round_data.reported_teams.items():
                     if not player_id.strip():
@@ -719,14 +736,16 @@ class FindTools:
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's
             # folder, as in the app, and an added copy's read with a problem may have left it out.
             casts_problem = None
-            if entry.supplement is not None:
-                if not entry.supplement.is_file():
+            if entry.supplement is None:
+                # The library lists no ability file for the game, so most caster positions were never recorded.
+                casts_problem = "ability records not available"
+            elif not entry.supplement.is_file():
+                casts_problem = ABILITIES_UNREADABLE
+            elif entry.game.added and problem:
+                # An added copy with a problem is read without its ability file when the file can't be read. Its problem
+                # can name another fault found first, such as the copy being unfinished.
+                if problem == ABILITIES_UNREADABLE or ability_read_error(entry) is not None:
                     casts_problem = ABILITIES_UNREADABLE
-                elif entry.game.added and problem:
-                    # An added copy with a problem is read without its ability file when the file can't be read. Its
-                    # problem can name another fault found first, such as the copy being unfinished.
-                    if problem == ABILITIES_UNREADABLE or ability_read_error(entry) is not None:
-                        casts_problem = ABILITIES_UNREADABLE
             for round_ in sorted(detail.rounds or [], key=lambda record: record.number):
                 self.check_time()
                 ref = round_ref(entry.game.id, round_.number)
