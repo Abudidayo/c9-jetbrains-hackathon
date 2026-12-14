@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from itertools import takewhile
 from pathlib import Path
+from typing import get_args
 
 import orjson
 from pydantic import ValidationError
@@ -20,6 +21,7 @@ from .models import (
     Round,
     RoundEvent,
     RoundTeam,
+    Side,
     Spike,
     Timeline,
 )
@@ -97,6 +99,8 @@ KILL_EVENTS = {
     "player-selfkilled-player": "selfkill",
 }
 RESPAWN_EVENTS = {"game-respawned-player", "player-respawned-player"}
+# The sides a round can record for a team.
+SIDES: tuple[Side, ...] = get_args(Side.__value__)
 
 
 def is_date_only(at: str) -> bool:
@@ -512,9 +516,9 @@ class RoundData:
     # that names no winner gives (None, None). The round keeps the last winner and side given.
     results_given: list = field(default_factory=list)
     sides_given: dict = field(default_factory=dict)
-    # Whether the round's start replaced an earlier attempt: one the game's events started, or one a report had named
-    # a winner for. Unless the round then ended at or before the final report, the result that report gives it, sides
-    # included, may be for the earlier attempt. The round keeps that result.
+    # Whether the round's start replaced an earlier attempt: one the game's events started, even if an undo cancelled
+    # it, or one a report had named a winner for. Unless the round then ended at or before the final report, the result
+    # that report gives it, sides included, may be for the earlier attempt. The round keeps that result.
     replaces_attempt: bool = False
     # Which of the game's events ended the round, to tell whether a report came after its end.
     end_index: int | None = None
@@ -596,9 +600,10 @@ class RoundData:
                     t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
                 }
         for team in delta_teams if isinstance(delta_teams, list) else []:
-            # A list of changes can give a side too. A report of the state in the same event replaces it below.
+            # A list of changes can give a side too. One that is not attacker or defender can't be read, so it changes
+            # nothing. A report of the state in the same event replaces it below.
             side = team.get("side") if isinstance(team, dict) else None
-            if isinstance(side, str) and side and isinstance(team.get("id"), str):
+            if side in SIDES and isinstance(team.get("id"), str):
                 self.sides[team["id"]] = self.own_sides[team["id"]] = side
         for team in teams:
             if team.get("side"):
@@ -1014,6 +1019,9 @@ def read_game(
     ended = set()
     latest_time = None
     clock_before_round = {}
+    # Every round number a start was recorded for, even one an undo cancelled, as a report can still give the result
+    # of that attempt.
+    attempted = set()
     closed = None
     after_end = []
     roster = {}
@@ -1090,9 +1098,10 @@ def read_game(
             number = round_number(target)
             current = RoundData(number, started_at=boundary_time) if number is not None else None
             if current:
-                # The start replaces an earlier attempt when one was started, or when a report already named the
-                # round's winner, as that is for an earlier attempt.
-                current.replaces_attempt = number in rounds or names_winner(final_segments, number)
+                # The start replaces an earlier attempt when one was started, even if an undo cancelled it, or when a
+                # report already named the round's winner, as that is for an earlier attempt.
+                current.replaces_attempt = number in attempted or names_winner(final_segments, number)
+                attempted.add(number)
                 # A start makes its round the latest one, even when it reuses a round number.
                 rounds.pop(number, None)
                 rounds[number] = current

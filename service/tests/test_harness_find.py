@@ -1209,13 +1209,48 @@ def test_a_side_given_only_in_a_list_of_changes_counts(monkeypatch):
     }
 
 
+def test_a_side_a_list_of_changes_gives_that_cannot_be_read_changes_nothing(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    feed = list(records(original.feed))
+    # No result gives round 1's sides, so its start's report does: blue attacked. Then the plant's list of changes gives
+    # blue a side that is neither attacker nor defender.
+    for envelope in feed:
+        if envelope["events"][0]["type"] == "game-ended-round":
+            for segment in envelope["events"][0]["seriesState"]["games"][0]["segments"]:
+                if segment["sequenceNumber"] == 1:
+                    for team in segment["teams"]:
+                        team.pop("side", None)
+    start = next(e["events"][0] for e in feed if e["events"][0]["type"] == "game-started-round")
+    plant = next(e["events"][0] for e in feed if e["events"][0]["type"] == "player-completed-plantBomb")
+    changes = [{"id": "blue", "side": "unspecified"}]
+    plant["seriesStateDelta"] = {"games": [{"id": start["seriesState"]["games"][0]["id"], "teams": changes}]}
+    use_feed(monkeypatch, feed)
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = "Invented: a side that can't be read in round 1's list of changes"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    # Review and Utility still read blue's side as attacker.
+    detail, rounds = read_entry(entry)
+    assert [team.side for team in detail.rounds[0].teams] == ["attacker", "defender"]
+    utility = collect_utility_evidence(detail, rounds)
+    assert not [r for r in utility.excluded_rounds if r.round_number == 1 and r.reason == "no_side"]
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    games = runner.run("find_games")
+    result = runner.run("find_rounds", game_set=games.name, team="blue", side="attack")
+    assert 1 in [r.round_number for r in result.rounds]
+
+
 @pytest.mark.parametrize(
-    ("first_start", "result_before"),
-    [(True, True), (False, True), (True, False)],
-    ids=["after its first start", "with no earlier start recorded", "first given after the new start"],
+    ("first_start", "result_before", "undone"),
+    [(True, True, False), (False, True, False), (True, False, False), (True, False, True)],
+    ids=[
+        "after its first start",
+        "with no earlier start recorded",
+        "first given after the new start",
+        "first given after an undo of the first start",
+    ],
 )
 def test_a_report_before_the_end_of_a_round_started_again_does_not_bring_back_its_result(
-    monkeypatch, first_start, result_before
+    monkeypatch, first_start, result_before, undone
 ):
     original = sample_source().entries[GAME_ID]
     feed = with_round_two_started_again(list(records(original.feed)), ended=False)
@@ -1232,6 +1267,13 @@ def test_a_report_before_the_end_of_a_round_started_again_does_not_bring_back_it
     if not result_before:
         # The attempt it replaced ended without a report of the results, so no report gave its result before.
         del last["game-ended-round"]["events"][0]["seriesState"]["games"][0]["segments"]
+    if undone:
+        # Before the new start, an undo takes back the first start, after that attempt's end.
+        undo = deepcopy(feed[-1])
+        undo["occurredAt"] = "2026-01-01T12:01:48Z"
+        undo["events"][0]["type"] = "game-!started-round"
+        del undo["events"][0]["seriesState"]
+        feed.insert(-1, undo)
     for envelope in (feed[-1], buy_phase):
         for team in envelope["events"][0]["seriesState"]["games"][0]["teams"]:
             team["side"] = {"blue": "attacker", "red": "defender"}[team["id"]]
@@ -1239,7 +1281,7 @@ def test_a_report_before_the_end_of_a_round_started_again_does_not_bring_back_it
     # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
     stage = (
         f"Invented: a report repeats round 2's result after it started again, first start {first_start}, "
-        f"result before {result_before}"
+        f"result before {result_before}, first start undone {undone}"
     )
     entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
     runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
