@@ -81,8 +81,27 @@ class TextBlock(Block):
 
 type ViewId = Annotated[str, Field(min_length=1, max_length=200)]
 type RoundNumber = Annotated[int, Field(strict=True, ge=1)]
+# The most drawing one snapshot keeps, as the length of its drawings written as compact JSON: a long pen line or two
+# fits, a whole board of long lines does not. A snapshot saved before the limit still opens and saves as it is.
+SNAPSHOT_DRAWINGS_LIMIT = 200_000
+TOO_MUCH_DRAWING = (
+    f"A snapshot keeps up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters of drawings. "
+    "Take a smaller box or clear some drawings."
+)
+
+
+def drawings_size(drawings: list[JsonValue]) -> int:
+    return len(json.dumps(drawings, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+
+
 # A drawing is kept as the web app saved it in the drawings document, which the service keeps opaque too.
-type SnapshotDrawings = Annotated[list[JsonValue], Field(max_length=500)]
+type SnapshotDrawings = Annotated[
+    list[JsonValue],
+    Field(
+        max_length=500,
+        json_schema_extra={"description": f"Up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters written as compact JSON."},
+    ),
+]
 
 
 class ViewModel(BaseModel):
@@ -340,6 +359,33 @@ def _parse_evaluation(payload: bytes) -> EvaluationDocument:
         raise HTTPException(503, "The saved work could not be read.") from None
 
 
+def _snapshot_drawings(document: EvaluationDocument) -> dict[str, list[JsonValue]]:
+    return {
+        block.id: block.view.drawings
+        for block in document.content.blocks
+        if isinstance(block, SnapshotBlock) and isinstance(block.view, MapPart)
+    }
+
+
+def _check_snapshot_drawings(document: EvaluationDocument, store: CoachStore, game_id: str) -> None:
+    """Refuses a snapshot with more drawing than one keeps. One already saved with that much, before the limit, is
+    saved again as it is, so the coach can still edit the rest of the evaluation."""
+    over = {
+        block_id: drawings
+        for block_id, drawings in _snapshot_drawings(document).items()
+        if drawings_size(drawings) > SNAPSHOT_DRAWINGS_LIMIT
+    }
+    if not over:
+        return
+    try:
+        saved = store.read_evaluation(game_id)
+    except HTTPException:
+        saved = None
+    kept = _snapshot_drawings(saved[0]) if saved else {}
+    if any(kept.get(block_id) != drawings for block_id, drawings in over.items()):
+        raise HTTPException(422, TOO_MUCH_DRAWING)
+
+
 class CoachStore:
     def __init__(self, root: Path):
         self.root = root
@@ -477,6 +523,7 @@ def work_router(store: CoachStore, game_ids: Callable[[], Iterable[str]]) -> API
     ) -> None:
         """Saves the whole evaluation. With If-Match (or If-None-Match: * for a first save) it only replaces the version
         the coach's changes were made from, so a save from another tab is never overwritten unseen."""
+        _check_snapshot_drawings(document, store, game_id)
         response.headers["ETag"] = store.save(
             store.game_dir(game_id) / "evaluation.json",
             document,

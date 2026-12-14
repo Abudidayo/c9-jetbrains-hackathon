@@ -25,7 +25,7 @@ export interface Evaluation {
 export type SnapshotSave =
   | { saved: true }
   | { saved: false; reason: "failed"; words: string | null }
-  | { saved: false; reason: "refused" | "too_long" | "full" };
+  | { saved: false; reason: "refused" | "too_long" | "full" | "too_much_drawing" };
 
 /** A removed block and where it stood, so Undo can put it back. */
 export interface RemovedBlock {
@@ -38,6 +38,12 @@ export const evaluationStatuses: EvaluationStatus[] = ["Not started", "In progre
 // What the local service takes (service/scouter/store.py): each text up to 20,000 characters, up to 500 blocks.
 export const textLimit = 20_000;
 export const blockLimit = 500;
+// The most drawing one snapshot keeps, as the length of its drawings written as compact JSON (SNAPSHOT_DRAWINGS_LIMIT).
+export const snapshotDrawingsLimit = 200_000;
+
+/** Whether a snapshot holds more drawing than one keeps. A snapshot saved before the limit still opens. */
+export const tooMuchDrawing = (view: SnapshotView | null) =>
+  Boolean(view && "drawings" in view && JSON.stringify(view.drawings).length > snapshotDrawingsLimit);
 
 /** How many characters a text has, counted as the service counts them. */
 export const characters = (text: string) => Array.from(text).length;
@@ -326,6 +332,7 @@ export function useEvaluation(gameId: string, active: boolean) {
    * not saved, and a snapshot the service refuses never holds up later saves.
    */
   const addSnapshot = useCallback(async (snapshot: { view: SnapshotView; title: string; note: string }): Promise<SnapshotSave> => {
+    if (tooMuchDrawing(snapshot.view)) return { saved: false, reason: "too_much_drawing" };
     const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
     // What is waiting for the typing pause goes first, then one save after another.
     if (timer.current !== undefined) flush();

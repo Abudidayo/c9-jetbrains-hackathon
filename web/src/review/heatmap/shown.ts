@@ -1,6 +1,7 @@
 import type { components } from "../../api/schema";
 import {
-  brightness, heatStyle, PEAK, placeNotRecorded, plural, spotOpacity, spotsOf, THIN_PEAK, thinPicture, unitWord, type HeatKind,
+  brightness, heatStyle, leftOutMayHold, leftOutNote, noTeamNote, PEAK, placeNotRecorded, plural, spotOpacity, spotsOf, THIN_PEAK,
+  thinPicture, unitWord, type HeatKind, type HeatUnit,
 } from "./heatDrawing";
 import type { DrawnSpot } from "./HeatSpots";
 import type { HeatmapState } from "./useHeatmapState";
@@ -15,6 +16,66 @@ type Project = (point: { x: number; y: number }) => { x: number; y: number };
 export const sideWords = { attacker: "attack", defender: "defense" } as const;
 export const partWords = { before_plant: "before the plant", after_plant: "after the plant" } as const;
 export const kindNames: Record<HeatKind, string> = { positions: "Positions", kills: "Kills", deaths: "Deaths" };
+
+type Side = keyof typeof sideWords;
+
+/**
+ * What the Heatmap's map says about the answer drawn, in a coach's words, with what every number was counted over:
+ * the key ("9 moments on attack over 2 rounds of this game."), why nothing is drawn, and the notes on what was left
+ * out. The words come from the answer's own filters, so an answer for old filters is never named by new ones. The
+ * numbers are the service's. The live map and a snapshot of it both say it this way.
+ */
+export function heatMapWords({ data, shown, teamId, kind, side: askedSide }: {
+  data: HeatStats | null; shown: Shown; teamId: string | undefined; kind: HeatKind;
+  /** The side picked, for before the answer is here. */
+  side: Side;
+}) {
+  const several = (data?.game_ids.length ?? 1) > 1;
+  const asked = data?.filters;
+  const side = sideWords[asked?.side ?? askedSide];
+  const part = asked?.part ? ` ${partWords[asked.part]}` : "";
+  const pickedRounds = asked?.rounds ?? null;
+  const { layer, roundCount, who } = shown;
+  const scope = pickedRounds
+    ? pickedRounds.length === 1 ? `round ${pickedRounds[0]}` : "the picked rounds"
+    : several ? "these games" : "this game";
+  const builtFrom = pickedRounds
+    ? plural(roundCount, "picked round")
+    : `${plural(roundCount, "round")} of ${several ? "these games" : "this game"}`;
+  // What the count shown was counted for, from the answer's own filters: the side, the part and the rounds.
+  const counted = (count: number, unit: HeatUnit) => `${unitWord(count, unit)} on ${side}${part}`;
+  const total = layer?.total;
+  const unplaced = layer?.unplaced ?? 0;
+  // Kills or deaths with no recorded team, and rounds left out, could hold some of this layer: then a zero over the
+  // rounds counted is never written as none at all.
+  const noTeam = data && kind !== "positions" ? noTeamNote(data.unassigned_by_kind, kind, several) : null;
+  const leftOutHolds = Boolean(data && leftOutMayHold(data.excluded_rounds, teamId ?? "", kind));
+  const nonePlaced = total === 0 && unplaced === 0 && Boolean(noTeam || leftOutHolds);
+  // Why nothing is drawn, once the answer is here. Nothing drawn is never shown as an empty map.
+  let empty: string | null = null;
+  if (!data) empty = null;
+  else if (!layer) empty = "Not recorded.";
+  else if (total === null) empty = `Not recorded: ${who} played no counted rounds on ${side} in ${scope}.`;
+  else if (total === 0 && unplaced > 0) {
+    empty = `${who} ${shown.player ? "has" : "have"} ${counted(unplaced, layer.unit)} over ${builtFrom}, ${placeNotRecorded(unplaced)}.`;
+  } else if (nonePlaced) {
+    empty = [
+      `No ${layer.unit}${part} on ${side} were placed for ${who} over ${builtFrom}.`,
+      noTeam && `${noTeam.text}.`,
+      leftOutHolds && "Rounds left out (below) may hold some.",
+    ].filter(Boolean).join(" ");
+  } else if (total === 0) empty = `${who} ${shown.player ? "has" : "have"} no ${layer.unit}${part} on ${side} over ${builtFrom}.`;
+  const key = layer && total ? `${counted(total, layer.unit)} over ${builtFrom}.` : null;
+  const notes = [
+    data && leftOutNote(data.excluded_rounds, teamId ?? "", kind, several),
+    layer?.unplaced && total
+      ? `${unitWord(layer.unplaced, layer.unit).replace(" ", " more ")} on ${side}${part} over ${builtFrom} had no recorded position, so ${layer.unplaced === 1 ? "it is" : "they are"} not drawn.`
+      : null,
+    // Said with why nothing is drawn when the layer has nothing placed, so only said here otherwise.
+    noTeam && !nonePlaced ? `${noTeam.text}, so ${noTeam.one ? "it is" : "they are"} on neither team's map.` : null,
+  ].filter((note): note is string => Boolean(note));
+  return { several, side, part, builtFrom, counted, key, empty, notes };
+}
 
 export function playerName(player: Pick<HeatPlayer, "name">) {
   return player.name?.trim() || "Unknown player";

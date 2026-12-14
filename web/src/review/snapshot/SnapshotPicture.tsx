@@ -8,10 +8,10 @@ import { emptyFrame, indexRound } from "../../map/frame";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { StillDrawings } from "../draw/CoachDrawings";
-import { leftOutMayHold, noTeamNote, thinPicture, unitWord } from "../heatmap/heatDrawing";
+import { leftOutMayHold, noTeamNote, thinPicture } from "../heatmap/heatDrawing";
 import { HeatMini } from "../heatmap/HeatmapPanel";
 import { HeatSpots } from "../heatmap/HeatSpots";
-import { drawnSpots, isThin, miniFacts, miniPictures, miniSummary, shownOf } from "../heatmap/shown";
+import { drawnSpots, heatMapWords, isThin, miniFacts, miniPictures, miniSummary, shownOf } from "../heatmap/shown";
 import { ReplayMap } from "../ReplayMap";
 import { roundDuration } from "../roundClock";
 import { buildDuelsGrid } from "../stats/duelsGrid";
@@ -19,8 +19,10 @@ import { DuelCard } from "../stats/DuelsView";
 import { TeamBlock } from "../stats/EconomyView";
 import type { TeamColours } from "../useCoachTeam";
 import { UtilityMap } from "../utility/UtilityMap";
-import { placeOfUse } from "../utility/useUtilityState";
-import { plural } from "../utility/utilityText";
+import { placeKey, placeOfUse } from "../utility/useUtilityState";
+import {
+  filtersText, placeCountLabel, placeLabel, playerName as utilityPlayerName, plural, usedText, utilityNotes,
+} from "../utility/utilityText";
 import { utilityView } from "../utility/utilityView";
 import { usePictureData, type PictureCache } from "./pictureData";
 import { SnapshotContext } from "./snapshotParts";
@@ -129,6 +131,14 @@ function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "u
   if (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability)) {
     return <Missing>This player's ability is not in the record of this game any more.</Missing>;
   }
+  // What the uses were counted over, in the Utility tab's words, for the side and part the answer was counted for.
+  const { side: countedSide, part: countedPart } = answer.data.filters;
+  const overall = shown.ability?.row.overall;
+  const keptPlace = overall?.places.find((place) => placeKey(place) === shown.keptPlace);
+  const counted = overall
+    ? `${usedText(utilityPlayerName(shown.player), overall, countedSide, countedPart)}.`
+    : `${sentence(filtersText(countedSide, countedPart))}.`;
+  const placeLine = keptPlace && overall ? `${placeLabel(keptPlace)}: ${placeCountLabel(keptPlace, overall)}.` : null;
   // Uses recorded without a position are not on the map, so the picture says how many, as the Utility tab does.
   const uses = (shown.ability?.row.uses ?? []).filter((use) => !shown.activePlace || placeOfUse(use) === shown.activePlace);
   const noPosition = uses.filter((use) => !use.cast_position).length;
@@ -136,19 +146,21 @@ function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "u
     ? `Where ${noPosition === 1 ? "this use was" : `these ${noPosition} uses were`} made was not recorded.`
     : `${plural(noPosition, "use")} with no recorded position ${noPosition === 1 ? "is" : "are"} not on the map.`;
   return (
-    <MapFrame mapName={detail.game.map} view={view}>
-      {(box) => (
-        <>
-          <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={state} region={box} still
-            watch={() => {}}>
-            {(projection) => <StillDrawings drawings={drawings} view={projection} />}
-          </UtilityMap>
-          {unplacedNote && (
-            <p className={noPosition === uses.length ? "snapshot-map-note" : "snapshot-map-caption"}>{unplacedNote}</p>
-          )}
-        </>
-      )}
-    </MapFrame>
+    <>
+      <MapFrame mapName={detail.game.map} view={view}>
+        {(box) => (
+          <>
+            <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={state} region={box} still
+              watch={() => {}}>
+              {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+            </UtilityMap>
+            {unplacedNote && noPosition === uses.length && <p className="snapshot-map-note">{unplacedNote}</p>}
+          </>
+        )}
+      </MapFrame>
+      <Counted lines={[counted, placeLine, noPosition !== uses.length && unplacedNote,
+        ...utilityNotes(answer.data, shown, { positions: false })]} />
+    </>
   );
 }
 
@@ -160,12 +172,6 @@ function useHeat(cache: PictureCache, gameId: string, choice: HeatChoice) {
   const answer = usePictureData<HeatStats | null>(cache, `heat|${JSON.stringify([ids, filters])}`,
     () => noPicks ? Promise.resolve(null) : ids.length === 1 ? getGameHeatmap(gameId, filters) : getHeatmap(ids, filters));
   return { answer, noPicks };
-}
-
-/** Some counted with no recorded position are not drawn: the picture says how many, as the Heatmap tab does. */
-function notDrawn(count: number, unit: Parameters<typeof unitWord>[1], rounds: number) {
-  return `${unitWord(count, unit).replace(" ", " more ")} over ${plural(rounds, "round")} had no recorded position, `
-    + `so ${count === 1 ? "it is" : "they are"} not drawn.`;
 }
 
 function cellSideOf(projection: MapProjection, cellSize: number) {
@@ -182,43 +188,50 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
   const drawings = readSnapshotDrawings(view);
   const data = answer.data ?? null;
   const teamId = choice.team_id ?? game.coachTeamId;
-  const shown = shownOf(data, { teamId, playerId: choice.player_id, kind: choice.kind }, detail.game.teams);
+  const { player_id: playerId, kind } = choice;
+  const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, detail.game.teams),
+    [data, teamId, playerId, kind, detail.game.teams]);
   const projection = useProjection(detail.game.map);
   const { layer } = shown;
   const cellSize = data?.grid.cell_size ?? 400;
   const thin = layer ? thinPicture(shown.roundCount, layer.total, layer.unit) : null;
+  // The Heatmap tab's own words, so the picture says what it was counted over as the tab does.
+  const words = heatMapWords({ data, shown, teamId, kind: choice.kind, side: choice.side });
   const spots = useMemo(() => projection
     ? drawnSpots(layer, choice.kind, cellSize, projection.project, cellSideOf(projection, cellSize), { thin: Boolean(thin) }).spots
     : [], [projection, layer, choice.kind, cellSize, thin]);
   if (noPicks) return <Missing>No rounds were picked for this heat map.</Missing>;
   if (!answer.data) return <Waiting error={answer.error} what="the heat map" />;
-  const noTeam = choice.kind !== "positions" ? noTeamNote(answer.data.unassigned_by_kind, choice.kind, answer.data.game_ids.length > 1) : null;
-  const leftOut = leftOutMayHold(answer.data.excluded_rounds, teamId ?? "", choice.kind);
   // Nothing drawn is never shown as an empty map: it says why.
   const message = choice.player_id && !shown.player ? "This player is not in the record of these games any more."
-    : !layer || layer.total === null ? "Not recorded."
-      : layer.total === 0 ? (layer.unplaced ? "Where these happened was not recorded." : noTeam || leftOut ? "None placed." : "None.")
-        : art.status === "failed" ? "Heat needs the map picture."
-          : null;
-  const unplacedNote = !message && layer?.unplaced ? notDrawn(layer.unplaced, layer.unit, layer.counted_over.round_count) : null;
+    : words.empty ?? (art.status === "failed" ? "Heat needs the map picture." : null);
   return (
-    <MapFrame mapName={detail.game.map} view={view}>
-      {(box) => (
-        <>
-          <MapView mapName={detail.game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId={game.coachTeamId ?? ""}
-            showPlayers={false} region={box}
-            underlay={(at) => !message && art.image
-              ? <HeatSpots layerKey="snapshot" spots={spots} mask={{ href: art.image.src, rotation: at.rotation }} />
-              : null}>
-            {(at) => <StillDrawings drawings={drawings} view={at} />}
-          </MapView>
-          {message && <p className="snapshot-map-note">{message}</p>}
-          {!message && thin && <p className="snapshot-map-thin">Too few to read much into</p>}
-          {unplacedNote && <p className="snapshot-map-caption">{unplacedNote}</p>}
-        </>
-      )}
-    </MapFrame>
+    <>
+      <MapFrame mapName={detail.game.map} view={view}>
+        {(box) => (
+          <>
+            <MapView mapName={detail.game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId={game.coachTeamId ?? ""}
+              showPlayers={false} region={box}
+              underlay={(at) => !message && art.image
+                ? <HeatSpots layerKey="snapshot" spots={spots} mask={{ href: art.image.src, rotation: at.rotation }} />
+                : null}>
+              {(at) => <StillDrawings drawings={drawings} view={at} />}
+            </MapView>
+            {message && <p className="snapshot-map-note">{message}</p>}
+            {!message && thin && <p className="snapshot-map-thin">Too few to read much into</p>}
+          </>
+        )}
+      </MapFrame>
+      <Counted lines={[!message && words.key, ...words.notes]} />
+    </>
   );
+}
+
+/** What a map picture was counted over, and what was left out of it, under the picture. */
+function Counted({ lines }: { lines: (string | false | null | undefined)[] }) {
+  const said = lines.filter((line): line is string => Boolean(line));
+  if (!said.length) return null;
+  return <div className="snapshot-counted-over">{said.map((line) => <p key={line}>{line}</p>)}</div>;
 }
 
 function HeatPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat_player" }>; game: PictureGame }) {

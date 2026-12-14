@@ -204,7 +204,9 @@ Proposed on 2026-12-11 (C9-54), for Abudi to confirm.
   data, the same way the review draws it. So the evaluation still holds no match data (D-036), and it stays small.
 - **Box in game units:** a box on the map is kept in the map's own coordinates, as the drawings are, so it is the same
   place whichever way the map is turned. The coach's drawings that show in the box (any part of a line, an arrowhead,
-  a ring or a label's plate) are copied into the snapshot as they were. Each
+  a ring or a label's plate) are copied into the snapshot as they were, up to 200,000 characters of them written as
+  compact JSON; the note says so in plain words when a snapshot holds more, and one saved with more before the limit
+  still opens and saves as it is. Each
   side of a box is at least an eighth of the map, so a straight or short drag still takes a box whose picture reads.
 - **One shape, owned by the service:** the view is a `SnapshotView` with a `kind` for each place a snapshot comes
   from. The service refuses an unknown kind, a missing or extra field and a box with no area in a save. A saved

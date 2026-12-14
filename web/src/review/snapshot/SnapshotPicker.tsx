@@ -3,6 +3,7 @@ import { MAP_SIZE } from "../../map/projection";
 import { CameraIcon } from "./PartCamera";
 import { mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
 import { dragBox, type PartTarget, type Rect } from "./snapshotView";
+import { useFocusTrap } from "./useFocusTrap";
 
 interface SnapshotPickerProps {
   /** The map section of the review. A click there takes the map, a drag a box on it. */
@@ -10,6 +11,8 @@ interface SnapshotPickerProps {
   /** Takes what was picked, with where it is on screen, so the note can sit beside it. */
   take: (target: PartTarget, anchor: Rect, part: Element | null) => void;
   cancel: () => void;
+  /** Why the last pick could not be taken, in plain words, or null. */
+  problem?: string | null;
 }
 
 type Point = { x: number; y: number };
@@ -49,13 +52,16 @@ function swallowNextClick() {
 /**
  * Picking a part with the camera. The screen dims, and the part under the pointer shows through with an outline and
  * its name. A click takes that part, a click on the map takes the whole map and a drag on it takes a box. Escape, or
- * Cancel, stops picking. Nothing else on the screen takes a click until picking ends.
+ * Cancel, stops picking. Nothing else on the screen takes a click or the keyboard until picking ends. The map's name
+ * sits inside the map, so it never covers the tabs or the controls around it.
  */
-export function SnapshotPicker({ mapArea, take, cancel }: SnapshotPickerProps) {
+export function SnapshotPicker({ mapArea, take, cancel, problem = null }: SnapshotPickerProps) {
   const [shown, setShown] = useState<{ rect: Rect; label: string } | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
   const [hint, setHint] = useState<CSSProperties>({ left: "50%", top: 120 });
   const wholeMap = useRef<HTMLButtonElement>(null);
+  const hintBox = useRef<HTMLDivElement>(null);
+  useFocusTrap(hintBox);
   const dragging = useRef<Drag | null>(null);
   const latest = useRef({ mapArea, take, cancel });
 
@@ -154,20 +160,22 @@ export function SnapshotPicker({ mapArea, take, cancel }: SnapshotPickerProps) {
   const hole = shown?.rect ?? drag?.square;
   const box = drag && screenBox(drag.square, boxBetween(drag.from, drag.to));
   const label = drag ? MAP_LABEL : shown?.label;
+  const inside = Boolean(hole && (label === MAP_LABEL || hole.top < 28));
 
   return (
     <>
       <div className="snapshot-dim" aria-hidden="true">
-        <div className={`snapshot-outline${hole ? " is-on" : ""}${hole && hole.top < 28 ? " is-inside" : ""}`}
+        <div className={`snapshot-outline${hole ? " is-on" : ""}${inside ? " is-inside" : ""}${label === MAP_LABEL ? " is-map" : ""}`}
           data-label={label ?? ""}
           style={hole ? { left: hole.left, top: hole.top, width: hole.right - hole.left, height: hole.bottom - hole.top }
             : undefined} />
         {box && <div className="snapshot-box"
           style={{ left: box.left, top: box.top, width: box.right - box.left, height: box.bottom - box.top }} />}
       </div>
-      <div className="snapshot-hint" role="status" data-snapshot-ui style={hint}>
+      <div ref={hintBox} className="snapshot-hint" role="dialog" aria-modal="true" aria-label="Pick a part for a snapshot"
+        data-snapshot-ui data-problem={problem ? "" : undefined} style={hint}>
         <CameraIcon />
-        <span>Click a highlighted part to save it, or drag a box on the map. Esc to cancel.</span>
+        <span role="status">{problem ?? "Click a highlighted part to save it, or drag a box on the map. Esc to cancel."}</span>
         <button ref={wholeMap} type="button" onClick={() => {
           const square = mapSquare(mapArea());
           if (square) take({ part: "map" }, square, null);

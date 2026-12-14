@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from scouter.app import create_app
 from scouter.catalog import SAMPLE
-from scouter.store import CoachStore, work_router
+from scouter.store import TOO_MUCH_DRAWING, CoachStore, work_router
 
 GAME_ID = "practice.1.ascent"
 WORK = f"/work/games/{GAME_ID}"
@@ -559,3 +559,59 @@ def test_an_evaluation_save_only_replaces_the_version_it_was_made_from(tmp_path)
     assert stale.json() == {"detail": "The saved evaluation changed before this save."}
     assert api.get(path).json() == done
     assert api.get(path).headers["ETag"] == saved.headers["ETag"]
+
+
+def long_pen(points):
+    """An invented pen line with this many points."""
+    return INVENTED_PEN | {"id": "invented-long-pen", "points": [{"x": index, "y": -index} for index in range(points)]}
+
+
+def test_a_snapshot_with_more_drawing_than_one_keeps_is_refused_in_plain_words(tmp_path):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    view = {"kind": "replay_map", "round_number": 1, "seconds": 0, "region": None, "drawings": [long_pen(12_000)]}
+    answer = api.put(path, json=document({"title": "Invented", "blocks": [snapshot(view)]}, status="In progress"))
+    assert answer.status_code == 422
+    assert answer.json() == {"detail": TOO_MUCH_DRAWING}
+    # Up to the limit, it is kept.
+    view["drawings"] = [long_pen(1_000)]
+    assert (
+        api.put(
+            path, json=document({"title": "Invented", "blocks": [snapshot(view)]}, status="In progress")
+        ).status_code
+        == 204
+    )
+
+
+def test_a_snapshot_saved_over_the_drawing_limit_still_opens_and_saves_as_it_is(tmp_path):
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    view = {
+        "kind": "heat_map",
+        "region": None,
+        "drawings": [long_pen(12_000)],
+        "heatmap": INVENTED_HEAT,
+        "moment": None,
+    }
+    saved = document({"title": "Invented", "blocks": [snapshot(view)]}, status="In progress")
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    on_disk.write_text(json.dumps(saved))
+
+    read = api.get(path)
+    assert read.status_code == 200
+    assert read.json() == saved
+    # The coach edits the rest of the evaluation: the old snapshot is saved again as it is.
+    edited = read.json() | {"content": {"title": "Invented, edited", "blocks": saved["content"]["blocks"]}}
+    assert api.put(path, json=edited, headers={"If-Match": read.headers["ETag"]}).status_code == 204
+    # A new snapshot over the limit is still refused, and so is the old one with more drawing added.
+    again = api.get(path)
+    grown = {**view, "drawings": [long_pen(12_001)]}
+    blocks = [snapshot(view), snapshot(grown, "b-new")]
+    answer = api.put(
+        path,
+        json=edited | {"content": {"title": "Invented", "blocks": blocks}},
+        headers={"If-Match": again.headers["ETag"]},
+    )
+    assert answer.status_code == 422
+    assert answer.json() == {"detail": TOO_MUCH_DRAWING}

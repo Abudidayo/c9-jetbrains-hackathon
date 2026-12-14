@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { NOTE_WIDTH, placeNote, type NotePlace, type Rect } from "./snapshotView";
+import { useFocusTrap } from "./useFocusTrap";
 
 interface SnapshotNoteProps {
   title: string;
@@ -15,7 +16,7 @@ interface SnapshotNoteProps {
   canSave: boolean;
   /** The evaluation could not be read, so nothing can be saved to it yet. */
   problem: { message: string; retry: () => void } | null;
-  /** The snapshot is on its way to the evaluation. */
+  /** The snapshot is on its way to the evaluation. It can't be cancelled then: the service may already have it. */
   saving: boolean;
   /** Why the last try to save did not work, in plain words. The note stays open with its text. */
   failure: string | null;
@@ -36,7 +37,8 @@ function CloseIcon() {
 
 /**
  * The note for a snapshot: its title, its picture, a note, and Cancel, Let little homie write it, and Save to
- * Evaluations, in that order. It opens beside what was picked. Escape cancels; Ctrl or Cmd with Enter saves.
+ * Evaluations, in that order. It opens beside what was picked. Escape cancels; Ctrl or Cmd with Enter saves. The
+ * keyboard stays in the note until it closes. While it is saving it can't be cancelled, and says so.
  */
 export function SnapshotNote({
   title, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel,
@@ -47,10 +49,11 @@ export function SnapshotNote({
   const text = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
   const reasonId = useId();
-  const latest = useRef({ pick, prefer, bounds, cancel });
+  const latest = useRef({ pick, prefer, bounds, cancel, saving });
   useLayoutEffect(() => {
-    latest.current = { pick, prefer, bounds, cancel };
+    latest.current = { pick, prefer, bounds, cancel, saving };
   });
+  useFocusTrap(box);
 
   // Placed once its height is known, and again whenever the picture loads or the window changes size.
   useLayoutEffect(() => {
@@ -85,7 +88,7 @@ export function SnapshotNote({
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      latest.current.cancel();
+      if (!latest.current.saving) latest.current.cancel();
     };
     document.addEventListener("keydown", keys, true);
     return () => document.removeEventListener("keydown", keys, true);
@@ -100,6 +103,8 @@ export function SnapshotNote({
   }, [note]);
 
   const ready = canSave && !saving;
+  const stop = () => !saving && cancel();
+  const waitWords = saving ? "Saving - this closes once the snapshot is saved" : undefined;
 
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && ready) {
@@ -113,7 +118,7 @@ export function SnapshotNote({
     : { left: -9999, top: 0, width: NOTE_WIDTH, visibility: "hidden" };
 
   return (
-    <div ref={box} className="snapshot-note" role="dialog" aria-labelledby={titleId} data-snapshot-ui style={style}
+    <div ref={box} className="snapshot-note" role="dialog" aria-modal="true" aria-labelledby={titleId} data-snapshot-ui style={style}
       data-cramped={place?.cramped || undefined}>
       <div className="snapshot-note-body">
         <div className="snapshot-note-head">
@@ -121,7 +126,8 @@ export function SnapshotNote({
             <span className="snapshot-eyebrow">Snapshot</span>
             <b id={titleId} className="snapshot-note-title">{title}</b>
           </div>
-          <button type="button" className="snapshot-close" aria-label="Close" title="Close" onClick={cancel}>
+          <button type="button" className="snapshot-close" aria-label="Close" title={waitWords ?? "Close"}
+            aria-disabled={saving || undefined} onClick={stop}>
             <CloseIcon />
           </button>
         </div>
@@ -138,7 +144,8 @@ export function SnapshotNote({
         {failure && <p className="snapshot-note-problem is-failed" role="alert">{failure}</p>}
         <div className="snapshot-note-foot">
           <span className="snapshot-note-grow" />
-          <button type="button" className="snapshot-button" onClick={cancel}>Cancel</button>
+          <button type="button" className="snapshot-button" aria-disabled={saving || undefined} title={waitWords}
+            onClick={stop}>Cancel</button>
           <span className="snapshot-later">
             <button type="button" className="snapshot-button is-off" aria-disabled="true" aria-describedby={reasonId}>
               Let little homie write it

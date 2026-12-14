@@ -180,7 +180,7 @@ const hasNoArea = (document: EvaluationDocument) => document.content.blocks.some
  * A pretend local service with the invented game, keeping the evaluation in memory. Like the real one it refuses a box
  * with no area. `answer` can make the next saves fail.
  */
-function openReview(saved?: EvaluationDocument) {
+function openReview(saved?: EvaluationDocument, game = detail) {
   const service = {
     saved, version: 1, saves: [] as EvaluationDocument[], duels, answer: [] as (() => Response)[], asked: [] as string[],
     /** Another tab saves this evaluation. */
@@ -196,30 +196,53 @@ function openReview(saved?: EvaluationDocument) {
     wait: undefined as ((url: string) => Promise<void> | undefined) | undefined,
     /** North's kills on the heat map, in place of none. */
     northKills: undefined as HeatLayer | undefined,
+    /** The coach's saved drawings, or none. */
+    drawings: undefined as object | undefined,
+    /** Rounds the heat map left out. */
+    heatLeftOut: [] as components["schemas"]["HeatExcludedRound"][],
   };
   const tag = () => `"v${service.version}"`;
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     service.asked.push(url);
     await service.wait?.(url);
-    if (url === `/api${path}`) return Response.json(detail);
+    if (url === `/api${path}`) return Response.json(game);
+    if (url === `/api/work${path}/questions`) return nothingSaved();
     if (url === "/api/work/my-team") return Response.json({ team_id: "a" });
-    if (url === `/api/work${path}/drawings`) return nothingSaved();
+    if (url === `/api/work${path}/drawings`) {
+      return service.drawings ? Response.json(service.drawings, { headers: { ETag: '"d1"' } }) : nothingSaved();
+    }
     if (url.startsWith(`/api${path}/rounds/`)) {
       return Response.json({ game_id: gameId, round_number: Number(url.split("/").at(-1)), players: [], events: [], missing: {} });
     }
     if (url === `/api${path}/stats/duels`) return Response.json(service.duels);
     if (url.startsWith(`/api${path}/stats/utility`)) {
       const side = new URL(url, "http://localhost").searchParams.get("side") as "attacker" | "defender" | null;
-      return Response.json(utility(side, side ? smokes[side] : [...smokes.defender, ...smokes.attacker]));
+      const part = new URL(url, "http://localhost").searchParams.get("part") as "before_plant" | "after_plant" | null;
+      const answer = utility(side, side ? smokes[side] : [...smokes.defender, ...smokes.attacker]);
+      return Response.json({ ...answer, filters: { ...answer.filters, part } });
     }
     if (url === `/api${path}/stats/economy`) return Response.json(economy);
     if (url.includes("/stats/heatmap")) {
       const asked = new URL(url, "http://localhost");
+      const rounds = asked.searchParams.getAll("round").map(Number);
       const answer = heat({
-        side: asked.searchParams.get("side") as "attacker" | "defender", part: null, rounds: null, team_id: null,
-        player_ids: null, show: ["positions", "kills", "deaths"],
+        side: asked.searchParams.get("side") as "attacker" | "defender",
+        part: asked.searchParams.get("part") as "before_plant" | "after_plant" | null, rounds: rounds.length ? rounds : null,
+        team_id: null, player_ids: null, show: ["positions", "kills", "deaths"],
       });
       if (service.northKills) answer.teams[0].kills = service.northKills;
+      // Games added to this one, and picked rounds: the invented layers are counted over them.
+      const games = asked.searchParams.getAll("game_id");
+      if (games.length) answer.game_ids = games;
+      const over = rounds.length ? heatScope(...rounds) : games.length > 1 ? { ...heatScope(12, 13), round_count: 4 } : null;
+      if (over) {
+        for (const team of answer.teams) {
+          for (const subject of [team, ...team.players]) {
+            for (const kind of ["positions", "kills", "deaths"] as const) subject[kind] = { ...subject[kind]!, counted_over: over };
+          }
+        }
+      }
+      answer.excluded_rounds = service.heatLeftOut;
       return Response.json(answer);
     }
     if (url === evaluationPath && options?.method === "PUT") {
@@ -731,7 +754,8 @@ it("says when some of a saved heat map's kills had no recorded position, as the 
   service.northKills = { ...layer("kills", [[0, 0, 2], [1, 0, 1]]), unplaced: 1 };
   await user.click(await screen.findByRole("button", { name: "Evaluations" }));
   const page = screen.getByRole("dialog", { name: "Evaluations" });
-  expect(await within(page).findByText("1 more kill over 2 rounds had no recorded position, so it is not drawn.")).toBeVisible();
+  expect(await within(page).findByText("1 more kill on attack over 2 rounds of this game had no recorded position, so it is not drawn."))
+    .toBeVisible();
 });
 
 it("shows a snapshot saved before the camera kept its view with its note, and no picture", async () => {
@@ -830,4 +854,155 @@ it("puts the camera beside little homie's Ask button, on every tab with a map", 
     expect([...dock.children]).toEqual([camera(), screen.getByRole("button", { name: "Ask little homie" })]);
     expect(screen.getAllByRole("button", { name: "Take a snapshot" })).toHaveLength(1);
   }
+});
+
+const heatSnapshot = (heatmap: Partial<components["schemas"]["HeatChoice"]>) => snapshotBlock("s-heat", "Map - Ascent, invented", {
+  kind: "heat_map", region: null, drawings: [], moment: null,
+  heatmap: { team_id: "a", player_id: null, side: "attacker", part: null, kind: "positions", rounds: null, other_games: [], ...heatmap },
+});
+
+async function evaluationPage(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  return screen.getByRole("dialog", { name: "Evaluations" });
+}
+
+it("says what a saved heat map was counted over, as the Heatmap tab's key does", async () => {
+  const { user } = openReview(savedWith(heatSnapshot({})));
+  expect(await within(await evaluationPage(user)).findByText("9 moments on attack over 2 rounds of this game.")).toBeVisible();
+});
+
+it("says a heat map of picked rounds was counted over the picked rounds, never the whole game", async () => {
+  const { user } = openReview(savedWith(heatSnapshot({ rounds: [13], part: "before_plant" })));
+  expect(await within(await evaluationPage(user)).findByText("9 moments on attack before the plant over 1 picked round."))
+    .toBeVisible();
+});
+
+it("says a heat map with games added was counted over those games", async () => {
+  const { user } = openReview(savedWith(heatSnapshot({ other_games: ["invented-other-game"] })));
+  expect(await within(await evaluationPage(user)).findByText("9 moments on attack over 4 rounds of these games.")).toBeVisible();
+});
+
+it("says what an empty heat layer was counted over, never a bare none", async () => {
+  const { user } = openReview(savedWith(heatSnapshot({ kind: "kills" })));
+  const page = await evaluationPage(user);
+  expect(await within(page).findByText("North have no kills on attack over 2 rounds of this game.")).toBeVisible();
+  expect(within(page).queryByText("None.")).not.toBeInTheDocument();
+});
+
+it("says which rounds a heat map snapshot left out, as the Heatmap tab does", async () => {
+  const { service, user } = openReview(savedWith(heatSnapshot({})));
+  service.heatLeftOut = [{ game_id: gameId, round_number: 13, team_id: null, reason: "times_unusable" }];
+  const page = await evaluationPage(user);
+  expect(await within(page).findByText("Left out: round 13 (some event times were missing or out of order).")).toBeVisible();
+});
+
+it("says which side and part a Utility snapshot's uses were counted over", async () => {
+  const { user } = openReview(savedWith(snapshotBlock("s-utility", "Map - Ascent, Cy's Dark Cover", {
+    kind: "utility_map", region: null, drawings: [], moment: null,
+    utility: { side: "attacker", part: "before_plant", team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: null },
+  })));
+  const page = await evaluationPage(user);
+  expect(await within(page).findByText("Cy used it before the plant in 1 of 2 attack rounds.")).toBeVisible();
+});
+
+it("hides Ask while picking, so the side panel under it can be picked, and brings it back as it was", async () => {
+  const { user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  const cell = (await screen.findByRole("button", { name: /Ana against Cy/ })).closest("td")!;
+  await user.click(screen.getByRole("button", { name: "Ask little homie" }));
+  await user.type(screen.getByRole("textbox", { name: "Ask a question" }), "Invented question");
+  const ask = document.getElementById("review-ask-panel")!;
+  expect(ask).toBeVisible();
+
+  await user.click(camera());
+  expect(ask).not.toBeVisible();
+  expect(cell.closest("[inert]")).toBeNull();
+  fireEvent.pointerDown(cell, pointer(1120, 330));
+  fireEvent.pointerUp(cell, pointer(1120, 330));
+  fireEvent.click(cell, pointer(1120, 330));
+  await waitFor(note);
+  expect(ask).not.toBeVisible();
+  await user.keyboard("{Escape}");
+  // Back as it was, with what the coach was typing.
+  expect(ask).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Ask a question" })).toHaveValue("Invented question");
+});
+
+it("says why the map can't be taken, and keeps picking", async () => {
+  const { user } = openReview(undefined, { ...detail, rounds: [] });
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("No round of this game is on record, so the map has nothing to show in a snapshot.")).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: /^Map - / })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+});
+
+it("can't be cancelled while it is saving, and says it is saving", async () => {
+  const { service, user } = openReview();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  service.wait = (url) => url === evaluationPath ? held : undefined;
+  await user.click(saveButton());
+  const cancel = within(note()).getByRole("button", { name: "Cancel" });
+  expect(cancel).toHaveAttribute("aria-disabled", "true");
+  expect(within(note()).getByRole("button", { name: "Close" })).toHaveAttribute("aria-disabled", "true");
+  await user.click(cancel);
+  await user.keyboard("{Escape}");
+  expect(note()).toBeInTheDocument();
+  expect(within(note()).getByRole("button", { name: "Saving..." })).toBeVisible();
+  release();
+  expect(await screen.findByText("Saved to Evaluations")).toBeVisible();
+  expect(savedSnapshots(service)).toHaveLength(1);
+});
+
+it("keeps the keyboard inside the picker and inside the note", async () => {
+  const { user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  const whole = screen.getByRole("button", { name: "Whole map" });
+  expect(whole).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await user.tab();
+  expect(whole).toHaveFocus();
+  await user.tab({ shift: true });
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+
+  await user.click(whole);
+  const dialog = await waitFor(note);
+  expect(dialog).toHaveAttribute("aria-modal", "true");
+  const text = within(dialog).getByRole("textbox", { name: "Note" });
+  expect(text).toHaveFocus();
+  for (let step = 0; step < 8; step++) {
+    await user.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  }
+  await user.tab({ shift: true });
+  expect(dialog.contains(document.activeElement)).toBe(true);
+});
+
+it("names the map inside the map while picking, so the name never covers the tabs above it", async () => {
+  const { user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  fireEvent.pointerMove(document.querySelector(".review-map .map-board")!, pointer(500, 400));
+  const outline = document.querySelector(".snapshot-outline")!;
+  expect(outline).toHaveAttribute("data-label", "Map: click for all of it, or drag a box");
+  expect(outline).toHaveClass("is-inside", "is-map");
+});
+
+it("says a snapshot with more drawing than one can keep is too big, before it is sent", async () => {
+  const { service, user } = openReview();
+  // Invented drawings: one long pen line, more than a snapshot keeps.
+  const points = Array.from({ length: 12_000 }, (_, index) => ({ x: index, y: -index }));
+  const drawings = { schema_version: 2, updated_at: "2030-01-02T12:00:00Z", content: [{ id: "pen", kind: "Pen", colour: "Red", size: "Thin", points }] };
+  service.drawings = drawings;
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  expect(await within(note()).findByRole("alert")).toHaveTextContent(
+    /^Not saved\. This snapshot holds more drawing than one snapshot can keep\./);
+  expect(service.saves).toEqual([]);
 });

@@ -2,7 +2,7 @@ import { getMapByName } from "../../map";
 import type { Side } from "../../map/orientation";
 import { mapProjection } from "../../map/projection";
 import type { Drawing } from "../draw/drawings";
-import { sideWords } from "../heatmap/shown";
+import { partWords, sideWords } from "../heatmap/shown";
 import type { HeatmapState } from "../heatmap/useHeatmapState";
 import { clockLabel } from "../roundClock";
 import type { UtilityState } from "../utility/useUtilityState";
@@ -51,12 +51,27 @@ export function heatChoiceOf(state: Pick<HeatmapState,
 
 const kindWords = { positions: "positions", kills: "kills", deaths: "deaths" } as const;
 
-/** What a heat map shows, in a coach's words: "where Sentinels were on attack". */
+const listed = (numbers: number[]) =>
+  numbers.length === 1 ? `round ${numbers[0]}` : `rounds ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
+
+/**
+ * What a heat map was counted for beyond its side, all of it the coach's choice: the part of the round, the picked
+ * rounds and the games added. " before the plant, rounds 3 and 5".
+ */
+function heatScopeWords(choice: HeatChoice) {
+  const part = choice.part ? ` ${partWords[choice.part]}` : "";
+  const rounds = choice.rounds ? `, ${choice.rounds.length ? listed([...choice.rounds].sort((a, b) => a - b)) : "no rounds picked"}` : "";
+  const games = choice.other_games.length ? `, this game and ${choice.other_games.length} more` : "";
+  return `${part}${rounds}${games}`;
+}
+
+/** What a heat map shows, in a coach's words: "where Sentinels were on attack, rounds 3 and 5". */
 export function heatWords(choice: HeatChoice, who: string) {
   const side = sideWords[choice.side];
-  return choice.kind === "positions"
+  const what = choice.kind === "positions"
     ? `where ${who} ${choice.player_id ? "was" : "were"} on ${side}`
     : `${who}'s ${kindWords[choice.kind]} on ${side}`;
+  return `${what}${heatScopeWords(choice)}`;
 }
 
 /**
@@ -79,20 +94,31 @@ export function utilityChoiceOf(state: UtilityState, firstTeamId: string | undef
     place: view?.keptPlace ?? null,
   };
   const name = player?.name?.trim();
-  const words = ability ? `${name ? `${name}'s ` : ""}${ability.info.name}` : "ability uses";
-  return { choice, words };
+  const what = ability ? `${name ? `${name}'s ` : ""}${ability.info.name}` : "ability uses";
+  // The side and part the uses were counted for, as the Utility tab's filters name them.
+  const side = choice.side ? ` on ${sideWords[choice.side]}` : "";
+  const part = choice.part ? ` ${partWords[choice.part]}` : "";
+  return { choice, words: `${what}${side}${part}` };
+}
+
+/** Why what was picked can't be taken, in plain words. */
+export interface NotTaken {
+  why: string;
 }
 
 /**
  * A snapshot of what the coach picked: where it came from, so it can be drawn again from the match data and opened
- * again in the review, and a title in the screen's words. The title never holds a number counted from the match.
+ * again in the review, and a title in the screen's words. The title never holds a number counted from the match. When
+ * it can't be taken, it says why.
  */
-export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | null {
+export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken {
   switch (target.part) {
     case "heat_player": {
       const heatmap = { ...now.heatmap, player_id: target.playerId };
       const view: SnapshotView = { kind: "heat_player", heatmap, moment: now.moment };
-      return { view, title: `Heatmap - ${target.name}, ${kindWords[heatmap.kind]} on ${sideWords[heatmap.side]}` };
+      return {
+        view, title: `Heatmap - ${target.name}, ${kindWords[heatmap.kind]} on ${sideWords[heatmap.side]}${heatScopeWords(heatmap)}`,
+      };
     }
     case "duel":
       return {
@@ -110,8 +136,15 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | null {
       };
     case "map": {
       const map = now.map;
-      const info = getMapByName(map?.mapName ?? null);
-      if (!map || !info) return null;
+      if (!map) return { why: "No round of this game is on record, so the map has nothing to show in a snapshot." };
+      const info = getMapByName(map.mapName);
+      if (!info) {
+        return {
+          why: map.mapName
+            ? `There is no picture of ${map.mapName}, so the map can't go in a snapshot.`
+            : "This game's map was not recorded, so the map can't go in a snapshot.",
+        };
+      }
       const projection = mapProjection(info, map.viewFrom);
       const box = target.box;
       const region = box ? regionOf(box, projection) : null;

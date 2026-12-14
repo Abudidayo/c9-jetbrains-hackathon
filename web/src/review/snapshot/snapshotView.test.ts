@@ -150,6 +150,13 @@ describe("regions", () => {
   });
 });
 
+// What was taken, for a part that can be.
+const take = (...args: Parameters<typeof snapshotOf>) => {
+  const result = snapshotOf(...args);
+  if ("why" in result) throw new Error(result.why);
+  return result;
+};
+
 describe("titles", () => {
   const heatmap = { team_id: "a", player_id: null, side: "attacker" as const, part: null, kind: "positions" as const, rounds: null, other_games: [] };
   const now: ReviewNow = {
@@ -159,9 +166,9 @@ describe("titles", () => {
   };
 
   it("names a box by the place in it, with the round and the moment", () => {
-    const taken = snapshotOf({ part: "map", box: { x: 0, y: 0, width: 1024, height: 1024 } }, now)!;
+    const taken = take({ part: "map", box: { x: 0, y: 0, width: 1024, height: 1024 } }, now);
     expect(taken.title).toMatch(/^Map - [A-Z].*, round 7, 0:32$/);
-    expect(snapshotOf({ part: "map" }, now)!.title).toBe("Map - Ascent, round 7, 0:32");
+    expect(take({ part: "map" }, now).title).toBe("Map - Ascent, round 7, 0:32");
   });
 
   it("says what a heat map shows in a coach's words, with no count", () => {
@@ -174,12 +181,26 @@ describe("titles", () => {
   });
 
   it("names a duel and a team's buy", () => {
-    expect(snapshotOf({ part: "duel", row: "ana", col: "cy", name: "Ana vs Cy" }, now)!.title).toBe("Duels - Ana vs Cy");
-    expect(snapshotOf({ part: "economy_team", teamId: "b", round: 4, name: "South" }, now)!.title)
+    expect(take({ part: "duel", row: "ana", col: "cy", name: "Ana vs Cy" }, now).title).toBe("Duels - Ana vs Cy");
+    expect(take({ part: "economy_team", teamId: "b", round: 4, name: "South" }, now).title)
       .toBe("Economy - South bought, round 4");
   });
 
-  it("takes no map when the map is unknown", () => {
-    expect(snapshotOf({ part: "map" }, { ...now, map: { ...now.map!, mapName: "Nowhere" } })).toBeNull();
+  it("says what a heat map was counted for: the part, the picked rounds and the games added, which are the coach's", () => {
+    expect(heatWords({ ...heatmap, part: "before_plant", rounds: [3, 5] }, "North"))
+      .toBe("where North were on attack before the plant, rounds 3 and 5");
+    expect(heatWords({ ...heatmap, kind: "kills", rounds: [3] }, "North")).toBe("North's kills on attack, round 3");
+    expect(heatWords({ ...heatmap, other_games: ["g2", "g3"] }, "North")).toBe("where North were on attack, this game and 2 more");
+    expect(take({ part: "heat_player", playerId: "ana", name: "Ana" }, { ...now, heatmap: { ...heatmap, rounds: [3] } }).title)
+      .toBe("Heatmap - Ana, positions on attack, round 3");
+  });
+
+  it("says why the map can't be taken: no picture of the map, no map name, or no round to show", () => {
+    expect(snapshotOf({ part: "map" }, { ...now, map: { ...now.map!, mapName: "Nowhere" } }))
+      .toEqual({ why: "There is no picture of Nowhere, so the map can't go in a snapshot." });
+    expect(snapshotOf({ part: "map" }, { ...now, map: { ...now.map!, mapName: null } }))
+      .toEqual({ why: "This game's map was not recorded, so the map can't go in a snapshot." });
+    expect(snapshotOf({ part: "map" }, { ...now, map: null }))
+      .toEqual({ why: "No round of this game is on record, so the map has nothing to show in a snapshot." });
   });
 });

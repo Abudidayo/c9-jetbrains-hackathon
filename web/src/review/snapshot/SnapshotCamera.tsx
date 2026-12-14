@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type Ref, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
 
 // The prototype's pixel camera, on a 10 by 10 grid: the body, the bump on top, the lens and the flash.
 const body = [
@@ -32,7 +32,9 @@ export function SnapshotCamera({ on, toggle, ref }: { on: boolean; toggle: () =>
 }
 
 // How long "Saved to Evaluations" stays, unless the pointer or the keyboard is on it.
-const toastTime = 4200;
+export const toastTime = 4200;
+// The toast's live region is on the page this long before its words, so a screen reader hears them as a change.
+export const sayAfter = 100;
 
 function CheckIcon() {
   return (
@@ -45,7 +47,8 @@ function CheckIcon() {
 
 /**
  * Says the snapshot is saved, with a way to the evaluation. It sits in the tab row just before the Evaluations tab, so
- * it covers neither that tab nor the review.
+ * it covers neither that tab nor the review. It goes after a while however often the review is drawn again meanwhile,
+ * as it is while a round plays.
  */
 export function SnapshotToast({ open, done, beside }: {
   open: () => void; done: () => void; beside: RefObject<HTMLElement | null>;
@@ -56,16 +59,25 @@ export function SnapshotToast({ open, done, beside }: {
     const tab = beside.current?.getBoundingClientRect();
     return tab?.width ? { right: window.innerWidth - tab.left + 16, top: tab.top + tab.height / 2 - 22 } : { right: 24, top: 12 };
   });
+  const [said, setSaid] = useState(false);
+  const latestDone = useRef(done);
+  useLayoutEffect(() => {
+    latestDone.current = done;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => setSaid(true), sayAfter);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     if (held) return;
-    const timer = setTimeout(done, toastTime);
+    const timer = setTimeout(() => latestDone.current(), toastTime);
     return () => clearTimeout(timer);
-  }, [held, done]);
+  }, [held]);
   return (
-    <div className="snapshot-toast" role="status" style={place} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
+    <div className="snapshot-toast" style={place} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
       <CheckIcon />
-      <span>Saved to Evaluations</span>
+      <span role="status">{said ? "Saved to Evaluations" : ""}</span>
       <button type="button" onClick={open}>Open</button>
     </div>
   );

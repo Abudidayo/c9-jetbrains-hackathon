@@ -1696,6 +1696,7 @@ export interface components {
             /** @description Where the snapshot came from. Null for a snapshot saved before the camera kept it, or one this version can no longer read: it has no picture, and its note is kept. */
             view: components["schemas"]["SnapshotView"] | null;
         };
+        /** @description Up to 200,000 characters written as compact JSON. */
         SnapshotDrawings: components["schemas"]["JsonValue"][];
         SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"];
         /** @enum {string} */

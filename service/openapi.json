@@ -3340,6 +3340,7 @@
         "type": "object"
       },
       "SnapshotDrawings": {
+        "description": "Up to 200,000 characters written as compact JSON.",
         "items": {
           "$ref": "#/components/schemas/JsonValue"
         },

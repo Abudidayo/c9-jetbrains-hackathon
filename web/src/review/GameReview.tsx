@@ -74,12 +74,13 @@ function matchTitle({ game }: GameDetail) {
 }
 
 /**
- * Where the camera is: off, picking a part, or writing the note for what was picked. The note is saving while the
- * snapshot is on its way, and keeps why it was not saved until the coach tries again.
+ * Where the camera is: off, picking a part, or writing the note for what was picked. Picking says why the last pick
+ * could not be taken, if it could not. The note is saving while the snapshot is on its way, and keeps why it was not
+ * saved until the coach tries again.
  */
 type SnapshotStep =
   | { step: "idle" }
-  | { step: "picking" }
+  | { step: "picking"; problem: string | null }
   | {
     step: "note"; taken: Taken; pick: () => Rect; prefer: "left" | "right"; from: HTMLElement | null;
     saving: boolean; failure: string | null;
@@ -98,6 +99,9 @@ function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
       return `Not saved. A text is over ${characterCount} characters. Shorten it, then save again.`;
     case "full":
       return `Not saved. Your evaluation already has ${blockLimit} blocks. Remove one, then save again.`;
+    case "too_much_drawing":
+      return "Not saved. This snapshot holds more drawing than one snapshot can keep. Drag a smaller box, or clear some "
+        + "drawings, then take it again.";
   }
 }
 
@@ -174,13 +178,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />, [editor]);
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
-  // The camera's step as last drawn, for a save that comes back after the coach may have moved on.
+  // The camera's step as last drawn, so a note that is saving is never closed.
   const snapshotNow = useRef(snapshot);
   useLayoutEffect(() => {
     snapshotNow.current = snapshot;
   });
   // Each save shows "Saved to Evaluations" afresh. Zero: nothing to say.
   const [savedCount, setSavedCount] = useState(0);
+  const toastDone = useCallback(() => setSavedCount(0), []);
   // The evaluation is read as soon as the camera is used, so the snapshot can be saved to it.
   const evaluation = useEvaluation(detail.game.id, evaluationView !== "closed" || snapshot.step !== "idle");
   const camera = useRef<HTMLButtonElement>(null);
@@ -224,8 +229,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [askOpen, setAskOpen] = useState(false);
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
-  // The panel hides under the Evaluations page and shows again once it has closed, but only opening it moves the focus.
-  const showAsk = askOpen && !covered;
+  // The panel hides under the Evaluations page, and while the camera is used so the side panel under it can be picked.
+  // It shows again as it was once they are done, but only opening it moves the focus.
+  const showAsk = askOpen && !covered && snapshot.step === "idle";
   useEffect(() => {
     if (askOpen) askField.current?.focus({ preventScroll: true });
   }, [askOpen]);
@@ -346,8 +352,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   function takeSnapshot(target: PartTarget, at: Rect, part: Element | null, from: HTMLElement | null) {
     const moment = round ? { round_number: round.number, seconds } : null;
     const taken = snapshotOf(target, { map: mapNow(), heatmap: heatChoiceOf(heat), moment });
-    if (!taken) {
-      setSnapshot({ step: "idle" });
+    // What can't be taken says why, and the coach can still pick something else.
+    if ("why" in taken) {
+      setSnapshot({ step: "picking", problem: taken.why });
       return;
     }
     setSnapshot({
@@ -358,14 +365,17 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // The replay stops while the coach picks, so the snapshot keeps the moment on screen.
   function startPicking() {
+    // A snapshot on its way is never left behind: the note stays until it is saved or says why not.
+    if (snapshot.step === "note" && snapshot.saving) return;
     pause();
     closeEvaluation(false);
     setSavedCount(0);
-    setSnapshot({ step: "picking" });
+    setSnapshot({ step: "picking", problem: null });
   }
 
   // Leaving the note or the picking puts the focus back on what started it.
   function stopSnapshot(from: HTMLElement | null = null) {
+    if (snapshotNow.current.step === "note" && snapshotNow.current.saving) return;
     setSnapshot({ step: "idle" });
     (from?.isConnected ? from : camera.current)?.focus({ preventScroll: true });
   }
@@ -377,15 +387,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     const open = snapshot;
     setSnapshot({ ...open, saving: true, failure: null });
     const result = await evaluation.addSnapshot({ view: open.taken.view, title: open.taken.title, note });
-    // The coach may have closed the note while it was saving: a saved snapshot still says so.
-    const current = snapshotNow.current;
-    const stillOpen = current.step === "note" && current.taken === open.taken;
+    // The note can't be closed while it is saving, so it is still open.
     if (result.saved) {
       setSavedCount((count) => count + 1);
-      if (stillOpen) stopSnapshot(open.from);
+      setSnapshot({ step: "idle" });
+      (open.from?.isConnected ? open.from : camera.current)?.focus({ preventScroll: true });
       return;
     }
-    if (stillOpen) setSnapshot({ ...open, saving: false, failure: notSavedWords(result) });
+    setSnapshot({ ...open, saving: false, failure: notSavedWords(result) });
   }
 
   // Back to where a snapshot came from: its tab, round and moment, and its filters, as far as the review has them.
@@ -511,7 +520,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           }} />
       )}
       {snapshot.step === "picking" && (
-        <SnapshotPicker mapArea={() => mapArea.current} cancel={() => stopSnapshot()}
+        <SnapshotPicker mapArea={() => mapArea.current} cancel={() => stopSnapshot()} problem={snapshot.problem}
           take={(target, at, part) => takeSnapshot(target, at, part, camera.current)} />
       )}
       {snapshot.step === "note" && (
@@ -524,7 +533,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       )}
       {savedCount > 0 && snapshot.step === "idle" && evaluationView === "closed" && (
         <SnapshotToast key={savedCount} beside={evaluationButton} open={() => { setSavedCount(0); openEvaluation(); }}
-          done={() => setSavedCount(0)} />
+          done={toastDone} />
       )}
       </div>
     </div>
