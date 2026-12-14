@@ -124,8 +124,9 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
   white-space: nowrap;
 }
 .snapshot-outline.is-on.is-inside::after { left: 6px; top: 6px; bottom: auto; }
-/* The map's name sits at the bottom of the map, clear of the hint at its top and the tabs above it. */
-.snapshot-outline.is-on.is-map::after { top: auto; bottom: 6px; }
+/* The map's name sits in the map's bottom-right corner, clear of the hint above the map, the centred notes under it
+   and the ask dock's buttons higher up. */
+.snapshot-outline.is-on.is-map::after { top: auto; bottom: 6px; left: auto; right: 6px; }
 .snapshot-box {
   position: absolute;
   border: 1.5px dashed var(--color-accent);

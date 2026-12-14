@@ -5,6 +5,9 @@ import { mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
 import { dragBox, type PartTarget, type Rect } from "./snapshotView";
 import { useFocusTrap } from "./useFocusTrap";
 
+// The hint's height in snapshot.css.
+const HINT_HEIGHT = 44;
+
 interface SnapshotPickerProps {
   /** The map section of the review. A click there takes the map, a drag a box on it. */
   mapArea: () => HTMLElement | null;
@@ -69,10 +72,11 @@ export function SnapshotPicker({ mapArea, take, cancel, problem = null }: Snapsh
     latest.current = { mapArea, take, cancel };
   });
 
-  // The hint sits at the top of the map, in the middle. The keyboard starts on its first button.
+  // The hint sits just above the map, in the middle, over the dimmed tab row, so it never hides what the map says
+  // (a thin-heat warning, its legend) while the coach picks. The keyboard starts on its first button.
   useLayoutEffect(() => {
     const area = latest.current.mapArea()?.getBoundingClientRect();
-    if (area?.width) setHint({ left: area.left + area.width / 2, top: area.top + 12 });
+    if (area?.width) setHint({ left: area.left + area.width / 2, top: Math.max(8, area.top - HINT_HEIGHT - 4) });
     wholeMap.current?.focus({ preventScroll: true });
   }, []);
 
