@@ -587,9 +587,14 @@ it("uses the same card and saved status on each page, filtering My team by team 
   await user.click(screen.getByRole("link", { name: "Library" }));
   expect(await screen.findByRole("link", { name: /In progress.*Practice Green/ })).toBeVisible();
   const libraryCard = screen.getByRole("link", { name: /The Extremely Long Practice Team Name/ });
-  const teamCardWithoutOutcome = myTeamCard.cloneNode(true) as HTMLElement;
-  teamCardWithoutOutcome.querySelector(".game-outcome")?.remove();
-  await waitFor(() => expect(libraryCard.outerHTML).toBe(teamCardWithoutOutcome.outerHTML));
+  // The picture part is the same card. Below it, My team names the opponent from the team's side, as on the
+  // prototype's My team board, where the Library names both teams.
+  const teamArtWithoutOutcome = myTeamCard.querySelector(".game-art")!.cloneNode(true) as HTMLElement;
+  teamArtWithoutOutcome.querySelector(".game-outcome")?.remove();
+  await waitFor(() => expect(libraryCard.querySelector(".game-art")!.outerHTML).toBe(teamArtWithoutOutcome.outerHTML));
+  expect(myTeamCard.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0Rounds won$/);
+  expect(libraryCard.querySelector(".game-versus")).toBeNull();
+  expect(libraryCard).toHaveAttribute("href", myTeamCard.getAttribute("href"));
 
   await user.click(libraryCard);
   libraryStatuses = { [inventedGame.id]: "In progress" };
@@ -1037,8 +1042,10 @@ it("browses another team and makes it the saved team from the screen", async () 
   await user.click(screen.getByRole("button", { name: "Make this my team" }));
   expect(await screen.findByRole("button", { name: red.name!, pressed: true })).toBeVisible();
   expect(screen.getByRole("heading", { name: red.name! })).toHaveFocus();
+  // The cards now take the new team's side: the opponent is the old team, and the new team's score comes first.
   const games = await screen.findByRole("list", { name: "Games" });
-  expect(within(games).getByText(red.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
+  expect(within(games).getByText(blue.name!).closest(".game-versus")).toBeInTheDocument();
+  expect(within(games).getByText(`Rounds won in this game: ${red.name} 0, ${blue.name} 13`)).toBeInTheDocument();
 });
 
 it("drops the message about a failed save once the coach opens another team", async () => {
@@ -1502,8 +1509,12 @@ it("keeps a team's number when an opponent without an ID was recorded with that 
   await openApp("/", true);
   expect(await cardOpponents()).toEqual(["Practice (2)", "Practice (1) (1)"]);
   expect(screen.getByRole("heading", { level: 1, name: "Practice (1)" })).toBeVisible();
-  const ownNames = [...document.querySelectorAll(".game-team:first-child .game-team-label")];
-  expect(ownNames.map((name) => name.textContent)).toEqual(["Practice (1)", "Practice (1)"]);
+  // The card names the team itself only in its score, as "vs" already says whose side it takes.
+  const scores = [...document.querySelectorAll(".game-versus .game-score .sr-only")];
+  expect(scores.map((score) => score.textContent)).toEqual([
+    "Rounds won in this game: Practice (1) 13, Practice (2) 0",
+    "Rounds won in this game: Practice (1) 13, Practice (1) (1) 0",
+  ]);
 });
 
 it("gives opponents that would otherwise read the same their number from the list of teams", async () => {
@@ -1567,6 +1578,57 @@ it("names each kind of opponent on a My team card, and says when a game recorded
   expect(await cardOpponents()).toEqual(["Practice Red", "Unknown team", "Opponent not recorded", "Opponent not recorded"]);
   // The badge has the initials of the name shown, even when another game gave it.
   expect(await cardOpponents(".game-monogram")).toEqual(["PR", "?", "?", "?"]);
+  // With no opponent recorded, its score is missing too, never 0.
+  const lastScore = [...document.querySelectorAll(".game-versus .game-score")].at(-1)!;
+  expect(lastScore).toHaveTextContent("Rounds won in this game: The Extremely Long Practice Team Name 13, Opponent not recorded unknown13-?");
+});
+
+it("says on the My team card what the score counts, in words that stay on screen", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  respondWithTeam(teamOverview(blue, [blueGame]));
+
+  await openApp("/", true);
+  await cardOpponents();
+  const score = document.querySelector(".game-versus .game-score")!;
+  // A touchscreen has no hover title, so the words sit beside the numbers.
+  expect(within(score as HTMLElement).getByText("Rounds won", { exact: true })).toBeVisible();
+  expect(score).toHaveTextContent("13-0Rounds won");
+});
+
+it("shows the opponent and the score as missing when both recorded teams have the team's ID", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue]);
+  const [coach] = blueGame.game.teams;
+  // The service reports no opponent and no result for this game, so the card has no score to take from either slot.
+  const sameTeam = { ...blueGame, outcome: null, game: { ...blueGame.game, teams: [coach, { ...coach, rounds_won: 9 }] } };
+  respondWithTeam(teamOverview(blue, [sameTeam]));
+
+  await openApp("/", true);
+  expect(await cardOpponents()).toEqual(["Opponent not recorded"]);
+  const score = document.querySelector(".game-versus .game-score")!;
+  expect(score).toHaveTextContent(/unknown.*\?-\?/);
+  expect(score).not.toHaveTextContent(/13|9/);
+});
+
+it("keeps the number that tells same-named opponents apart outside the part of the name that is cut short", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  const unnamed = (id: string): LibraryTeam => ({ id, name: null, missing: { name: "Team name not recorded." } });
+  const [first, second] = [unnamed("invented-unnamed-a"), unnamed("invented-unnamed-b")];
+  respondWithTeams([blue, first, second]);
+  const games = [first, second].map((team): TeamGames["games"][number] => ({
+    ...blueGame,
+    game: { ...inventedGame, id: `invented-against-${team.id}`, teams: [inventedGame.teams[0], { ...inventedGame.teams[1], ...team }] },
+  }));
+  respondWithTeam(teamOverview(blue, games));
+
+  await openApp("/", true);
+  await cardOpponents();
+  const labels = [...document.querySelectorAll(".game-versus .game-team-label")];
+  expect(labels.map((label) => label.getAttribute("title"))).toEqual(["Unknown team (1)", "Unknown team (2)"]);
+  // Only the name is cut short, so the number is a sibling of it and never inside it.
+  expect(labels.map((label) => label.querySelector(".game-team-name")?.textContent)).toEqual(["Unknown team", "Unknown team"]);
+  expect(labels.map((label) => label.querySelector(".game-team-note")?.textContent)).toEqual([" (1)", " (2)"]);
 });
 
 it("uses service filters, removes individual tags, resets and opens the shared card's review", async () => {

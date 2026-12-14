@@ -11,7 +11,8 @@ export type MapRegion = components["schemas"]["MapRegion"];
 export type HeatChoice = components["schemas"]["HeatChoice"];
 export type UtilityChoice = components["schemas"]["UtilityChoice"];
 export type RoundMoment = components["schemas"]["RoundMoment"];
-export type MapSnapshotView = Extract<SnapshotView, { kind: "replay_map" | "utility_map" | "heat_map" }>;
+export type StatsPair = components["schemas"]["StatsPair"];
+export type MapSnapshotView = Extract<SnapshotView, { kind: "replay_map" | "utility_map" | "heat_map" | "stats_map" }>;
 
 /**
  * What the coach picked: the map, or a part that is taken whole. A part names itself, so its snapshot can be titled
@@ -58,7 +59,7 @@ export function dragBox(from: { x: number; y: number }, to: { x: number; y: numb
 }
 
 export function isMapView(view: SnapshotView): view is MapSnapshotView {
-  return view.kind === "replay_map" || view.kind === "utility_map" || view.kind === "heat_map";
+  return view.kind === "replay_map" || view.kind === "utility_map" || view.kind === "heat_map" || view.kind === "stats_map";
 }
 
 /** The board units the map's own corners are drawn at, as a box of game coordinates. */

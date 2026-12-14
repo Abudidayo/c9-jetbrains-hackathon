@@ -1698,7 +1698,7 @@ export interface components {
         };
         /** @description Up to 200,000 characters written as compact JSON. */
         SnapshotDrawings: components["schemas"]["JsonValue"][];
-        SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"];
+        SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"] | components["schemas"]["StatsMapView"];
         /** @enum {string} */
         Source: "invented" | "local";
         /** Spike */
@@ -1729,6 +1729,39 @@ export interface components {
              * @description Whether the feed recorded a readable time for this event.
              */
             time_recorded: boolean;
+        };
+        /**
+         * StatsMapView
+         * @description The map beside the Stats tab: the fights of a Duels cell, or every kill in the round bar's round on Economy.
+         */
+        StatsMapView: {
+            /** @description The coach's drawings when the snapshot was taken. */
+            drawings: components["schemas"]["SnapshotDrawings"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "stats_map";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. On Economy it names the round shown. */
+            moment: components["schemas"]["RoundMoment"] | null;
+            /** @description The Duels cell whose fights the map showed. Null on Economy. */
+            pair: components["schemas"]["StatsPair"] | null;
+            /** @description Null when the coach took the whole map. */
+            region: components["schemas"]["MapRegion"] | null;
+            /**
+             * Stats
+             * @description The Stats view the map was beside.
+             * @enum {string}
+             */
+            stats: "duels" | "economy";
+        };
+        /**
+         * StatsPair
+         * @description A cell of the Duels grid: a player of the coach's team against one of the opponents.
+         */
+        StatsPair: {
+            col_player_id: components["schemas"]["ViewId"];
+            row_player_id: components["schemas"]["ViewId"];
         };
         /** Team */
         Team: {

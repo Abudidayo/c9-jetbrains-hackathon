@@ -200,6 +200,8 @@ function openReview(saved?: EvaluationDocument, game = detail) {
     drawings: undefined as object | undefined,
     /** Rounds the heat map left out. */
     heatLeftOut: [] as components["schemas"]["HeatExcludedRound"][],
+    /** The timelines of rounds, in place of a round with no players and no events. */
+    rounds: {} as Record<number, components["schemas"]["Timeline"]>,
   };
   const tag = () => `"v${service.version}"`;
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
@@ -212,7 +214,8 @@ function openReview(saved?: EvaluationDocument, game = detail) {
       return service.drawings ? Response.json(service.drawings, { headers: { ETag: '"d1"' } }) : nothingSaved();
     }
     if (url.startsWith(`/api${path}/rounds/`)) {
-      return Response.json({ game_id: gameId, round_number: Number(url.split("/").at(-1)), players: [], events: [], missing: {} });
+      const round = Number(url.split("/").at(-1));
+      return Response.json(service.rounds[round] ?? { game_id: gameId, round_number: round, players: [], events: [], missing: {} });
     }
     if (url === `/api${path}/stats/duels`) return Response.json(service.duels);
     if (url.startsWith(`/api${path}/stats/utility`)) {
@@ -1005,4 +1008,97 @@ it("says a snapshot with more drawing than one can keep is too big, before it is
   expect(await within(note()).findByRole("alert")).toHaveTextContent(
     /^Not saved\. This snapshot holds more drawing than one snapshot can keep\./);
   expect(service.saves).toEqual([]);
+});
+
+// Invented round 12 with Ana and Cy in place, and Ana killing Cy 4 seconds in.
+const placedSample = (player_id: string, team_id: string, name: string, agent: string, x: number) => ({
+  player_id, team_id, name, agent, at: at(12, 0), previous_event_at: null, position: { x, y: 200 }, alive: true,
+  weapon: null, abilities: [], missing: {},
+});
+const roundWithKill: components["schemas"]["Timeline"] = {
+  game_id: gameId, round_number: 12, missing: {},
+  players: [placedSample("ana", "a", "Ana", "Jett", -2000), placedSample("cy", "b", "Cy", "Omen", 2000)],
+  roster: [duelPlayer("ana", "a", "Ana", "Jett"), duelPlayer("cy", "b", "Cy", "Omen")],
+  events: [{ kind: "kill", time_recorded: true, at: at(12, 4), killer_id: "ana", victim_id: "cy" }],
+};
+
+it("takes the Economy map with its kills, not the Replay's players, and opens the review there again", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  await user.click(await screen.findByRole("tab", { name: "Economy" }));
+  await within(screen.getByRole("region", { name: "Stats map" })).findByRole("img", { name: "0:04: Ana killed Cy" });
+  await user.click(camera());
+  await user.keyboard("{Enter}");
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Map - Ascent, kills in round 12")).toBeVisible();
+  // The picture is the Stats map, drawn again from the round: the kill line, and no player of the Replay.
+  expect(await within(dialog).findByRole("img", { name: "0:04: Ana killed Cy" })).toBeInTheDocument();
+  expect(within(dialog).getByText("0:04")).toBeInTheDocument();
+  expect(dialog.querySelector(".snapshot-picture .map-player")).toBeNull();
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
+  expect(savedSnapshots(service)[0].view).toEqual({
+    kind: "stats_map", stats: "economy", pair: null, moment: { round_number: 12, seconds: 0 }, region: null, drawings: [],
+  });
+
+  // Elsewhere in the review: round 13 on the Replay.
+  await user.click(screen.getByRole("radio", { name: /^Round 13,/ }));
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  await user.click(screen.getByRole("button", { name: "Evaluations" }));
+  const block = await within(screen.getByRole("dialog", { name: "Evaluations" })).findByRole("group", { name: "Snapshot, block 1 of 1" });
+  expect(await within(block).findByRole("img", { name: "0:04: Ana killed Cy" })).toBeInTheDocument();
+  await user.click(within(block).getByRole("button", { name: /^Open in review/ }));
+  expect(screen.getByRole("tab", { name: "Stats" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: "Economy" })).toHaveAttribute("aria-selected", "true");
+  roundBarAt(12, "0:00");
+});
+
+it("takes a box of the Duels map with the open cell's fights, and opens that cell again", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  // An Economy map's picture drawn first on this visit does not stand in for the fights the Duels picture needs.
+  await user.click(await screen.findByRole("tab", { name: "Economy" }));
+  await user.click(camera());
+  await user.keyboard("{Enter}");
+  await within(await waitFor(note)).findByRole("img", { name: "0:04: Ana killed Cy" });
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  await user.click(await screen.findByRole("button", { name: /Ana against Cy/ }));
+  await within(screen.getByRole("region", { name: "Stats map" })).findByRole("img", { name: "Round 12: Ana killed Cy" });
+  await user.click(camera());
+  dragOnMap([300, 300], [700, 600]);
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText(/^Map - .+, Ana vs Cy fights$/)).toBeVisible();
+  expect(await within(dialog).findByRole("img", { name: "Round 12: Ana killed Cy" })).toBeInTheDocument();
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
+  const view = savedSnapshots(service)[0].view as Extract<SnapshotBlock["view"], { kind: "stats_map" }>;
+  expect(view).toMatchObject({
+    kind: "stats_map", stats: "duels", pair: { row_player_id: "ana", col_player_id: "cy" }, drawings: [],
+    moment: { round_number: 12, seconds: 0 },
+  });
+  expect(view.region).not.toBeNull();
+
+  // Elsewhere: the Economy view, with no cell open.
+  await user.click(screen.getByRole("button", { name: /Ana vs Cy/ }));
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  await user.click(screen.getByRole("button", { name: "Evaluations" }));
+  const block = await within(screen.getByRole("dialog", { name: "Evaluations" })).findByRole("group", { name: "Snapshot, block 1 of 1" });
+  await user.click(within(block).getByRole("button", { name: /^Open in review/ }));
+  expect(screen.getByRole("tab", { name: "Duels" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByRole("region", { name: /Ana vs Cy/ })).toBeInTheDocument();
+});
+
+it("says why the Duels map can't be taken while no cell is open", async () => {
+  const { user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  await screen.findByRole("button", { name: /Ana against Cy/ });
+  await user.click(camera());
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("Point at or open a cell in the Duels table first, so the map has fights to show.")).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: /^Map - / })).not.toBeInTheDocument();
 });

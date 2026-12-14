@@ -24,19 +24,26 @@
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--color-border-strong);
-  background: var(--color-header);
+  background: var(--color-control);
 }
 
 .add-game-path-row input[aria-invalid="true"] {
   border-color: #ff8390;
 }
 
+/* Find games, Add to Library, Try again and Added, as on the prototype's Add a game board. */
 .add-game-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 18px;
   background: var(--color-accent);
   color: var(--color-canvas);
-  font-weight: 600;
+  font: 700 15px var(--font-display);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -49,6 +56,10 @@
   background: var(--color-header);
   color: var(--color-muted);
   cursor: default;
+}
+
+.add-game-button:disabled {
+  background: var(--color-selected);
 }
 
 .add-game-error {

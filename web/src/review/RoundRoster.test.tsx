@@ -169,12 +169,15 @@ it("says when there is nobody to show, but not while the round loads", () => {
   expect(screen.queryByText(/^(No player|Player) details/)).not.toBeInTheDocument();
 });
 
-it("gives each player's agent and weapon, and says who is dead or of unknown status", () => {
+// The row names the agent only, as on the prototype, so the weapon is not part of it.
+it("gives each player's agent, and says who is dead or of unknown status", () => {
   show({ name: "Fern", alive: false }, { name: "Kite", alive: null, weapon: null, agent: null });
   const [fern, kite] = screen.getAllByRole("listitem");
-  expect(fern).toHaveTextContent("Fern DeadJett, Vandal");
+  expect(fern).toHaveTextContent("Fern DeadJett");
+  expect(fern).not.toHaveTextContent("Vandal");
   expect(fern).toHaveAttribute("data-dead", "true");
-  expect(kite).toHaveTextContent("Kite Unknown agent, weapon unavailable, status unknown");
+  expect(kite).toHaveTextContent("Kite Unknown agent, status unknown");
+  expect(kite).not.toHaveTextContent("weapon");
   expect(kite).toHaveAttribute("data-dead", "false");
 });
 

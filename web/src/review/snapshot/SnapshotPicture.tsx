@@ -1,4 +1,4 @@
-import { useContext, useMemo, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useContext, useMemo, type CSSProperties, type ReactNode } from "react";
 import { getEconomy, getGameDuels, getGameHeatmap, getGameUtility, getHeatmap, getRound } from "../../api/client";
 import type { components } from "../../api/schema";
 import { timestampMicros } from "../../api/timestamps";
@@ -17,6 +17,8 @@ import { roundDuration } from "../roundClock";
 import { buildDuelsGrid } from "../stats/duelsGrid";
 import { DuelCard } from "../stats/DuelsView";
 import { TeamBlock } from "../stats/EconomyView";
+import { shownPair, type StatsMapState } from "../stats/shownPair";
+import { StatsMap, type ReadRound } from "../stats/StatsMap";
 import type { TeamColours } from "../useCoachTeam";
 import { UtilityMap } from "../utility/UtilityMap";
 import { placeKey, placeOfUse } from "../utility/useUtilityState";
@@ -24,7 +26,7 @@ import {
   filtersText, placeCountLabel, placeLabel, playerName as utilityPlayerName, plural, usedText, utilityNotes,
 } from "../utility/utilityText";
 import { utilityView } from "../utility/utilityView";
-import { usePictureData, type PictureCache } from "./pictureData";
+import { keptAnswer, usePictureData, type PictureCache } from "./pictureData";
 import { SnapshotContext } from "./snapshotParts";
 import { boxOf, readSnapshotDrawings, type HeatChoice, type MapSnapshotView, type SnapshotView } from "./snapshotView";
 
@@ -44,6 +46,8 @@ const emptyTime = "1970-01-01T00:00:00Z";
 const noLoad = () => Promise.resolve(null);
 // The tallest a map picture is drawn, as on the prototype.
 const MAP_HEIGHT = 260;
+
+const roundKey = (gameId: string, round: number | string) => `round|${gameId}|${round}`;
 
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
@@ -89,7 +93,7 @@ function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "re
   const duration = roundDuration(round?.started_at, round?.ended_at);
   const seconds = duration === null ? view.seconds : Math.min(view.seconds, duration);
   const start = round?.started_at ? timestampMicros(round.started_at) : NaN;
-  const request = usePictureData(game.cache, `round|${gameId}|${round?.number ?? ""}`,
+  const request = usePictureData(game.cache, roundKey(gameId, round?.number ?? ""),
     () => round ? getRound(gameId, round.number) : noLoad());
   const frameAt = useMemo(() => request.data ? indexRound(request.data) : null, [request.data]);
   const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
@@ -102,6 +106,52 @@ function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "re
           frame={frame} frameAt={frameAt} start={start} seconds={seconds} glide={false} request={request}>
           {(projection) => <StillDrawings drawings={drawings} view={projection} />}
         </ReplayMap>
+      )}
+    </MapFrame>
+  );
+}
+
+/**
+ * The map beside the Stats tab, drawn again from the fights and the rounds: a Duels cell's fights, or every kill in a
+ * round on Economy, each where the two players were when it happened.
+ */
+function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "stats_map" }>; game: PictureGame }) {
+  const { detail, coachTeamId } = game;
+  const gameId = detail.game.id;
+  const economy = view.stats === "economy";
+  const round = economy ? detail.rounds?.find((item) => item.number === view.moment?.round_number) : undefined;
+  // Each answer is asked for only by the view that needs it. The other one waits under a key of its own, so it never
+  // stands in, empty, for the answer another picture needs.
+  const duels = usePictureData(game.cache, economy ? "nothing" : `duels|${gameId}`,
+    () => economy ? noLoad() : getGameDuels(gameId));
+  const request = usePictureData(game.cache, round ? roundKey(gameId, round.number) : "nothing",
+    () => round ? getRound(gameId, round.number) : noLoad());
+  const readRound = useCallback<ReadRound>(
+    (number) => keptAnswer(game.cache, roundKey(gameId, number), () => getRound(gameId, number)), [game.cache, gameId]);
+  const opponentTeamId = detail.game.teams.find((team) => team.id !== coachTeamId)?.id;
+  const pair = view.pair ? { row: view.pair.row_player_id, col: view.pair.col_player_id } : undefined;
+  const state: StatsMapState = {
+    view: economy ? "Economy" : "Duels", openPair: pair, pointedPair: undefined,
+    duels: { data: duels.data ?? null },
+  };
+  const drawings = readSnapshotDrawings(view);
+  if (economy && !round) {
+    return <Missing>{view.moment ? `Round ${view.moment.round_number} is not in this game's record.` : "No round was kept with this snapshot."}</Missing>;
+  }
+  if (!economy) {
+    if (!duels.data) return <Waiting error={duels.error} what="the fights" />;
+    if (!coachTeamId || !opponentTeamId) return <Missing>Both teams are needed to show fights.</Missing>;
+    if (!shownPair(state, detail.game, detail.rounds, coachTeamId, opponentTeamId)) {
+      return <Missing>These two players are not in this game's fights any more.</Missing>;
+    }
+  }
+  return (
+    <MapFrame mapName={detail.game.map} view={view}>
+      {(box) => (
+        <StatsMap game={detail.game} rounds={detail.rounds} coachTeamId={coachTeamId} opponentTeamId={opponentTeamId}
+          state={state} round={round} request={request} region={box} readRound={readRound}>
+          {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+        </StatsMap>
       )}
     </MapFrame>
   );
@@ -305,6 +355,7 @@ function PictureOf({ view, game }: { view: SnapshotView; game: PictureGame }) {
     case "heat_player": return <HeatPlayerPicture view={view} game={game} />;
     case "duel": return <DuelPicture view={view} game={game} />;
     case "economy_team": return <EconomyPicture view={view} game={game} />;
+    case "stats_map": return <StatsPicture view={view} game={game} />;
   }
 }
 

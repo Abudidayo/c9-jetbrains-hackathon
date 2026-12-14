@@ -466,7 +466,8 @@
   cursor: pointer;
 }
 .review-clock-lead button:hover:not(:disabled) { background: var(--color-header); }
-.review-clock-lead button:disabled { opacity: .4; cursor: default; }
+.review-clock-lead button:disabled { cursor: default; }
+.review-round-bar:not([data-idle]) .review-clock-lead button:disabled { opacity: .4; }
 .review-clock-lead svg { width: 15px; height: 15px; }
 .review-clock-lead .review-play-toggle { width: 38px; height: 38px; border-radius: 50%; }
 .review-clock-lead .review-speed { width: 38px; font: 600 15px/1 var(--font-display); }
@@ -493,7 +494,8 @@
   background: transparent;
   cursor: pointer;
 }
-.review-scrubber input:disabled { cursor: default; opacity: .55; }
+.review-scrubber input:disabled { cursor: default; }
+.review-round-bar:not([data-idle]) .review-scrubber input:disabled { opacity: .55; }
 .review-scrubber input::-webkit-slider-thumb {
   appearance: none;
   width: var(--scrubber-thumb);
@@ -549,12 +551,21 @@
 
 .review-round-result { align-self: center; color: var(--team-colour, var(--color-muted)); font-size: 13px; }
 
+/* Off the Replay the clock, its controls, the score and the result change nothing: dimmed and still, as in the
+   prototype. The round chips stay bright, as the Economy view and Pick rounds still use them. */
+.review-clock-lead, .review-clock, .review-round-score, .review-round-result { transition: opacity .2s ease-out; }
+.review-round-bar[data-idle] :is(.review-clock-lead, .review-clock, .review-round-score, .review-round-result) { opacity: .35; }
+.review-round-bar[data-idle] :is(.review-clock-lead, .review-clock) { pointer-events: none; }
+
 @media (prefers-reduced-motion: reduce) {
-  .review-tabs button, .review-round span, .review-roster-portrait, .review-roster-identity strong, .review-abilities li > * { transition: none; }
+  .review-tabs button, .review-round span, .review-roster-portrait, .review-roster-identity strong, .review-abilities li > *,
+  .review-clock-lead, .review-clock, .review-round-score, .review-round-result { transition: none; }
 }
 
 @media (max-width: 52rem) {
-  .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  /* Stacked, the grid takes the height of what it holds and the page scrolls, so the round bar comes after the tools
+     and the side panel instead of over them. */
+  .review-grid { flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
   .review-map { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
   .review-tools, .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-top: 1px solid var(--color-border); }
   .review-draw-tools { contain: none; overflow-y: visible; }

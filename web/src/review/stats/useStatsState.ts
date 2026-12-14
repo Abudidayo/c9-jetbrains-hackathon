@@ -26,6 +26,9 @@ export interface StatsState {
   setView: (view: StatsViewName) => void;
   openPair: OpenPair | undefined;
   setOpenPair: (pair: OpenPair | undefined) => void;
+  /** The cell the pointer or the focus is on, whose fights the map shows. */
+  pointedPair: OpenPair | undefined;
+  setPointedPair: (pair: OpenPair | undefined) => void;
   duels: ApiResult<DuelStats>;
   economy: ApiResult<Economy>;
 }
@@ -83,7 +86,8 @@ function useKept<T>(
 export function useStatsState(gameId: string, active: boolean): StatsState {
   const [view, setView] = useState<StatsViewName>("Duels");
   const [openPair, setOpenPair] = useState<OpenPair>();
+  const [pointedPair, setPointedPair] = useState<OpenPair>();
   const duels = useKept(gameId, active, getGameDuels, "The fights could not be loaded.");
   const economy = useKept(gameId, active && view === "Economy", getEconomy, "The economy could not be loaded.");
-  return { view, setView, openPair, setOpenPair, duels, economy };
+  return { view, setView, openPair, setOpenPair, pointedPair, setPointedPair, duels, economy };
 }

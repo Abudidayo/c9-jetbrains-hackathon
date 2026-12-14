@@ -10,6 +10,9 @@
   --color-border-hover: #586a79;
   --color-faint: #7a8791;
   --color-raised: #111b25;
+  /* The prototype's surfaces: a card is raised, a button or a text box sits just above the page. */
+  --color-card: var(--color-raised);
+  --color-control: #0f1923;
   --color-selected: #16222e;
   --color-accent: #00aeef;
   /* D-027: the coach's team is teal and the opponent red, for the whole game. */
