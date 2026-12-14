@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { MAP_SIZE } from "../../map/projection";
 import { CameraIcon } from "./PartCamera";
-import { mapSquare, partOf, type Square } from "./snapshotParts";
-import type { BoardBox } from "../../map";
+import { mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
 import { dragBox, type PartTarget, type Rect } from "./snapshotView";
 
 interface SnapshotPickerProps {
@@ -30,18 +29,8 @@ function toBoard(square: Square, x: number, y: number): Point {
   };
 }
 
-function toScreen(square: Square, point: Point): Point {
-  return { x: square.left + (point.x / MAP_SIZE) * square.size, y: square.top + (point.y / MAP_SIZE) * square.size };
-}
-
 function boxBetween(a: Point, b: Point) {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
-}
-
-function screenBox(square: Square, box: BoardBox): Rect {
-  const start = toScreen(square, { x: box.x, y: box.y });
-  const end = toScreen(square, { x: box.x + box.width, y: box.y + box.height });
-  return { left: start.x, top: start.y, right: end.x, bottom: end.y };
 }
 
 const padded = (rect: Rect, by: number): Rect =>

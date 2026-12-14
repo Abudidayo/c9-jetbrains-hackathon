@@ -3,7 +3,8 @@ import type { BoardBox } from "../../map";
 import { calloutDisplayName } from "../../map/callouts";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 import type { MapInfo } from "../../map/types";
-import { isDrawing, isLabel, type Drawing } from "../draw/drawings";
+import { distance, labelPlate, markerCentre, markerRadius, outline } from "../draw/drawingGeometry";
+import { isDrawing, isLabel, sizes, type Drawing } from "../draw/drawings";
 
 export type SnapshotView = components["schemas"]["SnapshotView"];
 export type MapRegion = components["schemas"]["MapRegion"];
@@ -83,21 +84,74 @@ export function readSnapshotDrawings(view: MapSnapshotView): Drawing[] {
   return view.drawings.filter(isDrawing);
 }
 
-// A marker's or a label's plate reaches past its point, so one just outside the box still shows in it.
-const LABEL_REACH = 120;
+type Point = { x: number; y: number };
 
-/** The drawings that show in the box, or all of them for the whole map. */
-export function drawingsIn(drawings: Drawing[], box: BoardBox | undefined, projection: MapProjection): Drawing[] {
+const grow = (box: BoardBox, by: number): BoardBox =>
+  ({ x: box.x - by, y: box.y - by, width: box.width + 2 * by, height: box.height + 2 * by });
+
+const holds = (box: BoardBox, { x, y }: Point) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+
+const meets = (a: BoardBox, b: BoardBox) =>
+  a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height;
+
+/** Whether the straight line from `a` to `b` passes through the box, clipped against it one side at a time. */
+function crosses(box: BoardBox, a: Point, b: Point) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let low = 0;
+  let high = 1;
+  const sides: [number, number][] = [
+    [-dx, a.x - box.x], [dx, box.x + box.width - a.x], [-dy, a.y - box.y], [dy, box.y + box.height - a.y],
+  ];
+  for (const [toward, room] of sides) {
+    if (toward === 0) {
+      if (room < 0) return false;
+      continue;
+    }
+    const at = room / toward;
+    if (toward < 0) low = Math.max(low, at);
+    else high = Math.min(high, at);
+    if (low > high) return false;
+  }
+  return true;
+}
+
+/** Whether the ring of a circle, drawn `width` wide, shows in the box. */
+function ringMeets(box: BoardBox, centre: Point, radius: number, width: number) {
+  const nearest = {
+    x: Math.max(box.x, Math.min(centre.x, box.x + box.width)),
+    y: Math.max(box.y, Math.min(centre.y, box.y + box.height)),
+  };
+  const farthest = Math.max(...[[box.x, box.y], [box.x + box.width, box.y], [box.x, box.y + box.height],
+    [box.x + box.width, box.y + box.height]].map(([x, y]) => distance(centre, { x, y })));
+  return distance(centre, nearest) <= radius + width / 2 && farthest >= radius - width / 2;
+}
+
+/** Whether any of the drawing, as it is drawn on the board, shows in the box: its line, arrowhead, ring or plate. */
+function shows(drawing: Drawing, box: BoardBox, projection: MapProjection, unit: number) {
+  const points = drawing.points.map(projection.project);
+  const [from, to] = points;
+  if (isLabel(drawing)) {
+    const plate = labelPlate(drawing, from, unit);
+    if (meets(plate, box)) return true;
+    // A marker's icon too. A text is only its plate.
+    return drawing.kind !== "Text" && holds(grow(box, markerRadius * unit), markerCentre(from, unit));
+  }
+  const width = sizes[drawing.size];
+  if (drawing.kind === "Circle" && to) return ringMeets(box, from, distance(from, to), width);
+  const path = outline(drawing, points);
+  const inked = grow(box, width / 2);
+  if (path.length === 1) return holds(inked, from);
+  return path.slice(1).some((end, index) => crosses(inked, path[index], end));
+}
+
+/**
+ * The drawings that show in the box, or all of them for the whole map. `unit` is the board units to one pixel of the
+ * map on screen, which sets the size of a label's plate and a marker's icon.
+ */
+export function drawingsIn(drawings: Drawing[], box: BoardBox | undefined, projection: MapProjection, unit: number): Drawing[] {
   if (!box) return drawings;
-  return drawings.filter((drawing) => {
-    const points = drawing.points.map(projection.project);
-    const reach = isLabel(drawing) ? LABEL_REACH : drawing.kind === "Circle" && points[1]
-      ? Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y) : 0;
-    const xs = points.map((point) => point.x);
-    const ys = points.map((point) => point.y);
-    return Math.min(...xs) - reach <= box.x + box.width && Math.max(...xs) + reach >= box.x
-      && Math.min(...ys) - reach <= box.y + box.height && Math.max(...ys) + reach >= box.y;
-  });
+  return drawings.filter((drawing) => shows(drawing, box, projection, unit));
 }
 
 /** The named place nearest the middle of the box, among those inside it, or null when none is. */

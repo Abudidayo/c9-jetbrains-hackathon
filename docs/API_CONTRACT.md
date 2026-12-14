@@ -698,13 +698,18 @@ again from the match data each time. Its `kind` is one of:
 | `heat_map` | `heatmap`, `region`, `drawings`, `moment` | the Heatmap tab's map |
 | `heat_player` | `heatmap`, with its `player_id`, `moment` | a player's small heat map |
 | `duel` | `row_player_id`, `col_player_id`, `moment` | a pair in Duels |
-| `economy_team` | `team_id`, `round_number` | what one team bought in a round |
+| `economy_team` | `team_id`, `round_number`, `moment` | what one team bought in a round |
 
 `region` is a box in game units (`x_min`, `y_min`, `x_max`, `y_max`), or null for the whole map. `drawings` are the
 coach's drawings in the box when the snapshot was taken, as the drawings document keeps them. `utility` holds the
 Utility tab's side, part, team, player, agent, ability and kept place; `heatmap` holds the Heatmap tab's team, player
 (null for the whole team), side, part, layer, picked rounds (null for all) and other games. `moment` is where the
 round bar was (`round_number`, `seconds`), or null when the game has no rounds, so Open in review goes back to it.
+
+`view` is null for a snapshot saved before the camera kept where it came from (the API before C9-54 had no `view`),
+or for a saved view this version can't read. The evaluation still opens: that snapshot shows its title and note with
+no picture, and saving it back keeps `view` null. A save with any other `view` is still checked. An `economy_team`
+view saved before it kept `moment` reads with `moment` null.
 
 A block of another kind, a missing field, an extra field or a repeated ID is refused with 422 and the saved
 evaluation is left as it was. Each text (the title, a block's `text`, a snapshot's `title` and `note`) holds up to

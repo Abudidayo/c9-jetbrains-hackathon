@@ -11,6 +11,7 @@ import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
 import { AppearanceContext, defaultAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
+import { MAP_SIZE } from "../map/projection";
 import { AppearanceMenu } from "./AppearanceMenu";
 import { AskPanel, askPanelId } from "./ask/AskPanel";
 import { useQuestions } from "./ask/useQuestions";
@@ -34,7 +35,7 @@ import { SnapshotNote } from "./snapshot/SnapshotNote";
 import { SnapshotPicker } from "./snapshot/SnapshotPicker";
 import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
 import { newPictureCache } from "./snapshot/pictureData";
-import { SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
+import { mapSquare, pickedNow, SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
 import type { PartTarget, Rect, SnapshotView, Taken } from "./snapshot/snapshotView";
 import "./snapshot/snapshot.css";
 import { StatsPanel } from "./stats/StatsPanel";
@@ -80,7 +81,7 @@ type SnapshotStep =
   | { step: "idle" }
   | { step: "picking" }
   | {
-    step: "note"; taken: Taken; pick: Rect; prefer: "left" | "right"; from: HTMLElement | null;
+    step: "note"; taken: Taken; pick: () => Rect; prefer: "left" | "right"; from: HTMLElement | null;
     saving: boolean; failure: string | null;
   };
 
@@ -336,10 +337,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     } else if (round) {
       shows = { kind: "replay_map", round_number: round.number, seconds };
     } else return null;
-    return { mapName: detail.game.map, viewFrom, drawings: editor.drawings, shows };
+    const square = mapSquare(mapArea.current);
+    const unit = square ? MAP_SIZE / square.size : 1;
+    return { mapName: detail.game.map, viewFrom, unit, drawings: editor.drawings, shows };
   }
 
-  function takeSnapshot(target: PartTarget, pick: Rect, from: HTMLElement | null) {
+  // `at` is where the pick is on screen and `part` its element, if it has one, so the note can find it again.
+  function takeSnapshot(target: PartTarget, at: Rect, part: Element | null, from: HTMLElement | null) {
     const moment = round ? { round_number: round.number, seconds } : null;
     const taken = snapshotOf(target, { map: mapNow(), heatmap: heatChoiceOf(heat), moment });
     if (!taken) {
@@ -347,7 +351,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       return;
     }
     setSnapshot({
-      step: "note", taken, pick, prefer: target.part === "map" ? "right" : "left", from, saving: false, failure: null,
+      step: "note", taken, pick: pickedNow(target, at, part, () => mapArea.current),
+      prefer: target.part === "map" ? "right" : "left", from, saving: false, failure: null,
     });
   }
 
@@ -422,8 +427,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const controls: SnapshotControls = {
     picking: snapshot.step === "picking",
     take: (target, part, from) => {
-      const box = (part ?? from)?.getBoundingClientRect();
-      takeSnapshot(target, box ?? onScreen(reviewBody.current), from);
+      const element = part ?? from;
+      takeSnapshot(target, element?.getBoundingClientRect() ?? onScreen(reviewBody.current), element, from);
     },
   };
   const pictureGame: PictureGame = useMemo(() => ({ detail, coachTeamId: blueTeamId, colours, cache: pictureCache }),
@@ -504,7 +509,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       )}
       {snapshot.step === "picking" && (
         <SnapshotPicker mapArea={() => mapArea.current} cancel={() => stopSnapshot()}
-          take={(target, pick) => takeSnapshot(target, pick, camera.current)} />
+          take={(target, at, part) => takeSnapshot(target, at, part, camera.current)} />
       )}
       {snapshot.step === "note" && (
         <SnapshotNote key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}

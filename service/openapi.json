@@ -834,6 +834,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
           "round_number": {
             "$ref": "#/components/schemas/RoundNumber"
           },
@@ -844,7 +855,8 @@
         "required": [
           "kind",
           "team_id",
-          "round_number"
+          "round_number",
+          "moment"
         ],
         "title": "EconomyTeamView",
         "type": "object"
@@ -3305,7 +3317,15 @@
             "$ref": "#/components/schemas/BlockText"
           },
           "view": {
-            "$ref": "#/components/schemas/SnapshotView"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the snapshot came from. Null for a snapshot saved before the camera kept it, or one this version can no longer read: it has no picture, and its note is kept."
           }
         },
         "required": [

@@ -246,13 +246,20 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
           <div className="evaluation-snapshot">
             <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
               aria-label="Snapshot title" onChange={event => editor.setSnapshotTitle(block.id, event.target.value)} />
-            {snapshots && <div className="evaluation-snapshot-picture">{snapshots.picture(block.view)}</div>}
+            {snapshots && (
+              <div className="evaluation-snapshot-picture">
+                {/* Saved before the camera kept where it came from: the note is kept, the picture can't be drawn. */}
+                {block.view
+                  ? snapshots.picture(block.view)
+                  : <p className="snapshot-missing">The picture was not kept with this snapshot.</p>}
+              </div>
+            )}
             {textBox}
-            {(block.note_by_little_homie || snapshots) && (
+            {(block.note_by_little_homie || (snapshots && block.view)) && (
               <div className="evaluation-snapshot-foot">
                 {block.note_by_little_homie && <LittleHomieMark />}
-                {snapshots && (
-                  <button type="button" className="evaluation-open" onClick={() => snapshots.open(block.view)}
+                {snapshots && block.view && (
+                  <button type="button" className="evaluation-open" onClick={() => block.view && snapshots.open(block.view)}
                     aria-label={`Open in review: ${block.title || "Snapshot"}`}>
                     Open in review
                     <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">

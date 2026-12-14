@@ -17,6 +17,8 @@ export interface MapNow {
   mapName: string | null;
   /** Which way the map is turned on screen, so a box picked on it is read the same way. */
   viewFrom: Side;
+  /** Board units to one pixel of the map on screen, the size the drawings' labels are drawn at. */
+  unit: number;
   drawings: Drawing[];
   shows:
     | { kind: "replay_map"; round_number: number; seconds: number }
@@ -65,9 +67,11 @@ export function utilityChoiceOf(state: UtilityState, firstTeamId: string | undef
   const view = state.shown ? utilityView(state.shown, state, firstTeamId) : undefined;
   const player = view?.player;
   const ability = view?.ability;
+  // The side and part of the answer on screen: while the next one is counted, the map still shows the last one.
+  const filters = state.shown?.filters ?? state;
   const choice: UtilityChoice = {
-    side: state.side,
-    part: state.part,
+    side: filters.side,
+    part: filters.part,
     team_id: view?.teamId ?? state.teamId ?? null,
     player_id: player?.player_id ?? state.player?.playerId ?? null,
     agent: player ? player.agent : state.player?.agent ?? null,
@@ -97,7 +101,11 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | null {
       };
     case "economy_team":
       return {
-        view: { kind: "economy_team", team_id: target.teamId, round_number: target.round },
+        view: {
+          kind: "economy_team", team_id: target.teamId, round_number: target.round,
+          // The moment in the round bar, so Open in review goes back to it. The column is always the bar's round.
+          moment: now.moment?.round_number === target.round ? now.moment : null,
+        },
         title: `Economy - ${target.name} bought, round ${target.round}`,
       };
     case "map": {
@@ -107,7 +115,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | null {
       const projection = mapProjection(info, map.viewFrom);
       const box = target.box;
       const region = box ? regionOf(box, projection) : null;
-      const drawings = drawingsIn(map.drawings, box, projection);
+      const drawings = drawingsIn(map.drawings, box, projection, map.unit);
       const place = box ? placeName(info, box, projection) ?? "Part of the map" : info.name;
       const shows = map.shows;
       const base = { region, drawings };

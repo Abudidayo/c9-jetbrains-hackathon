@@ -5,8 +5,8 @@ interface SnapshotNoteProps {
   title: string;
   /** The snapshot's picture, drawn from the match data. */
   picture: ReactNode;
-  /** What was picked, on screen. The note sits beside it and never over it. */
-  pick: Rect;
+  /** Where what was picked is on screen now. The note sits beside it and never over it. */
+  pick: () => Rect;
   /** The side the note tries first. */
   prefer: "left" | "right";
   /** The part of the screen the note stays inside. */
@@ -59,7 +59,7 @@ export function SnapshotNote({
     const fit = () => {
       const { pick, prefer, bounds } = latest.current;
       const height = Math.max(element.scrollHeight, element.offsetHeight);
-      const next = placeNote(pick, height, bounds(), prefer);
+      const next = placeNote(pick(), height, bounds(), prefer);
       setPlace((current) => current && current.left === next.left && current.top === next.top
         && current.width === next.width && current.maxHeight === next.maxHeight && current.cramped === next.cramped
         ? current : next);

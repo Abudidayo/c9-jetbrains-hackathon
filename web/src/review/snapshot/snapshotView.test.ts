@@ -120,13 +120,33 @@ describe("regions", () => {
     expect(back.height).toBeCloseTo(box.height);
   });
 
+  const point = (x: number, y: number) => projection.unproject({ x, y });
+  const ids = (drawings: Drawing[]) => drawings.map((drawing) => drawing.id);
+
   it("keeps the drawings that show in the box, a label's plate included", () => {
-    const point = (x: number, y: number) => projection.unproject({ x, y });
     const line = (id: string, x: number, y: number): Drawing =>
       ({ id, kind: "Line", colour: "White", size: "Medium", points: [point(x, y), point(x + 20, y + 20)] });
-    const label: Drawing = { id: "label", kind: "Text", colour: "White", size: "Medium", points: [point(430, 500)], label: "Invented" };
-    const kept = drawingsIn([line("inside", 200, 650), line("outside", 800, 100), label], { x: 100, y: 600, width: 300, height: 200 }, projection);
-    expect(kept.map((drawing) => drawing.id)).toEqual(["inside", "label"]);
+    // Left of the middle, a text's plate reaches right from its point: into the box from just left of it.
+    const label: Drawing = { id: "label", kind: "Text", colour: "White", size: "Medium", points: [point(60, 700)], label: "Invented" };
+    const far: Drawing = { id: "far", kind: "Text", colour: "White", size: "Medium", points: [point(430, 500)], label: "Invented" };
+    const kept = drawingsIn([line("inside", 200, 650), line("outside", 800, 100), label, far], { x: 100, y: 600, width: 300, height: 200 }, projection, 1);
+    expect(ids(kept)).toEqual(["inside", "label"]);
+  });
+
+  it("keeps a drawing when only a middle or end part of its shape is in the box", () => {
+    // A horizontal arrow along y = 500, from x = 100 to x = 600. Its upper arrowhead reaches above the shaft.
+    const arrow: Drawing = { id: "arrow", kind: "Arrow", colour: "Red", size: "Medium", points: [point(100, 500), point(600, 500)] };
+    // A pen stroke whose middle crosses the box, with every point it was drawn through outside it.
+    const pen: Drawing = {
+      id: "pen", kind: "Pen", colour: "Teal", size: "Medium", points: [point(100, 100), point(300, 300), point(500, 100)],
+    };
+    const headOnly = { x: 570, y: 470, width: 40, height: 25 };
+    expect(ids(drawingsIn([arrow], headOnly, projection, 1))).toEqual(["arrow"]);
+    // Above the arrowhead, nothing of the arrow is in the box.
+    expect(ids(drawingsIn([arrow], { x: 570, y: 400, width: 40, height: 40 }, projection, 1))).toEqual([]);
+    expect(ids(drawingsIn([pen], { x: 190, y: 190, width: 20, height: 20 }, projection, 1))).toEqual(["pen"]);
+    // Inside the pen's bends, away from its line, it is not in the box.
+    expect(ids(drawingsIn([pen], { x: 280, y: 100, width: 40, height: 40 }, projection, 1))).toEqual([]);
   });
 });
 
@@ -135,7 +155,7 @@ describe("titles", () => {
   const now: ReviewNow = {
     heatmap,
     moment: { round_number: 7, seconds: 32.6 },
-    map: { mapName: "Ascent", viewFrom: "attacker", drawings: [], shows: { kind: "replay_map", round_number: 7, seconds: 32.6 } },
+    map: { mapName: "Ascent", viewFrom: "attacker", unit: 1, drawings: [], shows: { kind: "replay_map", round_number: 7, seconds: 32.6 } },
   };
 
   it("names a box by the place in it, with the round and the moment", () => {

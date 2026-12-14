@@ -840,6 +840,8 @@ export interface components {
              * @enum {string}
              */
             kind: "economy_team";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
             round_number: components["schemas"]["RoundNumber"];
             team_id: components["schemas"]["ViewId"];
         };
@@ -1691,7 +1693,8 @@ export interface components {
              */
             note_by_little_homie: boolean;
             title: components["schemas"]["BlockText"];
-            view: components["schemas"]["SnapshotView"];
+            /** @description Where the snapshot came from. Null for a snapshot saved before the camera kept it, or one this version can no longer read: it has no picture, and its note is kept. */
+            view: components["schemas"]["SnapshotView"] | null;
         };
         SnapshotDrawings: components["schemas"]["JsonValue"][];
         SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"];

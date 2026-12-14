@@ -19,6 +19,7 @@ from pydantic import (
     JsonValue,
     ValidationError,
     ValidationInfo,
+    ValidatorFunctionWrapHandler,
     field_validator,
     model_validator,
 )
@@ -195,6 +196,15 @@ class EconomyTeamView(ViewModel):
     kind: Literal["economy_team"]
     team_id: ViewId
     round_number: RoundNumber
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+    @model_validator(mode="before")
+    @classmethod
+    def earlier_without_moment(cls, data: object, info: ValidationInfo) -> object:
+        # Saved before an Economy snapshot kept the moment: it opens at the start of its round.
+        if _stored(info) and isinstance(data, dict) and "moment" not in data:
+            return data | {"moment": None}
+        return data
 
 
 type SnapshotView = Annotated[
@@ -211,7 +221,29 @@ class SnapshotBlock(Block):
     title: BlockText
     note: BlockText
     note_by_little_homie: bool = Field(description="Little homie wrote the note, at the coach's request.")
-    view: SnapshotView
+    view: SnapshotView | None = Field(
+        description="Where the snapshot came from. Null for a snapshot saved before the camera kept it, or one this "
+        "version can no longer read: it has no picture, and its note is kept."
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def earlier_without_view(cls, data: object, info: ValidationInfo) -> object:
+        # The previous API kept a snapshot with no view. Read from disk, it opens with no picture.
+        if _stored(info) and isinstance(data, dict) and "view" not in data:
+            return data | {"view": None}
+        return data
+
+    @field_validator("view", mode="wrap")
+    @classmethod
+    def unreadable_view(cls, value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> object:
+        # A saved view this version can't read loses its picture, never the whole evaluation. A save is still checked.
+        try:
+            return handler(value)
+        except ValidationError:
+            if _stored(info):
+                return None
+            raise
 
 
 class LittleHomieBlock(Block):

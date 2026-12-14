@@ -297,7 +297,7 @@ EVERY_VIEW = [
         "col_player_id": "invented-red-1",
         "moment": {"round_number": 1, "seconds": 12.5},
     },
-    {"kind": "economy_team", "team_id": "red", "round_number": 13},
+    {"kind": "economy_team", "team_id": "red", "round_number": 13, "moment": {"round_number": 13, "seconds": 30}},
 ]
 
 
@@ -407,7 +407,8 @@ def test_snapshots_of_every_kind_come_back_after_a_restart(tmp_path):
         {"kind": "duel", "row_player_id": "a", "col_player_id": "b", "moment": {"round_number": 0, "seconds": 0}},
         {"kind": "duel", "row_player_id": "a", "col_player_id": "b", "moment": {"round_number": 1, "seconds": -1}},
         {"kind": "duel", "row_player_id": "", "col_player_id": "invented-red-1", "moment": None},
-        {"kind": "economy_team", "team_id": "red", "round_number": 1, "loadout_value": 800},
+        {"kind": "economy_team", "team_id": "red", "round_number": 1, "moment": None, "loadout_value": 800},
+        {"kind": "economy_team", "team_id": "red", "round_number": 1},
     ],
 )
 def test_snapshots_keep_where_they_came_from_and_nothing_counted(tmp_path, view):
@@ -417,6 +418,36 @@ def test_snapshots_keep_where_they_came_from_and_nothing_counted(tmp_path, view)
     assert api.put(path, json=saved).status_code == 204
     assert api.put(path, json=saved | {"content": {"title": "Invented", "blocks": [snapshot(view)]}}).status_code == 422
     assert api.get(path).json() == saved
+
+
+def test_a_snapshot_saved_before_the_camera_kept_its_view_leaves_the_evaluation_readable(tmp_path):
+    """The previous API kept a snapshot without a view. It, and a view this version can't read, open with no picture;
+    the rest of the evaluation is never hidden by them."""
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    earlier = {"id": "b-earlier", "kind": "snapshot", "title": "Invented", "note": "Kept"}
+    earlier |= {"note_by_little_homie": False}
+    unreadable = earlier | {"id": "b-unreadable", "view": {"kind": "screenshot", "png": "aW52ZW50ZWQ="}}
+    text = {"id": "b-text", "kind": "text", "text": "Invented notes."}
+    # An Economy snapshot from before it kept the moment keeps its picture, and opens at the round's start.
+    economy = earlier | {"id": "b-economy", "view": {"kind": "economy_team", "team_id": "red", "round_number": 2}}
+    content = {"title": "Invented", "blocks": [earlier, text, unreadable, economy]}
+    on_disk.write_text(json.dumps(document(content, status="Done")))
+
+    assert api.get(STATUS).json() == {GAME_ID: "Done"}
+    read = api.get(path)
+    assert read.status_code == 200
+    assert read.json()["content"]["blocks"] == [
+        earlier | {"view": None},
+        text,
+        unreadable | {"view": None},
+        economy | {"view": economy["view"] | {"moment": None}},
+    ]
+    # Saved back as read, it keeps the note and still has no picture.
+    assert api.put(path, json=read.json()).status_code == 204
+    assert api.get(path).json() == read.json()
 
 
 # An evaluation as the API took it before D-036: `content` was a list the web app chose, as in the old example.

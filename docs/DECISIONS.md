@@ -203,10 +203,13 @@ Proposed on 2026-12-11 (C9-54), for Abudi to confirm.
   keeps no picture and no number. Each time the evaluation opens, the picture is drawn again from the service's match
   data, the same way the review draws it. So the evaluation still holds no match data (D-036), and it stays small.
 - **Box in game units:** a box on the map is kept in the map's own coordinates, as the drawings are, so it is the same
-  place whichever way the map is turned. The coach's drawings in the box are copied into the snapshot as they were. Each
+  place whichever way the map is turned. The coach's drawings that show in the box (any part of a line, an arrowhead,
+  a ring or a label's plate) are copied into the snapshot as they were. Each
   side of a box is at least an eighth of the map, so a straight or short drag still takes a box whose picture reads.
 - **One shape, owned by the service:** the view is a `SnapshotView` with a `kind` for each place a snapshot comes
-  from. The service refuses an unknown kind, a missing or extra field and a box with no area.
+  from. The service refuses an unknown kind, a missing or extra field and a box with no area in a save. A saved
+  snapshot it can't read (one from before the camera kept a view, or one this version no longer knows) opens with its
+  note and no picture, so it never hides the rest of the evaluation.
 - **Missing shows as missing:** when the data a snapshot needs is not there (the map picture is not installed, the
   round, player or pair is not in the record, an answer can't be loaded), the picture says so in words. It is never
   drawn empty and never shows a zero.
@@ -214,7 +217,7 @@ Proposed on 2026-12-11 (C9-54), for Abudi to confirm.
   North bought, round 12". The prototype puts scores in some titles; they are left out so the saved text holds no
   number counted from the match.
 - **Open in review** goes back to the tab, round, moment and filters. The tabs that show the round bar without
-  drawing a moment (Utility, Heatmap, Duels) keep where the bar was too. A box goes back to the whole map, which the
+  drawing a moment (Utility, Heatmap, Duels, Economy) keep where the bar was too. A box goes back to the whole map, which the
   review always shows.
 - **Saved before it says so:** a snapshot joins the evaluation only once the service has it. Until then the note stays
   open; if it was not saved, the note keeps its text and says why in plain words. A snapshot the service refuses is

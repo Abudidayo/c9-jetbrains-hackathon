@@ -8,7 +8,7 @@ import { emptyFrame, indexRound } from "../../map/frame";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { StillDrawings } from "../draw/CoachDrawings";
-import { leftOutMayHold, noTeamNote, thinPicture } from "../heatmap/heatDrawing";
+import { leftOutMayHold, noTeamNote, thinPicture, unitWord } from "../heatmap/heatDrawing";
 import { HeatMini } from "../heatmap/HeatmapPanel";
 import { HeatSpots } from "../heatmap/HeatSpots";
 import { drawnSpots, isThin, miniFacts, miniPictures, miniSummary, shownOf } from "../heatmap/shown";
@@ -162,6 +162,12 @@ function useHeat(cache: PictureCache, gameId: string, choice: HeatChoice) {
   return { answer, noPicks };
 }
 
+/** Some counted with no recorded position are not drawn: the picture says how many, as the Heatmap tab does. */
+function notDrawn(count: number, unit: Parameters<typeof unitWord>[1], rounds: number) {
+  return `${unitWord(count, unit).replace(" ", " more ")} over ${plural(rounds, "round")} had no recorded position, `
+    + `so ${count === 1 ? "it is" : "they are"} not drawn.`;
+}
+
 function cellSideOf(projection: MapProjection, cellSize: number) {
   const origin = projection.project({ x: 0, y: 0 });
   const edge = projection.project({ x: cellSize, y: 0 });
@@ -194,6 +200,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
       : layer.total === 0 ? (layer.unplaced ? "Where these happened was not recorded." : noTeam || leftOut ? "None placed." : "None.")
         : art.status === "failed" ? "Heat needs the map picture."
           : null;
+  const unplacedNote = !message && layer?.unplaced ? notDrawn(layer.unplaced, layer.unit, layer.counted_over.round_count) : null;
   return (
     <MapFrame mapName={detail.game.map} view={view}>
       {(box) => (
@@ -207,6 +214,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
           </MapView>
           {message && <p className="snapshot-map-note">{message}</p>}
           {!message && thin && <p className="snapshot-map-thin">Too few to read much into</p>}
+          {unplacedNote && <p className="snapshot-map-caption">{unplacedNote}</p>}
         </>
       )}
     </MapFrame>

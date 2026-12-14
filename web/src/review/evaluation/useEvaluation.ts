@@ -370,6 +370,8 @@ export function useEvaluation(gameId: string, active: boolean) {
               const theirs = fromDocument(read.document);
               source = merge(latest.current, saved.current.evaluation, theirs, statusChosen.current);
               saved.current = { evaluation: theirs, etag: read.etag };
+              // A saved evaluation exists now, so its status is the one saved, never moved on by this snapshot.
+              statusSettled.current = true;
               latest.current = source;
               setEvaluation(source);
               if (source.blocks.length >= blockLimit) return notAdded({ saved: false, reason: "full" });

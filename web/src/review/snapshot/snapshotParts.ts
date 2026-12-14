@@ -1,5 +1,7 @@
 import { createContext } from "react";
-import type { Rect, WholePart } from "./snapshotView";
+import type { BoardBox } from "../../map";
+import { MAP_SIZE } from "../../map/projection";
+import type { PartTarget, Rect, WholePart } from "./snapshotView";
 
 /** What the camera offers the parts of the review that can be taken whole. */
 export interface SnapshotControls {
@@ -45,4 +47,27 @@ export function mapSquare(area: HTMLElement | null): Square | null {
   const left = box.left + (box.width - size) / 2;
   const top = box.top + (box.height - size) / 2;
   return { left, top, right: left + size, bottom: top + size, size };
+}
+
+/** A box on the board, on screen, for the map's square on screen. */
+export function screenBox(square: Square, box: BoardBox): Rect {
+  const at = (x: number, y: number) => ({ x: square.left + (x / MAP_SIZE) * square.size, y: square.top + (y / MAP_SIZE) * square.size });
+  const start = at(box.x, box.y);
+  const end = at(box.x + box.width, box.y + box.height);
+  return { left: start.x, top: start.y, right: end.x, bottom: end.y };
+}
+
+/**
+ * Where what was picked is on screen now, measured again each time: the review moves when the window changes size.
+ * `at` is where it was when it was picked, for when it can no longer be measured.
+ */
+export function pickedNow(target: PartTarget, at: Rect, part: Element | null, mapArea: () => HTMLElement | null): () => Rect {
+  if (target.part === "map") {
+    const box = target.box;
+    return () => {
+      const square = mapSquare(mapArea());
+      return square ? box ? screenBox(square, box) : square : at;
+    };
+  }
+  return () => part?.isConnected ? part.getBoundingClientRect() : at;
 }
