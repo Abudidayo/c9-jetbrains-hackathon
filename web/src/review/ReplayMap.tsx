@@ -3,19 +3,27 @@ import type { components } from "../api/schema";
 import { getMapByName, MapView } from "../map";
 import type { MapLayer } from "../map";
 import type { RoundFrame, Timeline } from "../map/frame";
+import { KillLines } from "./KillLines";
+
+type Team = components["schemas"]["Team"];
 
 interface ReplayMapProps {
   game: components["schemas"]["Game"];
   round?: components["schemas"]["Round"];
   frame: RoundFrame;
-  hasStart: boolean;
+  frameAt: ((at: string) => RoundFrame) | null;
+  /** The round's start in microseconds, or NaN when it isn't known. */
+  start: number;
+  seconds: number;
   glide: boolean;
   request: { data: Timeline | null; loading: boolean; error: Error | null };
   blueTeamId?: string;
   children?: MapLayer;
 }
 
-export function ReplayMap({ game, round, frame, hasStart, glide, request, blueTeamId, children }: ReplayMapProps) {
+const teamName = (team?: Team) => team?.name?.trim() || "Team unknown";
+
+export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, request, blueTeamId, children }: ReplayMapProps) {
   const number = round?.number;
   const { loading, error, data } = request;
   const noPositions = useMemo(
@@ -24,12 +32,20 @@ export function ReplayMap({ game, round, frame, hasStart, glide, request, blueTe
   );
 
   const map = getMapByName(game.map);
+  const hasStart = Number.isFinite(start);
   const showPlayers = Boolean(hasStart && blueTeamId && data && !noPositions);
   const hasNotices = !round || loading || error || !hasStart || !blueTeamId || !map || noPositions;
+  const key = `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
+    + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}. Faded: dead this round.`;
   return (
     <div className="review-map-content">
       {map && <MapView mapName={game.map} frame={frame} hasSamples={Boolean(data?.players?.length)}
-        coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide}>{children}</MapView>}
+        coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide}
+        notices={showPlayers && <span className="review-map-key">{key}</span>}
+        belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (
+          <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
+            view={view} icons={icons} />
+        )}>{children}</MapView>}
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No round is available to replay.</p>}
         {round && loading && <p role="status">Loading round {number}...</p>}

@@ -12,6 +12,15 @@ type Opponent = components["schemas"]["OpponentGames"];
 type Order = NonNullable<TeamGameQuery["order"]>;
 type Result = NonNullable<TeamGameQuery["result"]>;
 
+type EvaluationStatuses = Awaited<ReturnType<typeof listEvaluationStatuses>>;
+
+// A game with no saved evaluation is Not started. One whose saved evaluation can't be read has no status to show.
+function cardStatus({ data, error }: { data?: EvaluationStatuses | null; error?: unknown }, gameId: string) {
+  if (error || !data) return null;
+  const status = data[gameId];
+  return status === undefined ? "Not started" : status;
+}
+
 export function TeamName({ label }: { label: TeamLabel }) {
   return <>{label.name}{label.note && <small className="text-muted"> ({label.note})</small>}</>;
 }
@@ -352,7 +361,7 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
               <GameCard
                 game={game}
                 outcome={outcome}
-                status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
+                status={cardStatus(evaluations, game.id)}
                 coachTeamId={coachTeamId}
                 labelOf={(team) => labelFor(labels, team)}
               />

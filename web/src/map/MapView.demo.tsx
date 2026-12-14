@@ -6,7 +6,7 @@ import type { Timeline } from "./frame";
 const at = (seconds: number) => new Date(Date.UTC(2030, 0, 1, 12, 0, seconds)).toISOString();
 function player(name: string, agent: string, team: string, x: number, y: number, seconds = 0, alive = true) {
   return { player_id: name, name, agent, team_id: team, position: { x, y }, at: at(seconds),
-    previous_event_at: null, alive, abilities: null, missing: { abilities: "Invented round has no ability inventory." } };
+    previous_event_at: null, alive, weapon: "Vandal", abilities: null, missing: { abilities: "Invented round has no ability inventory." } };
 }
 
 const timeline: Timeline = {

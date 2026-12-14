@@ -402,7 +402,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Evaluation Statuses */
+        /**
+         * Evaluation Statuses
+         * @description Each game's evaluation status. Null for a game whose saved evaluation could not be read, so one bad file
+         *     never hides the status of the others.
+         */
         get: operations["listEvaluationStatuses"];
         put?: never;
         post?: never;
@@ -456,7 +460,11 @@ export interface paths {
         };
         /** Get Evaluation */
         get: operations["getEvaluation"];
-        /** Save Evaluation */
+        /**
+         * Save Evaluation
+         * @description Saves the whole evaluation. With If-Match (or If-None-Match: * for a first save) it only replaces the version
+         *     the coach's changes were made from, so a save from another tab is never overwritten unseen.
+         */
         put: operations["saveEvaluation"];
         post?: never;
         delete?: never;
@@ -587,6 +595,8 @@ export interface components {
             /** Games */
             games: number;
         };
+        BlockId: string;
+        BlockText: string;
         /** @enum {string} */
         BuyKind: "pistol" | "full buy" | "half buy" | "eco";
         /**
@@ -815,9 +825,19 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        EvaluationBlock: components["schemas"]["HeadingBlock"] | components["schemas"]["TextBlock"] | components["schemas"]["SnapshotBlock"] | components["schemas"]["LittleHomieBlock"];
+        /**
+         * EvaluationContent
+         * @description The coach's write-up of one game: a title, then its blocks in the order the coach set.
+         */
+        EvaluationContent: {
+            /** Blocks */
+            blocks: components["schemas"]["EvaluationBlock"][];
+            title: components["schemas"]["BlockText"];
+        };
         /** EvaluationDocument */
         EvaluationDocument: {
-            content: components["schemas"]["JsonValue"];
+            content: components["schemas"]["EvaluationContent"];
             /** Schema Version */
             schema_version: number;
             status: components["schemas"]["EvaluationStatus"];
@@ -920,6 +940,16 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeadingBlock */
+        HeadingBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "heading";
+            text: components["schemas"]["BlockText"];
         };
         /**
          * HeatBounds
@@ -1239,6 +1269,19 @@ export interface components {
             /** Name */
             name: string | null;
         };
+        /**
+         * LittleHomieBlock
+         * @description Text little homie wrote and the coach kept. Little homie never puts a number of its own in it.
+         */
+        LittleHomieBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "little_homie";
+            text: components["schemas"]["BlockText"];
+        };
         /** MyTeam */
         MyTeam: {
             /** Team Id */
@@ -1374,6 +1417,11 @@ export interface components {
             previous_event_at: string | null;
             /** Team Id */
             team_id: string;
+            /**
+             * Weapon
+             * @description No gun was recorded for this player.
+             */
+            weapon: string | null;
         };
         /** Position */
         Position: {
@@ -1500,6 +1548,25 @@ export interface components {
              * Format: password
              */
             password: string;
+        };
+        /**
+         * SnapshotBlock
+         * @description A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54).
+         */
+        SnapshotBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "snapshot";
+            note: components["schemas"]["BlockText"];
+            /**
+             * Note By Little Homie
+             * @description Little homie wrote the note, at the coach's request.
+             */
+            note_by_little_homie: boolean;
+            title: components["schemas"]["BlockText"];
         };
         /** @enum {string} */
         Source: "invented" | "local";
@@ -1696,6 +1763,19 @@ export interface components {
             rounds_won: number;
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * TextBlock
+         * @description Body text the coach writes.
+         */
+        TextBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "text";
+            text: components["schemas"]["BlockText"];
         };
         /** Timeline */
         Timeline: {
@@ -3297,7 +3377,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        [key: string]: components["schemas"]["EvaluationStatus"];
+                        [key: string]: components["schemas"]["EvaluationStatus"] | null;
                     };
                 };
             };
@@ -3504,6 +3584,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3551,7 +3632,10 @@ export interface operations {
     saveEvaluation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "if-match"?: string | null;
+                "if-none-match"?: string | null;
+            };
             path: {
                 game_id: string;
             };
@@ -3566,12 +3650,22 @@ export interface operations {
             /** @description Successful Response */
             204: {
                 headers: {
+                    ETag: string;
                     [name: string]: unknown;
                 };
                 content?: never;
             };
             /** @description Sign in to use Team Scouter. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The saved evaluation changed before this save */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };

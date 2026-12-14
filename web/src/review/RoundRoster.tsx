@@ -1,19 +1,22 @@
 import { memo, useMemo, useState } from "react";
 import type { components } from "../api/schema";
-import { abilitiesWithoutRecord, agentAbilities } from "../map/abilities";
+import { abilityInfo, agentAbilities, type AbilityInfo } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
-import { playerName, weaponUnavailable } from "../map/playerDisplay";
+import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { clockLabel } from "./roundClock";
 import { sideWord } from "./roundHalves";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
+import { AbilityIcon } from "./utility/AbilityIcon";
 
 type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 type Player = components["schemas"]["PlayerSample"];
+// `left` is how many uses are left, or null when the match data doesn't say.
+type RosterAbility = { id: string; info: AbilityInfo; left: number | null };
 
 // The match data names a side in its own codes. The roster reads them as the round halves do: only attack and defense
 // mean something to a coach, and any other code shows as unknown rather than as the code.
@@ -22,62 +25,92 @@ function sideName(side?: string | null) {
   return word === "attack" ? "Attack" : word === "defense" ? "Defense" : "Side unknown";
 }
 
+const key = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+// In the order of the keys a player presses, C, Q, E and X, with the names for an agent nobody knows.
+const abilityKeys = [
+  { slot: "Grenade", name: "C ability" }, { slot: "Ability1", name: "Q ability" },
+  { slot: "Ability2", name: "E ability" }, { slot: "Ultimate", name: "Ultimate" },
+];
+const unknownAbility: AbilityInfo = { slot: undefined, name: "Unknown ability", iconUrl: undefined };
+
 // Replay names an ability from the same place as Utility: the agent's abilities in the installed game data, else in
-// the bundled catalog.
-function abilityName(id: string, abilities: ReturnType<typeof agentAbilities>) {
-  const key = id.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-  const known = abilities.find(ability => ability.slot.toLowerCase() === key
-    || ability.name.toLowerCase().replace(/[^a-z0-9]/g, "") === key);
-  if (known) return known.name;
-  switch (key) {
-    case "grenade": return "C ability";
-    case "ability1": return "Q ability";
-    case "ability2": return "E ability";
-    case "ultimate": return "Ultimate";
-    default: return "Unknown ability";
-  }
+// the bundled catalog. The match data can also name one by its slot, so without the agent its key is still known.
+function recordedAbility(agent: string | null, id: string): AbilityInfo {
+  const known = agentAbilities(agent).find(({ slot, name }) => [key(slot), key(name)].includes(key(id)));
+  if (known) return abilityInfo(agent, known.name);
+  return { ...unknownAbility, ...abilityKeys.find(({ slot }) => key(slot) === key(id)) };
 }
 
-const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities, missing, carrier }: {
-  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"];
+// One ability for each key. One that the match data leaves out is shown without a count, or the others would pass for
+// all the player has. An unknown ability takes the first free place, because it has one of the keys without a record.
+// Which one isn't known, so the keys left out beside it are shown as unknown too.
+function rosterAbilities(agent: string | null, abilities: NonNullable<Player["abilities"]>): RosterAbility[] {
+  const recorded: RosterAbility[] = abilities.map(({ id, charges }) => ({ id, info: recordedAbility(agent, id), left: charges }));
+  const unknown = recorded.filter(({ info }) => !info.slot);
+  const named = !unknown.length;
+  const row = abilityKeys.map(({ slot }): RosterAbility => {
+    const [first, ...again] = recorded.filter(({ info }) => info.slot === slot);
+    // Two records of one key that don't agree leave its count unknown.
+    if (first) return again.some(({ left }) => left !== first.left) ? { ...first, left: null } : first;
+    return unknown.shift() ?? { id: slot, info: named ? recordedAbility(agent, slot) : unknownAbility, left: null };
+  });
+  return [...row, ...unknown, ...recorded.filter(({ info }) => info.slot === "Passive")];
+}
+
+function leftText({ info, left }: RosterAbility) {
+  if (left === null) return "not recorded";
+  if (info.slot === "Ultimate" && left < 2) return left ? "ready" : "not ready";
+  return left ? `${left} left` : "used or not bought";
+}
+
+// Players whose status is unknown are counted apart, so they never pass for dead.
+function aliveText(players: Player[]) {
+  const alive = players.filter(player => player.alive).length;
+  const unknown = players.filter(player => player.alive === null).length;
+  if (!unknown) return `${alive} alive`;
+  return unknown < players.length ? `${alive} alive, ${unknown} unknown` : `${unknown} unknown`;
+}
+
+const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, weapon, abilities, missing, carrier }: {
+  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"]; weapon: Player["weapon"];
   abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean;
 }) {
   const displayAgent = agentDisplayName(agent);
   const portrait = agentPortraitUrl(agent);
   const [failedPortrait, setFailedPortrait] = useState<string>();
-  const catalogAbilities = agentAbilities(agent);
-  const recorded = abilities?.map(({ id, charges }) => ({ id, charges, label: abilityName(id, catalogAbilities) })) ?? [];
-  // Without these, the recorded abilities would pass for all the player has.
-  const withoutRecord = abilitiesWithoutRecord(agent, recorded.map(({ label }) => label));
+  const shown = abilities?.length ? rosterAbilities(agent, abilities) : [];
   return (
-    <li className="review-roster-player" data-dead={alive === false}>
+    <li className="review-roster-player" data-dead={alive === false} data-carrier={carrier || undefined}>
       <span className="review-roster-portrait" aria-hidden="true">
         {portrait && portrait !== failedPortrait
           ? <img src={portrait} alt="" referrerPolicy="no-referrer" onError={() => setFailedPortrait(portrait)} />
           : (displayAgent || "?").slice(0, 2)}
       </span>
       <div className="review-roster-identity">
-        <strong title={missing.name}>{playerName(name)}</strong>
+        <strong title={missing.name}>{playerName(name)}</strong>{" "}
         {carrier && <span className="review-spike-carrier" role="img" aria-label="Has the spike" title="Has the spike"><SpikeIcon /></span>}
-        <span className="review-roster-meta">
-          <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>{" "}
-          <span title={missing.alive}>{alive === false ? "Dead" : alive === true ? "Alive" : "Status unknown"}</span>
-        </span>
-        <small title={missing.weapon}>{weaponUnavailable}</small>
+        {alive !== null && <span className="sr-only">{alive ? "Alive" : "Dead"}</span>}
+        <small>
+          <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>,{" "}
+          <span title={missing.weapon}>{weapon ?? "weapon unavailable"}</span>
+          {alive === null && <>, <span title={missing.alive}>status unknown</span></>}
+        </small>
       </div>
-      {recorded.length ? (
-        <ul className="review-abilities" aria-label={`Ability charges for ${playerName(name)}`}>
-          {recorded.map(({ id, charges, label }) => {
-            const remaining = `${charges ?? "unknown"} ${charges === 1 ? "charge" : "charges"} left`;
-            return <li key={id} data-spent={charges === 0 || undefined} title={`${label}, ${remaining}`}>
-              {label} <b>{charges ?? "unknown"}</b>
-            </li>;
+      {shown.length ? (
+        <ul className="review-abilities" aria-label={`Abilities of ${playerName(name)}`}>
+          {shown.map(ability => {
+            const { id, info, left } = ability;
+            const badge = left === null ? "?" : left > 1 ? left : undefined;
+            const text = `${info.name}, ${leftText(ability)}`;
+            return (
+              <li key={id} title={text} data-left={left === null ? "unknown" : left > 0}
+                data-ultimate={info.slot === "Ultimate" || undefined}>
+                <AbilityIcon info={info} letters />
+                {badge && <b aria-hidden="true">{badge}</b>}
+                <span className="sr-only">{text}</span>
+              </li>
+            );
           })}
-          {withoutRecord.length > 0 && (
-            <li className="review-abilities-missing" title="The match data doesn't say how many charges are left">
-              No record: {withoutRecord.join(", ")}
-            </li>
-          )}
         </ul>
       ) : <small title={missing.abilities}>{abilities === null ? "Abilities unavailable" : "No abilities recorded"}</small>}
     </li>
@@ -108,15 +141,22 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
         {duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
         {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon />Spike planted</span>}
       </div>
+      {round && players.some(player => player.abilities?.length) && <p className="review-roster-key">
+        Bright: left to use. Faded: used or not bought. Faded with ?: not recorded. 2: uses left. Underline: ultimate ready.
+      </p>}
       {round && orderedTeams.map(team => {
         const info = round.teams.find(item => item.team_id === team.id);
+        const roster = byTeam.get(team.id) ?? [];
         return (
           <section className="review-roster-team" key={team.id} data-team={colours.get(team.id)}>
-            <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
+            <div className="review-roster-team-head">
+              <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
+              {roster.length > 0 && <span>{aliveText(roster)}</span>}
+            </div>
             <ul aria-label={`${team.name?.trim() || "Unknown team"} players`}>
-              {byTeam.get(team.id)?.map(({ player_id, name, agent, alive, abilities, missing }) => (
-                <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} abilities={abilities} missing={missing}
-                  carrier={carrier === player_id && alive !== false} />
+              {roster.map(({ player_id, name, agent, alive, weapon, abilities, missing }) => (
+                <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} weapon={weapon} abilities={abilities}
+                  missing={missing} carrier={carrier === player_id && alive !== false} />
               ))}
             </ul>
           </section>

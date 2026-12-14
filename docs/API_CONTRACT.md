@@ -169,7 +169,7 @@ hosted team choice lives in tab memory.
   player before their first sample, Replay shows them from that event onward if their team is known. Their status,
   position and equipment are unavailable until their own samples begin.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
-  `team_id`, `name`, `agent`, `position`, `alive` and `abilities`. Positions are world-space x/y in centimetres.
+  `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
   time, `previous_event_at` is the last earlier event time in the round, even if that event changed nothing. It is
   null when there was no earlier event. The map starts interpolating after that earlier time. If Replay moves an event
@@ -178,10 +178,24 @@ hosted team choice lives in tab memory.
   instant. Towards any other sample, a player moves only when both it and the one before show them alive with a
   position. They still do when a later sample at that same instant shows them dead or is one they jump to.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
-  A kill leaves its victim dead and a respawn brings its player back, even with no report of that player. When the
-  player's own report with that event gives another status, the report decides. A player whom only kills, respawns or
-  casts name gets samples too, with the team from `roster`, or none when that team is unknown. Only this route adds
-  them. The stats read players whose team the round's own records give.
+  A kill leaves its victim dead and a respawn brings its player back, even when no report gives that player's status.
+  When the player's own report with that event gives another status, the report decides. A player whom only kills,
+  respawns, casts or an event's own list with their gun name gets samples too, with the team from `roster`, or none
+  when that team is unknown. Only this route adds them. The stats read players whose team the round's own records give.
+  `weapon` is the gun the player carries: their main gun, or their sidearm when they have no main gun. It is a name
+  from Riot's list of guns. Only a list of everything the player carries gives it. A full report of the player can
+  hold that list, and so can an event's own record of its actor or target. When an event gives more than one list for
+  the same player, the full report's decides, then the target's, then the actor's. If that report lists the player
+  twice, their last list in it counts. Items that aren't a list count as no list, and an item with a `quantity` of 0
+  isn't carried. A partial report names only the items that changed, so the gun stays as it was. `weapon` is null,
+  with the reason in `missing`, before the first such list, when the list names no gun, when a full report covers the
+  player but neither it nor the event's own record holds such a list, and after the player buys, picks up or drops
+  something without a new one. Undoing one of those follows the same rule, so without a new list the gun is unknown.
+  From a player's death until they are alive again, `weapon` is the gun they had when they died. A dead player can't
+  pick anything up, so a list from their death or later can still name it: `weapon` becomes the main gun in that list.
+  A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
+  dropped their main gun when they died. Otherwise `weapon` stays as it was, known or not. Once they are alive again,
+  it follows the rules above, also for what was reported in between.
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
   delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
   doesn't bring its ability back.
@@ -215,7 +229,7 @@ hosted team choice lives in tab memory.
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
   that isn't a kill, respawn, cast or spike action can change the status and charges of its actor and target. What it
   changed is what its own record of that player lists (`stateDelta.game`), or what the player's report lists when that
-  record has neither a status nor a charge. A name, agent or position reported with it stays when it is undone.
+  record has neither a status nor a charge. A name, agent, position or gun reported with it stays when it is undone.
   A charge that only the action's own record gives, with no report listing it, isn't counted until a report includes
   it. An undo then leaves that count as it is until the next one.
   A charge count reported with an action, or between it and its undo, includes that action, so it is corrected by what
@@ -646,7 +660,7 @@ use another local folder. Use the same folder after a restart. Match routes and 
 | `GET` or `PUT /work/games/{game_id}/drawings` | `WorkDocument` for the map drawings and markers |
 | `GET` or `PUT /work/games/{game_id}/questions` | `WorkDocument` for questions asked to little homie |
 | `GET` or `PUT /work/games/{game_id}/evaluation` | `EvaluationDocument` for the write-up and its status |
-| `GET /work/evaluation-statuses` | Object keyed by each readable card ID in `GET /games`, with its current evaluation status |
+| `GET /work/evaluation-statuses` | Object keyed by each readable card ID in `GET /games`, with its current evaluation status, or `null` when that game's saved evaluation can't be read |
 | `DELETE /work/games/{game_id}` | Remove this game's drawings, questions and evaluation after the coach confirms |
 
 Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and
@@ -654,21 +668,52 @@ returns 204 once the service has written a temporary file and renamed it into pl
 independently. Send successive edits to the same document in order and wait for each response before sending the
 next one. Unconditional saves use the last replacement. The service does not use timestamps to resolve competing edits.
 
-A successful drawings `GET` includes an `ETag` based on the saved file bytes. For a drawings `PUT`, send that tag
-as `If-Match` to replace the version you read, or send `If-None-Match: *` to create the first saved version.
-The service checks the condition before replacing the file. If the condition fails, it returns 412 with a
-`detail` message and leaves the file untouched. Read the current drawings before merging and retrying.
-Drawings saves without either header are still accepted.
+A successful drawings or evaluation `GET` includes an `ETag` based on the saved file bytes. For a `PUT` of either,
+send that tag as `If-Match` to replace the version you read, or send `If-None-Match: *` to create the first saved
+version. The service checks the condition before replacing the file. If the condition fails, it returns 412 with a
+`detail` message and leaves the file untouched. Read the current document before merging and retrying. A
+successful evaluation `PUT` returns the new version's `ETag`. Saves without either header are still accepted.
 
 A document carries a positive integer `schema_version` chosen by the feature, an `updated_at` timestamp with a
-UTC offset supplied by the client, and an opaque JSON `content` value. An evaluation also requires `status`
-with one of the exact values `Not started`, `In progress` or `Done`. An invented evaluation request body follows.
+UTC offset supplied by the client, and a JSON `content` value. Drawings and questions keep their `content` opaque.
+An evaluation also requires `status` with one of the exact values `Not started`, `In progress` or `Done`.
+
+An evaluation's `content` is `EvaluationContent`: a `title` and its `blocks` in the order the coach set (DECISIONS
+D-036). Each block has an `id` of its own (1 to 64 characters, unique in the document) and a `kind`:
+
+| `kind` | Fields | Added by |
+|---|---|---|
+| `heading` | `text` | the coach |
+| `text` | `text`, body text | the coach |
+| `snapshot` | `title`, `note`, `note_by_little_homie` | the camera, from C9-54 |
+| `little_homie` | `text` that little homie wrote and the coach kept | little homie, after C9-46 |
+
+A block of another kind, a missing field, an extra field or a repeated ID is refused with 422 and the saved
+evaluation is left as it was. Each text (the title, a block's `text`, a snapshot's `title` and `note`) holds up to
+20,000 characters, and an evaluation up to 500 blocks. A saved evaluation over these limits, such as one saved
+before them, still opens as it is, so the coach can shorten it; it can't be saved again until it fits. The title is
+the coach's: a new evaluation's is empty, and the
+web app shows the match in its place without saving it.
+
+An evaluation saved before this shape, with a list as its `content` (such as `[{"heading": "Practice review"}]`), is
+still read: each item becomes a block with an ID of `earlier-1`, `earlier-2` and so on. `{"heading": ...}` becomes a
+heading, `{"text": ...}` or a string becomes body text, and any other item is kept as body text in its JSON form. The
+title is empty. The next save writes the new shape. A saved evaluation that can't be read answers 503 for that game,
+and its status is `null` in `GET /work/evaluation-statuses`; the other games' statuses are unaffected.
+
+An invented evaluation request body follows.
 
 ```json
 {
   "schema_version": 1,
   "updated_at": "2026-01-01T12:00:00Z",
-  "content": [{"heading": "Practice review"}],
+  "content": {
+    "title": "Invented practice review",
+    "blocks": [
+      {"id": "b1", "kind": "heading", "text": "Practice review"},
+      {"id": "b2", "kind": "text", "text": "Invented notes on the practice round."}
+    ]
+  },
   "status": "In progress"
 }
 ```
@@ -676,8 +721,8 @@ with one of the exact values `Not started`, `In progress` or `Done`. An invented
 A first-time load of any unsaved document or team returns 404 with the `detail` `No saved work here yet.`. The web
 app tells that answer from other 404s by its `detail`. A game with no evaluation has status `Not started`.
 An invalid save returns 422. A damaged document or filesystem error returns 503. If an evaluation cannot be read,
-the status request also returns 503 and the match list remains available. The web app should surface the error and
-retry before starting an edit from an empty document.
+the status request still answers, with `null` for that game only, and the match list remains available. The web
+app should surface the error and retry before starting an edit from an empty document.
 
 Removing game work returns 204, including when the game has no saved work. The team selection is global.
 

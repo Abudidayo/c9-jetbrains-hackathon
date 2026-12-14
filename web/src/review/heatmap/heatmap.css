@@ -320,10 +320,11 @@
 .heat-mini[aria-pressed="true"] .heat-mini-name { color: var(--color-ink); }
 
 /* ---- Games in the heat map ---- */
+/* The Ask button (z-index 31) lies between the backdrop and the picker, so it can be clicked while the picker is open. */
 .heat-games-scrim { position: fixed; inset: 0; z-index: 30; }
 .heat-games {
   position: fixed;
-  z-index: 31;
+  z-index: 32;
   width: min(620px, calc(100vw - 48px));
   display: flex;
   flex-direction: column;

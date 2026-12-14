@@ -1,5 +1,6 @@
 """Local files owned by the coach. Match data is never opened for a save."""
 
+import json
 import os
 from collections.abc import Callable, Iterable
 from hashlib import sha256
@@ -9,7 +10,17 @@ from threading import Lock
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
 from .models import ErrorResponse
 
@@ -28,8 +39,113 @@ class WorkDocument(BaseModel):
     content: JsonValue
 
 
+TEXT_LIMIT = 20_000
+BLOCK_LIMIT = 500
+# Read with this context, a saved evaluation opens even when it is over today's limits, so the coach can shorten it.
+STORED = {"stored": True}
+
+
+def _stored(info: ValidationInfo) -> bool:
+    return bool(info.context and info.context.get("stored"))
+
+
+def _text_fits(text: str, info: ValidationInfo) -> str:
+    if len(text) > TEXT_LIMIT and not _stored(info):
+        raise ValueError(f"A text holds up to {TEXT_LIMIT:,} characters.")
+    return text
+
+
+type BlockId = Annotated[str, Field(min_length=1, max_length=64)]
+type BlockText = Annotated[str, AfterValidator(_text_fits), Field(json_schema_extra={"maxLength": TEXT_LIMIT})]
+
+
+class Block(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: BlockId
+
+
+class HeadingBlock(Block):
+    kind: Literal["heading"]
+    text: BlockText
+
+
+class TextBlock(Block):
+    """Body text the coach writes."""
+
+    kind: Literal["text"]
+    text: BlockText
+
+
+class SnapshotBlock(Block):
+    """A saved view of the review with the coach's note. What the snapshot shows is added with the camera (C9-54)."""
+
+    kind: Literal["snapshot"]
+    title: BlockText
+    note: BlockText
+    note_by_little_homie: bool = Field(description="Little homie wrote the note, at the coach's request.")
+
+
+class LittleHomieBlock(Block):
+    """Text little homie wrote and the coach kept. Little homie never puts a number of its own in it."""
+
+    kind: Literal["little_homie"]
+    text: BlockText
+
+
+type EvaluationBlock = Annotated[
+    HeadingBlock | TextBlock | SnapshotBlock | LittleHomieBlock, Field(discriminator="kind")
+]
+
+
+class EvaluationContent(BaseModel):
+    """The coach's write-up of one game: a title, then its blocks in the order the coach set."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: BlockText
+    blocks: Annotated[list[EvaluationBlock], Field(json_schema_extra={"maxItems": BLOCK_LIMIT})]
+
+    @field_validator("blocks")
+    @classmethod
+    def distinct_ids(cls, blocks: list[Block], info: ValidationInfo) -> list[Block]:
+        if len(blocks) > BLOCK_LIMIT and not _stored(info):
+            raise ValueError(f"An evaluation holds up to {BLOCK_LIMIT} blocks.")
+        if len({block.id for block in blocks}) != len(blocks):
+            raise ValueError("Each block needs its own ID.")
+        return blocks
+
+
 class EvaluationDocument(WorkDocument):
+    content: EvaluationContent
     status: EvaluationStatus
+
+
+class EarlierEvaluation(WorkDocument):
+    """An evaluation saved before D-036, when its content was a list the web app chose, as in the contract's example
+    `[{"heading": "Practice review"}]`. It is read as a document of blocks, so nothing the coach saved is lost."""
+
+    content: list[JsonValue] | str
+    status: EvaluationStatus
+
+
+def _earlier_block(index: int, item: JsonValue) -> dict[str, str] | None:
+    if item is None or item == "":
+        return None
+    kind, text = "text", item
+    if isinstance(item, dict) and len(item) == 1:
+        [(key, value)] = item.items()
+        if key in ("heading", "text") and isinstance(value, str):
+            kind, text = key, value
+    if not isinstance(text, str):
+        # Anything else is kept as it was written, as body text the coach can edit or remove.
+        text = json.dumps(text, ensure_ascii=False)
+    return {"id": f"earlier-{index + 1}", "kind": kind, "text": text}
+
+
+def _from_earlier(earlier: EarlierEvaluation) -> EvaluationDocument:
+    items = earlier.content if isinstance(earlier.content, list) else [earlier.content]
+    blocks = [block for index, item in enumerate(items) if (block := _earlier_block(index, item))]
+    content = {"title": "", "blocks": blocks}
+    return EvaluationDocument.model_validate(earlier.model_dump() | {"content": content}, context=STORED)
 
 
 def _etag(payload: bytes) -> str:
@@ -48,6 +164,17 @@ def _read_bytes(path: Path) -> bytes | None:
 def _parse_document[T: BaseModel](payload: bytes, model: type[T]) -> T:
     try:
         return model.model_validate_json(payload)
+    except ValidationError:
+        raise HTTPException(503, "The saved work could not be read.") from None
+
+
+def _parse_evaluation(payload: bytes) -> EvaluationDocument:
+    try:
+        return EvaluationDocument.model_validate_json(payload, context=STORED)
+    except ValidationError:
+        pass
+    try:
+        return _from_earlier(EarlierEvaluation.model_validate_json(payload, context=STORED))
     except ValidationError:
         raise HTTPException(503, "The saved work could not be read.") from None
 
@@ -71,9 +198,14 @@ class CoachStore:
             raise HTTPException(404, "No saved work here yet.")
         return document
 
+    def read_evaluation(self, game_id: str) -> tuple[EvaluationDocument, str] | None:
+        payload = _read_bytes(self.game_dir(game_id) / "evaluation.json")
+        return None if payload is None else (_parse_evaluation(payload), _etag(payload))
+
     def evaluation_status(self, game_id: str) -> EvaluationStatus:
-        evaluation = self.read(self.game_dir(game_id) / "evaluation.json", EvaluationDocument)
-        return evaluation.status if evaluation else "Not started"
+        """Raises 503 when the saved evaluation could not be read."""
+        saved = self.read_evaluation(game_id)
+        return saved[0].status if saved else "Not started"
 
     def load_drawings(self, game_id: str) -> tuple[WorkDocument, str]:
         payload = _read_bytes(self.game_dir(game_id) / "drawings.json")
@@ -82,8 +214,17 @@ class CoachStore:
         return _parse_document(payload, WorkDocument), _etag(payload)
 
     def save(
-        self, path: Path, document: BaseModel, *, if_match: str | None = None, if_none_match: str | None = None
-    ) -> None:
+        self,
+        path: Path,
+        document: BaseModel,
+        *,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
+        changed: str = "The saved drawings changed before this save.",
+    ) -> str:
+        """Writes the document and returns its new ETag. With If-Match or If-None-Match, it only replaces the version
+        the save was made from."""
+        payload = document.model_dump_json().encode()
         try:
             with self._write_lock:
                 if if_match is not None or if_none_match is not None:
@@ -91,16 +232,17 @@ class CoachStore:
                     if (if_match is not None and (current is None or if_match != _etag(current))) or (
                         if_none_match is not None and (if_none_match != "*" or current is not None)
                     ):
-                        raise HTTPException(412, "The saved drawings changed before this save.")
+                        raise HTTPException(412, changed)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as staging:
-                    staging.write(document.model_dump_json().encode())
+                    staging.write(payload)
                     staging.flush()
                     os.fsync(staging.fileno())
                     staging.close()
                     os.replace(staging.name, path)
         except OSError:
             raise HTTPException(503, "The saved work could not be written.") from None
+        return _etag(payload)
 
     def remove(self, game_id: str) -> None:
         path = self.game_dir(game_id)
@@ -129,16 +271,58 @@ def work_router(store: CoachStore, game_ids: Callable[[], Iterable[str]]) -> API
         store.save(team, document)
 
     @router.get("/evaluation-statuses", operation_id="listEvaluationStatuses")
-    def evaluation_statuses() -> dict[str, EvaluationStatus]:
-        return {game_id: store.evaluation_status(game_id) for game_id in game_ids()}
+    def evaluation_statuses() -> dict[str, EvaluationStatus | None]:
+        """Each game's evaluation status. Null for a game whose saved evaluation could not be read, so one bad file
+        never hides the status of the others."""
+        statuses: dict[str, EvaluationStatus | None] = {}
+        for game_id in game_ids():
+            try:
+                statuses[game_id] = store.evaluation_status(game_id)
+            except HTTPException:
+                statuses[game_id] = None
+        return statuses
 
-    @router.get("/games/{game_id}/evaluation", operation_id="getEvaluation", responses=missing)
-    def get_evaluation(game_id: str) -> EvaluationDocument:
-        return store.load(store.game_dir(game_id) / "evaluation.json", EvaluationDocument)
+    tagged = {"headers": {"ETag": {"required": True, "schema": {"type": "string"}}}}
 
-    @router.put("/games/{game_id}/evaluation", operation_id="saveEvaluation", status_code=204)
-    def save_evaluation(game_id: str, document: EvaluationDocument) -> None:
-        store.save(store.game_dir(game_id) / "evaluation.json", document)
+    @router.get(
+        "/games/{game_id}/evaluation",
+        operation_id="getEvaluation",
+        responses={**missing, 200: tagged},
+        response_model=EvaluationDocument,
+    )
+    def get_evaluation(game_id: str) -> Response:
+        saved = store.read_evaluation(game_id)
+        if saved is None:
+            raise HTTPException(404, "No saved work here yet.")
+        evaluation, tag = saved
+        # Sent as read: an evaluation saved before today's limits opens even when it is over them.
+        return Response(evaluation.model_dump_json(), media_type="application/json", headers={"ETag": tag})
+
+    @router.put(
+        "/games/{game_id}/evaluation",
+        operation_id="saveEvaluation",
+        status_code=204,
+        responses={
+            204: tagged,
+            412: {"model": ErrorResponse, "description": "The saved evaluation changed before this save"},
+        },
+    )
+    def save_evaluation(
+        game_id: str,
+        document: EvaluationDocument,
+        response: Response,
+        if_match: Annotated[str | None, Header()] = None,
+        if_none_match: Annotated[str | None, Header()] = None,
+    ) -> None:
+        """Saves the whole evaluation. With If-Match (or If-None-Match: * for a first save) it only replaces the version
+        the coach's changes were made from, so a save from another tab is never overwritten unseen."""
+        response.headers["ETag"] = store.save(
+            store.game_dir(game_id) / "evaluation.json",
+            document,
+            if_match=if_match,
+            if_none_match=if_none_match,
+            changed="The saved evaluation changed before this save.",
+        )
 
     @router.get(
         "/games/{game_id}/drawings",

@@ -63,7 +63,7 @@ def library(monkeypatch, tmp_path):
                 "schema_version": 1,
                 "status": status,
                 "updated_at": "2030-01-03T12:00:00Z",
-                "content": [],
+                "content": {"title": "", "blocks": []},
             },
         )
         assert saved.status_code == 204

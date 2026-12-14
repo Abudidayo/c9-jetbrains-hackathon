@@ -1,7 +1,8 @@
+import { useLayoutEffect, useRef } from "react";
 import { colours, drawTools, isMarker, markerLabelLimit, markerTools, sizes, textLimit } from "./drawings";
 import type { Colour, DrawTool, Size, Tool } from "./drawings";
 import { DrawIcon } from "./DrawIcon";
-import { redoShortcut, undoShortcut } from "./useDrawingEditor";
+import { undoShortcut } from "./useDrawingEditor";
 import type { DrawingEditor } from "./useDrawingEditor";
 import "./draw.css";
 
@@ -29,6 +30,17 @@ function TextEntry({ editor, returnToMap }: { editor: DrawingEditor; returnToMap
 }
 
 export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; returnToMap: () => void }) {
+  // A button that disables itself while focused (a click, the Ctrl+Z shortcut, a save finishing) would drop
+  // focus to the page, where Redo, which has no button, and the playback keys can't be reached from. Focus
+  // goes back to the map instead, whatever disabled the button.
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
+  const undoOff = !editor.enabled || !editor.canUndo;
+  const clearOff = !editor.enabled || !editor.drawings.length;
+  useLayoutEffect(() => {
+    if ([undoButton.current, clearButton.current].some(button => button?.disabled && button === document.activeElement)) returnToMap();
+  }, [undoOff, clearOff, returnToMap]);
+
   function toolButton(tool: Tool, shortcut?: string) {
     return (
       <button key={tool} type="button" className="draw-tool" data-tool={tool} aria-pressed={editor.tool === tool}
@@ -43,15 +55,11 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
     <div className="draw-editor">
       <div className="draw-heading">
         <h2>Draw</h2>
-        <button type="button" disabled={!editor.enabled || !editor.canUndo} onClick={editor.undo}
+        <button ref={undoButton} type="button" disabled={undoOff} onClick={() => editor.undo()}
           aria-keyshortcuts={undoShortcut} title="Undo (Ctrl/⌘+Z)">
           <DrawIcon name="Undo" />Undo
         </button>
-        <button type="button" disabled={!editor.enabled || !editor.canRedo} onClick={editor.redo}
-          aria-keyshortcuts={redoShortcut} title="Redo (Ctrl/⌘+Shift+Z or Ctrl/⌘+Y)">
-          <DrawIcon name="Redo" />Redo
-        </button>
-        <button type="button" disabled={!editor.enabled || !editor.drawings.length} onClick={editor.clear}>
+        <button ref={clearButton} type="button" disabled={clearOff} onClick={() => editor.clear()}>
           <DrawIcon name="Clear" />Clear
         </button>
       </div>

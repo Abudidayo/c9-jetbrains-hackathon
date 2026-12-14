@@ -12,11 +12,12 @@
   align-items: center;
 }
 
-/* The match: in the app header after the logo, or above the tabs when the review stands alone. */
+/* The match: in the app header after the logo, or above the tabs when it does not fit there. In the header it keeps
+   its natural width, so the review can measure what it needs and keep it out of the navigation. */
 .review-match {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
   color: var(--color-muted);
   font: 400 14px/1.35 var(--font-sans);
@@ -24,10 +25,11 @@
   text-transform: none;
   white-space: nowrap;
 }
+.app-header-context .review-match { flex: none; width: max-content; }
 .review-match-bar { padding: 14px 24px; border-bottom: 1px solid var(--color-border); }
+/* In its own bar the details wrap onto more lines rather than run off the edge, and long names shorten. */
+.review-match-bar .review-match { flex-wrap: wrap; }
 
-/* The scoreline and the invented-game tag never shorten. When the bar is short of room, the tournament and stage
-   shorten first, with an ellipsis and the full text on hover, then the team names do. */
 .review-scoreline {
   display: flex;
   flex: none;
@@ -57,25 +59,19 @@
 }
 .review-match > .review-sample { flex: none; color: var(--color-sample); font-size: 12px; }
 
+/* The map and date, then the rounds recorded, each after a divider as in the prototype. */
 .review-metadata {
   display: flex;
-  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
+  gap: 2px 8px;
   margin: 0;
 }
 .review-metadata > span {
-  flex: 0 1 auto;
-  min-width: 0;
   margin-left: 2px;
   padding-left: 10px;
-  overflow: hidden;
   border-left: 1px solid var(--color-border-strong);
-  text-overflow: ellipsis;
 }
-/* The tournament and stage give up their room long before the map, date and rounds do. */
-.review-metadata > .review-event { flex-shrink: 1000; }
 
 /* Team names: the coach's team teal, the opponent red, with a monogram where the prototype has the team logo. */
 .review-team { gap: 7px; }
@@ -114,13 +110,29 @@
   text-transform: uppercase;
   transition: color .18s ease-out, border-color .18s ease-out;
 }
-.review-tabs button:last-child { margin-left: auto; }
-.review-tabs button:hover, .review-tabs button[aria-selected="true"] { color: var(--color-ink); }
-.review-tabs button[aria-selected="true"] { border-color: var(--color-accent); }
+.review-tab-list { display: flex; flex: none; align-items: center; gap: 28px; }
+/* Evaluations, at the right end of the row, opens its page over the review. */
+.review-tabs .review-evaluations { flex: none; margin-left: auto; }
+.review-tabs button:hover, .review-tabs button[aria-selected="true"], .review-tabs button[aria-expanded="true"] {
+  color: var(--color-ink);
+}
+.review-tabs button[aria-selected="true"], .review-tabs button[aria-expanded="true"] { border-color: var(--color-accent); }
 .review-tabs button:focus-visible, .review-grid:focus-visible { outline-offset: -3px; }
+
+/* Everything under the tabs. The Evaluations page slides in over it, from the right. */
+.review-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.review-covered { display: contents; }
 
 .review-grid {
   flex: 1;
+  position: relative;
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr) clamp(220px, 31.7vw, 520px);
   grid-template-rows: minmax(0, 1fr);
@@ -153,17 +165,10 @@
   scrollbar-color: var(--color-border-strong) transparent;
   scrollbar-width: thin;
 }
-.review-side { padding: 16px 22px 24px; }
+.review-side { container-type: inline-size; padding: 16px 22px 24px; }
 .review-side-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--color-muted); }
 .review-side-head h2 { font-size: 14px; letter-spacing: .09em; }
 
-.review-roster-team h3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  color: var(--color-muted);
-}
 .review-roster-heading > span { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .review-roster-plant, .review-spike-carrier {
   display: inline-flex;
@@ -172,51 +177,132 @@
   color: var(--color-sample);
 }
 .review-roster-plant { margin-left: auto; }
-.review-roster-plant svg, .review-spike-carrier svg { width: 14px; height: 14px; }
-.review-roster-team { margin-top: 16px; }
-.review-roster-team h3 {
+.review-roster-plant svg { width: 14px; height: 14px; }
+.review-roster-key { margin-top: 6px; color: var(--color-muted); font-size: 12px; }
+.review-roster-empty { margin-top: 10px; color: var(--color-muted); font-size: 12px; }
+
+.review-roster-team { margin-top: 14px; }
+.review-roster-team-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
   border-bottom: 1px solid var(--color-border-strong);
-  padding-bottom: 6px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.review-roster-team-head > span { flex: none; margin-left: auto; }
+.review-roster-team h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
   font: 600 17px/1.2 var(--font-display);
-  letter-spacing: .05em;
+  letter-spacing: .06em;
   text-transform: uppercase;
 }
-.review-roster-team h3 .review-team { color: var(--team-colour); }
-.review-roster-team h3 small { font: 600 12px/1.2 var(--font-sans); letter-spacing: normal; text-transform: none; }
+.review-roster-team h3 small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+  font: 600 12px/1.35 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.review-roster-team h3 small::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-border-hover);
+}
+
 .review-roster-player {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1.35fr);
+  grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
-  min-height: 48px;
-  gap: 8px;
-  padding: 6px 0;
+  gap: 4px 12px;
+  min-height: 46px;
+  padding: 4px 4px 4px 0;
   border-bottom: 1px solid var(--color-border);
-  overflow-wrap: anywhere;
+}
+.review-roster-player[data-carrier] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-sample) 10%, transparent), transparent 75%);
 }
 .review-roster-portrait {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   overflow: hidden;
-  border: 1px solid var(--team-colour, var(--color-border-strong));
-  background: var(--color-header);
+  border: 2px solid var(--team-colour, var(--color-border-strong));
+  border-radius: 50%;
+  background: var(--color-canvas);
   font: 600 14px/1 var(--font-display);
 }
 .review-roster-portrait img { width: 100%; height: 100%; object-fit: cover; }
-.review-roster-player[data-dead="true"] { color: var(--color-muted); }
-.review-roster-player[data-dead="true"] .review-roster-portrait { filter: grayscale(1); opacity: .5; }
-.review-roster-player[data-dead="true"] .review-abilities { color: var(--color-muted); }
-.review-roster-identity { font-size: 13px; line-height: 1.25; }
-.review-roster-identity small { display: block; }
-.review-spike-carrier { margin-left: 4px; vertical-align: text-bottom; }
-.review-roster-meta { display: flex; flex-wrap: wrap; gap: 0 6px; }
-.review-roster-meta, .review-roster-player small, .review-roster-empty { color: var(--color-muted); font-size: 12px; }
-.review-roster-empty { margin-top: 10px; }
-.review-abilities { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; font-size: 11px; line-height: 1.25; }
-.review-abilities li { padding: 2px 4px; border: 1px solid var(--color-border); background: var(--color-header); }
-.review-abilities li[data-spent] { color: var(--color-muted); opacity: .8; }
-.review-abilities .review-abilities-missing { padding: 0; border: 0; background: none; color: var(--color-muted); text-align: right; }
+.review-roster-identity { min-width: 0; overflow-wrap: anywhere; }
+.review-roster-identity strong { font-size: 14.5px; font-weight: 500; }
+.review-spike-carrier { margin-left: 2px; vertical-align: -2px; }
+.review-spike-carrier svg { width: 15px; height: 15px; }
+.review-roster-player small { display: block; color: var(--color-muted); font-size: 12px; line-height: 1.15; }
+
+/* What a player has left: bright, or faded when an ability is used, not bought or not ready. The whole row dims once
+   they are dead. */
+.review-abilities { display: flex; gap: 10px; }
+.review-abilities li { position: relative; width: 26px; height: 26px; --left: 1; }
+.review-abilities li[data-ultimate] { margin-left: 4px; }
+.review-abilities li[data-left="false"] { --left: .2; }
+.review-abilities li[data-left="unknown"] { --left: .45; }
+.review-abilities .utility-icon, .review-abilities .utility-icon-letters {
+  width: 100%;
+  height: 100%;
+  opacity: calc(var(--left) * var(--alive, 1));
+}
+.review-abilities .utility-icon-letters {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border-hover);
+  font: 600 13px/1 var(--font-display);
+}
+.review-abilities b {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  padding: 0 2px;
+  background: var(--color-canvas);
+  font: 600 12px/1.2 var(--font-display);
+  opacity: var(--alive, 1);
+}
+.review-abilities li[data-ultimate][data-left="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 3px -6px;
+  height: 2px;
+  background: var(--color-ink);
+  opacity: var(--alive, 1);
+}
+
+.review-roster-player[data-dead="true"] { --alive: .25; }
+.review-roster-player[data-dead="true"] .review-roster-portrait {
+  border-color: var(--color-border-strong);
+  filter: grayscale(1);
+  opacity: .5;
+}
+.review-roster-player[data-dead="true"] strong { color: var(--color-faint); }
+.review-roster-portrait, .review-roster-identity strong, .review-abilities li > * {
+  transition: opacity .2s ease-out, filter .2s ease-out, border-color .2s ease-out, color .2s ease-out;
+}
+
+/* In a narrow panel the abilities take a line of their own, so a name keeps its room. */
+@container (max-width: 300px) {
+  .review-roster-player { padding-bottom: 9px; }
+  .review-abilities, .review-roster-player > small { grid-column: 2 / -1; justify-self: end; }
+}
 
 .review-map { position: relative; min-width: 0; }
 .review-map-content {
@@ -227,13 +313,16 @@
 }
 .review-map-content > .map-view { grid-row: 1; }
 .review-map-notices { grid-row: 2; padding: 4px 12px; font-size: 12.5px; }
+.review-map-key { font-size: 12.5px; overflow-wrap: anywhere; }
+.review-kills { pointer-events: none; }
+.review-kill-line { fill: none; stroke: var(--team-colour); stroke-width: 3; stroke-linecap: round; }
+.review-kill-head { fill: var(--team-colour); }
 .review-map > p { padding: 12px; }
-.review-map, .review-placeholder {
+.review-map {
   display: grid;
   place-items: center;
   color: var(--color-muted);
 }
-.review-placeholder h2 { font-size: 15px; }
 
 /* The round bar: who is which colour, the rounds by half, then the chosen round's clock. */
 .review-round-bar {
@@ -461,12 +550,12 @@
 .review-round-result { align-self: center; color: var(--team-colour, var(--color-muted)); font-size: 13px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .review-tabs button, .review-round span { transition: none; }
+  .review-tabs button, .review-round span, .review-roster-portrait, .review-roster-identity strong, .review-abilities li > * { transition: none; }
 }
 
 @media (max-width: 52rem) {
   .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
-  .review-map, .review-placeholder { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
+  .review-map { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
   .review-tools, .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-top: 1px solid var(--color-border); }
   .review-draw-tools { contain: none; overflow-y: visible; }
   .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-left: 0; }
