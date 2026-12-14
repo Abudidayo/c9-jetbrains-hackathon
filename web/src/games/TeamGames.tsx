@@ -53,6 +53,7 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
   const id = useId();
   const [mode, setMode] = useState<"closed" | "open" | "restore-focus">("closed");
   const open = mode === "open";
+  const filters = className === "my-team-filters";
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -99,7 +100,8 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
         disabled={disabled}
         onClick={() => setMode(open ? "closed" : "open")}
       >
-        {className === "my-team-filters" && (
+        {/* Sort and filter has its filter icon and no arrow, as on the prototype; the team menu has the arrow. */}
+        {filters && (
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
             <path d="M3 5.5h6m4 0h4m-14 9h2m4 0h8" />
             <circle cx="11" cy="5.5" r="2" />
@@ -108,9 +110,11 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
         )}
         {label}
         {Boolean(badge) && <span className="library-filter-badge" aria-hidden="true">{badge}</span>}
-        <svg className="my-team-chevron" width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" aria-hidden="true">
-          <path d="m1 1 5 5 5-5" />
-        </svg>
+        {!filters && (
+          <svg className="my-team-chevron" width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="m1 1 5 5 5-5" />
+          </svg>
+        )}
       </button>
       <div id={id} hidden={!open} className="my-team-panel">
         {open && children(close)}
@@ -355,7 +359,7 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
         </div>
       )}
       {!loading && games && games.matching_games > 0 && (
-        <ul className="game-grid my-team-game-grid" aria-label="Games" role="list">
+        <ul className="my-team-grid my-team-game-grid" aria-label="Games" role="list">
           {games.games.map(({ game, outcome }) => (
             <li key={game.id}>
               <GameCard
@@ -364,6 +368,7 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
                 status={cardStatus(evaluations, game.id)}
                 coachTeamId={coachTeamId}
                 labelOf={(team) => labelFor(labels, team)}
+                team={overview.team}
               />
             </li>
           ))}

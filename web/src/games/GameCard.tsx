@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
-import { labelText, nameLabel, type TeamLabel as PageLabel } from "./teamLabels";
+import { labelText, nameLabel, teamKey, type TeamLabel as PageLabel } from "./teamLabels";
 import "./games.css";
 
 interface GameCardProps {
@@ -14,6 +14,8 @@ interface GameCardProps {
   // What the page calls a team. Without it, the card shows the name this game recorded.
   labelOf?: (team?: Team) => PageLabel;
   linked?: boolean;
+  // On a team's page the card names the opponent and gives the score from that team's side, as "vs Opponent 13 - 9".
+  team?: { id: string; name: string | null };
 }
 
 type Team = components["schemas"]["Team"];
@@ -59,7 +61,38 @@ function TeamLabel({ team, coachTeamId, labelOf }: { team?: Team } & Pick<GameCa
       <Monogram name={label.unnamed ? null : label.name} />
       <span className="game-team-label" title={labelText(label)}>
         <span className="game-team-name">{label.name}</span>
-        {label.note && <small> ({label.note})</small>}
+        {label.note && <small className="game-team-note"> ({label.note})</small>}
+      </span>
+    </span>
+  );
+}
+
+// The opponent and the score from one team's side, that team's score first, as on the prototype's My team board.
+// A game with two teams of the team's own ID has no opponent and no result, as the service reports it (`scored` is
+// false). Its score is missing, as neither slot can be taken as the team's own.
+function Versus({ own, opponent, scored, labelOf }: {
+  own: Team; opponent?: Team; scored: boolean;
+} & Pick<GameCardProps, "labelOf">) {
+  const ownScore = scored ? own.rounds_won ?? null : null;
+  const opponentScore = scored ? opponent?.rounds_won ?? null : null;
+  const hasScore = ownScore !== null && opponentScore !== null;
+  const name = (team?: Team) => labelText(labelOf?.(team) ?? nameLabel(team));
+  const scoreLabel = `Rounds won in this game: ${name(own)} ${ownScore ?? "unknown"}, ${name(opponent)} ${
+    opponentScore ?? "unknown"}`;
+  return (
+    <span className="game-matchup game-versus">
+      <span className="game-versus-team">
+        <span className="game-versus-word">vs</span>
+        <TeamLabel team={opponent} coachTeamId={null} labelOf={labelOf} />
+      </span>
+      <span className="game-score" title={scoreLabel}>
+        <span className="sr-only">{scoreLabel}</span>
+        <span className="game-score-value" aria-hidden="true">
+          <span data-leading={hasScore && ownScore > opponentScore}>{ownScore ?? "?"}</span>
+          <span className="game-score-divider">-</span>
+          <span data-leading={hasScore && opponentScore > ownScore}>{opponentScore ?? "?"}</span>
+        </span>
+        <span className="game-score-label" aria-hidden="true">Rounds won</span>
       </span>
     </span>
   );
@@ -71,18 +104,41 @@ function cardMapName(name: string | null): string | null {
   return name?.trim() || null;
 }
 
-export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked = true }: GameCardProps) {
-  const [first, second] = game.teams;
+// Both teams, in the order the game recorded them, with the coach's team in its colour.
+function Matchup({ teams, coachTeamId, labelOf }: { teams: Team[] } & Pick<GameCardProps, "coachTeamId" | "labelOf">) {
+  const [first, second] = teams;
   const firstScore = first?.rounds_won ?? null;
   const secondScore = second?.rounds_won ?? null;
   const hasScore = firstScore !== null && secondScore !== null;
+  const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
+  const cardTeamId = teams.some(({ id }) => id === coachTeamId) ? coachTeamId : null;
+  return (
+    <span className="game-matchup">
+      <TeamLabel team={first} coachTeamId={cardTeamId} labelOf={labelOf} />
+      <span className="game-score" title={scoreLabel}>
+        <span className="sr-only">{scoreLabel}</span>
+        <span className="game-score-value" aria-hidden="true">
+          <span data-leading={hasScore && firstScore > secondScore}>{firstScore ?? "?"}</span>
+          <span className="game-score-divider">-</span>
+          <span data-leading={hasScore && secondScore > firstScore}>{secondScore ?? "?"}</span>
+        </span>
+        <span className="game-score-label" aria-hidden="true">Rounds won</span>
+      </span>
+      <TeamLabel team={second} coachTeamId={cardTeamId} labelOf={labelOf} />
+    </span>
+  );
+}
+
+export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked = true, team }: GameCardProps) {
   const date = game.started_at ? apiDate(game.started_at) : null;
   const recordedStage = game.stage?.trim() || null;
   const stage = stageLabel(recordedStage);
   const mapName = cardMapName(game.map);
   const picture = mapImageUrl(mapName, "card");
-  const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
-  const cardTeamId = game.teams.some((team) => team.id === coachTeamId) ? coachTeamId : null;
+  const own = team && game.teams.find((recorded) => teamKey(recorded) === teamKey(team));
+  // The service takes the other team to be the one with a different ID. With none, the game has no opponent.
+  const opponent = own && game.teams.find((recorded) => teamKey(recorded) !== teamKey(own));
+  const twin = own && game.teams.some((recorded) => recorded !== own && teamKey(recorded) === teamKey(own));
 
   const content = (
     <>
@@ -93,7 +149,14 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
             {outcome ? outcomeLabels[outcome] : "Result unavailable"}
           </span>
         )}
-        <span className="game-map-name">{mapName ?? "Unknown map"}</span>
+        {/* The map name and the evaluation status share a row when both fit; otherwise the status moves above it. */}
+        <span className="game-art-foot">
+          <span className="game-map-name">{mapName ?? "Unknown map"}</span>
+          <span className="game-chip game-evaluation" data-status={status ?? undefined}>
+            <span className="sr-only">Evaluation</span>
+            {status ?? "Status unavailable"}
+          </span>
+        </span>
         <span className="game-meta">
           {date && Number.isFinite(date.getTime()) ? (
             <time className="game-chip" dateTime={game.started_at ?? undefined}>{formatDate.format(date)}</time>
@@ -111,24 +174,10 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
             </span>
           </span>
         </span>
-        <span className="game-chip game-evaluation" data-status={status ?? undefined}>
-          <span className="sr-only">Evaluation</span>
-          {status ?? "Status unavailable"}
-        </span>
       </span>
-      <span className="game-matchup">
-        <TeamLabel team={first} coachTeamId={cardTeamId} labelOf={labelOf} />
-        <span className="game-score" title={scoreLabel}>
-          <span className="sr-only">{scoreLabel}</span>
-          <span className="game-score-value" aria-hidden="true">
-            <span data-leading={hasScore && firstScore > secondScore}>{firstScore ?? "?"}</span>
-            <span className="game-score-divider">-</span>
-            <span data-leading={hasScore && secondScore > firstScore}>{secondScore ?? "?"}</span>
-          </span>
-          <span className="game-score-label" aria-hidden="true">Rounds won</span>
-        </span>
-        <TeamLabel team={second} coachTeamId={cardTeamId} labelOf={labelOf} />
-      </span>
+      {own
+        ? <Versus own={own} opponent={opponent} scored={!twin} labelOf={labelOf} />
+        : <Matchup teams={game.teams} coachTeamId={coachTeamId} labelOf={labelOf} />}
     </>
   );
 
