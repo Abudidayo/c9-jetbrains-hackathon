@@ -22,12 +22,12 @@ paths.
 
 Pre-commit hook plus CI job running `scripts/check_no_restricted_data.py` (DATA_LICENSING, "Guard rails").
 
-## D-023 Product: Team Scouter, built from the prototype - Proposed
+## D-023 Product: Team Scouter, built from the prototype - Accepted
 
 VALORANT category. The product is Team Scouter as described in `PRODUCT.md`: My team, Library, game review (Replay,
 Utility by ability, Stats with Duels and Economy, Heatmap, Evaluations) and little homie. The clickable prototype is
 the source of truth for look and behaviour. No screen for combos, lineups or first kills. Abudi agreed the design on
-2026-12-07; Proposed until Jessica has agreed.
+2026-12-07 and Jessica on 2026-12-14.
 
 Changed on 2026-12-14 (C9-79), proposed by Jessica and agreed by Abudi: this said "Out: combos, lineups, first kills".
 Little homie now answers about ability order (combos) in its chat (D-038), so the line says there is no screen for
