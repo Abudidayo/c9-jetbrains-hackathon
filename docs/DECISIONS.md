@@ -164,9 +164,9 @@ and nothing else may repeat it.
   off or missing) no heat is drawn on the main map or the small maps, and the screen says "Heat needs the map
   picture". The counts, the busiest places and the text summary are still shown.
 
-## D-036 Where an evaluation is kept - Proposed
+## D-036 Where an evaluation is kept - Accepted
 
-Proposed on 2026-12-11 (C9-51), for Abudi to confirm.
+Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
 
 - **On this machine, with the coach's other work:** the local service keeps each game's evaluation as one JSON file in
   the coach-work folder (`data/coach-work/` at the repository root, git-ignored, or `SCOUTER_STORE_DIR`), next to the
