@@ -168,18 +168,18 @@ def rules_out(
 def without_contradictions(round_: Round, data: RoundData | None) -> Round:
     """The round without what its final report gives two different values for (rule 10): the winner (a result that
     names none disagrees with one that does), how the round was won, read as the Replay reads it, or a team's side. A
-    result that gives no end reason disagrees with none. A round started after a report named its winner, and not ended
-    by the final report, has no known result, as the one that report gives is for an earlier attempt, and only its own
-    reports give its sides."""
+    result that gives no end reason disagrees with none. A round whose start replaced an earlier attempt has no known
+    result unless it ended at or before the final report, as the one that report gives may be for the earlier attempt,
+    and only its own reports give its sides."""
     if data is None:
         return round_
     update = {}
     winners = [winner for winner, _ in data.results_given]
-    if data.started_after_result or any(winner != winners[0] for winner in winners):
+    if data.replaces_attempt or any(winner != winners[0] for winner in winners):
         update |= {"winner_team_id": None, "end_reason": None}
     elif len({round_ending(reason) or plain_text(reason) for reason in given_reasons(data)}) > 1:
         update["end_reason"] = None
-    if data.started_after_result:
+    if data.replaces_attempt:
         update["teams"] = [team.model_copy(update={"side": data.own_sides.get(team.team_id)}) for team in round_.teams]
     elif disputed := {team_id for team_id, sides in data.sides_given.items() if len(sides) > 1}:
         teams = [team.model_copy(update={"side": None}) if team.team_id in disputed else team for team in round_.teams]
@@ -188,9 +188,9 @@ def without_contradictions(round_: Round, data: RoundData | None) -> Round:
 
 
 def given_reasons(data: RoundData) -> list[str]:
-    """The end reasons, as text, that the round's final report gives it. None count when that result is for an earlier
-    attempt."""
-    if data.started_after_result:
+    """The end reasons, as text, that the round's final report gives it. None count when that result may be for an
+    earlier attempt."""
+    if data.replaces_attempt:
         return []
     return [reason for _, reason in data.results_given if nonblank_text(reason)]
 

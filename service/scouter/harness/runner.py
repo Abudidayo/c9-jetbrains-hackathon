@@ -1,7 +1,7 @@
 """Run the permitted read-only tools with one budget per question."""
 
 from collections.abc import Callable
-from threading import Thread
+from threading import Lock, Thread
 from time import monotonic
 
 from .find import FindTools
@@ -28,6 +28,9 @@ class ToolRunner:
     the question past its time. The tools also check the deadline between reads and rounds, so a tool still running
     then stops at its next check and its result is dropped. A tool that finishes after the deadline keeps its result,
     so the answer can still show what was found.
+
+    Calls that overlap, such as several asked for at once, run one at a time, so each result gets its own name. As a
+    call holds the runner only until the deadline, none waits past it.
     """
 
     def __init__(
@@ -48,6 +51,7 @@ class ToolRunner:
         self._results: list[ToolResult] = []
         self._sets: dict[str, GameSet | RoundSet | Coverage] = {}
         self._next_number = {"G": 1, "R": 1, "V": 1}
+        self._lock = Lock()
         tools = FindTools(source, open_game_id, self._check_time)
         self._tools = {
             "check_coverage": ("V", tools.check_coverage),
@@ -84,28 +88,29 @@ class ToolRunner:
             raise failed[0]
         return finished[0]
 
-    def _find_rounds(self, name: str, /, *, game_set: str, **filters) -> RoundSet:
-        games = self._sets.get(game_set)
+    def _find_rounds(self, name: str, /, *, game_set: object = None, **filters) -> RoundSet:
+        games = self._sets.get(game_set) if isinstance(game_set, str) else None
         if not isinstance(games, GameSet):
             raise ValueError(f"Unknown game set: {game_set!r}.")
         return self._find.find_rounds(name, games, **filters)
 
     def run(self, tool_name: str, /, **arguments) -> ToolResult:
-        if self._calls >= MAX_TOOL_CALLS:
-            raise LimitReached("The question reached the tool call limit.", self.results)
-        self._check_time()
-        self._calls += 1
-        if tool_name not in self._tools:
-            raise ValueError(f"Unknown tool: {tool_name!r}.")
-        prefix, tool = self._tools[tool_name]
-        if prefix is None:
-            result = self._within_time(lambda: tool(**arguments))
-        else:
-            name = f"{prefix}{self._next_number[prefix]}"
-            result = self._within_time(lambda: tool(name, **arguments))
-        if isinstance(result, (GameSet, RoundSet, Coverage)):
-            self._sets[result.name] = result
-            self._next_number[prefix] += 1
-        self._results.append(result)
-        self._check_time()
-        return result
+        with self._lock:
+            if self._calls >= MAX_TOOL_CALLS:
+                raise LimitReached("The question reached the tool call limit.", self.results)
+            self._check_time()
+            self._calls += 1
+            if tool_name not in self._tools:
+                raise ValueError(f"Unknown tool: {tool_name!r}.")
+            prefix, tool = self._tools[tool_name]
+            if prefix is None:
+                result = self._within_time(lambda: tool(**arguments))
+            else:
+                name = f"{prefix}{self._next_number[prefix]}"
+                result = self._within_time(lambda: tool(name, **arguments))
+            if isinstance(result, (GameSet, RoundSet, Coverage)):
+                self._sets[result.name] = result
+                self._next_number[prefix] += 1
+            self._results.append(result)
+            self._check_time()
+            return result

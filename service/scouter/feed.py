@@ -228,14 +228,14 @@ def record_roster(roster, event, teams, delta_teams, roster_teams=None):
                 player.team_id = team_id
 
     for entity in (event.get("actor"), event.get("target")):
-        if isinstance(entity, dict) and entity.get("type") == "player" and isinstance(entity.get("id"), str):
+        if isinstance(entity, dict) and entity.get("type") == "player":
             state = entity.get("state")
             state = state if isinstance(state, dict) else {}
             team_id = state.get("teamId")
-            # The team reports list the player an action names, so an action by a player without an id adds such a
-            # player only on a team it gives.
-            if entity["id"] or (isinstance(team_id, str) and team_id.strip()):
-                remember(entity["id"], state.get("name"), team_id)
+            # The team reports list the player an action names, so an action by a player without an id, blank, null or
+            # missing, adds such a player only on a team it gives.
+            if text_id(entity) or (isinstance(team_id, str) and team_id.strip()):
+                remember(entity.get("id"), state.get("name"), team_id)
     for team_id, player in player_reports(delta_teams):
         remember(player.get("id"), player.get("name"), team_id)
     for team_id, player in player_reports(teams):
@@ -512,15 +512,15 @@ class RoundData:
     # that names no winner gives (None, None). The round keeps the last winner and side given.
     results_given: list = field(default_factory=list)
     sides_given: dict = field(default_factory=dict)
-    # Whether the round was started after a report named its winner, and had not ended by the final report. A result
-    # that report gives it, sides included, is then for an earlier attempt, such as one the start replaced. The round
-    # keeps that result.
-    started_after_result: bool = False
+    # Whether the round's start replaced an earlier attempt: one the game's events started, or one a report had named
+    # a winner for. Unless the round then ended at or before the final report, the result that report gives it, sides
+    # included, may be for the earlier attempt. The round keeps that result.
+    replaces_attempt: bool = False
     # Which of the game's events ended the round, to tell whether a report came after its end.
     end_index: int | None = None
-    sides: dict = field(default_factory=dict)
     # Each team's side as the round's own reports give it, in a list of changes or a report of the state. In `sides`,
-    # which reads only the reports of the state, the final report's sides replace these.
+    # the final report's sides then replace these.
+    sides: dict = field(default_factory=dict)
     own_sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
     barriers_dropped_at: datetime | None = None
@@ -595,10 +595,11 @@ class RoundData:
                 self.economy = {
                     t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
                 }
-        for team in delta_teams:
+        for team in delta_teams if isinstance(delta_teams, list) else []:
             # A list of changes can give a side too. A report of the state in the same event replaces it below.
-            if isinstance(team, dict) and team.get("side"):
-                self.own_sides[team.get("id")] = team["side"]
+            side = team.get("side") if isinstance(team, dict) else None
+            if isinstance(side, str) and side and isinstance(team.get("id"), str):
+                self.sides[team["id"]] = self.own_sides[team["id"]] = side
         for team in teams:
             if team.get("side"):
                 self.sides[team["id"]] = self.own_sides[team["id"]] = team["side"]
@@ -1089,8 +1090,9 @@ def read_game(
             number = round_number(target)
             current = RoundData(number, started_at=boundary_time) if number is not None else None
             if current:
-                # A winner already reported for the round is for an earlier attempt, such as one this start replaces.
-                current.started_after_result = names_winner(final_segments, number)
+                # The start replaces an earlier attempt when one was started, or when a report already named the
+                # round's winner, as that is for an earlier attempt.
+                current.replaces_attempt = number in rounds or names_winner(final_segments, number)
                 # A start makes its round the latest one, even when it reuses a round number.
                 rounds.pop(number, None)
                 rounds[number] = current
@@ -1119,7 +1121,7 @@ def read_game(
             record.pending_end = None
         if record.ended and record.end_index is not None and record.end_index <= results_index:
             # The final report came at or after the round's end, so the result it gives is this attempt's.
-            record.started_after_result = False
+            record.replaces_attempt = False
 
     result_numbers = set()
     team_ids = {team.id for team in entry.game.teams}

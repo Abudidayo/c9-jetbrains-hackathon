@@ -817,6 +817,35 @@ def test_an_action_by_a_player_without_an_id_adds_one_only_on_a_team_it_gives(mo
     assert [(p.team_id, p.agent) for p in players if p.player_id is None] == rows
 
 
+@pytest.mark.parametrize(
+    ("player_id", "team_id", "rows"),
+    [("missing", "blue", [("blue", None)]), (None, "blue", [("blue", None)]), (None, None, [])],
+    ids=["no id, on a team", "a null id, on a team", "a null id, no team"],
+)
+def test_a_plant_by_a_player_whose_id_is_missing_adds_one_only_on_a_team_it_gives(
+    monkeypatch, player_id, team_id, rows
+):
+    original = sample_source().entries[GAME_ID]
+    feed = list(records(original.feed))
+    plant = next(e["events"][0] for e in feed if e["events"][0]["type"] == "player-completed-plantBomb")
+    if player_id == "missing":
+        del plant["actor"]["id"]
+    else:
+        plant["actor"]["id"] = player_id
+    if team_id:
+        plant["actor"].setdefault("state", {})["teamId"] = team_id
+    use_feed(monkeypatch, feed)
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = f"Invented: a plant by a player with id {player_id}, on {team_id}"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    players = runner.run("find_games").games[0].players
+    assert [(p.team_id, p.agent) for p in players if p.player_id is None] == rows
+    # A player without an id on blue may have played Omen, so a search for it can't rule the game out.
+    omen = runner.run("find_games", team="blue", agents=["Omen"])
+    assert [game.reason for game in omen.unavailable_games] == (["agents not recorded"] if rows else [])
+
+
 def with_two_players_without_an_id(feed):
     """The invented feed records with two players without an id in one report: an Omen on blue and a Viper on red."""
     event = next(
@@ -1142,8 +1171,52 @@ def test_a_round_started_again_has_only_the_sides_the_new_attempt_reports(monkey
     assert found == left_out
 
 
-@pytest.mark.parametrize("first_start", [True, False], ids=["after its first start", "with no earlier start recorded"])
-def test_a_report_before_the_end_of_a_round_started_again_does_not_bring_back_its_result(monkeypatch, first_start):
+def test_a_side_given_only_in_a_list_of_changes_counts(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    feed = list(records(original.feed))
+    # No report of the state gives a side, and no result does. Round 2's start gives the sides in its list of changes.
+    for envelope in feed:
+        for event in envelope["events"]:
+            for game in (event.get("seriesState") or {}).get("games") or []:
+                results = [team for segment in game.get("segments") or [] for team in segment["teams"]]
+                for team in [*(game.get("teams") or []), *results]:
+                    team.pop("side", None)
+    start = [e["events"][0] for e in feed if e["events"][0]["type"] == "game-started-round"][1]
+    changes = [{"id": "blue", "side": "defender"}, {"id": "red", "side": "attacker"}]
+    start["seriesStateDelta"] = {"games": [{"id": start["seriesState"]["games"][0]["id"], "teams": changes}]}
+    use_feed(monkeypatch, feed)
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = "Invented: round 2's sides given only in a list of changes"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    # The Replay shows those sides too.
+    detail, _ = read_entry(entry)
+    assert [[team.side for team in round_.teams] for round_ in detail.rounds] == [
+        [None, None],
+        ["defender", "attacker"],
+    ]
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    games = runner.run("find_games")
+    found = {}
+    for side in ("attack", "defense"):
+        result = runner.run("find_rounds", game_set=games.name, team="blue", side=side)
+        found[side] = (
+            [r.round_number for r in result.rounds],
+            {r.round_number: r.reason for r in result.excluded_rounds},
+        )
+    assert found == {
+        "attack": ([], {1: "side not recorded", 2: "different side"}),
+        "defense": ([2], {1: "side not recorded"}),
+    }
+
+
+@pytest.mark.parametrize(
+    ("first_start", "result_before"),
+    [(True, True), (False, True), (True, False)],
+    ids=["after its first start", "with no earlier start recorded", "first given after the new start"],
+)
+def test_a_report_before_the_end_of_a_round_started_again_does_not_bring_back_its_result(
+    monkeypatch, first_start, result_before
+):
     original = sample_source().entries[GAME_ID]
     feed = with_round_two_started_again(list(records(original.feed)), ended=False)
     if not first_start:
@@ -1156,12 +1229,18 @@ def test_a_report_before_the_end_of_a_round_started_again_does_not_bring_back_it
     buy_phase["occurredAt"] = "2026-01-01T12:02:00Z"
     results = deepcopy(last["game-ended-round"]["events"][0]["seriesState"]["games"][0]["segments"])
     buy_phase["events"][0]["seriesState"]["games"][0]["segments"] = results
+    if not result_before:
+        # The attempt it replaced ended without a report of the results, so no report gave its result before.
+        del last["game-ended-round"]["events"][0]["seriesState"]["games"][0]["segments"]
     for envelope in (feed[-1], buy_phase):
         for team in envelope["events"][0]["seriesState"]["games"][0]["teams"]:
             team["side"] = {"blue": "attacker", "red": "defender"}[team["id"]]
     use_feed(monkeypatch, [*feed, buy_phase])
     # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
-    stage = f"Invented: a report repeats round 2's result after it started again, first start {first_start}"
+    stage = (
+        f"Invented: a report repeats round 2's result after it started again, first start {first_start}, "
+        f"result before {result_before}"
+    )
     entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
     runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
     games = runner.run("find_games")

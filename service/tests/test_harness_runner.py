@@ -1,11 +1,12 @@
 from dataclasses import replace
-from threading import Event
+from threading import Event, Thread
 from time import monotonic
 
 import pytest
 
 from scouter.catalog import Catalog
 from scouter.harness import source
+from scouter.harness.find import FindTools
 from scouter.harness.reference import MapAreas
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolRunner
 from scouter.library import ReplayReadFallback
@@ -25,10 +26,45 @@ def test_runner_refuses_unknown_tool_and_game_set():
     runner = ToolRunner(source.sample_source(), GAME_ID, "blue")
     with pytest.raises(ValueError, match="Unknown tool"):
         runner.run("read_game", game_id=GAME_ID)
-    with pytest.raises(ValueError, match="Unknown game set"):
-        runner.run("find_rounds", game_set="G99", team="blue")
+    # A game set is named by text, so anything else is refused as a name it does not know.
+    for game_set in ({"game_set": "G99"}, {"game_set": []}, {}):
+        with pytest.raises(ValueError, match="Unknown game set"):
+            runner.run("find_rounds", team="blue", **game_set)
     assert runner.results == ()
     assert runner.run("find_games").name == "G1"
+
+
+def test_calls_that_overlap_run_one_at_a_time_and_get_their_own_names(monkeypatch):
+    find_games = FindTools.find_games
+    first_started, second_started = Event(), Event()
+
+    def find_games_waiting_for_another_call(self, name, /, **filters):
+        if first_started.is_set():
+            second_started.set()
+        else:
+            first_started.set()
+            # If the runner let calls overlap, the second call would start here.
+            second_started.wait(0.5)
+        return find_games(self, name, **filters)
+
+    monkeypatch.setattr(FindTools, "find_games", find_games_waiting_for_another_call)
+    runner = ToolRunner(source.sample_source(), GAME_ID, "blue")
+    found = {}
+
+    def find_on(map_name):
+        found[map_name] = runner.run("find_games", map=map_name)
+
+    first = Thread(target=find_on, args=("Ascent",))
+    first.start()
+    first_started.wait(5)
+    second = Thread(target=find_on, args=("Bind",))
+    second.start()
+    first.join(5)
+    second.join(5)
+    assert {map_name: games.name for map_name, games in found.items()} == {"Ascent": "G1", "Bind": "G2"}
+    # Each name leads to its own games: the sample game is on Ascent.
+    assert runner.run("find_rounds", game_set="G1", team="blue").rounds
+    assert not runner.run("find_rounds", game_set="G2", team="blue").rounds
 
 
 def test_call_limit_carries_completed_results():
