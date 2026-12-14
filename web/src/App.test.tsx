@@ -18,6 +18,10 @@ vi.mock(import("./map"), async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, agentPortraitUrl: vi.fn(actual.agentPortraitUrl), mapImageUrl: vi.fn() };
 });
+// Installed logos for two real teams. The other tests' teams are invented, so they keep their initials.
+vi.mock(import("./teams/installedLogos"), () => ({
+  installedTeamLogos: { "188": "/logos/cloud9.png", "474": "/logos/team-liquid.png" },
+}));
 
 // Invented game, teams and result. The map name is public.
 const inventedGame: Game = {
@@ -1561,6 +1565,45 @@ it("gives opponents that would otherwise read the same their number from the lis
   expect(await screen.findByText("1 of 3 games")).toBeVisible();
   expect(screen.getByRole("button", { name: "Remove Unknown team (3)" })).toBeVisible();
   expect(await cardOpponents()).toEqual(["Unknown team (3)"]);
+});
+
+it("shows real team logos on My team, its card and the review's top bar", async () => {
+  // An invented game between two real teams, as on the public sample.
+  const cloud9 = { id: "invented-c9", name: "Cloud9", missing: {} } satisfies LibraryTeam;
+  const liquid = { id: "invented-tl", name: "Team Liquid", missing: {} } satisfies LibraryTeam;
+  const game: Game = { ...inventedGame, teams: [{ ...cloud9, rounds_won: 13 }, { ...liquid, rounds_won: 9 }] };
+  respond("/work/my-team", { team_id: cloud9.id });
+  respondWithTeams([cloud9, liquid]);
+  const overview = { ...teamOverview(cloud9, [{ ...blueGame, game }]), opponents: [{ ...liquid, games: 1 }] };
+  respondWithTeam(overview);
+  respond("/teams/games?team_id=invented-c9&source=invented&opponent=invented-tl&result=all&order=newest", overview.game_list);
+  respond(reviewPath, { game, rounds: null, missing: { rounds: "Round records unavailable." } });
+  const logoIn = (element: Element | null) => element?.querySelector("img.team-logo")?.getAttribute("src");
+
+  const user = await openApp("/", true);
+  const heading = await screen.findByRole("heading", { level: 1, name: "Cloud9" });
+  expect(logoIn(heading.closest(".my-team-identity"))).toBe("/logos/cloud9.png");
+  expect(logoIn(screen.getByRole("button", { name: "Cloud9", pressed: true }))).toBe("/logos/cloud9.png");
+  await user.click(screen.getByRole("button", { name: "Other teams" }));
+  expect(logoIn(screen.getByRole("button", { name: "Team Liquid" }))).toBe("/logos/team-liquid.png");
+  await user.keyboard("{Escape}");
+
+  const games = await screen.findByRole("list", { name: "Games" });
+  expect(logoIn(games.querySelector(".game-versus"))).toBe("/logos/team-liquid.png");
+  // The opponent keeps its logo in the filter and in the tag the filter leaves.
+  await user.click(screen.getByRole("button", { name: "Sort and filter" }));
+  const option = screen.getByRole("button", { name: /^Team Liquid\s*1\s*game$/ });
+  expect(logoIn(option)).toBe("/logos/team-liquid.png");
+  await user.click(option);
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(logoIn(await screen.findByRole("button", { name: "Remove Team Liquid" }))).toBe("/logos/team-liquid.png");
+
+  await user.click(within(await screen.findByRole("list", { name: "Games" })).getByRole("link"));
+  const match = within(screen.getByRole("banner")).getByRole("heading", { level: 1, name: /Cloud9/ });
+  expect([...match.querySelectorAll("img.team-logo")].map((logo) => logo.getAttribute("src")))
+    .toEqual(["/logos/cloud9.png", "/logos/team-liquid.png"]);
+  // As on the prototype's top bar, the second team's logo follows its name.
+  expect([...match.querySelectorAll(".review-team")].map((team) => team.getAttribute("data-logo"))).toEqual([null, "after"]);
 });
 
 it("names each kind of opponent on a My team card, and says when a game recorded none", async () => {

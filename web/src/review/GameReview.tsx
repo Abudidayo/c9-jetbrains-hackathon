@@ -145,7 +145,7 @@ const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: Gam
           {" - "}
           <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
         </span>{" "}
-        <TeamName team={second} colours={colours} />
+        <TeamName team={second} colours={colours} logoAfter />
       </h1>
       {game.source === "invented" && <span className="review-sample">Invented game</span>}
       <p className="review-metadata">
