@@ -172,13 +172,28 @@ def team_players(teams):
             yield player["id"], (team["id"], player)
 
 
-def readable_player_reports(teams):
-    """Read what can be identified from a report that is not being played back."""
+def reported_agent(report) -> str | None:
+    """The agent a player's report names, as the replayed state reads it."""
+    character = report.get("character")
+    agent = (character.get("name") or character.get("id")) if isinstance(character, dict) else None
+    return agent if isinstance(agent, str) else None
+
+
+def player_reports(teams):
+    """Each player report in a report's teams, with its team's id. Anything that is not a team or a player is
+    skipped."""
     for team in teams if isinstance(teams, list) else []:
         players = team.get("players") if isinstance(team, dict) else None
         for player in players if isinstance(players, list) else []:
-            if isinstance(player, dict) and isinstance(player.get("id"), str):
+            if isinstance(player, dict):
                 yield team.get("id"), player
+
+
+def readable_player_reports(teams):
+    """Read what can be identified from a report that is not being played back."""
+    for team_id, player in player_reports(teams):
+        if isinstance(player.get("id"), str):
+            yield team_id, player
 
 
 def record_roster(roster, event, teams, delta_teams, roster_teams=None):
@@ -193,12 +208,11 @@ def record_roster(roster, event, teams, delta_teams, roster_teams=None):
         posted = {player["id"] for _, player in readable_player_reports(teams)}
 
     def remember(player_id, name, team_id, *, full_report=False):
-        if not isinstance(player_id, str):
-            return
-        if not player_id:
-            # A report without an id can't be matched to a player, but its team shows such a player was there.
-            if roster_teams is not None and isinstance(team_id, str) and team_id.strip():
-                roster_teams.setdefault(player_id, set()).add(team_id)
+        if not isinstance(player_id, str) or not player_id:
+            # A report without a player id can't be matched to a player, but it shows such a player was there, on its
+            # team if it gives one. As for a player with an id, a full report replaces the others in its event.
+            if roster_teams is not None and (full_report or player_id not in posted):
+                roster_teams.setdefault("", set()).add(team_id if isinstance(team_id, str) else "")
             return
         player = roster.get(player_id)
         if player is None:
@@ -212,14 +226,18 @@ def record_roster(roster, event, teams, delta_teams, roster_teams=None):
                 player.team_id = team_id
 
     for entity in (event.get("actor"), event.get("target")):
-        if isinstance(entity, dict) and entity.get("type") == "player":
+        if isinstance(entity, dict) and entity.get("type") == "player" and isinstance(entity.get("id"), str):
             state = entity.get("state")
             state = state if isinstance(state, dict) else {}
-            remember(entity.get("id"), state.get("name"), state.get("teamId"))
-    for team_id, player in readable_player_reports(delta_teams):
-        remember(player["id"], player.get("name"), team_id)
-    for team_id, player in readable_player_reports(teams):
-        remember(player["id"], player.get("name"), team_id, full_report=True)
+            team_id = state.get("teamId")
+            # The team reports list the player an action names, so an action by a player without an id adds such a
+            # player only on a team it gives.
+            if entity["id"] or (isinstance(team_id, str) and team_id.strip()):
+                remember(entity["id"], state.get("name"), team_id)
+    for team_id, player in player_reports(delta_teams):
+        remember(player.get("id"), player.get("name"), team_id)
+    for team_id, player in player_reports(teams):
+        remember(player.get("id"), player.get("name"), team_id, full_report=True)
 
 
 def listed_changes(report) -> dict[str, list[int | None]]:
@@ -515,6 +533,8 @@ class RoundData:
     # Every team each player was reported on. A replayed state keeps one team per player, even when a single
     # observation lists the player on two teams.
     reported_teams: dict[str, set[str]] = field(default_factory=dict)
+    # Every agent each player was reported with, for the same reason.
+    reported_agents: dict[str, set[str]] = field(default_factory=dict)
 
     def resolve_cast_refund(self, frame, event, patches, listed_refund):
         """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
@@ -594,12 +614,16 @@ class RoundData:
         for player_id, (team_id, report) in team_players(teams):
             posts[player_id] = team_id, report
             self.reported_teams.setdefault(player_id, set()).add(team_id)
+            if agent := reported_agent(report):
+                self.reported_agents.setdefault(player_id, set()).add(agent)
             if full and report.get("abilities") is not None:
                 self.reported_inventory.add(player_id)
         for player_id, (team_id, delta) in team_players(delta_teams):
             deltas[player_id] = team_id, delta
             if not full or player_id not in posts:
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
+                if agent := reported_agent(delta):
+                    self.reported_agents.setdefault(player_id, set()).add(agent)
         guns = reported_guns(event, team_players(teams) if full else [])
         action = None if reverse else reported_event(event, moment, supplement, recorded_at is not None)
         cast = action if isinstance(action, Cast) else None

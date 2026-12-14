@@ -146,6 +146,12 @@ def agents_played(players: list[PlayerAgent], team: Team, agents: set[str]) -> M
     return False
 
 
+def teams_told_apart(game: Game) -> bool:
+    """Whether the game's teams have different ids. The records place each player and side by team id, so for teams
+    that share one they can't tell whose it is."""
+    return len({team.id for team in game.teams}) == len(game.teams)
+
+
 def rules_out(
     players: list[PlayerAgent], records: list[Round] | None, team: Team, agents: set[str], side: Side | None
 ) -> bool:
@@ -318,18 +324,18 @@ class FindTools:
             raise ValueError(f"The library has no game {game_id!r}.")
         return games
 
-    def team_matcher(self, selector: str | None) -> Callable[[Team], Match]:
-        """True for the team asked for, False for another team, None when the team's records can't tell."""
+    def team_matcher(self, selector: str | None) -> Callable[[Team, Game], Match]:
+        """True for the team asked for in a game, False for another team, None when the team's records can't tell."""
         if selector is None:
-            return lambda team: True
+            return lambda team, game: True
         directory = named_teams(self.source.entries.values())
         # An id as given, then without the spaces around it.
         team_id = next((key for key in (selector, selector.strip()) if key in directory), None)
         if team_id is not None:
-            return lambda team: True if team.id == team_id else None if not nonblank_text(team.id) else False
+            return lambda team, game: True if team.id == team_id else None if not nonblank_text(team.id) else False
         name = plain_text(selector)
         if not name:
-            return lambda team: False
+            return lambda team, game: False
         matching_ids = {
             team.id
             for entry in self.source.entries.values()
@@ -340,7 +346,13 @@ class FindTools:
             listed = ", ".join(sorted(matching_ids))
             raise ValueError(f"More than one team is called {selector.strip()!r} ({listed}). Ask for one by its id.")
 
-        def matches(team: Team) -> Match:
+        def matches(team: Team, game: Game) -> Match:
+            if (
+                plain_text(team.name or "") == name
+                and [plain_text(other.name or "") for other in game.teams].count(name) > 1
+            ):
+                # Two of the game's teams go by the name asked for, so either may be the team.
+                return True
             if not nonblank_text(team.id):
                 # Without an id, even a different name may be the same team's, from before a rename.
                 return None
@@ -390,38 +402,39 @@ class FindTools:
         except (PickError, *READ_ERRORS):
             return ROUNDS_UNREADABLE
 
-    def players_in_game(
-        self, game_id: str, rounds: dict[int, RoundData], unnamed: list[PlayerSample] | None = None
-    ) -> list[PlayerAgent]:
-        """Every player the game's reports give, with each agent they played. The rounds' reports without a player id
-        are added to `unnamed`, when given."""
+    def players_in_game(self, game_id: str, rounds: dict[int, RoundData]) -> list[PlayerAgent]:
+        """Every player the game's reports give, with each agent they played."""
 
         def in_round_order():
             for number in sorted(rounds):
                 self.check_time()
                 yield rounds[number]
 
-        unnamed = [] if unnamed is None else unnamed
+        unnamed: list[PlayerSample] = []
         players, teams_by_player = read_game_players(game_id, in_round_order(), {}, unnamed)
         roster_teams: dict[str, set[str]] = defaultdict(set)
         roster_names: dict[str, str] = {}
-        unnamed_teams: set[str] = set()
+        unnamed_teams: set[str | None] = set()
+        # One report can list a player twice, with two agents, and the replayed state keeps only one of them.
+        reported_agents: dict[str, set[str]] = defaultdict(set)
         for data in in_round_order():
+            for player_id, agents in data.reported_agents.items():
+                reported_agents[player_id] |= {agent for recorded in agents if (agent := agent_name(recorded))}
             for member in data.roster:
                 player_id = member.player_id
                 if not player_id.strip():
                     continue
-                teams = roster_teams[player_id]
-                if team_id := nonblank_text(member.team_id):
-                    teams.add(team_id)
+                # The roster's team for the player is the last one reported, even one a full report in the same event
+                # replaced, so only the teams below count.
+                roster_teams.setdefault(player_id, set())
                 if player_name := nonblank_text(member.name):
                     roster_names.setdefault(player_id, player_name)
             for player_id, team_ids in data.roster_teams.items():
-                known = {team_id for team_id in team_ids if nonblank_text(team_id)}
                 if player_id.strip():
-                    roster_teams[player_id] |= known
+                    roster_teams[player_id] |= {team_id for team_id in team_ids if nonblank_text(team_id)}
                 else:
-                    unnamed_teams |= known
+                    # None for a report without a player id that gives no team.
+                    unnamed_teams |= {nonblank_text(team_id) for team_id in team_ids}
         # As in game_players, a player the records put on two teams counts for neither, but keeps their agent. Here
         # every team the game's reports gave a player counts, in the rounds or outside them. A report with a blank team
         # gives none.
@@ -431,29 +444,35 @@ class FindTools:
             teams |= roster_teams.get(player_id, set())
             team_id = next(iter(teams)) if len(teams) == 1 else None
             rows += [
-                PlayerAgent(player_id=player_id, player_name=player.name, team_id=team_id, agent=agent)
-                for agent in sorted(player.agents) or [None]
+                PlayerAgent(
+                    player_id=player_id,
+                    player_name=player.name or roster_names.get(player_id),
+                    team_id=team_id,
+                    agent=agent,
+                )
+                for agent in sorted(player.agents | reported_agents[player_id]) or [None]
             ]
         for player_id, teams in roster_teams.items():
             if player_id in players:
                 continue
             teams |= {team_id for team_id in teams_by_player.get(player_id, ()) if nonblank_text(team_id)}
-            rows.append(
+            rows += [
                 PlayerAgent(
                     player_id=player_id,
                     player_name=roster_names.get(player_id),
                     team_id=next(iter(teams)) if len(teams) == 1 else None,
-                    agent=None,
+                    agent=agent,
                 )
-            )
+                for agent in sorted(reported_agents[player_id]) or [None]
+            ]
         # A report without a player id can't be matched to a player, but it still shows its team played its agent.
         reports: dict[tuple[str | None, str | None], str | None] = {}
         for sample in unnamed:
             key = (nonblank_text(sample.team_id), (agent_name(sample.agent) if sample.agent else None) or None)
             reports[key] = reports.get(key) or nonblank_text(sample.name)
         # So does one the rounds don't keep, such as one before the first round or one another report hid, with the
-        # agent missing.
-        for team_id in sorted(unnamed_teams - {team_id for team_id, _ in reports}):
+        # agent missing, and the team when it gives none.
+        for team_id in sorted(unnamed_teams - {team_id for team_id, _ in reports}, key=lambda team_id: team_id or ""):
             reports[(team_id, None)] = None
         rows += [
             PlayerAgent(player_id=None, player_name=name, team_id=team_id, agent=agent)
@@ -492,8 +511,8 @@ class FindTools:
             label = game_label(entry.game)
             eligible_teams, unsure_teams, unsure = [], [], None
             for candidate in entry.game.teams:
-                is_team = matches_team(candidate)
-                others = [matches_opponent(other) for other in entry.game.teams if other is not candidate]
+                is_team = matches_team(candidate, entry.game)
+                others = [matches_opponent(other, entry.game) for other in entry.game.teams if other is not candidate]
                 has_opponent = True if opponent is None or True in others else None if None in others else False
                 if is_team is True and has_opponent is True:
                     eligible_teams.append(candidate)
@@ -511,7 +530,8 @@ class FindTools:
             elif team is not None and len(eligible_teams) > 1:
                 reason = "team is ambiguous"
             elif (
-                opponent is not None and [matches_opponent(candidate) for candidate in entry.game.teams].count(True) > 1
+                opponent is not None
+                and [matches_opponent(candidate, entry.game) for candidate in entry.game.teams].count(True) > 1
             ):
                 reason = "opponent is ambiguous"
             elif filtered and not eligible_teams:
@@ -531,6 +551,7 @@ class FindTools:
                 candidates
                 and replay is not None
                 and not problem
+                and teams_told_apart(entry.game)
                 and all(rules_out(players, records, candidate, agent_keys, chosen_side) for candidate in candidates)
             ):
                 continue
@@ -609,7 +630,7 @@ class FindTools:
             if game_id is None:
                 continue
             game = self.source.entries[game_id].game
-            checks = [(candidate, matches_team(candidate)) for candidate in game.teams]
+            checks = [(candidate, matches_team(candidate, game)) for candidate in game.teams]
             teams = [candidate for candidate, found in checks if found]
             if len(teams) != 1 or not nonblank_text(teams[0].id):
                 if len(teams) > 1:
@@ -683,10 +704,10 @@ class FindTools:
         display_team = None
         for entry, map_problem in self.entries(map, game_id):
             self.check_time()
-            checks = [(candidate, matches_team(candidate)) for candidate in entry.game.teams]
+            checks = [(candidate, matches_team(candidate, entry.game)) for candidate in entry.game.teams]
             candidates = [candidate for candidate, found in checks if found]
-            unsure = [candidate for candidate, found in checks if found is None]
-            if not candidates and not unsure:
+            unsure_teams = [candidate for candidate, found in checks if found is None]
+            if not candidates and not unsure_teams:
                 continue
             label = game_label(entry.game)
             reason = "team is ambiguous" if len(candidates) > 1 else "team not recorded" if not candidates else None
@@ -695,17 +716,20 @@ class FindTools:
                 problems.append(ExcludedGame(label=label, reason=reason))
                 continue
             replay, problem = self.read(entry.game.id)
-            unnamed_samples: list[PlayerSample] = []
-            in_game = self.players_in_game(entry.game.id, replay[1], unnamed_samples) if replay is not None else []
+            # Only the agents asked for are checked against the players.
+            in_game = self.players_in_game(entry.game.id, replay[1]) if replay is not None and agent_keys else []
+            records = replay[0].rounds if replay is not None else None
+            # As in find_games, the agents or side asked for can rule a game out even when another filter can't be
+            # checked. A read with a problem may have left out rounds, so it can't.
+            can_rule_out = replay is not None and not problem and teams_told_apart(entry.game)
             if reason:
-                # As in find_games, the agents or side asked for can rule a game out even when its team or map can't be
-                # checked: they rule out every team that could be the one asked for. A read with a problem may have
-                # left out rounds, so it can't.
-                records = replay[0].rounds if replay is not None else None
+                # They rule out every team that could be the one asked for.
                 if not (
-                    replay is not None
-                    and not problem
-                    and all(rules_out(in_game, records, team, agent_keys, chosen_side) for team in candidates or unsure)
+                    can_rule_out
+                    and all(
+                        rules_out(in_game, records, candidate, agent_keys, chosen_side)
+                        for candidate in candidates or unsure_teams
+                    )
                 ):
                     problems.append(ExcludedGame(label=label, reason=reason))
                 continue
@@ -715,7 +739,8 @@ class FindTools:
                 played = agents_played(in_game, selected, agent_keys) if replay is not None else None
                 # A read with a problem may have left out rounds, and the players recorded only in them.
                 if played is None or (not played and problem):
-                    problems.append(ExcludedGame(label=label, reason=problem or "agents not recorded"))
+                    if not (can_rule_out and rules_out(in_game, records, selected, set(), chosen_side)):
+                        problems.append(ExcludedGame(label=label, reason=problem or "agents not recorded"))
                     continue
                 if not played:
                     continue
@@ -726,22 +751,24 @@ class FindTools:
             detail, rounds = replay
             # As in the Positions panel, a player counts only on one of the game's teams.
             game_teams = {team.id for team in detail.game.teams}
-            # As in Utility, a cast counts when the game puts its player on one of its teams. None when the records
-            # can't tell, such as for a player they give no team or two.
+            timelines = {}
+            for number in sorted(rounds):
+                self.check_time()
+                timelines[number] = rounds[number].timeline(entry.game.id)
+            # As in Utility, a cast counts when the game's rounds put its player, by their exact id, on one team only,
+            # and it is one of the game's. One report can hide another in the same event, so every team a report gives
+            # counts. None when the rounds can't tell, such as for a player they give no team or two.
+            memberships: dict[str, set[str]] = defaultdict(set)
+            for number, timeline in timelines.items():
+                for player_id, found in rounds[number].reported_teams.items():
+                    memberships[player_id] |= found
+                for sample in timeline.players or []:
+                    if sample.team_id:
+                        memberships[sample.player_id].add(sample.team_id)
             on_game_team = {
-                player.player_id: on_a_game_team(player.team_id, detail.game)
-                for player in in_game
-                if player.player_id is not None
+                player_id: on_a_game_team(nonblank_text(next(iter(found))), detail.game) if len(found) == 1 else None
+                for player_id, found in memberships.items()
             }
-            # A cast by a player with a blank id goes to the one team the rounds' reports without an id give, as Utility
-            # places it. One such report can hide another in the same event, so each report's own team counts too. A
-            # report outside the rounds counts in an agent search, but Utility doesn't place a cast by it.
-            unnamed_teams = {team_id for sample in unnamed_samples if (team_id := nonblank_text(sample.team_id))}
-            for round_data in rounds.values():
-                for player_id, found in round_data.reported_teams.items():
-                    if not player_id.strip():
-                        unnamed_teams |= {team_id for team_id in found if nonblank_text(team_id)}
-            unnamed = on_a_game_team(next(iter(unnamed_teams)), detail.game) if len(unnamed_teams) == 1 else None
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's
             # folder, as in the app, and an added copy's read with a problem may have left it out.
             casts_problem = None
@@ -778,7 +805,7 @@ class FindTools:
                     for tally in (kills, casts, positions, caster_positions, plants):
                         tally.leave_out(ref, "round records not available")
                     continue
-                timeline = data.timeline(entry.game.id)
+                timeline = timelines[round_.number]
                 # A round whose end was not recorded may have been cut short, and one whose end was reported again
                 # may have had the events in between, so what such a round lacks may have come after its records stop.
                 unsure = (
@@ -805,9 +832,7 @@ class FindTools:
                 # A cast by a player on neither of the game's teams doesn't count. One by a player whose team the
                 # records can't tell could be either team's.
                 round_casts = [event for event in events if isinstance(event, Cast)]
-                caster_on_team = [
-                    on_game_team.get(cast.player_id) if cast.player_id.strip() else unnamed for cast in round_casts
-                ]
+                caster_on_team = [on_game_team.get(cast.player_id) for cast in round_casts]
                 team_casts = [cast for cast, found in zip(round_casts, caster_on_team, strict=True) if found is True]
                 unknown_casts = [cast for cast, found in zip(round_casts, caster_on_team, strict=True) if found is None]
                 if team_casts or not unknown_casts:

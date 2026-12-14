@@ -14,6 +14,7 @@ from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, read_entry, sample_source
 from scouter.library import ABILITIES_UNREADABLE, ROUNDS_UNREADABLE, UNFINISHED, library_choice
 from scouter.models import Cast, Kill, ReplayPlayer, RoundRef, Spike, UnreadableGame
+from scouter.utility import collect_utility_evidence
 
 GAME_ID = "practice.1.ascent"
 
@@ -230,6 +231,10 @@ def test_a_team_id_both_teams_share_is_ambiguous_in_every_find_tool():
     opponent = runner.run("find_games", opponent="blue")
     assert opponent.games == []
     assert [(g.label.game_id, g.reason) for g in opponent.unavailable_games] == [(GAME_ID, "opponent is ambiguous")]
+    # The records place players by team id, so an agent can't rule out either team.
+    for tool in ("find_games", "check_coverage"):
+        sage = runner.run(tool, team="blue", agents=["Sage"])
+        assert [(g.label.game_id, g.reason) for g in sage.unavailable_games] == [(GAME_ID, "team is ambiguous")]
 
 
 def test_a_team_id_is_matched_as_given_before_the_spaces_around_it_are_trimmed():
@@ -429,7 +434,11 @@ def test_a_roster_player_without_positions_leaves_the_agents_unknown(team_id):
     detail, data = source.read_game(GAME_ID)
     assert variant_runner(detail, data).run("find_games", team="blue", agents=["Omen"]).unavailable_games == []
     ghost = ReplayPlayer(player_id="ghost", name="Ghost", team_id=team_id)
-    runner = variant_runner(detail, {**data, 1: replace(data[1], roster=[*data[1].roster, ghost])})
+    # As the reader does, every team a report gives the player is kept with the roster.
+    roster_teams = {**data[1].roster_teams, "ghost": {team_id}} if team_id else data[1].roster_teams
+    runner = variant_runner(
+        detail, {**data, 1: replace(data[1], roster=[*data[1].roster, ghost], roster_teams=roster_teams)}
+    )
     jett = runner.run("find_games", team="blue", agents=["Jett"])
     assert jett.sample.game_count == 1
     (player,) = [p for p in jett.games[0].players if p.player_id == "ghost"]
@@ -441,13 +450,28 @@ def test_a_roster_player_without_positions_leaves_the_agents_unknown(team_id):
     assert [g.reason for g in coverage.unavailable_games] == ["agents not recorded"]
 
 
+def test_a_player_whose_round_reports_give_no_name_is_named_by_the_roster():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+
+    def without_names(timeline):
+        return timeline.model_copy(update={"players": [p.model_copy(update={"name": None}) for p in timeline.players]})
+
+    runner = variant_runner(detail, {number: EditedRound(record, without_names) for number, record in data.items()})
+    players = runner.run("find_games").games[0].players
+    assert [(p.player_id, p.player_name) for p in players] == [("kite", "Kite"), ("fern", "Fern")]
+
+
 @pytest.mark.parametrize("in_rounds", [True, False], ids=["in the rounds", "by the roster alone"])
 def test_a_player_the_records_put_on_two_teams_has_no_team_but_keeps_their_agent(in_rounds):
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
     # The rounds put Fern on red. The roster's reports from outside the rounds put them on blue.
     roster = [p.model_copy(update={"team_id": "blue"}) if p.player_id == "fern" else p for p in data[1].roster]
-    rounds = {number: replace(record, roster=roster) for number, record in data.items()}
+    rounds = {
+        number: replace(record, roster=roster, roster_teams={**record.roster_teams, "fern": {"red", "blue"}})
+        for number, record in data.items()
+    }
     if in_rounds:
         rounds[1] = replace(rounds[1], reported_teams={**data[1].reported_teams, "fern": {"blue", "red"}})
     runner = variant_runner(detail, rounds)
@@ -662,6 +686,83 @@ def test_a_report_of_the_full_state_gives_its_players_the_team_it_reports(monkey
     assert ([row.label.game_id for row in jett.games], jett.unavailable_games) == ([GAME_ID], [])
 
 
+def with_kite_on_a_team_without_an_id_in_the_last_full_report(feed):
+    """The invented feed records with a last report of the full state that puts Kite on a team without an id, while
+    its list of changes puts them on red."""
+    last = next(
+        event for envelope in reversed(feed) for event in envelope["events"] if event["type"] == "game-ended-round"
+    )
+    assert last["includesFullState"]
+    game = last["seriesState"]["games"][0]
+    game["teams"] = [{"id": "", "players": [{"id": "kite", "name": "Kite", "character": {"name": "Jett"}}]}]
+    last["seriesStateDelta"] = {"games": [{"id": game["id"], "teams": [{"id": "red", "players": [{"id": "kite"}]}]}]}
+    return feed
+
+
+def test_a_team_the_full_report_replaced_does_not_count_from_the_roster(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    use_feed(monkeypatch, with_kite_on_a_team_without_an_id_in_the_last_full_report(list(records(original.feed))))
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = "Invented: Kite on a team without an id in the last full report"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    detail, rounds = read_entry(entry)
+    # The roster keeps the change's team, as the full report gives none to replace it, but the full report's own
+    # event doesn't count the change.
+    kite = next(player for player in rounds[2].roster if player.player_id == "kite")
+    assert (detail.missing.get("rounds"), kite.team_id, rounds[2].roster_teams["kite"]) == (None, "red", {"blue"})
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    players = runner.run("find_games").games[0].players
+    assert [(p.player_id, p.team_id, p.agent) for p in players] == [("kite", "blue", "Jett"), ("fern", "red", "Sage")]
+
+
+def with_a_player_without_an_id_whose_change_is_against_the_full_report(feed):
+    """The invented feed records with an event whose report of the full state has a blue player without an id, an
+    invented Omen, while its list of changes puts a player without an id on red."""
+    event = next(
+        envelope["events"][0] for envelope in feed if envelope["events"][0]["type"] == "round-ended-freezetime"
+    )
+    assert event["includesFullState"]
+    game = event["seriesState"]["games"][0]
+    blue = next(team for team in game["teams"] if team["id"] == "blue")
+    unknown = {**deepcopy(blue["players"][0]), "id": "", "name": "Invented Omen", "character": {"name": "Omen"}}
+    blue["players"].append(unknown)
+    event["seriesStateDelta"] = {"games": [{"id": game["id"], "teams": [{"id": "red", "players": [{"id": ""}]}]}]}
+    return feed
+
+
+def test_a_report_of_the_full_state_gives_a_player_without_an_id_the_team_it_reports(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    use_feed(
+        monkeypatch, with_a_player_without_an_id_whose_change_is_against_the_full_report(list(records(original.feed)))
+    )
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = "Invented: a player without an id whose change is against the full report"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    _, rounds = read_entry(entry)
+    assert (rounds[1].reported_teams[""], rounds[1].roster_teams[""]) == ({"blue"}, {"blue"})
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    players = runner.run("find_games").games[0].players
+    assert [(p.team_id, p.agent) for p in players if p.player_id is None] == [("blue", "Omen")]
+
+
+@pytest.mark.parametrize(("team_id", "rows"), [(None, []), ("blue", [("blue", None)])], ids=["no team", "a team"])
+def test_an_action_by_a_player_without_an_id_adds_one_only_on_a_team_it_gives(monkeypatch, team_id, rows):
+    original = sample_source().entries[GAME_ID]
+    feed = list(records(original.feed))
+    cast = next(envelope["events"][0] for envelope in feed if envelope["events"][0]["type"] == "player-used-ability")
+    cast["actor"]["id"] = ""
+    if team_id:
+        cast["actor"]["state"]["teamId"] = team_id
+    use_feed(monkeypatch, feed)
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = f"Invented: an action by a player without an id, on {team_id}"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    # The team reports list the player who cast, Kite, with their id.
+    players = runner.run("find_games").games[0].players
+    assert [(p.team_id, p.agent) for p in players if p.player_id is None] == rows
+
+
 def with_two_players_without_an_id(feed):
     """The invented feed records with two players without an id in one report: an Omen on blue and a Viper on red."""
     event = next(
@@ -695,34 +796,87 @@ def test_players_without_an_id_leave_an_agent_search_unsure(monkeypatch):
     )
 
 
-def with_a_player_without_an_id_before_the_first_round(feed):
-    """The invented feed records with a report, before the first round, of an extra blue player without an id, whom no
-    other report has."""
-    game_id = next(
+def with_kite_twice_in_one_report(feed):
+    """The invented feed records with a report that lists Kite twice, once as an invented Omen."""
+    event = next(
         envelope["events"][0] for envelope in feed if envelope["events"][0]["type"] == "round-ended-freezetime"
-    )["seriesState"]["games"][0]["id"]
-    event = next(envelope["events"][0] for envelope in feed if envelope["events"][0]["type"] == "series-started-game")
-    event["seriesStateDelta"] = {
-        "games": [{"id": game_id, "teams": [{"id": "blue", "players": [{"id": "", "name": "Invented Unknown"}]}]}]
-    }
+    )
+    blue = next(team for team in event["seriesState"]["games"][0]["teams"] if team["id"] == "blue")
+    blue["players"].insert(0, {**deepcopy(blue["players"][0]), "name": "Invented Omen", "character": {"name": "Omen"}})
     return feed
 
 
-def test_a_player_without_an_id_before_the_first_round_leaves_an_agent_search_unsure(monkeypatch):
+def test_every_agent_a_report_gives_a_player_counts(monkeypatch):
     original = sample_source().entries[GAME_ID]
-    use_feed(monkeypatch, with_a_player_without_an_id_before_the_first_round(list(records(original.feed))))
+    use_feed(monkeypatch, with_kite_twice_in_one_report(list(records(original.feed))))
     # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
-    stage = "Invented: a player without an id before the first round"
+    entry = replace(original, game=original.game.model_copy(update={"stage": "Invented: Kite twice in one report"}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    # In each event the reader keeps one report for each player id, so Kite's Jett report hid the Omen one.
+    players = runner.run("find_games").games[0].players
+    assert [(p.player_id, p.team_id, p.agent) for p in players] == [
+        ("kite", "blue", "Jett"),
+        ("kite", "blue", "Omen"),
+        ("fern", "red", "Sage"),
+    ]
+    for tool in ("find_games", "check_coverage"):
+        omen = runner.run(tool, team="blue", agents=["Omen"])
+        assert ([ref.round_number for ref in omen.sample.rounds], omen.unavailable_games) == ([1, 2], [])
+
+
+def with_a_report_outside_the_rounds(feed, team_id, player, between_rounds=False):
+    """The invented feed records with a report of a player on this team before the first round, or between the rounds
+    in an invented event of its own."""
+    game_id = next(
+        envelope["events"][0] for envelope in feed if envelope["events"][0]["type"] == "round-ended-freezetime"
+    )["seriesState"]["games"][0]["id"]
+    if between_rounds:
+        end = next(index for index, envelope in enumerate(feed) if envelope["events"][0]["type"] == "game-ended-round")
+        update = {
+            "occurredAt": "2026-01-01T12:01:10Z",
+            "events": [{"id": "invented-update", "type": "invented-update"}],
+        }
+        feed.insert(end + 1, update)
+        event = update["events"][0]
+    else:
+        event = next(
+            envelope["events"][0] for envelope in feed if envelope["events"][0]["type"] == "series-started-game"
+        )
+    event["seriesStateDelta"] = {"games": [{"id": game_id, "teams": [{"id": team_id, "players": [player]}]}]}
+    return feed
+
+
+@pytest.mark.parametrize(
+    ("player", "team_id", "between_rounds", "row"),
+    [
+        ({"id": "", "name": "Invented Unknown"}, "blue", False, ("blue", None)),
+        ({"name": "Invented Unknown"}, "blue", False, ("blue", None)),
+        ({"id": None, "name": "Invented Unknown"}, "blue", False, ("blue", None)),
+        ({"id": "", "name": "Invented Unknown"}, "", False, (None, None)),
+        ({"name": "Invented Unknown"}, "blue", True, ("blue", None)),
+    ],
+    ids=["a blank id", "no id", "a null id", "a blank id and team", "no id, between the rounds"],
+)
+def test_a_player_without_an_id_outside_the_rounds_leaves_an_agent_search_unsure(
+    monkeypatch, player, team_id, between_rounds, row
+):
+    original = sample_source().entries[GAME_ID]
+    use_feed(
+        monkeypatch, with_a_report_outside_the_rounds(list(records(original.feed)), team_id, player, between_rounds)
+    )
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = f"Invented: {player} on {team_id!r} outside the rounds{', between them' if between_rounds else ''}"
     entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
     runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
     players = runner.run("find_games").games[0].players
-    assert [(p.team_id, p.agent) for p in players if p.player_id is None] == [("blue", None)]
+    assert [(p.team_id, p.agent) for p in players if p.player_id is None] == [row]
     # Blue's only named player played Jett, but the player without an id may have played Omen.
-    omen = runner.run("find_games", team="blue", agents=["Omen"])
-    assert (omen.games, [(g.label.game_id, g.reason) for g in omen.unavailable_games]) == (
-        [],
-        [(GAME_ID, "agents not recorded")],
-    )
+    for tool in ("find_games", "check_coverage"):
+        omen = runner.run(tool, team="blue", agents=["Omen"])
+        assert (omen.sample.rounds, [(g.label.game_id, g.reason) for g in omen.unavailable_games]) == (
+            [],
+            [(GAME_ID, "agents not recorded")],
+        )
 
 
 def test_a_filter_that_rules_a_game_out_wins_over_one_that_cannot_be_checked():
@@ -734,12 +888,16 @@ def test_a_filter_that_rules_a_game_out_wins_over_one_that_cannot_be_checked():
     for record in attacked.rounds:
         next(team for team in record.teams if team.team_id == "blue").side = "attacker"
     ghost = ReplayPlayer(player_id="ghost", name="Ghost", team_id="blue")
-    runner = variant_runner(attacked, {**data, 1: replace(data[1], roster=[*data[1].roster, ghost])})
-    unsure = runner.run("find_games", team="blue", agents=["Omen"])
-    assert [g.reason for g in unsure.unavailable_games] == ["agents not recorded"]
-    # Blue never defended, so the game is ruled out, whatever the Ghost played.
-    defense = runner.run("find_games", team="blue", side="defense", agents=["Omen"])
-    assert (defense.games, defense.unavailable_games) == ([], [])
+    roster_teams = {**data[1].roster_teams, "ghost": {"blue"}}
+    runner = variant_runner(
+        attacked, {**data, 1: replace(data[1], roster=[*data[1].roster, ghost], roster_teams=roster_teams)}
+    )
+    for tool in ("find_games", "check_coverage"):
+        unsure = runner.run(tool, team="blue", agents=["Omen"])
+        assert [g.reason for g in unsure.unavailable_games] == ["agents not recorded"]
+        # Blue never defended, so the game is ruled out, whatever the Ghost played.
+        defense = runner.run(tool, team="blue", side="defense", agents=["Omen"])
+        assert (defense.sample.rounds, defense.unavailable_games) == ([], [])
     # The opponent has no name, but blue's only player played Jett, so blue had no Omen.
     blue, red = entry.game.teams
     unnamed = entry.game.model_copy(update={"teams": [blue, red.model_copy(update={"name": None})]})
@@ -1047,6 +1205,49 @@ def test_a_cast_without_a_player_id_is_placed_by_the_reports_without_one(teams, 
     assert ((found.count, found.out_of), [(r.round_number, r.reason) for r in found.left_out]) == (row, left_out)
 
 
+def with_kite_on_red_before_the_first_round(feed):
+    """The invented feed records with a report, before the first round, that puts Kite on red."""
+    return with_a_report_outside_the_rounds(feed, "red", {"id": "kite", "name": "Kite"})
+
+
+def with_a_cast_without_a_player_id_and_a_player_whose_id_is_a_space(feed):
+    """The invented feed records with Kite's cast, and Kite's report in its event, without a player id, and with a
+    report of an invented red player whose id is a space."""
+    cast = next(envelope["events"][0] for envelope in feed if envelope["events"][0]["type"] == "player-used-ability")
+    cast["actor"]["id"] = ""
+    (blue,) = cast["seriesState"]["games"][0]["teams"]
+    assert (blue["id"], blue["players"][0]["id"]) == ("blue", "kite")
+    blue["players"][0]["id"] = ""
+    event = next(
+        envelope["events"][0] for envelope in feed if envelope["events"][0]["type"] == "round-ended-freezetime"
+    )
+    red = next(team for team in event["seriesState"]["games"][0]["teams"] if team["id"] == "red")
+    red["players"].append({**deepcopy(red["players"][0]), "id": " ", "name": "Invented Space"})
+    return feed
+
+
+@pytest.mark.parametrize(
+    ("edit", "caster"),
+    [
+        (with_kite_on_red_before_the_first_round, "kite"),
+        (with_a_cast_without_a_player_id_and_a_player_whose_id_is_a_space, ""),
+    ],
+    ids=["a team only a report outside the rounds gives", "a blank id beside an id that is a space"],
+)
+def test_a_cast_counts_on_the_team_utility_places_it_on(monkeypatch, edit, caster):
+    original = sample_source().entries[GAME_ID]
+    use_feed(monkeypatch, edit(list(records(original.feed))))
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    entry = replace(original, game=original.game.model_copy(update={"stage": f"Invented: {edit.__name__}"}))
+    detail, rounds = read_entry(entry)
+    # Utility places a caster by their exact id, on the one team the rounds' reports give them.
+    assert [(use.player_id, use.team_id) for use in collect_utility_evidence(detail, rounds).uses] == [(caster, "blue")]
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    coverage = runner.run("check_coverage", team="blue")
+    for row in (coverage.ability_casts, coverage.caster_positions):
+        assert ((row.count, row.out_of), row.left_out) == ((1, 2), [])
+
+
 def test_a_roster_player_the_reports_put_on_two_teams_has_no_team():
     roster, roster_teams = {}, {}
     for team_id in ("red", "blue"):
@@ -1083,6 +1284,25 @@ def test_a_team_without_an_id_is_not_recorded_when_asked_for_by_name():
     for question in (runner.run("find_games", team="Cloud9"), runner.run("check_coverage", team="Cloud9")):
         assert question.sample.rounds == []
         assert [(g.label.game_id, g.reason) for g in question.unavailable_games] == [(GAME_ID, "team not recorded")]
+
+
+def test_a_name_two_of_a_games_teams_go_by_is_ambiguous_there():
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    detail, data = source.read_game(GAME_ID)
+    blue, red = entry.game.teams
+    # The opponent goes by Cloud9 too, and has no id, so either team may be the Cloud9 asked for.
+    game = entry.game.model_copy(update={"teams": [blue, red.model_copy(update={"id": "", "name": blue.name})]})
+    listing = Catalog({GAME_ID: replace(entry, game=game)}, [])
+    variant = detail.model_copy(update={"game": game})
+    runner = ToolRunner(CatalogGameSource(listing, lambda _: (variant, data)), GAME_ID, "blue")
+    for question in (runner.run("find_games", team="Cloud9"), runner.run("check_coverage", team="Cloud9")):
+        assert question.sample.rounds == []
+        assert [(g.label.game_id, g.reason) for g in question.unavailable_games] == [(GAME_ID, "team is ambiguous")]
+    rounds = runner.run("find_rounds", game_set=runner.run("find_games").name, team="Cloud9", side="defense")
+    assert (rounds.rounds, {r.reason for r in rounds.excluded_rounds}) == ([], {"team is ambiguous"})
+    opponent = runner.run("find_games", opponent="Cloud9")
+    assert [(g.label.game_id, g.reason) for g in opponent.unavailable_games] == [(GAME_ID, "opponent is ambiguous")]
 
 
 def test_round_sets_keep_the_games_their_game_set_could_not_check():
