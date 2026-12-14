@@ -168,8 +168,8 @@ def rules_out(
 def without_contradictions(round_: Round, data: RoundData | None) -> Round:
     """The round without what its final report gives two different values for (rule 10): the winner (a result that
     names none disagrees with one that does), how the round was won, read as the Replay reads it, or a team's side. A
-    result that gives no end reason disagrees with none. A round started again after that report has no known result,
-    as the one it gives is for the attempt the new start replaced."""
+    result that gives no end reason disagrees with none. A round started after that report has no known result, as the
+    one it gives is for an earlier attempt, and only its own reports give its sides."""
     if data is None:
         return round_
     update = {}
@@ -178,16 +178,17 @@ def without_contradictions(round_: Round, data: RoundData | None) -> Round:
         update |= {"winner_team_id": None, "end_reason": None}
     elif len({round_ending(reason) or plain_text(reason) for reason in given_reasons(data)}) > 1:
         update["end_reason"] = None
-    disputed = {team_id for team_id, sides in data.sides_given.items() if len(sides) > 1}
-    if disputed:
+    if data.started_after_result:
+        update["teams"] = [team.model_copy(update={"side": data.own_sides.get(team.team_id)}) for team in round_.teams]
+    elif disputed := {team_id for team_id, sides in data.sides_given.items() if len(sides) > 1}:
         teams = [team.model_copy(update={"side": None}) if team.team_id in disputed else team for team in round_.teams]
         update["teams"] = teams
     return round_.model_copy(update=update) if update else round_
 
 
 def given_reasons(data: RoundData) -> list[str]:
-    """The end reasons, as text, that the round's final report gives it. None count for a round started again after
-    that report."""
+    """The end reasons, as text, that the round's final report gives it. None count for a round started after that
+    report."""
     if data.started_after_result:
         return []
     return [reason for _, reason in data.results_given if nonblank_text(reason)]
@@ -200,12 +201,14 @@ def counts_as_kill(kill: Kill) -> bool:
 
 
 def on_a_game_team(team_id: str | None, game: Game) -> Match:
-    """Whether a player the records put on this team is on one of the game's teams. None when the records give the
-    player no team, or a team other than the game's while one of the game's teams has no id, as it may be that one."""
-    known = {team.id for team in game.teams if nonblank_text(team.id)}
-    if team_id in known:
+    """Whether a player the records put on this team is on one of the game's teams, as Utility places them: by the
+    team's exact id, even a blank one. None when the records give the player no team, or a team other than the game's
+    while one of the game's teams has no id, as it may be that one."""
+    if team_id is not None and team_id in {team.id for team in game.teams}:
         return True
-    return False if team_id is not None and len(known) == len(game.teams) else None
+    if not nonblank_text(team_id):
+        return None
+    return False if all(nonblank_text(team.id) for team in game.teams) else None
 
 
 def round_team(round_: Round, team: Team) -> RoundTeam | None:
@@ -367,7 +370,7 @@ class FindTools:
         """The team's name, with its id when another team in the library goes by the same name."""
         label = team_name(team)
         if nonblank_text(team.name) and any(
-            nonblank_text(other.id) and other.id != team.id and plain_text(other.name or "") == plain_text(team.name)
+            other.id != team.id and plain_text(other.name or "") == plain_text(team.name)
             for entry in self.source.entries.values()
             for other in entry.game.teams
         ):
@@ -536,6 +539,9 @@ class FindTools:
                 reason = "opponent is ambiguous"
             elif filtered and not eligible_teams:
                 reason = unsure
+            elif agent_keys and not teams_told_apart(entry.game):
+                # The records place each player by team id, so they can't tell which of these teams played an agent.
+                reason = "team is ambiguous"
             else:
                 reason = map_problem
             if reason and not (agent_keys or chosen_side):
@@ -766,7 +772,7 @@ class FindTools:
                     if sample.team_id:
                         memberships[sample.player_id].add(sample.team_id)
             on_game_team = {
-                player_id: on_a_game_team(nonblank_text(next(iter(found))), detail.game) if len(found) == 1 else None
+                player_id: on_a_game_team(next(iter(found)), detail.game) if len(found) == 1 else None
                 for player_id, found in memberships.items()
             }
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's

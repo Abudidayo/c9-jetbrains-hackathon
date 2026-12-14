@@ -237,6 +237,38 @@ def test_a_team_id_both_teams_share_is_ambiguous_in_every_find_tool():
         assert [(g.label.game_id, g.reason) for g in sage.unavailable_games] == [(GAME_ID, "team is ambiguous")]
 
 
+def with_team_id_changed(feed, old, new):
+    """The invented feed records with this team's id replaced in every report and result."""
+    for envelope in feed:
+        for event in envelope["events"]:
+            for key in ("seriesState", "seriesStateDelta"):
+                for game in event.get(key, {}).get("games", []):
+                    results = [team for segment in game.get("segments", []) for team in segment.get("teams", [])]
+                    for team in [*game.get("teams", []), *results]:
+                        if team["id"] == old:
+                            team["id"] = new
+    return feed
+
+
+def test_an_agent_search_cannot_tell_whose_agents_are_whose_when_the_teams_share_an_id(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    use_feed(monkeypatch, with_team_id_changed(list(records(original.feed)), "red", "blue"))
+    blue, red = original.game.teams
+    # No score is recorded, so the game reads without a problem. A stage of its own keeps this invented game's reads
+    # apart from the sample's in the read caches.
+    teams = [blue.model_copy(update={"rounds_won": None}), red.model_copy(update={"id": "blue", "rounds_won": None})]
+    game = original.game.model_copy(update={"teams": teams, "stage": "Invented: both teams' reports give blue"})
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: replace(original, game=game)}, [])), GAME_ID, "blue")
+    # Kite played Jett and Fern played Sage, for different teams, and no player played Omen.
+    for agents in (["Jett", "Sage"], ["Omen"]):
+        for team in ({}, {"team": "blue"}):
+            result = runner.run("find_games", agents=agents, **team)
+            assert (result.games, [(g.label.game_id, g.reason) for g in result.unavailable_games]) == (
+                [],
+                [(GAME_ID, "team is ambiguous")],
+            )
+
+
 def test_a_team_id_is_matched_as_given_before_the_spaces_around_it_are_trimmed():
     source = sample_source()
     entry = source.entries[GAME_ID]
@@ -250,16 +282,19 @@ def test_a_team_id_is_matched_as_given_before_the_spaces_around_it_are_trimmed()
         assert [row.label.game_id for row in runner.run("find_games", team=selector).games] == [game_id]
 
 
-def test_a_definition_names_the_team_by_id_when_another_team_has_its_name():
+@pytest.mark.parametrize("other_id", ["red", ""], ids=["another id", "no id"])
+def test_a_definition_names_the_team_by_id_when_another_team_has_its_name(other_id):
     source = sample_source()
     entry = source.entries[GAME_ID]
     detail, data = source.read_game(GAME_ID)
     blue, red = entry.game.teams
-    game = entry.game.model_copy(update={"teams": [blue, red.model_copy(update={"name": blue.name})]})
+    game = entry.game.model_copy(update={"teams": [blue, red.model_copy(update={"id": other_id, "name": blue.name})]})
     listing = Catalog({GAME_ID: replace(entry, game=game)}, [])
     runner = ToolRunner(CatalogGameSource(listing, lambda _: (detail, data)), GAME_ID, "blue")
     games = runner.run("find_games")
-    for team in ("blue", "red"):
+    # Asking for "Cloud9" would find the team without an id too, so the definition needs blue's id. That team has no id
+    # to be asked for by.
+    for team in ("blue", other_id) if other_id else ("blue",):
         rounds = runner.run("find_rounds", game_set=games.name, team=team, pistol=True)
         coverage = runner.run("check_coverage", team=team)
         assert (rounds.definition, coverage.definition) == (f"Cloud9 (id {team}), pistol rounds", f"Cloud9 (id {team})")
@@ -392,6 +427,25 @@ def test_a_round_whose_end_was_reported_again_leaves_out_what_it_does_not_show(m
     # The round keeps its first end, so the kill reported between its two ends may have belonged to it.
     assert (coverage.kills.count, coverage.kills.out_of) == (0, 1)
     assert [(r.round_number, r.reason) for r in coverage.kills.left_out] == [(2, "round end recorded more than once")]
+
+
+def test_a_round_end_reported_again_and_then_undone_is_not_in_doubt(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    feed = with_round_two_ended_early(list(records(original.feed)))
+    # Round 2's end is undone after its second report, which brings back the kill between them, and reported again.
+    undo, end = deepcopy(feed[-1]), deepcopy(feed[-1])
+    undo["occurredAt"], end["occurredAt"] = "2026-01-01T12:01:52Z", "2026-01-01T12:01:54Z"
+    undo["events"][0]["type"] = "game-!ended-round"
+    del undo["events"][0]["seriesState"]
+    use_feed(monkeypatch, [*feed, undo, end])
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = "Invented: round 2's end reported again, then undone"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    _, rounds = read_entry(entry)
+    assert (rounds[2].ended, rounds[2].ended_again) == (True, False)
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    kills = runner.run("check_coverage", team="blue").kills
+    assert (kills.count, kills.out_of, kills.left_out) == (1, 2, [])
 
 
 def test_self_kills_are_not_counted_as_kills():
@@ -1008,18 +1062,26 @@ def with_round_two_started_again(feed, ended):
 
 
 @pytest.mark.parametrize(
-    ("ended", "left_out"),
+    ("ended", "first_start", "left_out"),
     [
-        (False, {"red won": "winner not recorded", "elimination": "end reason not recorded"}),
-        (True, {}),
+        (False, True, {"red won": "winner not recorded", "elimination": "end reason not recorded"}),
+        (True, True, {}),
+        (False, False, {"red won": "winner not recorded", "elimination": "end reason not recorded"}),
     ],
-    ids=["not ended", "ended with a new report"],
+    ids=["not ended", "ended with a new report", "not ended, with no earlier start recorded"],
 )
-def test_a_round_started_again_keeps_only_a_result_reported_after_the_new_start(monkeypatch, ended, left_out):
+def test_a_round_started_again_keeps_only_a_result_reported_after_the_new_start(
+    monkeypatch, ended, first_start, left_out
+):
     original = sample_source().entries[GAME_ID]
-    use_feed(monkeypatch, with_round_two_started_again(list(records(original.feed)), ended))
+    feed = with_round_two_started_again(list(records(original.feed)), ended)
+    if not first_start:
+        # The file misses round 2's first start, so its result comes before the only start recorded.
+        starts = [index for index, envelope in enumerate(feed) if envelope["events"][0]["type"] == "game-started-round"]
+        del feed[starts[1]]
+    use_feed(monkeypatch, feed)
     # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
-    stage = f"Invented: round 2 started again, {'ended' if ended else 'not ended'}"
+    stage = f"Invented: round 2 started again, {'ended' if ended else 'not ended'}, first start {first_start}"
     entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
     # The Replay still shows the result its report gave round 2, as before.
     detail, _ = read_entry(entry)
@@ -1035,6 +1097,42 @@ def test_a_round_started_again_keeps_only_a_result_reported_after_the_new_start(
         else:
             assert 2 in [r.round_number for r in result.rounds]
     # Without a report after the new start, the result given is for the attempt that start replaced.
+    assert found == left_out
+
+
+@pytest.mark.parametrize(
+    ("sides", "left_out"),
+    [
+        ({}, {"attack": "side not recorded", "defense": "side not recorded"}),
+        ({"blue": "attacker", "red": "defender"}, {"defense": "different side"}),
+    ],
+    ids=["no side", "its own sides"],
+)
+def test_a_round_started_again_has_only_the_sides_the_new_attempt_reports(monkeypatch, sides, left_out):
+    original = sample_source().entries[GAME_ID]
+    feed = with_round_two_started_again(list(records(original.feed)), ended=False)
+    for team in feed[-1]["events"][0]["seriesState"]["games"][0]["teams"]:
+        team.pop("side")
+        if team["id"] in sides:
+            team["side"] = sides[team["id"]]
+    use_feed(monkeypatch, feed)
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = f"Invented: round 2 started again with {sides or 'no side'}"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    # The Replay still shows the sides the final report gave round 2, as before.
+    detail, _ = read_entry(entry)
+    assert [team.side for team in detail.rounds[1].teams] == ["defender", "attacker"]
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    games = runner.run("find_games")
+    found = {}
+    for side in ("attack", "defense"):
+        result = runner.run("find_rounds", game_set=games.name, team="blue", side=side)
+        excluded = {r.round_number: r.reason for r in result.excluded_rounds}
+        if 2 in excluded:
+            found[side] = excluded[2]
+        else:
+            assert 2 in [r.round_number for r in result.rounds]
+    # The final report's sides are for the attempt the new start replaced.
     assert found == left_out
 
 
@@ -1246,6 +1344,35 @@ def test_a_cast_counts_on_the_team_utility_places_it_on(monkeypatch, edit, caste
     coverage = runner.run("check_coverage", team="blue")
     for row in (coverage.ability_casts, coverage.caster_positions):
         assert ((row.count, row.out_of), row.left_out) == ((1, 2), [])
+
+
+def test_a_cast_counts_on_a_game_team_whose_id_is_blank_as_utility_places_it(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    use_feed(monkeypatch, with_team_id_changed(list(records(original.feed)), "blue", ""))
+    blue, red = original.game.teams
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    teams = [blue.model_copy(update={"id": ""}), red]
+    entry = replace(original, game=original.game.model_copy(update={"teams": teams, "stage": "Invented: no blue id"}))
+    detail, rounds = read_entry(entry)
+    # Utility places Kite by the exact team id the reports give, blank as it is, on the game's team without an id.
+    assert [(use.player_id, use.team_id) for use in collect_utility_evidence(detail, rounds).uses] == [("kite", "")]
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    coverage = runner.run("check_coverage", team="red")
+    assert coverage.unavailable_games == []
+    for row in (coverage.ability_casts, coverage.caster_positions):
+        assert ((row.count, row.out_of), row.left_out) == ((1, 2), [])
+
+
+@pytest.mark.parametrize(
+    ("listed", "changed"), [({"id": ""}, {}), ({"id": None}, {"id": ""})], ids=["a blank id", "a null id"]
+)
+def test_a_full_report_outside_the_rounds_replaces_a_change_without_a_player_id(listed, changed):
+    roster, roster_teams = {}, {}
+    full = [{"id": "blue", "players": [{**listed, "name": "Invented Listed"}]}]
+    change = [{"id": "red", "players": [{**changed, "name": "Invented Change"}]}]
+    record_roster(roster, {"type": "series-started-game", "includesFullState": True}, full, change, roster_teams)
+    # As in a round's own records, the full report's team counts, not the change's.
+    assert (roster, roster_teams) == ({}, {"": {"blue"}})
 
 
 def test_a_roster_player_the_reports_put_on_two_teams_has_no_team():
