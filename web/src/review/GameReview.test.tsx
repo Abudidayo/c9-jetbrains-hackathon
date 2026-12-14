@@ -500,22 +500,22 @@ it("stops at a round whose timeline fails to load instead of playing on into the
   expect(scrubber()).toHaveValue("0");
 });
 
-it("goes to the start of the previous or next round and disables the control at each end", async () => {
+it("goes to the start of the previous or next round with [ and ], and stays put at each end", async () => {
   const user = openReview(Response.json(detail));
-  const previous = await screen.findByRole("button", { name: "Previous round" });
-  const next = screen.getByRole("button", { name: "Next round" });
-  expect(previous).toBeDisabled();
-  expect(next).toBeEnabled();
+  await waitForTimeline();
+  expect(screen.queryByRole("button", { name: /round$/i })).not.toBeInTheDocument();
+  await user.keyboard("[[");
+  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
   fireEvent.change(scrubber(), { target: { value: "3.25" } });
-  await user.click(next);
+  await user.keyboard("]");
   expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
   expect(scrubber()).toHaveValue("0");
-  expect(next).toBeDisabled();
+  await user.keyboard("]");
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
   fireEvent.change(scrubber(), { target: { value: "7.5" } });
-  await user.click(previous);
+  await user.keyboard("[[");
   expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
   expect(scrubber()).toHaveValue("0");
-  expect(previous).toBeDisabled();
 });
 
 it("keeps Replay shortcuts when the focused slider is removed", async () => {
@@ -529,21 +529,6 @@ it("keeps Replay shortcuts when the focused slider is removed", async () => {
 
   await user.keyboard("]");
   expect(screen.getByText("Round time unavailable")).toBeVisible();
-  expect(panel).toHaveFocus();
-  await user.keyboard("[[");
-  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
-  await waitForTimeline();
-});
-
-it("keeps Replay shortcuts when the focused Next round button becomes disabled", async () => {
-  const user = openReview(Response.json(detail));
-  const next = await screen.findByRole("button", { name: "Next round" });
-  const panel = screen.getByRole("tabpanel", { name: "Replay" });
-  next.focus();
-  expect(next).toHaveFocus();
-
-  await user.keyboard("{Enter}");
-  expect(next).toBeDisabled();
   expect(panel).toHaveFocus();
   await user.keyboard("[[");
   expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
@@ -816,7 +801,7 @@ it("keeps the clock still on Stats, whose map shows no players, and leaves playb
   expect(slider).toBeDisabled();
   expect(slider.max).toBe("5.5");
 
-  for (const name of ["Play", "Previous round", "Next round", "Playback speed, 4x"]) {
+  for (const name of ["Play", "Playback speed, 4x"]) {
     expect(screen.getByRole("button", { name })).toBeDisabled();
   }
   slider.focus();
@@ -851,9 +836,8 @@ it("keeps the exact time on the slider of every other tab that has one", async (
 it("pauses on leaving Replay and when the browser tab is hidden, keeping the round, timeline and time", async () => {
   const load = vi.fn(emptyTimeline);
   openReview(Response.json(detail), undefined, load, undefined, true);
-  await screen.findByRole("button", { name: "Next round" });
   await waitForTimeline();
-  fireEvent.click(screen.getByRole("button", { name: "Next round" }));
+  fireEvent.keyDown(screen.getByRole("tabpanel", { name: "Replay" }), { key: "]" });
   await waitForTimeline();
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   const frame = mockFrames();

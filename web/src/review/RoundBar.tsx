@@ -160,12 +160,10 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
 }
 
 /** Play and pause are drawn as in the prototype. */
-function PlaybackGlyph({ kind }: { kind: "play" | "pause" | "previous" | "next" }) {
+function PlaybackGlyph({ kind }: { kind: "play" | "pause" }) {
   const glyphs = {
     play: { box: "0 0 20 22", path: "M3 2l15 9-15 9z" },
     pause: { box: "0 0 14 16", path: "M2 1h3.5v14H2zM8.5 1H12v14H8.5z" },
-    previous: { box: "0 0 18 18", path: "M3 3h2v12H3zm12 0-8 6 8 6z" },
-    next: { box: "0 0 18 18", path: "M15 3h-2v12h2zM3 3l8 6-8 6z" },
   };
   const { box, path } = glyphs[kind];
   return <svg viewBox={box} aria-hidden="true" fill="currentColor" data-glyph={kind}><path d={path} /></svg>;
@@ -179,7 +177,7 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
 }) {
   const active = tab === "Replay";
   const { game, rounds } = detail;
-  const { index, round, start, duration, seconds, playing, speed, selectRound, request, frameAt } = playback;
+  const { round, start, duration, seconds, playing, speed, request, frameAt } = playback;
   const timeline = request.data;
   const result = useMemo(() => round && roundResult(round, game.teams), [round, game.teams]);
   const marks = useMemo(() => playbackMarks(timeline, frameAt, start, duration, result, colours, showResult),
@@ -194,7 +192,7 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
     if (active && focused?.matches(":disabled") && strip.current?.contains(focused)) {
       document.getElementById("review-panel")?.focus();
     }
-  }, [active, duration, index, request.error, rounds]);
+  }, [active, duration, request.error, rounds]);
 
   return (
     // Off the Replay the clock changes nothing, so it is dimmed and still, as in the prototype.
@@ -207,18 +205,10 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
       )}
       {round && <>
         <div className="review-clock-lead">
-          <div className="review-playback-buttons">
-            <button type="button" className="review-step" aria-label="Previous round" title="Previous round"
-              disabled={!active || index === 0}
-              onClick={() => selectRound(index - 1)}><PlaybackGlyph kind="previous" /></button>
-            <button type="button" className="review-play-toggle" aria-label={playLabel} title={playLabel}
-              aria-keyshortcuts="Space" disabled={!active || !duration || request.error !== null} onClick={playback.toggle}>
-              <PlaybackGlyph kind={playing ? "pause" : "play"} />
-            </button>
-            <button type="button" className="review-step" aria-label="Next round" title="Next round"
-              disabled={!active || index === (rounds?.length ?? 1) - 1}
-              onClick={() => selectRound(index + 1)}><PlaybackGlyph kind="next" /></button>
-          </div>
+          <button type="button" className="review-play-toggle" aria-label={playLabel} title={playLabel}
+            aria-keyshortcuts="Space" disabled={!active || !duration || request.error !== null} onClick={playback.toggle}>
+            <PlaybackGlyph kind={playing ? "pause" : "play"} />
+          </button>
           <button type="button" className="review-speed" aria-label={`Playback speed, ${speed}x`} title="Playback speed"
             disabled={!active} onClick={playback.cycleSpeed}>{speed}x</button>
           <span className="review-playback-time">

@@ -330,9 +330,7 @@
 .review-round-bar {
   flex: none;
   display: grid;
-  /* The prototype's lead is 236px wide for play and speed. Ours also steps between rounds, so it is wider by those
-     two buttons, and the legend above keeps the same width so the rounds still start over the clock. */
-  grid-template-columns: 292px minmax(0, 1fr) 196px;
+  grid-template-columns: 236px minmax(0, 1fr) 196px;
   grid-template-rows: 45px minmax(38px, auto);
   grid-template-areas: "legend rounds score" "lead clock result";
   align-content: center;
@@ -456,8 +454,7 @@
   white-space: nowrap;
 }
 
-/* The prototype's controls: a round play button, then small square boxes in its soft grey. */
-.review-playback-buttons { display: flex; flex: none; align-items: center; gap: 4px; }
+/* The prototype's controls: a round play button, then the speed in a small square box in its soft grey. */
 .review-clock-lead button {
   display: grid;
   flex: none;
@@ -477,8 +474,6 @@
 .review-play-toggle svg { width: 14px; height: 16px; }
 /* The triangle's weight sits left of its box, so it moves right to look centred, as in the prototype. */
 .review-play-toggle svg[data-glyph="play"] { margin-left: 3px; }
-.review-clock-lead .review-step { width: 22px; }
-.review-step svg { width: 10px; height: 10px; }
 .review-clock-lead .review-speed { font: 600 13px/1 var(--font-display); }
 /* "ROUND" big, its number small and muted, then the clock, all on one line. */
 .review-playback-time {
