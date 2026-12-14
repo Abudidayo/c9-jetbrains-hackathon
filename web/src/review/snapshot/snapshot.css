@@ -1,10 +1,9 @@
 /* ---- The camera, at the foot of the map ---- */
+/* Little homie's camera, beside the Ask button as the prototype puts it beside little homie's pencil. */
 .snapshot-camera {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  z-index: 4;
+  position: relative;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 32px;
@@ -20,8 +19,9 @@
 .snapshot-camera svg { display: block; width: 20px; height: 20px; }
 .snapshot-camera:hover { border-color: var(--color-accent); }
 .snapshot-camera.is-on { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-canvas); }
-/* Over the dimmed screen while picking, so the camera stops picking where it started. */
-body.is-snapshot-picking .snapshot-camera { z-index: 46; }
+/* Over the dimmed screen while picking, so the camera stops picking where it started. Little homie stays with it,
+   as on the prototype. */
+body.is-snapshot-picking .ask-dock { z-index: 46; }
 
 /* A short name beside a control, on hover or focus. */
 .snapshot-tip {

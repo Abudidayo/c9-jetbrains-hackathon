@@ -18,8 +18,8 @@ function PixelCamera() {
 }
 
 /**
- * The camera: takes a snapshot of part of the review for the evaluation. It sits at the foot of the map for now, and
- * moves beside little homie's pencil once little homie is on screen (C9-46).
+ * Little homie's camera: takes a snapshot of part of the review for the evaluation. It sits beside the Ask button,
+ * where the prototype puts it beside little homie's pencil.
  */
 export function SnapshotCamera({ on, toggle, ref }: { on: boolean; toggle: () => void; ref?: Ref<HTMLButtonElement> }) {
   return (

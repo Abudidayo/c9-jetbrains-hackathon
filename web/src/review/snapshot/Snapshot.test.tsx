@@ -820,3 +820,14 @@ it("moves the note when the window changes size, so it never covers what was pic
     board[1] = before;
   }
 });
+
+it("puts the camera beside little homie's Ask button, on every tab with a map", async () => {
+  const { user } = openReview();
+  for (const tab of ["Replay", "Utility", "Heatmap"]) {
+    await user.click(await screen.findByRole("tab", { name: tab }));
+    const dock = camera().parentElement!;
+    // The camera, then Ask, as the prototype puts the camera on little homie's left.
+    expect([...dock.children]).toEqual([camera(), screen.getByRole("button", { name: "Ask little homie" })]);
+    expect(screen.getAllByRole("button", { name: "Take a snapshot" })).toHaveLength(1);
+  }
+});

@@ -468,12 +468,15 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </ReplayMap>
           )}
           {appearanceMenu}
-          {cameraButton}
-          <button ref={askOpener} type="button" className="ask-button ask-opener" aria-label="Ask little homie"
-            aria-controls={askPanelId} aria-expanded={showAsk} onClick={showAsk ? closeAsk : () => setAskOpen(true)}>
-            <svg viewBox="0 0 20 20" stroke="currentColor" aria-hidden="true"><path d="M3 4h14v10H9l-4 3v-3H3z" /></svg>
-            Ask
-          </button>
+          {/* Little homie's place on the map: the camera sits beside it, as the prototype puts it beside the pencil. */}
+          <div className="ask-dock">
+            {cameraButton}
+            <button ref={askOpener} type="button" className="ask-button ask-opener" aria-label="Ask little homie"
+              aria-controls={askPanelId} aria-expanded={showAsk} onClick={showAsk ? closeAsk : () => setAskOpen(true)}>
+              <svg viewBox="0 0 20 20" stroke="currentColor" aria-hidden="true"><path d="M3 4h14v10H9l-4 3v-3H3z" /></svg>
+              Ask
+            </button>
+          </div>
         </section>
         {tab === "Heatmap" ? (
           <aside ref={sidePanel} className="review-heat-side" aria-label="Heatmap filters" inert={showAsk}>
