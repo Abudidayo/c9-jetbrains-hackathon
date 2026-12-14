@@ -26,7 +26,6 @@ from .models import (
     Side,
     SideUsage,
     Spike,
-    Timeline,
     UsualTime,
     UtilityAbility,
     UtilityCount,
@@ -104,14 +103,6 @@ def recorded_side(value: str | None) -> Side | None:
     return value if value in SIDES else None
 
 
-def timeline_problem(data: RoundData, timeline: Timeline):
-    if data.times_unusable:
-        return "times_unusable"
-    if timeline.events is None or data.started_at is None:
-        return "no_timeline"
-    return None
-
-
 def actors(event) -> tuple[str | None, ...]:
     """The players an action shows were in the round: the caster, the killer and the one killed, or the player who
     planted or defused."""
@@ -162,12 +153,12 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
 
     for number, timeline in timelines.items():
         data = rounds[number]
-        if problem := timeline_problem(data, timeline):
+        if timeline.events is None or data.started_at is None or data.times_unusable:
             evidence.excluded_rounds.append(
                 UtilityExcludedRound(
                     game_id=game.id,
                     round_number=number,
-                    reason=problem,
+                    reason="times_unusable" if data.times_unusable else "no_timeline",
                 )
             )
             continue

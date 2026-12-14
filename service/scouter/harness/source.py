@@ -1,12 +1,12 @@
 """The catalog and corrected replay a question can read."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
 from ..catalog import SAMPLE, Catalog, Entry, catalog
 from ..feed import RoundData
 from ..library import ReplayReadFallback, copy_version, read_version, validate_timelines
-from ..models import GameDetail
+from ..models import GameDetail, UnreadableGame
 
 type GameReplay = tuple[GameDetail, dict[int, RoundData]]
 type EntryReader = Callable[[Entry], GameReplay]
@@ -15,6 +15,9 @@ type EntryReader = Callable[[Entry], GameReplay]
 class GameSource(Protocol):
     @property
     def entries(self) -> Mapping[str, Entry]: ...
+
+    @property
+    def unreadable(self) -> Sequence[UnreadableGame]: ...
 
     def read_game(self, game_id: str) -> GameReplay: ...
 
@@ -38,6 +41,10 @@ class CatalogGameSource:
     @property
     def entries(self) -> Mapping[str, Entry]:
         return self._listing.entries
+
+    @property
+    def unreadable(self) -> Sequence[UnreadableGame]:
+        return self._listing.unreadable
 
     def read_game(self, game_id: str) -> GameReplay:
         return self._reader(self.entries[game_id])

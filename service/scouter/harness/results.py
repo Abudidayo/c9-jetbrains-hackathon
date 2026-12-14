@@ -1,6 +1,7 @@
 """Evidence returned by the local tools."""
 
 import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
@@ -13,6 +14,9 @@ class GameLabel(Observation):
     team_two: str | None = None
     map: str | None = None
     date: datetime.date | None = None
+    source: Literal["invented", "local"] | None = Field(
+        None, description="The game's details could not be read, so it is not known whether the game is invented."
+    )
 
 
 class RoundMention(Observation):
@@ -99,30 +103,34 @@ class RoundSet(BaseModel):
 
 
 class CoverageRow(Observation):
-    """Rounds with a recorded item, out of the rounds of the sample where it could be checked."""
+    """Rounds that record an item, out of the rounds of the sample where it could be checked. The rounds it could not
+    be checked in are in `left_out`, with the reason."""
 
     count: int | None = Field(description="No round was available to check.")
     out_of: int
     rounds: list[RoundRef]
+    left_out: list[ExcludedRound]
 
 
 class Coverage(BaseModel):
-    """What the library has for a team. Loadout values are checked in every round of the sample, as Economy counts
-    them. Kills, ability casts, positions, caster positions and spike plants are checked only in the rounds whose
-    timeline can be used, as Duels, Utility and Positions count them; the other rounds are in `timeline_problems`, with
-    the reason."""
+    """What the rounds in the library record for a team, each kind as "n of m rounds". It is a first look: each Count
+    tool reports the rounds its panel can count, which can be fewer. Duels, Utility and Positions leave out rounds
+    whose times can't be used, and Positions also needs the barrier drop time."""
 
     name: str
     definition: str
     games: list[GameLabel]
     sample: Sample
-    kills: CoverageRow
+    kills: CoverageRow = Field(
+        description="Rounds with a kill that counts as a fight (D-031), not a teamkill or self-kill."
+    )
     ability_casts: CoverageRow
-    positions: CoverageRow = Field(description="Player positions, the ones the Positions panel counts.")
-    caster_positions: CoverageRow = Field(description="Where a player stood when they cast an ability.")
+    positions: CoverageRow = Field(description="Rounds that record where a player was.")
+    caster_positions: CoverageRow = Field(
+        description="Rounds that record where a player stood when they cast an ability."
+    )
     loadout_value: CoverageRow
     spike_plant: CoverageRow
     does_not_have: list[str]
-    timeline_problems: list[ExcludedRound]
     excluded_rounds: list[ExcludedRound]
     unavailable_games: list[ExcludedGame]
