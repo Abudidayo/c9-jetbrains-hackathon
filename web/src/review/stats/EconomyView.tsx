@@ -31,36 +31,46 @@ function teamName(team: Team) {
   return team.name?.trim() || "Team unknown";
 }
 
+/** A level's range in words, from the rule the service sent. */
+function bandRange(band: ReturnType<typeof buyBands>[number], rule: Economy["rule"]) {
+  if (band.id === "full") return `${band.name}: ${formatValue(rule.full_buy_from)} or more`;
+  if (band.id === "half") return `${band.name}: from ${formatValue(rule.half_buy_from)}, under ${formatValue(rule.full_buy_from)}`;
+  return `${band.name}: under ${formatValue(rule.half_buy_from)}`;
+}
+
 /** The team's line and point as drawn on the chart. The shape says which team when colour is not enough. */
 function KeySample({ colour }: { colour: Colour }) {
   return (
     <svg className="economy-key-sample" data-team={colour} data-shape={colour === "coach" ? "circle" : "diamond"}
-      width="30" height="14" viewBox="0 0 30 14" aria-hidden="true">
-      <line x1="0" x2="30" y1="7" y2="7" />
+      width="22" height="10" viewBox="0 0 22 10" aria-hidden="true">
+      <line x1="0" x2="22" y1="5" y2="5" />
       {colour === "coach"
-        ? <circle cx="15" cy="7" r="4.5" />
-        : <rect x="10.5" y="2.5" width="9" height="9" transform="rotate(45 15 7)" />}
+        ? <circle cx="11" cy="5" r="3.5" />
+        : <rect x="8" y="2" width="6" height="6" transform="rotate(45 11 5)" />}
     </svg>
   );
 }
 
-function Key({ teams, colours }: { teams: Omit<Entry, "buy">[]; colours: TeamColours }) {
+/**
+ * The key under the chart, as on the prototype: each team's line, and the round chosen. What the height and a hollow
+ * point mean is on the Buy levels card. The dashed outline is explained only when the chart has one.
+ */
+function Key({ teams, selectedRound, missing }: { teams: Omit<Entry, "buy">[]; selectedRound?: number; missing: boolean }) {
   return (
     <ul className="economy-legend" aria-label="Team colours">
       {teams.map(({ team, colour }) => (
         <li key={team.id}>
           <KeySample colour={colour} />
-          <TeamName team={team} colours={colours} />
+          {teamName(team)}
           <span className="sr-only"> - {colour === "coach" ? "round" : "diamond"} points</span>
         </li>
       ))}
-      <li className="economy-legend-note">
-        <span className="economy-key-pistol" aria-hidden="true" />Hollow point: a pistol round, its own level.
-      </li>
-      <li className="economy-legend-note">
-        <span className="economy-key-missing" aria-hidden="true" />Dashed outline: this team's value was not recorded.
-      </li>
-      <li className="economy-legend-note">Height: the value of everything the team took into the round.</li>
+      {missing && (
+        <li className="economy-legend-note">
+          <span className="economy-key-missing" aria-hidden="true" />Dashed outline: this team's value was not recorded.
+        </li>
+      )}
+      {selectedRound !== undefined && <li className="economy-legend-round">Round {selectedRound}</li>}
     </ul>
   );
 }
@@ -112,7 +122,6 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   const y = (value: number) => 100 - share(value) * 100;
   const x = (index: number) => ((index + 0.5) / rounds.length) * 100;
   const bands = buyBands(rule, top);
-  const edges = [0, rule.half_buy_from, rule.full_buy_from, top];
   const teams = rounds[0]?.entries ?? [];
   // The line before a second half starts, one pistol round after the first.
   const scroll = useRef<HTMLDivElement>(null);
@@ -152,15 +161,14 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
 
   return (
     <div className="economy-chart" ref={area} style={{ "--rounds": rounds.length } as CSSProperties}>
+      {/* The levels are named as on the prototype, without a scale. Each name gives its range on hover, and the Buy
+          levels card after the heading gives them all. */}
       <div className="economy-axis" aria-hidden="true">
         {bands.map((band) => (
-          <span key={band.id} className="economy-band-name" data-band={band.id}
+          <span key={band.id} className="economy-band-name" data-band={band.id} title={bandRange(band, rule)}
             style={{ "--at": share((band.from + band.to) / 2) } as CSSProperties}>
-            <i />{band.name}
+            {band.name}
           </span>
-        ))}
-        {edges.map((value) => (
-          <span key={value} className="economy-edge" style={{ "--at": share(value) } as CSSProperties}>{formatValue(value)}</span>
         ))}
       </div>
 
@@ -194,7 +202,8 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
               const body = (
                 <>
                   <span className="economy-round-plot">
-                    {pistol && <span className="economy-pistol">Pistol</span>}
+                    {/* A hollow point marks a pistol round. With no point to draw, the column says it in words. */}
+                    {pistol && !valued && <span className="economy-pistol">Pistol</span>}
                     {!valued && <span className="economy-gap">Not recorded</span>}
                     {entries.map((entry) => entry.buy?.loadout_value != null ? (
                       <span key={entry.team.id} className="economy-point" data-team={entry.colour}
@@ -298,20 +307,19 @@ function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, sel
   const top = chartTop(buys.map((buy) => buy.loadout_value));
   const selected = rounds.find((round) => round.number === selectedRound);
 
+  // A team with no value in a round the other team has one is drawn as a dashed outline.
+  const missing = rounds.some((round) => round.valued && round.entries.some((entry) => entry.buy?.loadout_value == null));
+
   return (
     <>
-      <Key teams={teams} colours={colours} />
       <Chart economy={economy} rounds={rounds} top={top} selectedRound={selectedRound} selectRound={selectRound}
         known={known} />
-      <details className="economy-rule">
-        <summary>How each round is named</summary>
-        <p>{economy.rule.summary}</p>
-      </details>
+      <Key teams={teams} selectedRound={selected ? selectedRound : undefined} missing={missing} />
       {selectedRound === undefined ? (
         <p className="economy-hint">Choose a round on the chart to see what each team bought.</p>
       ) : selected?.recorded ? (
         <>
-          <h4 className="economy-round-title">Round {selectedRound}</h4>
+          <h4 className="economy-round-title sr-only">Round {selectedRound}</h4>
           <div className="economy-teams">
             {selected.entries.map((entry) => (
               <TeamBlock key={entry.team.id} entry={entry} colours={colours} round={selectedRound} />
@@ -320,7 +328,7 @@ function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, sel
         </>
       ) : (
         <>
-          <h4 className="economy-round-title">Round {selectedRound}</h4>
+          <h4 className="economy-round-title sr-only">Round {selectedRound}</h4>
           <p className="economy-hint">Nothing was recorded for round {selectedRound}.</p>
         </>
       )}

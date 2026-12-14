@@ -139,7 +139,7 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(cellTexts(rows[1])).toEqual(["2 - 1", "No fights of 1 round"]);
   expect(cellTexts(rows[2])).toEqual(["No data no shared round counted", "0 - 1 of 1 round"]);
   expect(screen.getByText(/North down the side, South across the top/)).toBeVisible();
-  expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
+  expect(screen.getByText(/counted over 2 rounds of this game/)).toBeVisible();
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
@@ -228,7 +228,7 @@ it("shows a pair's own counted-over under its count only when it differs from th
   const scopeLines = within(grid).getAllByRole("button").map((cell) => cell.querySelector(".duels-of")?.textContent ?? null);
   // Ana and Cy were counted over both rounds, like the game: nothing repeated. The other pairs say how many.
   expect(scopeLines).toEqual([null, "of 1 round", "no shared round counted", "of 1 round"]);
-  expect(screen.getByText(/Counted over 2 rounds of this game/)).toBeVisible();
+  expect(screen.getByText(/counted over 2 rounds of this game/)).toBeVisible();
   expect(screen.getByRole("button", { name: /^0 - 1, of 1 round, Ben against Unknown player: 0 won, 1 lost, counted over the 1 round they both played/ })).toBeVisible();
 });
 
@@ -360,7 +360,7 @@ it("says which rounds the left-out kills come from, even when they are outside t
     },
   });
   await screen.findByRole("table");
-  expect(screen.getByText(/Counted over 1 round of this game/)).toBeVisible();
+  expect(screen.getByText(/counted over 1 round of this game/)).toBeVisible();
   expect(screen.getByText("1 kill in round 13 left out because a player's team could not be confirmed.")).toBeVisible();
 });
 
@@ -450,7 +450,9 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
   expect(screen.getByRole("tab", { name: "Duels", selected: true })).toHaveFocus();
   await user.keyboard("{End}");
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toHaveFocus();
-  expect(screen.queryByRole("heading", { name: /^(Duels|Economy)$/ })).not.toBeInTheDocument();
+  // Each view is headed with its name, as on the prototype's Stats boards.
+  expect(screen.getByRole("heading", { name: "Economy" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Duels" })).not.toBeInTheDocument();
 });
 
 it("leaves keys pressed in the Stats panel to the panel, and keeps the drawing shortcuts on the map", async () => {
@@ -548,26 +550,69 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expect(roundBar.getByText("North won")).toHaveTextContent(/^North won, how it ended unavailable$/);
 });
 
-it("shows the feed's spike state at round end on Economy, even when the recorded result differs", async () => {
+// Invented places for the four players, the same in every round the tests read.
+const placed = (id: string, team: string, name: string, agent: string, x: number) => ({
+  ...player(id, team, name, agent), at: at(12, 0), previous_event_at: null, position: { x, y: 200 }, alive: true,
+  weapon: null, abilities: [],
+});
+const kill = (round: number, seconds: number, killer: string, victim: string) => (
+  { kind: "kill" as const, time_recorded: true, at: at(round, seconds), killer_id: killer, victim_id: victim }
+);
+
+it("shows the fights of the cell pointed at on the Stats map, and not the Replay's players", async () => {
   const { user } = await openStatsTab({
-    detail: { ...detail, rounds: detail.rounds?.map(round => ({ ...round, end_reason: "explosion" })) ?? null },
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {}, events: [],
+      players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
+    },
+  });
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  expect(await map.findByText("Point at a cell in the table to see those fights on the map.")).toBeVisible();
+  expect(map.queryByRole("button", { name: /Ana/ })).not.toBeInTheDocument();
+  expect(map.queryByText(/Teal: /)).not.toBeInTheDocument();
+
+  const cell = await screen.findByRole("button", { name: /^2 - 1, Ana against Cy/ });
+  await user.hover(cell);
+  expect(map.getByText("Ana vs Cy. Line: from the killer to the player who died. Tag: the round.")).toBeVisible();
+  expect(await map.findByRole("img", { name: "Round 12: Ana killed Cy" })).toHaveAttribute("data-team", "coach");
+  expect(map.getAllByRole("img", { name: /^Round 13: / }).map((fight) => fight.getAttribute("aria-label"))).toEqual([
+    "Round 13: Cy killed Ana", "Round 13: Ana killed Cy",
+  ]);
+  expect(map.getByRole("img", { name: "Round 13: Cy killed Ana" })).toHaveAttribute("data-team", "opponent");
+  expect(map.getAllByText(/^R1[23]$/).map((tag) => tag.textContent)).toEqual(["R12", "R13", "R13"]);
+
+  await user.unhover(cell);
+  expect(map.getByText("Point at a cell in the table to see those fights on the map.")).toBeVisible();
+  expect(map.queryByRole("img")).not.toBeInTheDocument();
+});
+
+it("shows every kill of the chosen round on the Economy map, and says which kills have no place", async () => {
+  const { user } = await openStatsTab({
     timeline: {
       game_id: gameId, round_number: 12, missing: {},
-      players: [{ ...player("ana", "a", "Ana", "Jett"), at: at(12, 0), previous_event_at: null,
-        position: { x: 100, y: 200 }, alive: true, weapon: null, abilities: [] }],
-      events: [{ kind: "spike", time_recorded: true, action: "player-completed-defuseBomb", player_id: "ana", at: at(12, 85), missing: {} }],
+      players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
+      roster: [player("ana", "a", "Ana", "Jett"), player("cy", "b", "Cy", "Omen"), player("dee", "b", "Dee", "Raze")],
+      events: [kill(12, 4, "ana", "cy"), kill(12, 20, "ana", "dee")],
     },
   });
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   const map = within(screen.getByRole("region", { name: "Stats map" }));
-  await map.findByRole("button", { name: /Ana/ });
-  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
-  fireEvent.change(slider, { target: { value: slider.max } });
-  expect(map.queryByText("Spike exploded")).not.toBeInTheDocument();
-  expect(map.getByText("Spike defused")).toBeVisible();
+  expect(await map.findByText("Every kill in round 12. Tag: the time in the round.")).toBeVisible();
+  expect(map.getByRole("img", { name: "0:04: Ana killed Cy" })).toHaveAttribute("data-team", "coach");
+  expect(map.getByText("0:04")).toBeVisible();
+  // Dee has no recorded place, so that kill is not drawn and the map says so.
+  expect(map.queryByRole("img", { name: "0:20: Ana killed Dee" })).not.toBeInTheDocument();
+  expect(map.getByText("1 kill not drawn: where the players were was not recorded.")).toBeVisible();
+});
 
-  await user.click(screen.getByRole("tab", { name: "Duels" }));
-  expect(map.getByText("Spike exploded")).toBeVisible();
+it("says when no kill was recorded in the chosen round, without a key for kills it cannot show", async () => {
+  const { user } = await openStatsTab({
+    timeline: { game_id: gameId, round_number: 12, missing: {}, events: [], players: [placed("ana", "a", "Ana", "Jett", 100)] },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  expect(await map.findByText("No kill was recorded in round 12.")).toBeVisible();
+  expect(map.queryByText(/Tag: the time in the round/)).not.toBeInTheDocument();
 });
 
 it("omits the round result from the Economy tooltip and restores it on Replay", async () => {

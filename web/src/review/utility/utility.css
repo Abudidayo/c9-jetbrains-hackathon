@@ -1,48 +1,60 @@
 /* Utility sits in the review's side panel beside the map (the prototype's Utility board). Sizes, colours and type
    follow the prototype's source. */
-.review-grid > .utility-panel { padding: 0 22px 24px; }
+.review-grid > .utility-panel { padding: 16px 22px 24px; }
 
-/* The team being looked at, styled like the Stats views switch. */
-.utility-teams {
-  position: sticky;
-  z-index: 3;
-  top: 0;
-  display: flex;
-  gap: 22px;
-  height: 46px;
-  margin: 0 -22px;
-  padding: 14px 22px 0;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-canvas);
-}
+/* The team being looked at, and the side and part of the round: the prototype's Heatmap team buttons and filter rows,
+   so the Utility controls look like the rest of the review. */
+.utility-teams { display: flex; gap: 8px; margin: 0 0 12px; }
 .utility-teams button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   min-width: 0;
-  height: 31px;
+  height: 44px;
   overflow: hidden;
-  border-bottom: 2px solid transparent;
-  color: var(--color-muted);
+  border: 1px solid #354554;
+  background: var(--color-raised);
+  color: #b7c1c8;
   cursor: pointer;
-  font: 600 14px/1 var(--font-display);
-  letter-spacing: .12em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
+  font-weight: 600;
   white-space: nowrap;
-  transition: color .15s ease-out, border-color .15s ease-out;
+  transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
 }
-.utility-teams button:hover { color: var(--color-ink); }
-.utility-teams button[aria-pressed="true"][data-team="coach"] { border-color: var(--color-team-coach); color: var(--color-team-coach); }
-.utility-teams button[aria-pressed="true"][data-team="opponent"] { border-color: var(--color-team-opponent); color: var(--color-team-opponent); }
-.utility-teams button:focus-visible { outline-offset: -2px; }
+.utility-teams .review-monogram { flex: none; }
+.utility-teams button:hover { border-color: var(--color-border-hover); background: #182735; color: var(--color-ink); }
+.utility-teams button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-canvas));
+  color: var(--color-ink);
+}
 
-/* Side and part of the round: the prototype's segmented control. */
-.utility-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
-.utility-seg { display: inline-flex; border: 1px solid var(--color-border-strong); }
+.utility-filters { margin: 0 0 16px; border-bottom: 1px solid var(--color-border); }
+.utility-filter {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  height: 40px;
+  border-top: 1px solid var(--color-border);
+}
+.utility-filter > span {
+  color: var(--color-muted);
+  font: 600 12.5px var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.utility-seg { display: flex; width: 100%; border: 1px solid var(--color-border-strong); }
 .utility-seg button {
-  height: 28px;
-  padding: 0 10px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
   color: var(--color-muted);
   cursor: pointer;
-  font-size: 12.5px;
+  font: 600 12.5px var(--font-display);
+  text-align: center;
+  white-space: nowrap;
   transition: color .15s ease-out, background-color .15s ease-out;
 }
 .utility-seg button + button { border-left: 1px solid var(--color-border-strong); }

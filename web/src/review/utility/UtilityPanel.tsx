@@ -41,20 +41,26 @@ const parts: { value: Part | null; label: string }[] = [
   { value: "after_plant", label: "After plant" },
 ];
 
-function Choices<T extends string | null>({ label, options, value, choose }: {
-  label: string; options: { value: T; label: string }[]; value: T; choose: (value: T) => void;
+// A labelled row of choices, as the prototype's Heatmap filters are drawn.
+function Choices<T extends string | null>({ name, label, options, value, choose }: {
+  name: string; label: string; options: { value: T; label: string }[]; value: T; choose: (value: T) => void;
 }) {
   return (
-    <div className="utility-seg" role="group" aria-label={label}>
-      {options.map((option) => (
-        <button key={option.label} type="button" aria-pressed={option.value === value}
-          onClick={() => choose(option.value)}>
-          {option.label}
-        </button>
-      ))}
+    <div className="utility-filter">
+      <span aria-hidden="true">{name}</span>
+      <div className="utility-seg" role="group" aria-label={label}>
+        {options.map((option) => (
+          <button key={option.label} type="button" aria-pressed={option.value === value}
+            onClick={() => choose(option.value)}>
+            {option.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
+
+const initials = (team: Team) => team.name?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("") || "?";
 
 /**
  * Rounds and uses that are missing from the counts, and why. Nothing is left out without saying so. The side is the
@@ -169,8 +175,9 @@ export function UtilityPanel({ ref, coachTeam, opponentTeam, watch, state, inert
   }
   const filters = (
     <div className="utility-filters">
-      <Choices label="Side" options={sides} value={side} choose={(next) => { keepShown(); state.setSide(next); }} />
-      <Choices label="Part of the round" options={parts} value={part}
+      <Choices name="Side" label="Side" options={sides} value={side}
+        choose={(next) => { keepShown(); state.setSide(next); }} />
+      <Choices name="Part" label="Part of the round" options={parts} value={part}
         choose={(next) => { keepShown(); state.setPart(next); }} />
     </div>
   );
@@ -201,7 +208,7 @@ export function UtilityPanel({ ref, coachTeam, opponentTeam, watch, state, inert
           <button key={team.id} type="button" aria-pressed={team.id === view?.teamId}
             data-team={team.id === coachTeam?.id ? "coach" : "opponent"}
             onClick={() => state.setTeamId(team.id)}>
-            {teamName(team)}
+            <span className="review-monogram" aria-hidden="true">{initials(team)}</span>{teamName(team)}
           </button>
         ))}
       </div>

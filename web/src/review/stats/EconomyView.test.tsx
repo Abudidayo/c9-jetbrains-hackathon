@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
+import { BuyLevels } from "./BuyLevels";
 import { EconomyView } from "./EconomyView";
 import { chartTop, roundAxis, runs } from "./economy";
 import type { StatsViewProps } from "./useStatsState";
@@ -88,11 +89,26 @@ function open(response: Economy | Error | "loading", options: Options = {}) {
 const chart = () => screen.getByRole("group", { name: "Choose a round on the chart" });
 const round = (number: number) => within(chart()).getByLabelText(new RegExp(`^Round ${number}\\.`));
 
-it("shows what the numbers were counted over and the rule in plain words", () => {
+it("shows what the numbers were counted over", () => {
   open(economy(buys));
   expect(screen.getByText(/Counted over: each team's total at the end of the buy phase/)).toBeVisible();
-  const rule = screen.getByText("How each round is named").closest("details")!;
-  expect(within(rule).getByText("Invented rule summary.")).toBeInTheDocument();
+});
+
+it("names the buy levels and the rule in plain words on the Buy levels card", async () => {
+  const user = userEvent.setup();
+  render(<BuyLevels rule={{ pistol_rounds: [1, 13], full_buy_from: 20000, half_buy_from: 12000, summary: "Invented rule summary." }} />);
+  const button = screen.getByRole("button", { name: "Buy levels" });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  await user.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  const card = screen.getByRole("region", { name: "Buy levels" });
+  expect(card).toHaveAttribute("data-open");
+  expect(card).toHaveTextContent("Full buy20,000 or more");
+  expect(card).toHaveTextContent("Half buyFrom 12,000");
+  expect(card).toHaveTextContent("EcoUnder 12,000");
+  expect(card).toHaveTextContent("Invented rule summary. A pistol round is drawn as a hollow point.");
+  await user.keyboard("{Escape}");
+  expect(button).toHaveAttribute("aria-expanded", "false");
 });
 
 it("has no heading of its own, because the Stats switch names the view", () => {
@@ -228,7 +244,7 @@ it("puts each point at its value's height on a chart that runs from 0 to 28,000"
   expect(height("opponent")).toContain("--at: 0.5");
 });
 
-it("takes the Pistol tag from each entry's kind, not from the rule's round numbers", () => {
+it("marks a pistol round from each entry's kind, not from the rule's round numbers", () => {
   open(economy([
     buy(1, "a", 3900, "pistol"), buy(1, "b", 4000, "pistol"),
     // Round 13 is in the rule's list, but this response did not name it a pistol round.
@@ -236,10 +252,13 @@ it("takes the Pistol tag from each entry's kind, not from the rule's round numbe
     buy(13, "a", 21000, "full buy"), buy(13, "b", 9000, "eco"),
     buy(14, "a", 3000, "pistol"), buy(14, "b", null, "pistol"),
   ]), { roundNumbers: [1, 12, 13, 14] });
-  expect(within(round(1)).getByText("Pistol")).toBeInTheDocument();
-  expect(within(round(13)).queryByText("Pistol")).not.toBeInTheDocument();
-  expect(within(round(14)).getByText("Pistol")).toBeInTheDocument();
-  expect(within(round(12)).queryByText("Pistol")).not.toBeInTheDocument();
+  // A pistol round with a value is a hollow point, as on the prototype. The word is kept for a round with no point.
+  const hollow = (number: number) => round(number).querySelectorAll(".economy-point[data-pistol]").length;
+  expect(hollow(1)).toBe(2);
+  expect(hollow(13)).toBe(0);
+  expect(hollow(14)).toBe(1);
+  expect(hollow(12)).toBe(0);
+  expect(chart()).not.toHaveTextContent("Pistol");
 });
 
 it("draws a pistol point hollow, so a pistol round at 4,000 is not read as an eco", () => {
@@ -248,14 +267,13 @@ it("draws a pistol point hollow, so a pistol round at 4,000 is not read as an ec
   expect(first.querySelector('.economy-point[data-team="coach"]')).toHaveAttribute("data-pistol");
   expect(first.querySelector('.economy-point[data-team="opponent"]')).not.toHaveAttribute("data-pistol");
   expect(second.querySelector(".economy-point")).not.toHaveAttribute("data-pistol");
-  expect(screen.getByText(/Hollow point: a pistol round/)).toBeInTheDocument();
 });
 
-it("says a pistol round's value was not recorded, and tags it, without drawing a point", () => {
+it("says a pistol round's value was not recorded, without drawing a point for it", () => {
   open(economy([buy(1, "a", null, "pistol"), buy(1, "b", 4000, "pistol")]), { roundNumbers: [1] });
   expect(round(1)).toHaveAccessibleName("Round 1. North: pistol round, value not recorded. South: 4,000, pistol round.");
-  expect(within(round(1)).getByText("Pistol")).toBeInTheDocument();
   expect(round(1).querySelectorAll(".economy-point")).toHaveLength(1);
+  expect(round(1).querySelector(".economy-point")).toHaveAttribute("data-pistol");
 });
 
 it("draws the half-time line before the second pistol round, and not when that round is not on the chart", () => {
@@ -270,13 +288,16 @@ it("draws the half-time line before the second pistol round, and not when that r
   expect(document.querySelector(".economy-half")).toBeNull();
 });
 
-it("names the three levels and their edges on the axis from the rule the service sent", () => {
+it("names the three levels and their ranges on the axis from the rule the service sent, without a scale", () => {
   open(economy(buys, {
     rule: { pistol_rounds: [1, 13], full_buy_from: 20000, half_buy_from: 12000, summary: "Invented." },
   }));
   const axis = document.querySelector(".economy-axis")!;
   expect(within(axis as HTMLElement).getAllByText(/^(Full buy|Half buy|Eco)$/).map((name) => name.textContent)).toEqual(["Full buy", "Half buy", "Eco"]);
-  expect([...axis.querySelectorAll(".economy-edge")].map((edge) => edge.textContent)).toEqual(["0", "12,000", "20,000", "28,000"]);
+  expect([...axis.querySelectorAll(".economy-band-name")].map((name) => name.getAttribute("title"))).toEqual([
+    "Full buy: 20,000 or more", "Half buy: from 12,000, under 20,000", "Eco: under 12,000",
+  ]);
+  expect(axis).not.toHaveTextContent(/\d/);
   // Each level has its own shading.
   expect([...document.querySelectorAll(".economy-band")].map((band) => band.getAttribute("data-band"))).toEqual(["full", "half", "eco"]);
 });
@@ -327,8 +348,8 @@ it("gives the coach's team and the opponent their own colours, and shows each on
   const key = screen.getByRole("list", { name: "Team colours" });
   const southItem = within(key).getByText("South").closest("li")!;
   const northItem = within(key).getByText("North").closest("li")!;
-  expect(within(key).getByText("South").closest("[data-team]")).toHaveAttribute("data-team", "coach");
-  expect(within(key).getByText("North").closest("[data-team]")).toHaveAttribute("data-team", "opponent");
+  expect(southItem.querySelector("svg")).toHaveAttribute("data-team", "coach");
+  expect(northItem.querySelector("svg")).toHaveAttribute("data-team", "opponent");
   expect(southItem.querySelector("svg")).toHaveAttribute("data-shape", "circle");
   expect(southItem.querySelector("svg line")).toBeInTheDocument();
   expect(southItem.querySelector("svg circle")).toBeInTheDocument();

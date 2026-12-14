@@ -27,14 +27,123 @@
 .stats-switch button[aria-selected="true"] { border-color: var(--color-accent); }
 .stats-switch button:focus-visible { outline-offset: -2px; }
 
-#stats-view { padding-top: 20px; }
+#stats-view { padding-top: 22px; }
+
+/* The view's name, "DUELS" or "ECONOMY", as on the prototype's Stats boards. */
+.stats-heading { display: flex; align-items: center; gap: 6px; }
+.stats-heading h3 { margin: 0; font: 600 22px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+
+/* The Economy heading's info button and its card of buy levels. */
+.buy-levels { position: relative; display: flex; }
+.buy-levels-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  color: var(--color-faint);
+  cursor: help;
+  transition: color .15s ease-out;
+}
+.buy-levels-button:hover, .buy-levels-button[aria-expanded="true"], .buy-levels-button:focus-visible { color: var(--color-ink); }
+.buy-levels-card {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  left: -6px;
+  display: flex;
+  flex-direction: column;
+  width: 308px;
+  padding: 11px 14px 12px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  color: #b7c1c8;
+  font-size: 12.5px;
+  line-height: 1.4;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s linear .16s;
+}
+.buy-levels:hover .buy-levels-card, .buy-levels:has(:focus-visible) .buy-levels-card, .buy-levels-card[data-open] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s;
+}
+.buy-levels-title { color: var(--color-muted); font: 600 12.5px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase; }
+.buy-levels-lead { margin: 7px 0 11px; }
+.buy-levels-bar { display: flex; gap: 2px; height: 8px; }
+.buy-levels-bar i { height: 100%; opacity: .85; }
+.buy-levels-bar i[data-level="full"] { flex: 1; }
+.buy-levels-axis { position: relative; height: 15px; margin: 3px 0 4px; }
+.buy-levels-axis i {
+  position: absolute;
+  top: 0;
+  color: var(--color-faint);
+  font: 500 11px/15px var(--font-sans);
+  font-style: normal;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.buy-levels-axis i:first-child { transform: none; }
+.buy-levels-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 7px 0;
+  border-top: 1px solid var(--color-border);
+}
+.buy-levels-row i { width: 10px; height: 10px; }
+.buy-levels-row b { color: var(--color-ink); font: 600 15px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.buy-levels-row em { color: var(--color-ink); font-size: 13px; font-style: normal; font-weight: 600; }
+.buy-levels-bar i[data-level="full"], .buy-levels-row[data-level="full"] i { background: #5bd69a; }
+.buy-levels-bar i[data-level="half"], .buy-levels-row[data-level="half"] i { background: var(--color-muted); }
+.buy-levels-bar i[data-level="eco"], .buy-levels-row[data-level="eco"] i { background: var(--color-sample); }
+.buy-levels-foot { padding-top: 8px; border-top: 1px solid var(--color-border); color: var(--color-muted); font-size: 12px; line-height: 1.35; }
+
+/* The Stats map: each kill a line from the killer to the player who died, with a tag in the middle. */
+.stats-kills [data-team="coach"] { --team-colour: var(--color-team-coach); }
+.stats-kills [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
+.stats-kill-line { fill: none; stroke: var(--team-colour); stroke-width: 3; stroke-linecap: round; }
+.stats-kill-head { fill: var(--team-colour); }
+.stats-kill-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 3px solid var(--team-colour);
+  border-radius: 50%;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font: 600 16px/1 var(--font-display);
+}
+.stats-kill-face[data-dead] { border: 2px solid var(--color-border-hover); color: var(--color-muted); font-size: 13px; opacity: .6; }
+.stats-kill-face img { width: 100%; height: 100%; object-fit: cover; }
+.stats-kill-face[data-dead] img { filter: grayscale(1); }
+.stats-kill-tag {
+  display: table;
+  margin: 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font: 600 12.5px/18px var(--font-display);
+  white-space: nowrap;
+}
 
 .duels-sub, .duels-scope, .duels-notes { color: var(--color-muted); font-size: 13px; }
-.duels-sub { margin: 0 0 12px; }
+.duels-sub { margin: 2px 0 12px; }
 
 .stats-panel [data-team="coach"] { color: var(--color-team-coach); }
 .stats-panel [data-team="opponent"] { color: var(--color-team-opponent); }
 .duels-grid th[data-team] { color: var(--color-ink); }
+/* The line under the heading names the teams in its own grey, as on the prototype. */
+.duels-sub [data-team] { color: inherit; }
 
 /* The grid scrolls sideways in this box when the pane is too narrow. The fight list sits outside it. */
 .duels-scroll { max-width: 1100px; overflow-x: auto; container-type: inline-size; }
@@ -152,5 +261,5 @@ thead .duels-player > span { max-width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stats-switch button, .duels-cell { transition: none; }
+  .stats-switch button, .duels-cell, .buy-levels-button, .buy-levels-card { transition: none; }
 }

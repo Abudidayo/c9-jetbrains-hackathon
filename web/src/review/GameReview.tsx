@@ -27,6 +27,7 @@ import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
 import { roundResult } from "./roundResult";
 import { RoundRoster } from "./RoundRoster";
+import { StatsMap } from "./stats/StatsMap";
 import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
@@ -264,6 +265,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
               {drawingLayer}
             </HeatmapMap>
+          ) : tab === "Stats" ? (
+            <StatsMap game={detail.game} rounds={detail.rounds} coachTeamId={coachTeam?.id} opponentTeamId={opponentTeam?.id}
+              state={stats} round={round} request={request}>
+              {drawingLayer}
+            </StatsMap>
           ) : tab === "Utility" ? (
             <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
               watch={watch}>

@@ -142,7 +142,7 @@ function RoundScrubber({ playback, duration, marks, tab, picking, describedBy }:
         <ScrubberMarks marks={marks} />
       </div>
       <input ref={slider} id="review-time" type="range" aria-label="Time in round" aria-valuetext={label} aria-describedby={describedBy}
-        min={0} max={duration} step="any" value={seconds} disabled={picking || duration === 0}
+        min={0} max={duration} step="any" value={seconds} disabled={picking || tab !== "Replay" || duration === 0}
         onChange={event => seek(event.currentTarget.valueAsNumber)} onKeyDown={onKeyDown}
         onPointerDown={event => {
           if (event.button !== 0) return;
@@ -191,8 +191,9 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
   }, [active, duration, index, request.error, rounds]);
 
   return (
+    // Off the Replay the clock changes nothing, so it is dimmed and still, as in the prototype.
     <section ref={strip} className="review-round-bar" aria-label={pick ? "Pick rounds for the heat map" : "Round selection"}
-      data-picking={pick ? true : undefined}>
+      data-picking={pick ? true : undefined} data-idle={active ? undefined : true}>
       <TeamLegend teams={game.teams} colours={colours} />
       <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber} showScore={showResult && !pick} pick={pick} />
       {!!detail.rounds?.length && detail.missing.rounds && (
