@@ -660,7 +660,7 @@ use another local folder. Use the same folder after a restart. Match routes and 
 | `GET` or `PUT /work/games/{game_id}/drawings` | `WorkDocument` for the map drawings and markers |
 | `GET` or `PUT /work/games/{game_id}/questions` | `WorkDocument` for questions asked to little homie |
 | `GET` or `PUT /work/games/{game_id}/evaluation` | `EvaluationDocument` for the write-up and its status |
-| `GET /work/evaluation-statuses` | Object keyed by each readable card ID in `GET /games`, with its current evaluation status |
+| `GET /work/evaluation-statuses` | Object keyed by each readable card ID in `GET /games`, with its current evaluation status, or `null` when that game's saved evaluation can't be read |
 | `DELETE /work/games/{game_id}` | Remove this game's drawings, questions and evaluation after the coach confirms |
 
 Each feature saves its own complete document as the coach edits. A `PUT` creates or replaces that document and
@@ -668,21 +668,52 @@ returns 204 once the service has written a temporary file and renamed it into pl
 independently. Send successive edits to the same document in order and wait for each response before sending the
 next one. Unconditional saves use the last replacement. The service does not use timestamps to resolve competing edits.
 
-A successful drawings `GET` includes an `ETag` based on the saved file bytes. For a drawings `PUT`, send that tag
-as `If-Match` to replace the version you read, or send `If-None-Match: *` to create the first saved version.
-The service checks the condition before replacing the file. If the condition fails, it returns 412 with a
-`detail` message and leaves the file untouched. Read the current drawings before merging and retrying.
-Drawings saves without either header are still accepted.
+A successful drawings or evaluation `GET` includes an `ETag` based on the saved file bytes. For a `PUT` of either,
+send that tag as `If-Match` to replace the version you read, or send `If-None-Match: *` to create the first saved
+version. The service checks the condition before replacing the file. If the condition fails, it returns 412 with a
+`detail` message and leaves the file untouched. Read the current document before merging and retrying. A
+successful evaluation `PUT` returns the new version's `ETag`. Saves without either header are still accepted.
 
 A document carries a positive integer `schema_version` chosen by the feature, an `updated_at` timestamp with a
-UTC offset supplied by the client, and an opaque JSON `content` value. An evaluation also requires `status`
-with one of the exact values `Not started`, `In progress` or `Done`. An invented evaluation request body follows.
+UTC offset supplied by the client, and a JSON `content` value. Drawings and questions keep their `content` opaque.
+An evaluation also requires `status` with one of the exact values `Not started`, `In progress` or `Done`.
+
+An evaluation's `content` is `EvaluationContent`: a `title` and its `blocks` in the order the coach set (DECISIONS
+D-036). Each block has an `id` of its own (1 to 64 characters, unique in the document) and a `kind`:
+
+| `kind` | Fields | Added by |
+|---|---|---|
+| `heading` | `text` | the coach |
+| `text` | `text`, body text | the coach |
+| `snapshot` | `title`, `note`, `note_by_little_homie` | the camera, from C9-54 |
+| `little_homie` | `text` that little homie wrote and the coach kept | little homie, after C9-46 |
+
+A block of another kind, a missing field, an extra field or a repeated ID is refused with 422 and the saved
+evaluation is left as it was. Each text (the title, a block's `text`, a snapshot's `title` and `note`) holds up to
+20,000 characters, and an evaluation up to 500 blocks. A saved evaluation over these limits, such as one saved
+before them, still opens as it is, so the coach can shorten it; it can't be saved again until it fits. The title is
+the coach's: a new evaluation's is empty, and the
+web app shows the match in its place without saving it.
+
+An evaluation saved before this shape, with a list as its `content` (such as `[{"heading": "Practice review"}]`), is
+still read: each item becomes a block with an ID of `earlier-1`, `earlier-2` and so on. `{"heading": ...}` becomes a
+heading, `{"text": ...}` or a string becomes body text, and any other item is kept as body text in its JSON form. The
+title is empty. The next save writes the new shape. A saved evaluation that can't be read answers 503 for that game,
+and its status is `null` in `GET /work/evaluation-statuses`; the other games' statuses are unaffected.
+
+An invented evaluation request body follows.
 
 ```json
 {
   "schema_version": 1,
   "updated_at": "2026-01-01T12:00:00Z",
-  "content": [{"heading": "Practice review"}],
+  "content": {
+    "title": "Invented practice review",
+    "blocks": [
+      {"id": "b1", "kind": "heading", "text": "Practice review"},
+      {"id": "b2", "kind": "text", "text": "Invented notes on the practice round."}
+    ]
+  },
   "status": "In progress"
 }
 ```
@@ -690,8 +721,8 @@ with one of the exact values `Not started`, `In progress` or `Done`. An invented
 A first-time load of any unsaved document or team returns 404 with the `detail` `No saved work here yet.`. The web
 app tells that answer from other 404s by its `detail`. A game with no evaluation has status `Not started`.
 An invalid save returns 422. A damaged document or filesystem error returns 503. If an evaluation cannot be read,
-the status request also returns 503 and the match list remains available. The web app should surface the error and
-retry before starting an edit from an empty document.
+the status request still answers, with `null` for that game only, and the match list remains available. The web
+app should surface the error and retry before starting an edit from an empty document.
 
 Removing game work returns 204, including when the game has no saved work. The team selection is global.
 

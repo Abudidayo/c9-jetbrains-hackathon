@@ -17,6 +17,8 @@ import { useQuestions } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
+import { EvaluationPage } from "./evaluation/EvaluationPage";
+import { useEvaluation } from "./evaluation/useEvaluation";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
 import { useHeatmapState } from "./heatmap/useHeatmapState";
@@ -25,7 +27,6 @@ import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
 import { roundResult } from "./roundResult";
 import { RoundRoster } from "./RoundRoster";
-import { clockLabel } from "./roundClock";
 import { StatsPanel } from "./stats/StatsPanel";
 import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
@@ -47,6 +48,19 @@ const StableCoachDrawings = memo(CoachDrawings);
 const matchDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
+
+// The page slides away before it is gone, unless the coach asked for less motion.
+const closeTime = 180;
+
+// The match, as "North vs South - Ascent, 1 Jan 2030". It stands in place of an evaluation's title until the coach
+// writes one, and is never saved as theirs (D-036).
+function matchTitle({ game }: GameDetail) {
+  const [first, second] = game.teams;
+  const teams = `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
+  const date = game.started_at ? matchDate.format(new Date(game.started_at)) : null;
+  const where = [game.map, date].filter(Boolean).join(", ");
+  return where ? `${teams} - ${where}` : teams;
+}
 
 const recorded = (count: number) => `${count} round${count === 1 ? "" : "s"} recorded`;
 
@@ -107,17 +121,42 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
   const drawingLayer = useCallback<MapLayer>(view =>
     <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />, [editor]);
+  const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
+  const evaluation = useEvaluation(detail.game.id, evaluationView !== "closed");
+  const { flush: flushEvaluation } = evaluation;
+  const evaluationButton = useRef<HTMLButtonElement>(null);
+  const closingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Closing sends any typing still waiting to be saved. The focus goes back to the Evaluations button, unless the
+  // page was closed by choosing a view.
+  const closeEvaluation = useCallback((returnFocus = true) => {
+    if (evaluationView !== "open") return;
+    flushEvaluation();
+    setEvaluationView("closing");
+    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    closingTimer.current = setTimeout(() => {
+      setEvaluationView("closed");
+      if (returnFocus) evaluationButton.current?.focus();
+    }, reduced ? 0 : closeTime);
+  }, [evaluationView, flushEvaluation]);
+  // The review can't be reached under the page, so the replay stops while the coach writes.
+  const toggleEvaluation = useCallback(() => {
+    if (evaluationView === "open") return closeEvaluation();
+    clearTimeout(closingTimer.current);
+    pause();
+    setEvaluationView("open");
+  }, [evaluationView, closeEvaluation, pause]);
   const selectTab = useCallback((next: ReviewTab) => {
     if (next !== "Replay") pause();
     setTab(next);
-  }, [pause, setTab]);
-  // Replay, Utility, Stats and Heatmap show the map with the coach's drawings. Utility, Stats and Heatmap use the side panel.
-  const mapTab = tab === "Replay" || tab === "Utility" || tab === "Stats" || tab === "Heatmap";
+    closeEvaluation(false);
+  }, [pause, setTab, closeEvaluation]);
+  useEffect(() => () => clearTimeout(closingTimer.current), []);
+  const covered = evaluationView !== "closed";
   const [askOpen, setAskOpen] = useState(false);
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
-  // The panel hides on Evaluations and shows again on the way back, but only opening it moves the focus.
-  const showAsk = mapTab && askOpen;
+  // The panel hides under the Evaluations page and shows again once it has closed, but only opening it moves the focus.
+  const showAsk = askOpen && !covered;
   useEffect(() => {
     if (askOpen) askField.current?.focus({ preventScroll: true });
   }, [askOpen]);
@@ -191,9 +230,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   }
 
   function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
-    // On every tab with a map the drawing shortcuts work from the whole page: the time slider, the rounds, the tabs, and
-    // while nothing has the focus. Only keys pressed in the Utility, Stats or Heatmap panel are the panel's own.
-    if (event.target instanceof Node && sidePanel.current?.contains(event.target)) return;
+    // The drawing shortcuts work from the whole page: the time slider, the rounds, the tabs, and while nothing has the
+    // focus. Keys pressed in the Utility, Stats or Heatmap panel are the panel's own, and while the Evaluations page is
+    // open every key is the page's.
+    if (covered || (event.target instanceof Node && sidePanel.current?.contains(event.target))) return;
     editor.onKeyDown(event);
     if (active) onPlaybackKeyDown(event);
   }
@@ -202,47 +242,46 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     if (event.target === document.body) onKeyDown(event);
   });
   useEffect(() => {
-    if (!mapTab) return;
     const listener = (event: globalThis.KeyboardEvent) => onBodyKeyDown(event);
     document.addEventListener("keydown", listener);
     return () => document.removeEventListener("keydown", listener);
-  }, [mapTab]);
+  }, []);
 
   return (
-    <div className="game-review" onKeyDown={mapTab ? onKeyDown : undefined}>
+    <div className="game-review" onKeyDown={onKeyDown}>
       <MatchHeader key={detail.game.id} detail={detail} colours={colours} />
-      <StableTabs active={tab} select={selectTab} />
+      <StableTabs active={tab} select={selectTab} evaluationOpen={evaluationView === "open"}
+        evaluationButton={evaluationButton} toggleEvaluation={toggleEvaluation} />
+      <div className="review-body">
+      {/* Under the Evaluations page the review can't be reached, so the keyboard stays on the page. */}
+      <div className="review-covered" inert={covered}>
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
-        <aside className={mapTab ? "review-tools review-draw-tools" : "review-tools"} aria-label="Tools">
-          {mapTab
-            ? <StableDrawingTools editor={editor} returnToMap={returnToMap} />
-            : <h2>Tools</h2>}
+        <aside className="review-tools review-draw-tools" aria-label="Tools">
+          <StableDrawingTools editor={editor} returnToMap={returnToMap} />
         </aside>
-        {mapTab ? (
-          <section className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
-            {tab === "Heatmap" ? (
-              <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
-                {drawingLayer}
-              </HeatmapMap>
-            ) : tab === "Utility" ? (
-              <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
-                watch={watch}>
-                {drawingLayer}
-              </UtilityMap>
-            ) : (
-              <ReplayMap game={detail.game} round={round} frame={frame} frameAt={playback.frameAt} start={start}
-                seconds={seconds} request={request} blueTeamId={blueTeamId} glide={playback.glide}>
-                {drawingLayer}
-              </ReplayMap>
-            )}
-            {appearanceMenu}
-            <button ref={askOpener} type="button" className="ask-button ask-opener" aria-label="Ask little homie"
-              aria-controls={askPanelId} aria-expanded={showAsk} onClick={showAsk ? closeAsk : () => setAskOpen(true)}>
-              <svg viewBox="0 0 20 20" stroke="currentColor" aria-hidden="true"><path d="M3 4h14v10H9l-4 3v-3H3z" /></svg>
-              Ask
-            </button>
-          </section>
-        ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
+        <section className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
+          {tab === "Heatmap" ? (
+            <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
+              {drawingLayer}
+            </HeatmapMap>
+          ) : tab === "Utility" ? (
+            <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
+              watch={watch}>
+              {drawingLayer}
+            </UtilityMap>
+          ) : (
+            <ReplayMap game={detail.game} round={round} frame={frame} frameAt={playback.frameAt} start={start}
+              seconds={seconds} request={request} blueTeamId={blueTeamId} glide={playback.glide}>
+              {drawingLayer}
+            </ReplayMap>
+          )}
+          {appearanceMenu}
+          <button ref={askOpener} type="button" className="ask-button ask-opener" aria-label="Ask little homie"
+            aria-controls={askPanelId} aria-expanded={showAsk} onClick={showAsk ? closeAsk : () => setAskOpen(true)}>
+            <svg viewBox="0 0 20 20" stroke="currentColor" aria-hidden="true"><path d="M3 4h14v10H9l-4 3v-3H3z" /></svg>
+            Ask
+          </button>
+        </section>
         {tab === "Heatmap" ? (
           <aside ref={sidePanel} className="review-heat-side" aria-label="Heatmap filters" inert={showAsk}>
             <HeatmapPanel game={detail.game} colours={colours} state={heat} covered={showAsk} />
@@ -255,12 +294,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             watch={watch} state={stats} inert={showAsk} />
         ) : (
           <aside className="review-side" aria-label="Round details" inert={showAsk}>
-            {active ? <RoundRoster round={round} frame={frame} teams={detail.game.teams} colours={colours}
+            <RoundRoster round={round} frame={frame} teams={detail.game.teams} colours={colours}
               seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
-              : <div className="review-side-head">
-                <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-                {round && duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
-              </div>}
           </aside>
         )}
         <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} />
@@ -268,6 +303,12 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab}
         showResult={showWinner} pick={picking ? heat : undefined} />
+      </div>
+      {covered && (
+        <EvaluationPage editor={evaluation} matchTitle={matchTitle(detail)} closing={evaluationView === "closing"}
+          close={closeEvaluation} />
+      )}
+      </div>
     </div>
   );
 }

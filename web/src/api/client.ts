@@ -219,7 +219,10 @@ function isLibraryGames(list: unknown) {
 }
 
 export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal) {
-  const statuses = usesTabWork() ? await listEvaluationStatuses(signal) : undefined;
+  // The cards show each game's status, so the listing waits for an evaluation save still on its way.
+  await evaluationSavesSettled();
+  signal?.throwIfAborted();
+  const statuses = usesTabWork() ? tabEvaluationStatuses() : undefined;
   const list = await request<"listLibraryGames">("/library/games", postJson({ ...query, statuses } satisfies LibraryQueryBody, signal));
   if (!isLibraryGames(list)) throw new ApiError(unreadableResponse, 200);
   return list;
@@ -456,6 +459,25 @@ function usesTabWork() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
 
+/** The hosted sample site saves no coach work on the service. Work is kept in this tab's memory and a reload clears it. */
+export function keepsWorkInTab() {
+  return usesTabWork();
+}
+
+// Evaluation saves still on their way. The game cards wait for them, so a card shows the status the coach just set.
+const evaluationSaves = new Set<Promise<unknown>>();
+
+/** Counts an evaluation save, including the saves queued behind it, until it settles. */
+export function trackEvaluationSave(save: Promise<unknown>) {
+  evaluationSaves.add(save);
+  void save.catch(() => {}).finally(() => evaluationSaves.delete(save));
+}
+
+/** Waits until no evaluation save is on its way, so a read finds the coach's latest save. */
+export async function evaluationSavesSettled() {
+  while (evaluationSaves.size) await Promise.allSettled(evaluationSaves);
+}
+
 function readTabWork<T>(document: T | undefined, signal?: AbortSignal): T {
   signal?.throwIfAborted();
   // The tab's own store stands in for the service, so its answer counts as the service's.
@@ -481,14 +503,20 @@ export async function getMyTeam(signal?: AbortSignal) {
   return team;
 }
 
+function tabEvaluationStatuses(): Record<string, components["schemas"]["EvaluationStatus"]> {
+  return Object.fromEntries(Array.from(tabDocuments.evaluation, ([gameId, { status }]) => [gameId, status]));
+}
+
 export async function listEvaluationStatuses(signal?: AbortSignal): Promise<EvaluationStatuses> {
+  await evaluationSavesSettled();
   if (usesTabWork()) {
     signal?.throwIfAborted();
-    return Object.fromEntries(Array.from(tabDocuments.evaluation, ([gameId, { status }]) => [gameId, status]));
+    return tabEvaluationStatuses();
   }
   const statuses = await request<"listEvaluationStatuses">("/work/evaluation-statuses", { signal });
+  // Null is a game whose saved evaluation could not be read.
   if (!isRecord(statuses) || !Object.values(statuses).every((status) =>
-    status === "Not started" || status === "In progress" || status === "Done")) {
+    status === null || evaluationStatuses.has(status))) {
     throw new ApiError(unreadableResponse, 200);
   }
   return statuses;
@@ -525,6 +553,33 @@ export async function saveGameWork<Kind extends WorkKind>(
     return;
   }
   return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(gameWorkPath(gameId, kind), jsonPut(document, signal));
+}
+
+/** The saved evaluation and its version. The version is null on the hosted sample site, where only this tab writes. */
+export async function getEvaluation(gameId: string, signal?: AbortSignal) {
+  if (usesTabWork()) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
+  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { signal, cache: "no-store" });
+  const etag = response.headers.get("ETag");
+  if (!etag) throw new ApiError("The saved evaluation could not be read.", response.status);
+  const document: WorkDocument<"evaluation"> = await readJson(response, signal);
+  return { document, etag };
+}
+
+/**
+ * Saves the evaluation over the version it was made from (null when nothing was saved yet) and returns the new
+ * version. If it was saved from another tab since, the service answers 412 and nothing is written.
+ */
+export async function saveEvaluation(gameId: string, document: WorkDocument<"evaluation">, etag: string | null) {
+  if (usesTabWork()) {
+    await saveGameWork(gameId, "evaluation", document);
+    return null;
+  }
+  const options = jsonPut(document);
+  const headers = new Headers(options.headers);
+  if (etag === null) headers.set("If-None-Match", "*");
+  else headers.set("If-Match", etag);
+  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { ...options, headers });
+  return response.headers.get("ETag");
 }
 
 export async function getDrawings(gameId: string, signal?: AbortSignal) {

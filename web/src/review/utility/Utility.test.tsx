@@ -740,8 +740,11 @@ it("draws the marks in the icon size the coach picks, and gathers the uses that 
 it("has no view of combinations or set throws anywhere in the review", async () => {
   const { user } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
-  for (const tab of ["Replay", "Utility", "Stats", "Heatmap", "Evaluations"]) {
+  for (const tab of ["Replay", "Utility", "Stats", "Heatmap"]) {
     await user.click(screen.getByRole("tab", { name: tab }));
     expect(document.body.textContent).not.toMatch(/lineup|line-up|combo/i);
   }
+  await user.click(screen.getByRole("button", { name: "Evaluations" }));
+  expect(screen.getByRole("dialog", { name: "Evaluations" })).toBeVisible();
+  expect(document.body.textContent).not.toMatch(/lineup|line-up|combo/i);
 });

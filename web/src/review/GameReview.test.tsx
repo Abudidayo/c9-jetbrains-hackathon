@@ -65,6 +65,7 @@ function openReview(
     if (url === "/api/work/my-team") return strict ? myTeam.clone() : myTeam;
     if (url === `/api/work${gamePath}/drawings`) return work(options);
     if (url === `/api/work${gamePath}/questions`) return questions(options);
+    if (url === `/api/work${gamePath}/evaluation`) return noDrawings();
     if (url.startsWith(`/api${gamePath}/rounds/`)) return loadRound(Number(url.split("/").at(-1)));
     throw new Error(`Unexpected URL: ${url}`);
   }));
@@ -332,7 +333,7 @@ it("keeps the chosen round and time across every view, including keyboard naviga
   fireEvent.change(clock, { target: { value: 42 } });
 
   screen.getByRole("tab", { name: "Replay" }).focus();
-  for (const name of ["Utility", "Stats", "Heatmap", "Evaluations", "Replay"]) {
+  for (const name of ["Utility", "Stats", "Heatmap", "Replay"]) {
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name, selected: true })).toHaveFocus();
     // The round bar names the round on every view. Utility, Stats and Heatmap show their numbers in the side panel, so
@@ -719,13 +720,12 @@ it("takes the drawing shortcuts from the same places on the other tabs with a ma
   await user.keyboard("p");
   pressed("Arrow");
 
-  // Evaluations has no map to draw on, so the keys do nothing there.
-  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
+  // While the Evaluations page is open over the review, every key is the page's.
+  await user.click(screen.getByRole("button", { name: "Evaluations" }));
+  expect(await screen.findByRole("dialog", { name: "Evaluations" })).toBeVisible();
   await user.keyboard("p");
-  scrubber().focus();
-  await user.keyboard("p");
-  scrubber().blur();
-  await user.keyboard("p");
+  (document.activeElement as HTMLElement | null)?.blur();
+  await user.keyboard("p ]");
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   pressed("Arrow");
 });
@@ -835,7 +835,7 @@ it("keeps the exact time on the slider of every other tab that has one", async (
   const user = openReview(Response.json(detail));
   await waitForTimeline();
   fireEvent.change(scrubber(), { target: { value: "4.2" } });
-  for (const name of ["Utility", "Stats", "Heatmap", "Evaluations"]) {
+  for (const name of ["Utility", "Stats", "Heatmap"]) {
     await user.click(screen.getByRole("tab", { name }));
     expect(scrubber()).toHaveValue("4.2");
     expect(scrubber()).toHaveAttribute("step", "any");
@@ -1606,8 +1606,6 @@ it("changes how the map looks from the Appearance panel, the same on every tab w
     await user.click(screen.getByRole("button", { name: "Appearance" }));
     expect(chosenAppearance()).toEqual(["Large", "Solid", true, false, "Defender side"]);
   }
-  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
-  expect(screen.queryByRole("button", { name: "Appearance" })).not.toBeInTheDocument();
 });
 
 it("closes the Appearance panel with its button, its X, Escape, or a click or the keyboard focus elsewhere", async () => {
@@ -2639,14 +2637,12 @@ it("holds the same world coordinates after resizing, seeking and changing round 
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(layer.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(2);
-  // Utility and Heatmap show the same drawings on their maps. A view with no map has none.
+  // Utility and Heatmap show the same drawings on their maps.
   for (const name of ["Utility", "Heatmap"]) {
     await user.click(screen.getByRole("tab", { name }));
     expect(screen.getByRole("group", { name: "Drawing area" }).parentElement!.querySelectorAll('[data-drawing="Arrow"]'))
       .toHaveLength(2);
   }
-  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
-  expect(screen.queryByRole("group", { name: "Drawing area" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   const reopened = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
   for (const line of reopened.querySelectorAll('[data-drawing="Arrow"]')) {
@@ -3439,21 +3435,21 @@ it("keeps letters, Space, arrows and brackets typed in Ask out of the review sho
   expect(field).toHaveFocus();
 });
 
-it("shows Ask again after Evaluations without taking the focus from the tabs", async () => {
+it("hides Ask under the Evaluations page and shows it again after, without taking the focus", async () => {
   const { user } = openAskReview();
   const { panel, field } = await openAsk(user);
-  await user.click(screen.getByRole("tab", { name: "Evaluations" }));
+  const evaluations = screen.getByRole("button", { name: "Evaluations" });
+  await user.click(evaluations);
+  expect(await screen.findByRole("dialog", { name: "Evaluations" })).toBeVisible();
   expect(panel).not.toBeVisible();
 
-  await user.keyboard("{ArrowRight}");
-  const replay = screen.getByRole("tab", { name: "Replay" });
-  expect(replay).toHaveAttribute("aria-selected", "true");
+  // Esc closes only the page. The panel shows again, and the focus goes back to the Evaluations button.
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
   expect(panel).toBeVisible();
   expect(screen.getByRole("button", { name: askName })).toHaveAttribute("aria-expanded", "true");
-  expect(replay).toHaveFocus();
+  expect(evaluations).toHaveFocus();
   expect(field).not.toHaveFocus();
-  await user.keyboard("{ArrowRight}");
-  expect(screen.getByRole("tab", { name: "Utility" })).toHaveAttribute("aria-selected", "true");
 });
 
 it("asks before the page closes while a question is waiting to be saved or failed to save", async () => {
