@@ -376,6 +376,18 @@ a.game-card:hover {
   white-space: pre;
 }
 
+/* "Rounds won" sits under the score, right-aligned, and takes no width of its own, so the opponent's name keeps the
+   room the prototype gives it on a 224px card. Its text runs leftwards under the end of the name. */
+.game-versus .game-score {
+  justify-items: end;
+}
+
+.game-versus .game-score-label {
+  width: 0;
+  direction: rtl;
+  white-space: nowrap;
+}
+
 .game-versus .game-score-value {
   font-size: 21px;
 }
