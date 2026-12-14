@@ -82,16 +82,13 @@ class ExcludedGame(BaseModel):
 
 
 class GameSet(BaseModel):
-    """The games that match. The sample holds the rounds that could be read in them: with a side, only the team's
-    rounds on that side."""
+    """The games that match. The sample holds the games whose rounds could be read, with all their rounds: a side
+    picks the games in which the team played it, and `find_rounds` picks the rounds of a side."""
 
     name: str
     games: list[GameRow]
     unavailable_games: list[ExcludedGame] = Field(
         description="Games that may match but could not be checked against every filter, each with the reason."
-    )
-    excluded_rounds: list[ExcludedRound] = Field(
-        default_factory=list, description="Rounds of these games left out by the side asked for, each with the reason."
     )
     sample: Sample
 

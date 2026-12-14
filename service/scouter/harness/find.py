@@ -204,8 +204,11 @@ class FindTools:
             for agent in (sorted(player.agents) or [None])
         ]
         roster_teams: dict[str, set[str]] = defaultdict(set)
+        reported_teams: dict[str, set[str]] = defaultdict(set)
         roster_names: dict[str, str] = {}
         for data in in_round_order():
+            for player_id, team_ids in data.reported_teams.items():
+                reported_teams[player_id] |= {team_id for team_id in team_ids if nonblank_text(team_id)}
             for member in data.roster:
                 player_id = member.player_id
                 if not player_id.strip() or player_id in players:
@@ -216,6 +219,8 @@ class FindTools:
                 if player_name := nonblank_text(member.name):
                     roster_names.setdefault(player_id, player_name)
         for player_id, teams in roster_teams.items():
+            # As in game_players, a player the records put on two teams counts for neither.
+            teams |= reported_teams.get(player_id, set())
             rows.append(
                 PlayerAgent(
                     player_id=player_id,
@@ -251,7 +256,7 @@ class FindTools:
         matches_opponent = self.team_matcher(opponent)
         agent_keys = {name_key(agent_name(agent)) for agent in agents or []}
         filtered = team is not None or opponent is not None
-        games, unavailable, refs, game_ids, excluded = [], [], [], [], []
+        games, unavailable, refs, game_ids = [], [], [], []
         for entry, map_problem in self.entries(map, game_id):
             self.check_time()
             label = game_label(entry.game)
@@ -273,6 +278,8 @@ class FindTools:
                 continue
             if (date_from is not None or date_to is not None) and label.date is None:
                 reason = "date not recorded"
+            elif team is not None and len(eligible_teams) > 1:
+                reason = "team is ambiguous"
             elif filtered and not eligible_teams:
                 reason = unsure
             else:
@@ -294,29 +301,20 @@ class FindTools:
                         unavailable.append(ExcludedGame(label=label, reason=unsure))
                     continue
             records = replay[0].rounds if replay is not None else None
-            game_refs = None
             if chosen_side is not None:
+                # A side picks the games in which the team played it. `find_rounds` picks the rounds of a side, so a
+                # round set always says its side and sides are never mixed (rule 14).
                 if records is None:
                     unavailable.append(ExcludedGame(label=label, reason=problem or "round records not available"))
                     continue
-                selected = eligible_teams[0]
-                game_refs, left_out = [], []
-                for record in sorted(records, key=lambda record: record.number):
-                    self.check_time()
-                    ref = round_ref(entry.game.id, record.number)
-                    reading = round_team(record, selected)
-                    side_found = recorded_side(reading.side) if reading else None
-                    if side_found == chosen_side:
-                        game_refs.append(ref)
-                    else:
-                        left_out.append(exclude(ref, "side not recorded" if side_found is None else "different side"))
-                if not game_refs:
-                    if any(ref.reason == "side not recorded" for ref in left_out):
+                readings = [round_team(record, eligible_teams[0]) for record in records]
+                sides = {recorded_side(reading.side) if reading else None for reading in readings}
+                if chosen_side not in sides:
+                    if None in sides:
                         unavailable.append(ExcludedGame(label=label, reason="side not recorded"))
                     continue
-                game_refs = list(dict.fromkeys(game_refs))
-                excluded.extend(left_out)
-            elif records is not None:
+            game_refs = None
+            if records is not None:
                 game_refs = [round_ref(entry.game.id, number) for number in sorted({r.number for r in records})]
             games.append(GameRow(label=label, players=players or None, rounds=game_refs, rounds_problem=problem))
             if game_refs:
@@ -326,7 +324,6 @@ class FindTools:
             name=name,
             games=games,
             unavailable_games=unavailable + unreadable,
-            excluded_rounds=excluded,
             sample=Sample(rounds=refs, game_ids=game_ids),
         )
 
@@ -387,12 +384,9 @@ class FindTools:
                 continue
             # Every filter reads the round's own record, so a round whose timeline can't be used still counts here,
             # as it does in Economy. The Count tools leave such rounds out where their panels do.
-            game_refs = set(row.rounds or [])
             for round_ in sorted(replay[0].rounds, key=lambda record: record.number):
                 self.check_time()
                 ref = round_ref(game_id, round_.number)
-                if ref not in game_refs:
-                    continue
                 reason = round_filter_problem(
                     round_, selected, opponents, chosen_side, buy_level, pistol, plant_site, winner, end_reason
                 )

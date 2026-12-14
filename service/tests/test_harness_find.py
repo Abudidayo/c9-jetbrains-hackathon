@@ -174,35 +174,53 @@ def test_sides_agree_with_recorded_round_sides(runner, side, recorded, team):
     assert coverage.sample.rounds == filtered.rounds
 
 
-def test_find_games_by_side_scopes_the_round_set(runner):
+def test_find_games_by_side_picks_games_and_find_rounds_picks_rounds(runner):
     games = runner.run("find_games", team="blue", side="defense")
     (game,) = games.games
-    assert game.rounds == games.sample.rounds == [RoundRef(game_id=GAME_ID, round_number=2)]
-    assert [(r.round_number, r.reason) for r in games.excluded_rounds] == [(1, "different side")]
-    rounds = runner.run("find_rounds", game_set=games.name, team="blue")
-    assert rounds.rounds == games.sample.rounds
-    assert rounds.excluded_rounds == []
+    # A side picks the games; the game set keeps all their rounds, so a round set always says its own side.
+    assert [r.round_number for r in game.rounds] == [r.round_number for r in games.sample.rounds] == [1, 2]
+    rounds = runner.run("find_rounds", game_set=games.name, team="blue", side="defense")
+    assert [r.round_number for r in rounds.rounds] == [2]
+    assert rounds.definition.endswith("on defense")
 
 
 @pytest.mark.parametrize(
-    ("sides", "kept", "left_out", "game_problems"),
+    ("sides", "matches", "game_problems"),
     [
-        ([None, None], [], [], ["side not recorded"]),
-        (["attacker", "attacker"], [], [], []),
-        ([None, "defender"], [2], [(1, "side not recorded")], []),
+        ([None, None], False, ["side not recorded"]),
+        (["attacker", "attacker"], False, []),
+        ([None, "defender"], True, []),
     ],
 )
-def test_find_games_by_side_handles_missing_and_different_sides(sides, kept, left_out, game_problems):
+def test_find_games_by_side_handles_missing_and_different_sides(sides, matches, game_problems):
     detail, data = sample_source().read_game(GAME_ID)
     for record, side in zip(detail.rounds, sides, strict=True):
         next(team for team in record.teams if team.team_id == "blue").side = side
     result = variant_runner(detail, data).run("find_games", team="blue", side="defense")
-    assert [r.round_number for r in result.sample.rounds] == kept
-    assert [(r.round_number, r.reason) for r in result.excluded_rounds] == left_out
+    assert [g.label.game_id for g in result.games] == ([GAME_ID] if matches else [])
     assert [(g.label.game_id, g.reason) for g in result.unavailable_games] == [
         (GAME_ID, reason) for reason in game_problems
     ]
-    assert bool(result.games) == bool(kept)
+
+
+def test_a_team_id_both_teams_share_is_ambiguous_in_every_find_tool():
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    detail, data = source.read_game(GAME_ID)
+    blue, red = entry.game.teams
+    game = entry.game.model_copy(update={"teams": [blue, red.model_copy(update={"id": blue.id})]})
+    variant = detail.model_copy(update={"game": game, "rounds": [r.summary(game, None) for r in data.values()]})
+    listing = Catalog({GAME_ID: replace(entry, game=game)}, [])
+    runner = ToolRunner(CatalogGameSource(listing, lambda _: (variant, data)), GAME_ID, "blue")
+    for side in (None, "defense"):
+        games = runner.run("find_games", team="blue", side=side)
+        assert games.games == []
+        assert [(g.label.game_id, g.reason) for g in games.unavailable_games] == [(GAME_ID, "team is ambiguous")]
+    every_game = runner.run("find_games")
+    rounds = runner.run("find_rounds", game_set=every_game.name, team="blue")
+    assert {r.reason for r in rounds.excluded_rounds} == {"team is ambiguous"}
+    coverage = runner.run("check_coverage", team="blue")
+    assert [g.reason for g in coverage.unavailable_games] == ["team is ambiguous"]
 
 
 def test_find_games_by_side_requires_a_team(runner):
@@ -304,6 +322,17 @@ def test_a_roster_player_without_positions_leaves_the_agents_unknown(team_id):
     assert [(g.label.game_id, g.reason) for g in omen.unavailable_games] == [(GAME_ID, "agents not recorded")]
     coverage = runner.run("check_coverage", team="blue", agents=["Omen"])
     assert [g.reason for g in coverage.unavailable_games] == ["agents not recorded"]
+
+
+def test_a_player_the_records_put_on_two_teams_has_no_team():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    roster = [p.model_copy(update={"team_id": "red"}) if p.player_id == "kite" else p for p in data[1].roster]
+    rounds = {number: replace(record, roster=roster) for number, record in data.items()}
+    rounds[1] = replace(rounds[1], reported_teams={**data[1].reported_teams, "kite": {"blue", "red"}})
+    games = variant_runner(detail, rounds).run("find_games")
+    (kite,) = [p for p in games.games[0].players if p.player_id == "kite"]
+    assert (kite.team_id, kite.agent) == (None, None)
 
 
 def test_a_team_the_records_cannot_name_is_reported():
