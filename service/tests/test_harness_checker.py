@@ -140,6 +140,8 @@ def add_game(runner, game_id, *, opponent="Team B", players=(), played=date(2026
         "At least 7 players were on B.",
         "Kite had 1.5 charges.",
         "Kite cast a dozen times.",
+        "Kite got the third kill.",
+        "Kite cast in the seventh round.",
         "Kite cast " + "9" * 5000 + " times.",
     ],
 )
@@ -154,7 +156,9 @@ def test_numbers_must_come_from_the_cited_result(runner, text):
         "Rounds 1, 2 were played.",
         "Rounds 1 to 2 were played.",
         "From round 1 to round 2 they played.",
+        "Rounds 1-2 were played.",
         "The 2nd round ended.",
+        "The second round ended.",
     ],
 )
 def test_round_numbers_in_text_can_come_from_the_result(runner, text):
@@ -174,6 +178,9 @@ def test_round_numbers_in_text_can_come_from_the_result(runner, text):
         "Kite held a one-way and no one crossed.",
         "Kite set up a one way.",
         "Kite cast in 1 game.",
+        "Kite cast from B Main in the first half.",
+        "At first, Kite cast from B Main.",
+        "Kite waited a second before the cast.",
     ],
 )
 def test_supported_numbers_and_number_word_exceptions(runner, text):
@@ -228,6 +235,13 @@ def test_few_rounds_are_called_few_and_cannot_describe_a_habit(runner, text, rul
         ("They rarely held B, 3 of 12.", True),
         ("They seldom held B, 0 of 12.", False),
         ("They never held B, 0 of 12.", True),
+        ("They held B in more than half the rounds, 7 of 12.", True),
+        ("They held B in more than half the rounds, 6 of 12.", False),
+        ("They held B in at least half the rounds, 7 of 12.", True),
+        ("They held B in fewer than half the rounds, 3 of 12.", True),
+        ("They held B in fewer than half the rounds, 6 of 12.", False),
+        ("They held B in at most half the rounds, 6 of 12.", True),
+        ("They held B in at most half the rounds, 7 of 12.", False),
         ("They held B in 11 of 12 rounds and held A every time, 12 of 12.", True),
         ("They held B every time, 11 of 12 rounds, and A in 12 of 12.", False),
         ("They held B on a half buy.", True),
@@ -258,6 +272,14 @@ def test_count_words_need_the_nearest_backing_pair(runner, text, passes):
         "The reason they won was the Turret.",
         "Their B stack paid off.",
         "The B split made the difference.",
+        "Their usual B setup secured the round.",
+        "The B stack got them the win.",
+        "Their B stack sealed that game.",
+        "The Turret was enough to hold B.",
+        "Their B stack paved the way for the retake.",
+        "The early B stack set them up to retake.",
+        "Their B stack gave them an edge.",
+        "Kite's cast was behind the round win.",
     ],
 )
 def test_claims_reject_cause_and_promises(runner, text):
@@ -345,6 +367,8 @@ def test_teams_and_players_in_labels_are_treated_as_names(runner):
         ("Who couldn’t see the player on B?", "Who could see whom, sound, or comms"),
         ("Was Kite visible from B Main?", "Who could see whom, sound, or comms"),
         ("Who spotted Kite on B?", "Who could see whom, sound, or comms"),
+        ("Where did Sova's dart hit the wall?", "Where an ability landed"),
+        ("Did the Shock Dart bounce off the ground?", "Where an ability landed"),
         ("What was the map veto?", "Tournament names, map picks and bans"),
         ("Which maps were vetoed?", "Tournament names, map picks and bans"),
         ("Who was vetoing maps?", "Tournament names, map picks and bans"),
@@ -374,6 +398,7 @@ def test_agent_and_place_names_do_not_trigger_data_gap():
         "Who won the fights on B Main?",
         "Who landed the first kill on B?",
         "Did Kite land a headshot on B?",
+        "Did Kite hit his shots on B?",
         "How do we get onto B against this?",
     ],
 )
@@ -545,6 +570,7 @@ def test_generic_rows_without_sample_use_the_result_sample_and_missing_counts_do
         ("Kite cast at 0:34.", 35.4, {2}),
         ("Kite held the ones on B.", None, set()),
         ("Kite cast at 0:34.", None, set()),
+        ("Kite cast in the first 12 seconds.", None, set()),
     ],
 )
 def test_times_in_nested_results_and_chips_use_floor_or_round(runner, text, chip, expected):
@@ -722,10 +748,16 @@ def test_vague_amounts_are_turned_down(runner, text):
     assert "with a count from the cited result" in verdict.problems[0].reason
 
 
-def test_round_results_counted_on_their_own_are_not_causes(runner):
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Team A stacked B in 7 of 12 rounds and took the site in 5 of 12.",
+        "Team A won 7 of 12 rounds and took the site in round 1.",
+    ],
+)
+def test_round_results_counted_on_their_own_are_not_causes(runner, text):
     over = sample((OPEN, 12))
     results = count_results(runner, over, count_row(over, 7), count_row(over, 5))
-    text = "Team A stacked B in 7 of 12 rounds and took the site in 5 of 12."
     assert check_claim(text, results, "C1").passed
 
 
@@ -747,3 +779,112 @@ def test_a_count_about_other_games_needs_a_round_set_but_coverage_does_not(runne
     coverage = coverage.model_copy(update={"sample": over, "kills": kills})
     text = "Kills were recorded in 4 of 4 rounds across 2 games."
     assert check_claim(text, (coverage, games), "V1", [R1, other]).passed
+
+
+@pytest.mark.parametrize(
+    ("text", "rounds", "expected", "notes"),
+    [
+        ("They held B in 50% of 4 rounds and A in 1 of 2 rounds, only a few rounds.", [R1], {3, 15}, []),
+        (
+            "They held B in 50% of 4 rounds across 2 games and A in 1 of 2 rounds, only a few rounds.",
+            [R1, RoundMention(game_id="other", round_number=1)],
+            set(),
+            ["Small sample: 4 rounds in 2 games."],
+        ),
+        ("They held B in 1 of 2 rounds (50%), only a few rounds.", [R1], {3}, []),
+    ],
+)
+def test_a_percentage_names_the_games_it_was_counted_over(runner, text, rounds, expected, notes):
+    # The 4 rounds are in two games. The count next to the percentage is in this game only.
+    two_games, one_game = sample((OPEN, 2), ("other", 2)), sample((OPEN, 2))
+    found = count_results(runner, two_games, count_row(one_game, 1), detail={"held_share": 0.5})
+    verdict = check_claim(text, (*found, add_game(runner, "other")), "C1", rounds)
+    assert rules(verdict) == expected
+    assert verdict.notes == notes
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("Kite cast at 34.6 seconds.", True),
+        ("Kite cast at -34.6 seconds.", False),
+        ("Kite cast at \u221234.6 seconds.", False),
+        ("They held B in 2 of 4 rounds.", True),
+        ("They held B in -2 of 4 rounds.", False),
+        ("They held B in 2 of 4 rounds, from -0:34.", False),
+    ],
+)
+def test_a_minus_sign_is_not_dropped(runner, text, passes):
+    over = sample((OPEN, 4))
+    timed = R1.model_copy(update={"seconds": 34.6})
+    results = count_results(runner, over, count_row(over, 2, rounds=[timed]))
+    assert rules(check_claim(text, results, "C1")) == (set() if passes else {1})
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("They held B in 5 of 12 rounds.", True),
+        ("They held B in 5 of 12 defense rounds.", True),
+        ("They held B in 5 of 12 rounds in 1 game.", True),
+        ("They held B in 5 of 12 games.", False),
+        ("They held B in 5 of 12 Ascent games.", False),
+        ("They held B in 5 of 12 maps.", False),
+    ],
+)
+def test_a_count_is_over_rounds(runner, text, passes):
+    over = sample((OPEN, 12))
+    assert rules(check_claim(text, count_results(runner, over, count_row(over, 5)), "C1")) == (set() if passes else {1})
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("At least 5 players were on B in 5 of 12 rounds.", True),
+        ("5 or more players were on B in 5 of 12 rounds.", True),
+        ("More than 4 players were on B in 5 of 12 rounds.", True),
+        ("Fewer than 5 players were on B in 5 of 12 rounds.", False),
+        ("At most 5 players were on B in 5 of 12 rounds.", False),
+        ("At most 2 deaths were recorded in 5 of 12 rounds.", True),
+        ("2 or fewer deaths were recorded in 5 of 12 rounds.", True),
+        ("Fewer than 3 deaths were recorded in 5 of 12 rounds.", True),
+        ("At least 2 deaths were recorded in 5 of 12 rounds.", False),
+        ("No more than 2 deaths were recorded in 5 of 12 rounds.", True),
+        ("No more than 5 players were on B in 5 of 12 rounds.", False),
+        ("No fewer than 5 players were on B in 5 of 12 rounds.", True),
+        ("No fewer than 2 deaths were recorded in 5 of 12 rounds.", False),
+    ],
+)
+def test_a_threshold_keeps_its_direction(runner, text, passes):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, count_row(over, 5), detail={"min_players": 5, "max_deaths": 2})
+    assert rules(check_claim(text, results, "C1")) == (set() if passes else {1})
+
+
+def test_an_option_may_say_first_for_an_order_of_steps(runner):
+    fade = PlayerAgent(player_id="kite", player_name="Kite", team_id="blue", agent="Fade")
+    results = (*runner.results, add_game(runner, OPEN, players=[fade]))
+    assert check_option("Use Haunt over the B Main wall first, then go in.", results, "Fade", "Haunt").passed
+
+
+@pytest.mark.parametrize(("item", "passes"), [("Where an ability landed", True), ("Video", False)])
+def test_a_gap_reply_names_what_the_question_asks_about(runner, item, passes):
+    reply = NotInData(item=item, instead="Where did Sova stand when he cast?")
+    verdict = judge(Draft(not_in_data=reply), runner.results, "Where did Sova's arrow land?")
+    assert rules(verdict) == (set() if passes else {4})
+
+
+def test_tied_rows_follow_the_games_the_claim_names(runner):
+    # Two opponents with the same count, 3 of 4 rounds, in different games.
+    against_b, against_c = sample(("b", 2), ("c", 2)), sample(("d", 2), ("e", 2))
+    games = runner.results[1]
+    for game_id in "bcde":
+        extra = add_game(runner, game_id, opponent=f"Team {game_id.upper()}")
+        games = games.model_copy(update={"games": [*games.games, extra.games[-1]]})
+    over = Sample(rounds=[*against_b.rounds, *against_c.rounds], game_ids=[])
+    results = (*count_results(runner, over, count_row(against_b, 3), count_row(against_c, 3)), games)
+    text = "They held B in 3 of 4 rounds across 2 games."
+    for game_ids in ("de", "bc"):
+        chips = [RoundMention(game_id=game_id, round_number=1) for game_id in game_ids]
+        verdict = check_claim(text, results, "C1", chips)
+        assert verdict.passed, verdict.problems
