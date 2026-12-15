@@ -35,6 +35,7 @@ class CountRow(BaseModel):
     """Invented evidence in the shape a Count tool can return."""
 
     label: str = "Recorded on B"
+    names: list[str] = Field(default_factory=list)
     count: int | None
     out_of: int
     rounds: list[RoundMention] = Field(default_factory=list)
@@ -90,8 +91,16 @@ def sample(*games):
     )
 
 
-def count_row(over, count, *, rounds=(), share=None):
-    return CountRow(sample=over, count=count, out_of=over.round_count, rounds=list(rounds), share=share)
+def count_row(over, count, *, rounds=(), share=None, names=()):
+    return CountRow(
+        label=", ".join(names) or "Recorded on B",
+        names=list(names),
+        sample=over,
+        count=count,
+        out_of=over.round_count,
+        rounds=list(rounds),
+        share=share,
+    )
 
 
 def count_results(runner, over, *rows, side="defender", buy_level="eco", pistol=None, detail=None):
@@ -1279,6 +1288,71 @@ def test_digits_after_a_thousands_comma_are_not_read_as_a_time(runner):
     verdict = check_claim("Their median plant came 1,045 seconds in.", results, "C1")
     assert [problem.rule for problem in verdict.problems] == [1]
     assert "'1,045'" in verdict.problems[0].reason
+
+
+ECO = ("Cloud9", "eco")
+FULL_BUY = ("Cloud9", "full buy")
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
+        ("Cloud9 was on a save in 1 of 2 rounds, round 2, only a few rounds.", None),
+        ("Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.", None),
+        # Each count is in the result, but in the other row.
+        ("Cloud9 played an eco in 0 of 2 rounds, round 2, only a few rounds.", "Cloud9, eco"),
+        ("Cloud9 was on a save in 0 of 2 rounds, round 2, only a few rounds.", "Cloud9, eco"),
+        ("Cloud9 had a full buy in 1 of 2 rounds, round 2, only a few rounds.", "Cloud9, full buy"),
+    ],
+)
+def test_a_claim_that_names_a_row_gives_that_rows_count(runner, text, named):
+    over = sample((OPEN, 2))
+    rows = (count_row(over, 1, rounds=(R2,), names=ECO), count_row(over, 0, names=FULL_BUY))
+    verdict = check_claim(text, count_results(runner, over, *rows, buy_level=None), "C1", (R2,))
+    if named is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert rules(verdict) == {1}
+        assert verdict.problems[0].reason.endswith(f"with the count of {named} in the cited result.")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", set()),
+        # Inside the count, "eco rounds" says the 2 rounds were eco rounds. The round set holds every buy level.
+        ("Cloud9 played an eco in 1 of 2 eco rounds, round 2, only a few rounds.", {14}),
+        # A claim that names no row says which rounds the round set holds.
+        ("They played an eco in 1 of 2 rounds, round 2, only a few rounds.", {14}),
+    ],
+)
+def test_a_buy_level_that_names_a_row_says_what_was_counted(runner, text, expected):
+    over = sample((OPEN, 2))
+    results = count_results(runner, over, count_row(over, 1, rounds=(R2,), names=ECO), buy_level=None)
+    assert rules(check_claim(text, results, "C1", (R2,))) == expected
+
+
+def test_a_round_another_row_left_out_backs_a_claim_that_names_its_own_row(runner):
+    over = sample((OPEN, 2))
+    liquid = {
+        "label": "Team Liquid, eco",
+        "names": ["Team Liquid", "eco"],
+        "count": 0,
+        "out_of": 1,
+        "rounds": [],
+        "left_out": [{"game_id": OPEN, "round_number": 2, "reason": "team loadout value not recorded"}],
+    }
+    eco = count_row(over, 1, rounds=(R2,), names=ECO)
+    results = count_results(runner, over, eco, buy_level=None, detail={"rows": [liquid]})
+    assert check_claim(
+        "Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", results, "C1", (R2,)
+    ).passed
+    # A claim about the row that left round 2 out, or about no row, can't use it.
+    for text in ("Team Liquid played an eco in 0 of 1 rounds, round 2, only a few rounds.", "Cloud9 won round 2."):
+        verdict = check_claim(text, results, "C1", (R2,))
+        assert 2 in rules(verdict)
+        assert any("team loadout value not recorded" in problem.reason for problem in verdict.problems)
 
 
 @pytest.mark.parametrize(

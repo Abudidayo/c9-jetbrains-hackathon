@@ -233,6 +233,7 @@ class CountTools:
                 rows.append(
                     EconomyRow(
                         label=f"{team_labels[team_id]}, {kind}",
+                        names=[team_labels[team_id], kind],
                         team_id=team_id,
                         buy_level=kind,
                         count=len(rounds) if over.round_count else None,
@@ -379,6 +380,7 @@ class CountTools:
             rows.append(
                 DuelRow(
                     label=" against ".join(names),
+                    names=names,
                     player_ids=pair.player_ids,
                     players=playing,
                     count=len(rounds) if over.round_count else None,
@@ -435,8 +437,9 @@ class CountTools:
 
         players = roster_players(evidence.values())
         selectors = [selector for selector in (player, against) if selector is not None]
-        player_ids = frozenset(resolve_player(selector, players) for selector in selectors)
-        if len(player_ids) != len(selectors):
+        # With no round to read there is no roster to look a player up in, and no fight to count.
+        player_ids = frozenset(resolve_player(selector, players) for selector in selectors) if evidence else frozenset()
+        if evidence and len(player_ids) != len(selectors):
             raise ValueError("Ask about two different players.")
 
         def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:

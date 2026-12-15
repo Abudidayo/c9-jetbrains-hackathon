@@ -34,6 +34,12 @@ def by_buy(result):
     return {(row.team_id, row.buy_level): row for row in result.rows}
 
 
+def judge(runner, result, text, rounds):
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=rounds)])
+    verdict = check_draft(draft, runner.results, question="What happened?", open_game_id=GAME_ID, coach_team_id="blue")
+    return {problem.rule for problem in verdict.problems}
+
+
 def test_count_results_have_their_own_names_and_require_a_round_set(runner):
     selected = find_rounds(runner)
     assert (selected.team_id, selected.team_label) == ("blue", "Cloud9")
@@ -100,6 +106,7 @@ def test_missing_loadout_leaves_out_the_team_but_keeps_the_pistol():
     for record in variant.rounds:
         next(team for team in record.teams if team.team_id == "blue").loadout_value = None
     runner = variant_runner(variant, data)
+    runner.run("check_coverage", team="blue")
     rounds = find_rounds(runner)
     result = runner.run("economy", round_set=rounds.name)
     assert result.sample == rounds.sample and result.excluded_rounds == []
@@ -113,7 +120,12 @@ def test_missing_loadout_leaves_out_the_team_but_keeps_the_pistol():
     assert pistol.count == 1
     (buy,) = pistol.buys
     assert buy.round_number == 1 and buy.loadout_value is None and buy.missing["loadout_value"]
-    assert by_buy(result)["red", "eco"].out_of == 2
+    red_eco = by_buy(result)["red", "eco"]
+    assert (red_eco.count, red_eco.out_of, [ref.round_number for ref in red_eco.rounds]) == (1, 2, [2])
+    # Round 2 is left out of Cloud9's rows only. A claim about Team Liquid can use it, and one about Cloud9 can't.
+    text = "Team Liquid played an eco in 1 of 2 rounds, round 2, only a few rounds."
+    assert judge(runner, result, text, red_eco.rounds) == set()
+    assert 2 in judge(runner, result, "Cloud9 played an eco in round 2.", red_eco.rounds)
 
     selected = runner.run("find_rounds", game_set=rounds.game_set, team="blue", pistol=False)
     result = runner.run("economy", round_set=selected.name, team="blue")
@@ -417,6 +429,54 @@ def test_duels_leaves_out_no_round_of_a_game_the_pair_did_not_play():
         draft, runner.results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue"
     )
     assert verdict.passed, verdict.problems
+
+
+def with_sky(timeline):
+    """An invented third player on Kite's team."""
+    kite = next(player for player in timeline.players if player.player_id == "kite")
+    sky = kite.model_copy(update={"player_id": "sky", "name": "Sky", "agent": "Sova"})
+    return timeline.model_copy(update={"players": [*timeline.players, sky]})
+
+
+def test_checker_holds_a_claim_to_the_count_of_the_row_it_names():
+    detail, data = sample_source().read_game(GAME_ID)
+    runner = variant_runner(detail, {number: EditedRound(record, with_sky) for number, record in data.items()})
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner)
+
+    duels = runner.run("duels", round_set=selected.name)
+    pairs = {tuple(row.names): row for row in duels.rows}
+    fought, apart = pairs["Fern", "Kite"], pairs["Fern", "Sky"]
+    assert (fought.count, fought.out_of, apart.count, apart.out_of) == (1, 2, 0, 2)
+    assert (
+        judge(runner, duels, "Fern and Kite fought in 1 of 2 rounds, round 2, only a few rounds.", fought.rounds)
+        == set()
+    )
+    # 0 of 2 is Fern against Sky's count, not Fern against Kite's.
+    assert judge(
+        runner, duels, "Fern and Kite fought in 0 of 2 rounds, round 2, only a few rounds.", fought.rounds
+    ) == {1}
+
+    economy = runner.run("economy", round_set=selected.name, team="Cloud9")
+    eco = next(row for row in economy.rows if row.names == ["Cloud9", "eco"])
+    assert (eco.count, eco.out_of) == (1, 2)
+    # The round set holds every buy level, so "eco" here says what was counted.
+    assert (
+        judge(runner, economy, "Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", eco.rounds)
+        == set()
+    )
+    # 0 of 2 is the half buy and full buy count.
+    assert judge(runner, economy, "Cloud9 played an eco in 0 of 2 rounds, round 2, only a few rounds.", eco.rounds) == {
+        1
+    }
+
+
+def test_duels_over_a_round_set_with_no_rounds_counts_nothing(runner):
+    empty = find_rounds(runner, buy_level="full buy")
+    assert empty.sample.round_count == 0
+    for filters in ({}, {"player": "Kite"}, {"player": "Kite", "against": "Fern"}):
+        result = runner.run("duels", round_set=empty.name, **filters)
+        assert result.rows == [] and result.sample.round_count == 0
 
 
 def test_checker_accepts_a_count_from_the_real_result_and_refuses_an_invented_count(runner):

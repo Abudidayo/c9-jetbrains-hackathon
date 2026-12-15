@@ -154,6 +154,10 @@ class CountRow(Observation):
     """Rounds where something happened, out of the rounds where it could be counted."""
 
     label: str
+    names: list[str] = Field(
+        description="The words that name this row in prose, such as the team and the buy level. A claim that uses "
+        "all of them is about this row."
+    )
     count: int | None = Field(description="No round was available to count.")
     out_of: int
     rounds: list[RoundMention]
