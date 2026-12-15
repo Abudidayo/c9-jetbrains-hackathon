@@ -1669,6 +1669,16 @@ def test_options_check_every_agent_the_text_names(runner):
     assert check_option(text, results, game_id="other").passed
 
 
+def test_an_option_that_names_a_game_keeps_the_open_games_agents(runner):
+    sova = PlayerAgent(player_id="other-coach-player", player_name="Scout", team_id="blue", agent="Sova")
+    results = (*runner.results, add_game(runner, "other", players=[sova]))
+    text = "Have Jett smoke B Main, then have Sova drone the entrance."
+    assert check_option(text, results, agent="Sova", ability="Owl Drone", game_id="other").passed
+    verdict = check_option("Have Raze clear B Main.", results, agent="Sova", ability="Owl Drone", game_id="other")
+    assert rules(verdict) == {5}
+    assert "played Raze" in verdict.problems[0].reason
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -1757,6 +1767,61 @@ def test_maps_and_months_follow_the_nearest_count(runner):
     assert check_claim(right, results, "C1", chips).passed
     for wrong in (right.replace("Ascent", "Haven"), right.replace("October", "January")):
         assert rules(check_claim(wrong, results, "C1", chips)) == {15}
+
+
+def test_a_year_belongs_to_the_games_of_its_count(runner):
+    older = add_game(runner, "older", played=date(2025, 6, 1))
+    this_game, older_game = sample((OPEN, 12)), sample(("older", 12))
+    over = sample((OPEN, 12), ("older", 12))
+    results = (*count_results(runner, over, count_row(this_game, 5), count_row(older_game, 7)), older)
+    assert rules(check_claim("In this game in 2025, they held B in 5 of 12 rounds.", results, "C1")) == {15}
+    assert check_claim("In this game in 2026, they held B in 5 of 12 rounds.", results, "C1").passed
+    older_round = RoundMention(game_id="older", round_number=1)
+    assert check_claim("In 2025 they held B in 7 of 12 rounds.", results, "C1", (older_round,)).passed
+
+
+@pytest.mark.parametrize(
+    "phrase", ["helped secure the round", "helped them seal the round", "helped clinch it", "helps close out the round"]
+)
+def test_helping_bring_about_a_result_is_a_cause(runner, phrase):
+    assert rules(check_claim(f"In round 1, their B stack {phrase}.", runner.results)) == {5}
+
+
+@pytest.mark.parametrize(
+    "text", ["They stacked B in 2 rounds.", "They stacked B in the 2 rounds.", "Kite played Jett for 2 rounds."]
+)
+def test_the_size_of_a_round_set_is_not_a_count_of_what_they_did(runner, text):
+    verdict = check_claim(text, runner.results, "R1", (R1, R2))
+    assert rules(verdict) == {3}
+    assert "says how often, which the cited result doesn't count" in verdict.problems[0].reason
+    assert check_claim("There were 2 rounds in this game.", runner.results, "R1", (R1, R2)).passed
+    assert check_claim("They stacked B in round 1.", runner.results, "R1").passed
+
+
+def test_a_time_inside_a_round_reference_is_that_rounds(runner):
+    over = sample((OPEN, 12))
+    cast = {"game_id": OPEN, "round_number": 1, "cast_seconds": 34.6, "smoke": {"end_seconds": 50}}
+    results = count_results(runner, over, count_row(over, 5), detail={"casts": [cast]})
+    for time in ("0:34", "0:50"):
+        text = f"Kite cast at {time} in 5 of 12 rounds."
+        assert check_claim(text, results, "C1", (R1,)).passed
+        verdict = check_claim(text, results, "C1", (R2,))
+        assert rules(verdict) == {1}
+        assert "a time the cited result gives for that round" in verdict.problems[0].reason
+
+
+def test_a_leading_decimal_point_is_part_of_the_number(runner):
+    over = sample((OPEN, 12))
+    for seconds, text, passed in [
+        (5, "Kite cast at .5 seconds in 5 of 12 rounds.", False),
+        (5, "Kite cast at 5 seconds in 5 of 12 rounds.", True),
+        (0.5, "Kite cast at .5 seconds in 5 of 12 rounds.", True),
+    ]:
+        results = count_results(runner, over, count_row(over, 5, rounds=[R1.model_copy(update={"seconds": seconds})]))
+        assert check_claim(text, results, "C1").passed is passed
+    # Not "5 of 12 rounds", which the result gives.
+    verdict = check_claim("They held B in .5 of 12 rounds.", count_results(runner, over, count_row(over, 5)), "C1")
+    assert "Replace '.5' with a supported number from the cited result." in [p.reason for p in verdict.problems]
 
 
 @pytest.mark.parametrize(

@@ -8,9 +8,10 @@ fraction from 0 to 1 under share or a key ending in _share, and a percentage goe
 _percent. A threshold a count used goes under at_least or a key starting with min_ when it is a lowest value, such as
 "2 or more kills", and under at_most or a key starting with max_ when it is a highest value, such as "at most 1
 death". Round references have game_id and round_number, with optional seconds, and can appear in samples, rows or
-exclusions. A round under excluded_rounds is left out of the whole result, and one under a row's left_out is left out
-of that row. A round that any row left out backs no claim, even one saying it is missing. Results identify their
-games with game_id and game_ids, and a sample reports round_count, game_count and game_ids.
+exclusions. Every time inside a round reference, such as a cast's cast_seconds, is that round's. A round under
+excluded_rounds is left out of the whole result, and one under a row's left_out is left out of that row. A round that
+any row left out backs no claim, even one saying it is missing. Results identify their games with game_id and
+game_ids, and a sample reports round_count, game_count and game_ids.
 
 A count row has integer count and out_of fields (a missing count is None), and counts rounds. Its own sample, when
 present, supplies round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies
@@ -311,7 +312,7 @@ CAUSE_OR_PROMISE = _whole(
     r"(?:gave|gives?|giving|got|gets?|getting|handed|hands?|handing|brought|brings?|bringing|cost|costs|costing|"
     rf"earned|earns?|earning)\s+{WHO}\s+"
     r"(?:[\w'-]+\s+){0,3}?(?:rounds?|fights?|duels?|sites?|games?|maps?|plants?|advantage|control|wins?|lead|edge|upper\s+hand)|"
-    rf"(?:helped|helps?|helping)\s+(?:{WHO}\s+)?(?:to\s+)?{OUTCOME}|"
+    rf"(?:helped|helps?|helping)\s+(?:{WHO}\s+)?(?:to\s+)?(?:{OUTCOME}|secure|seal|clinch|decide|earn|close\s+out)|"
     r"(?:allowed|allows?|allowing|enabled|enables?|enabling|let|lets|letting|made|makes|making)"
     rf"\s+{WHO}\s+(?:to\s+)?{OUTCOME}|set(?:s|ting)?\s+{WHO}\s+up|pav(?:e|es|ed|ing)\s+the\s+way|"
     rf"(?:set(?:s|ting)?\s+up|enabl(?:e|es|ed|ing)|produc(?:e|es|ed|ing)|deliver(?:s|ed|ing)?|"
@@ -502,7 +503,7 @@ SINCE_RESULT = _whole(
 )
 # A number word needs a space and a whole unit, so "tens" or "ones" is not read as a time.
 TIME = _whole(
-    rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)|"
+    rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>\d+(?:\.\d+)?|\.\d+)\s*(?:s|secs?|seconds?)|"
     rf"(?P<word>{CARDINAL}|{SHORT_THOUSANDS})\s+(?:secs?|seconds?)"
 )
 # A label, such as Ascent, can have been blanked out between the number and the unit.
@@ -576,6 +577,9 @@ THRESHOLD_GROUPS = {
     "fewer_than": ("highest", -1),
 }
 SAMPLE_SIZE = _whole(rf"({NUM})\s+{MODIFIERS}(rounds?|games?)")
+# "They stacked B in 12 rounds" uses the size of a round set as a count of what they did, which the set doesn't count.
+# "There were 12 defense rounds" or "12 rounds across 2 games" says how big it is.
+SAMPLE_AS_COUNT = re.compile(r"(?<!\w)(?:in|during|for|throughout)\s+(?:(?:the|those|these|its|their)\s+)?$", re.I)
 BARE_NUMBER = re.compile(rf"{SHORT_THOUSANDS}|{DECIMAL}(?:st|nd|rd|th)?|{_whole(CARDINAL).pattern}", re.IGNORECASE)
 # A year on its own is a date when it reads as one: "in 2026", "their 2026 games".
 YEAR_BEFORE = re.compile(r"(?<!\w)(?:in|of|since|during|from|through|until|till|before|after)\s+$", re.IGNORECASE)
@@ -712,6 +716,17 @@ def _round_key(row: dict) -> tuple[str, int] | None:
     return (game_id, round_number) if isinstance(game_id, str) and _is_int(round_number) else None
 
 
+def _round_times(row: dict) -> Iterator[Number]:
+    """The times a round reference gives for its round: its seconds, and any *_seconds inside it, such as a cast's
+    cast_seconds. A round reference nested inside gives its own round's times."""
+    for key, value in row.items():
+        if key == "seconds" or key.endswith("_seconds"):
+            yield from _time_values(value)
+        for child in value if isinstance(value, list) else [value]:
+            if isinstance(child, dict) and _round_key(child) is None:
+                yield from _round_times(child)
+
+
 def _game_ids(sample: dict) -> frozenset[str]:
     ids = sample.get("game_ids")
     return frozenset(item for item in ids if isinstance(item, str)) if isinstance(ids, list) else frozenset()
@@ -813,12 +828,8 @@ class _Evidence:
                 exclusions = self.excluded_rounds if key == "excluded_rounds" else self.row_exclusions
                 exclusions.setdefault(round_key, str(value.get("reason") or "no reason given"))
             elif round_key is not None:
-                seconds = value.get("seconds")
-                times = self.rounds.setdefault(round_key, set())
-                if seconds is None:
-                    times.add(None)
-                else:
-                    times.update(_time_values(seconds))
+                # A time inside a round reference is that round's, so it can't back a claim about another round.
+                self.rounds.setdefault(round_key, set()).update(set(_round_times(value)) or {None})
             count, out_of = value.get("count"), value.get("out_of")
             if _is_int(count) and _is_int(out_of):
                 row = _CountRow.read(value, sample)
@@ -911,6 +922,10 @@ def _tokenize(text: str, facts: _Evidence | None = None) -> Iterator[tuple[str, 
         for match in pattern.finditer(text):
             # An option or a suggested question may say "first" for an order of steps. A claim states what happened.
             if kind == "ordinal" and facts is None and match[0].lower() == "first":
+                continue
+            # The digits after a decimal point belong to the number before it: ".5 of 12" is not "5 of 12". A bare
+            # number reads the whole decimal.
+            if kind != "bare" and match.start() > 0 and text[match.start() - 1] == "." and match[0][:1].isdigit():
                 continue
             if kind == "sample" and facts is not None:
                 # "12 rounds" can only be the whole sample of a result that has no counts of its own, such as a round
@@ -1053,6 +1068,7 @@ class _ClaimNumbers:
     pair_rows: list[tuple[re.Match[str], list[_CountRow]]] = field(default_factory=list)
     percentage_frames: list[tuple[re.Match[str], list[_CountRow]]] = field(default_factory=list)
     dates: list[re.Match[str]] = field(default_factory=list)
+    years: list[re.Match[str]] = field(default_factory=list)
     maps: list[re.Match[str]] = field(default_factory=list)
     round_words: list[re.Match[str]] = field(default_factory=list)
     times: list[re.Match[str]] = field(default_factory=list)
@@ -1070,6 +1086,13 @@ class _ClaimNumbers:
             if kind not in ("bare", "percentage") and _negative(text, match.start()):
                 report(1, f"Remove the minus sign before '{match[0]}'. A count or a time is never below zero.")
             if kind == "sample":
+                if before := SAMPLE_AS_COUNT.search(text, max(0, match.start() - 20), match.start()):
+                    report(
+                        3,
+                        f"'{text[before.start() : match.end()]}' says how often, which the cited result doesn't count. "
+                        "Give a count from a Count result, such as 5 of 12 rounds, or name the round the claim is "
+                        "about.",
+                    )
                 continue
             if kind == "month":
                 found.dates.append(match)
@@ -1131,6 +1154,7 @@ class _ClaimNumbers:
                         or YEAR_AFTER.match(text, match.end())
                     )
                 ):
+                    found.years.append(match)
                     continue
                 found.kinds.add(kind)
                 found.has_bare_number = True
@@ -1323,7 +1347,7 @@ def _scope_problems(
 ):
     """The games a claim says it is about are the games of its counts, or with no counts, of its round references
     (rule 15): "in this game" is the open game alone and "in their other games" leaves it out, each for the count
-    nearest it. Each date, month, map or team the claim names belongs to one of those games."""
+    nearest it. Each date, month, year, map or team the claim names belongs to one of those games."""
     scope = {game_id for row in chosen.values() for game_id in row.games} or cited
     if not scope:
         return
@@ -1352,6 +1376,10 @@ def _scope_problems(
         if not _shown_date(match, _dates(games, labels)):
             period = "month" if match.re is MONTH_SCOPE else "date"
             report(15, f"'{match[0]}' isn't the {period} of a game this claim is about ({_describe(games, labels)}).")
+    for match in numbers.years:
+        games = games_near(match)
+        if int(match[0]) not in {game_date.year for game_date in _dates(games, labels)}:
+            report(15, f"'{match[0]}' isn't the year of a game this claim is about ({_describe(games, labels)}).")
     for match in numbers.maps:
         games = games_near(match)
         if not _has_map(match[0], labels, games):
@@ -1591,7 +1619,8 @@ def _check_option(
         report(5, "The agents in the open game aren't known. Run find_games for the open game.")
     own_players = [player for player in players.get(open_game_id, []) if player.team_id == coach_team_id]
     own_ids = {player.player_id for player in own_players if player.player_id is not None}
-    game_players = players.get(option.game_id, []) if option.game_id is not None else own_players
+    # The coach's team's agents in the open game, and those one of their players played in the game the option names.
+    game_players = [*own_players, *(players.get(option.game_id, []) if option.game_id is not None else [])]
     eligible = {
         name_key(agent_name(player.agent))
         for player in game_players
