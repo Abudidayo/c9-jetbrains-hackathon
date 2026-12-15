@@ -139,6 +139,7 @@ def add_game(runner, game_id, *, opponent="Team B", players=(), played=date(2026
         "Kite cast in 1 of 2 rounds, across 2 games, only a few rounds.",
         "At least 7 players were on B.",
         "Kite had 1.5 charges.",
+        "Kite cast a dozen times.",
         "Kite cast " + "9" * 5000 + " times.",
     ],
 )
@@ -146,7 +147,16 @@ def test_numbers_must_come_from_the_cited_result(runner, text):
     assert rules(check_claim(text, runner.results, result="R1")) == {1}
 
 
-@pytest.mark.parametrize("text", ["R1 and Round 2 were played.", "Rounds 1, 2 were played.", "The 2nd round ended."])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "R1 and Round 2 were played.",
+        "Rounds 1, 2 were played.",
+        "Rounds 1 to 2 were played.",
+        "From round 1 to round 2 they played.",
+        "The 2nd round ended.",
+    ],
+)
 def test_round_numbers_in_text_can_come_from_the_result(runner, text):
     assert check_claim(text, runner.results, result="R1").passed
 
@@ -161,8 +171,6 @@ def test_round_numbers_in_text_can_come_from_the_result(runner, text):
         "Kite cast on 2026-01-01.",
         "Kite cast in 2026.",
         "Kite cast in one out of those two rounds, only a few rounds.",
-        "Kite recorded at least one cast.",
-        "Kite recorded 1+ casts.",
         "Kite held a one-way and no one crossed.",
         "Kite set up a one way.",
         "Kite cast in 1 game.",
@@ -213,6 +221,8 @@ def test_few_rounds_are_called_few_and_cannot_describe_a_habit(runner, text, rul
         ("They held B every time, in 12 of 12 rounds.", True),
         ("They held B in most rounds, 7 of 12.", True),
         ("They held B in most rounds, 6 of 12.", False),
+        ("They held B in the majority of rounds, 7 of 12.", True),
+        ("They held B in the majority of rounds, 6 of 12.", False),
         ("They held B in half the rounds, 6 of 12.", True),
         ("They often held B, 6 of 12.", True),
         ("They rarely held B, 3 of 12.", True),
@@ -241,6 +251,13 @@ def test_count_words_need_the_nearest_backing_pair(runner, text, passes):
         "Kite's cast led to the win.",
         "Kite crossed, so they’ll win.",
         "They lose B because the Turret faces B Main.",
+        "Their usual B setup won them the round.",
+        "Their B stack cost them the site.",
+        "The Turret helped them hold B.",
+        "That's how they won B.",
+        "The reason they won was the Turret.",
+        "Their B stack paid off.",
+        "The B split made the difference.",
     ],
 )
 def test_claims_reject_cause_and_promises(runner, text):
@@ -326,6 +343,8 @@ def test_teams_and_players_in_labels_are_treated_as_names(runner):
         ("How did they walk onto B?", "Continuous movement"),
         ("Where did their Sova arrows land on B?", "Where an ability landed"),
         ("Who couldn’t see the player on B?", "Who could see whom, sound, or comms"),
+        ("Was Kite visible from B Main?", "Who could see whom, sound, or comms"),
+        ("Who spotted Kite on B?", "Who could see whom, sound, or comms"),
         ("What was the map veto?", "Tournament names, map picks and bans"),
         ("Which maps were vetoed?", "Tournament names, map picks and bans"),
         ("Who was vetoing maps?", "Tournament names, map picks and bans"),
@@ -353,6 +372,8 @@ def test_agent_and_place_names_do_not_trigger_data_gap():
         "What did the Veto player do on B?",
         "Where did our Veto stand?",
         "Who won the fights on B Main?",
+        "Who landed the first kill on B?",
+        "Did Kite land a headshot on B?",
         "How do we get onto B against this?",
     ],
 )
@@ -519,7 +540,10 @@ def test_generic_rows_without_sample_use_the_result_sample_and_missing_counts_do
         ("Kite cast at 0:34.", 12, {2}),
         ("Kite cast at 0:34.", 34.6, set()),
         ("Kite cast at 34.6 seconds.", 35, set()),
-        ("Kite held the ones on B and cast tens of times.", None, set()),
+        ("Kite cast at 34.60 seconds.", 34.6, set()),
+        ("Kite cast at 35.4 seconds.", None, {1}),
+        ("Kite cast at 0:34.", 35.4, {2}),
+        ("Kite held the ones on B.", None, set()),
         ("Kite cast at 0:34.", None, set()),
     ],
 )
@@ -535,26 +559,39 @@ def test_times_in_nested_results_and_chips_use_floor_or_round(runner, text, chip
     ("text", "expected"),
     [
         ("They held B in 34% of 12 rounds.", set()),
+        ("They held B in 34.1% of 12 rounds.", set()),
         ("They held B in 34 percent of 12 rounds.", set()),
         ("They held B in 25 per cent of 12 rounds.", set()),
         ("They held B in 34%.", {3}),
         ("They held B in 37% of 12 rounds.", {1}),
+        ("They held B in 34.6% of 12 rounds.", {1}),
         ("They held B in 34% of 7 rounds.", {1}),
         ("They held B in 34% of 19 rounds.", {1}),
-        ("At least 5 players were recorded.", set()),
+        # A number the result gives for something else is not a percentage: 5 of 12 doesn't back 5% or 500%.
+        ("They held B in 5% of 12 rounds.", {1}),
+        ("They held B in 500% of 12 rounds.", {1}),
+        ("At least 5 players were on B in 5 of 12 rounds.", set()),
+        ("5+ players were on B in 5 of 12 rounds.", set()),
+        ("At least 5 players were on B.", {3}),
+        # Round 3 is in the result, but no count used 3 as its threshold.
+        ("At least 3 players were on B in 5 of 12 rounds.", {1}),
     ],
 )
-def test_percentages_thresholds_and_sample_sizes_use_nested_numeric_evidence(runner, text, expected):
+def test_percentages_and_thresholds_come_from_their_own_fields(runner, text, expected):
     over = sample((OPEN, 12))
-    results = count_results(runner, over, detail={"nested": [{"metrics": [0.341, 25, 5]}]})
+    detail = {"nested": [{"held_share": 0.341, "rows": [{"won_percent": 25}]}], "min_players": 5}
+    results = count_results(runner, over, count_row(over, 5), detail=detail)
     assert rules(check_claim(text, results, "C1")) == expected
 
 
 def test_booleans_are_not_numeric_evidence(runner):
     chips = [R2, RoundMention(game_id="other", round_number=2)]
     over = Sample(rounds=[RoundRef(game_id=chip.game_id, round_number=2) for chip in chips], game_ids=[])
-    results = count_results(runner, over, detail={"nested": [{"flags": [True, False]}]})
+    results = count_results(runner, over, detail={"nested": [{"min_players": True, "flag_share": True}]})
     assert rules(check_claim("At least one player was recorded.", results, "C1", chips)) == {1}
+    assert rules(
+        check_claim("They held B in 100% of 2 rounds across 2 games, only a few rounds.", results, "C1", chips)
+    ) == {1}
 
 
 def test_percentage_without_a_pair_still_needs_the_sample_game_count(runner):
@@ -629,3 +666,84 @@ def test_a_count_word_reason_says_what_the_word_needs(runner):
 def test_a_gap_reply_may_end_with_spaces_after_its_question_mark(runner):
     reply = NotInData(item="Video", instead="Where did Kite stand in this round?  ")
     assert judge(Draft(not_in_data=reply), runner.results, "Where's the VOD?").passed
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("Rounds 1 and 4 were played.", True),
+        ("Rounds 1 to 4 were played.", False),
+        ("Rounds 1-4 were played.", False),
+        ("Rounds 1\u20134 were played.", False),
+        ("Rounds 1 through 4 were played.", False),
+        ("Rounds 4 to 1 were played.", False),
+        ("From round 1 to round 4 they played.", False),
+        ("Rounds 1 to " + "9" * 30 + " were played.", False),
+    ],
+)
+def test_a_range_of_rounds_names_every_round_in_it(runner, text, passes):
+    ends = Sample(game_ids=[OPEN], rounds=[RoundRef(game_id=OPEN, round_number=n) for n in (1, 4)])
+    assert rules(check_claim(text, count_results(runner, ends), "C1")) == (set() if passes else {1})
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "notes"),
+    [
+        ("They held B in 50% of 2 rounds.", {3}, []),
+        ("They typically held B, in 50% of 2 rounds, only a few rounds.", {3}, []),
+        ("They held B in 50% of 2 rounds, only a few rounds.", set(), []),
+        ("They held B in 50% of 6 rounds.", set(), ["Small sample: 6 rounds."]),
+        ("They held B in 1 of 2 rounds, 50% of 2 rounds.", {3}, []),
+    ],
+)
+def test_a_percentage_over_a_few_rounds_says_so(runner, text, expected, notes):
+    two, six = sample((OPEN, 2)), sample((OPEN, 6))
+    results = count_results(runner, six, count_row(two, 1), count_row(six, 3), detail={"held_share": 0.5})
+    verdict = check_claim(text, results, "C1")
+    assert rules(verdict) == expected
+    assert verdict.notes == notes
+    # A count and a percentage that need the same words ask for them once.
+    assert len(verdict.problems) == len({problem.reason for problem in verdict.problems})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kite cast many times.",
+        "They stacked B in several rounds.",
+        "Kite cast tens of times.",
+        "Kite cast from multiple spots.",
+        "They held B a lot.",
+    ],
+)
+def test_vague_amounts_are_turned_down(runner, text):
+    verdict = check_claim(text, runner.results)
+    assert rules(verdict) == {1}
+    assert "with a count from the cited result" in verdict.problems[0].reason
+
+
+def test_round_results_counted_on_their_own_are_not_causes(runner):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, count_row(over, 7), count_row(over, 5))
+    text = "Team A stacked B in 7 of 12 rounds and took the site in 5 of 12."
+    assert check_claim(text, results, "C1").passed
+
+
+def test_a_count_about_other_games_needs_a_round_set_but_coverage_does_not(runner):
+    other = RoundMention(game_id="other", round_number=1)
+    over = sample((OPEN, 2), ("other", 2))
+    games = add_game(runner, "other")
+    *found, count = count_results(runner, over, count_row(over, 3))
+    text = "Team A held B in 3 of 4 rounds across two Ascent games."
+    assert check_claim(text, (*found, count, games), "C1", [R1, other]).passed
+    unnamed = count.model_copy(update={"round_set": "R9"})
+    verdict = check_claim(text, (*found, unnamed, games), "C1", [R1, other])
+    assert rules(verdict) == {14}
+    assert "round set" in verdict.problems[0].reason
+
+    # Coverage says what the library records, not what a team did, so it has no side or buy level to match.
+    coverage = runner.results[0]
+    kills = coverage.kills.model_copy(update={"count": 4, "out_of": 4, "rounds": [], "left_out": []})
+    coverage = coverage.model_copy(update={"sample": over, "kills": kills})
+    text = "Kills were recorded in 4 of 4 rounds across 2 games."
+    assert check_claim(text, (coverage, games), "V1", [R1, other]).passed
