@@ -8,6 +8,7 @@ import { agentPortraitUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { clockLabel } from "./roundClock";
+import { snapshotPart } from "./snapshot/snapshotParts";
 import { sideWord } from "./roundHalves";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
@@ -118,6 +119,55 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
   );
 });
 
+/** How to read the players' abilities. */
+export function RosterKey() {
+  return (
+    <p className="review-roster-key">
+      Bright: left to use. Faded: used or not bought. Faded with ?: not recorded. 2: uses left. Underline: ultimate ready.
+    </p>
+  );
+}
+
+const teamName = (team: Team) => team.name?.trim() || "Unknown team";
+
+/** The players of a round's teams at a moment, by team, in the order the round frame lists them. */
+function rosterByTeam(players: Player[]) {
+  const byTeam = new Map<string, Player[]>();
+  for (const player of players) {
+    const roster = byTeam.get(player.team_id);
+    if (roster) roster.push(player);
+    else byTeam.set(player.team_id, [player]);
+  }
+  return byTeam;
+}
+
+/**
+ * One team in the round at a moment: its side, who is alive, and each player's abilities. A snapshot of the team is
+ * drawn by the same code. `carrier` is the player who has the spike, if any.
+ */
+export function RosterTeam({ team, round, roster, colours, carrier, loading }: {
+  team: Team; round: Round; roster: Player[]; colours: TeamColours; carrier: string | null; loading: boolean;
+}) {
+  const info = round.teams.find(item => item.team_id === team.id);
+  const name = teamName(team);
+  return (
+    <section className="review-roster-team" data-team={colours.get(team.id)}
+      {...snapshotPart({ part: "round_team", teamId: team.id, name }, `Replay: ${name} players`)}>
+      <div className="review-roster-team-head">
+        <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
+        {roster.length > 0 && <span>{aliveText(roster)}</span>}
+      </div>
+      {loading && <LoadingPlaceholder label={`Loading players for ${team.name?.trim() || "unknown team"}...`} variant="players" />}
+      <ul aria-label={`${name} players`}>
+        {roster.map(({ player_id, name, agent, alive, abilities, missing }) => (
+          <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} abilities={abilities}
+            missing={missing} carrier={carrier === player_id && alive !== false} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function RoundRoster({ round, frame, teams, colours, seconds, duration, hasSamples, loading }: {
   round?: Round; frame: RoundFrame; teams: Team[]; colours: TeamColours;
   seconds: number; duration: number | null; hasSamples: boolean; loading: boolean;
@@ -128,12 +178,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
   }, [colours, teams]);
   const { players, spike } = frame;
   const carrier = spike.kind === "carried" ? spike.playerId : null;
-  const byTeam = new Map<string, Player[]>();
-  for (const player of players) {
-    const roster = byTeam.get(player.team_id);
-    if (roster) roster.push(player);
-    else byTeam.set(player.team_id, [player]);
-  }
+  const byTeam = rosterByTeam(players);
 
   return (
     <>
@@ -142,28 +187,11 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
         {duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
         {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon planted />Spike planted</span>}
       </div>
-      {round && players.some(player => player.abilities?.length) && <p className="review-roster-key">
-        Bright: left to use. Faded: used or not bought. Faded with ?: not recorded. 2: uses left. Underline: ultimate ready.
-      </p>}
-      {round && orderedTeams.map(team => {
-        const info = round.teams.find(item => item.team_id === team.id);
-        const roster = byTeam.get(team.id) ?? [];
-        return (
-          <section className="review-roster-team" key={team.id} data-team={colours.get(team.id)}>
-            <div className="review-roster-team-head">
-              <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
-              {roster.length > 0 && <span>{aliveText(roster)}</span>}
-            </div>
-            {loading && <LoadingPlaceholder label={`Loading players for ${team.name?.trim() || "unknown team"}...`} variant="players" />}
-            <ul aria-label={`${team.name?.trim() || "Unknown team"} players`}>
-              {roster.map(({ player_id, name, agent, alive, abilities, missing }) => (
-                <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} abilities={abilities}
-                  missing={missing} carrier={carrier === player_id && alive !== false} />
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      {round && players.some(player => player.abilities?.length) && <RosterKey />}
+      {round && orderedTeams.map(team => (
+        <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}
+          carrier={carrier} loading={loading} />
+      ))}
       {round && !loading && !players.length && <p className="review-roster-empty">
         {hasSamples && round.started_at ? "No player details yet." : "Player details unavailable."}
       </p>}

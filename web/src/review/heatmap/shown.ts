@@ -113,7 +113,7 @@ export function shownOf(data: HeatStats | null, state: Pick<HeatmapState, "teamI
 }
 
 /** Names one drawn picture, so a change of filter, team, player or layer cross-fades. */
-export function pictureKey(data: HeatStats | null, state: HeatmapState, extra = "") {
+export function pictureKey(data: HeatStats | null, state: Pick<HeatmapState, "teamId" | "playerId" | "kind">, extra = "") {
   return JSON.stringify([data?.game_ids, data?.filters, state.teamId, state.playerId, state.kind, extra]);
 }
 

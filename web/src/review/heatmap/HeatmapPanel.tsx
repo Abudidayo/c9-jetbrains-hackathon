@@ -139,8 +139,11 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
       </div>
       {gamesAnchor && <GamesPicker game={game} teamId={state.teamId} anchor={gamesAnchor} chosen={state.otherGames}
         choose={state.setOtherGames} close={() => setGamesAnchor(null)} />}
-      <div className="heat-each-head"><h3>Each player</h3><em>{unit}</em></div>
-      <EachPlayer game={game} state={state} players={shown.team?.players ?? []} />
+      <div className="heat-each" {...(shown.team?.players.length
+        ? snapshotPart({ part: "heat_players", name: teamNameOf(game, state.teamId) }, "Heatmap: each player")
+        : {})}>
+        <EachPlayerList game={game} state={state} players={shown.team?.players ?? []} unit={unit} />
+      </div>
     </section>
   );
 }
@@ -201,11 +204,29 @@ export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, 
   );
 }
 
+const teamNameOf = (game: Game, teamId: string | undefined) =>
+  game.teams.find((team) => team.id === teamId)?.name?.trim() || "This team";
+
+/** What the Each player list needs of the Heatmap tab. A snapshot of the list gives it read-only. */
+export type EachPlayerState = Pick<HeatmapState, "answer" | "kind" | "teamId" | "playerId" | "setPlayerId">;
+
+/** The Each player heading and a small map for each player. A snapshot of the list is drawn by the same code. */
+export function EachPlayerList({ game, state, players, unit }: {
+  game: Game; state: EachPlayerState; players: HeatPlayer[]; unit: string;
+}) {
+  return (
+    <>
+      <div className="heat-each-head"><h3>Each player</h3><em>{unit}</em></div>
+      <EachPlayer game={game} state={state} players={players} />
+    </>
+  );
+}
+
 /**
  * A small map for each player, drawn on one scale so they can be compared. Click one to show that player. Only the
  * answer drawn on the main map gives numbers here, so the small maps never show an answer the main map does not.
  */
-function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState; players: HeatPlayer[] }) {
+function EachPlayer({ game, state, players }: { game: Game; state: EachPlayerState; players: HeatPlayer[] }) {
   const map = getMapByName(game.map);
   const { viewFrom } = useContext(AppearanceContext);
   const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);

@@ -759,6 +759,34 @@
         "title": "DuelView",
         "type": "object"
       },
+      "DuelsTableView": {
+        "additionalProperties": false,
+        "description": "The whole Duels table: every player of the coach's team against every opponent.",
+        "properties": {
+          "kind": {
+            "const": "duels_table",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          }
+        },
+        "required": [
+          "kind",
+          "moment"
+        ],
+        "title": "DuelsTableView",
+        "type": "object"
+      },
       "Economy": {
         "properties": {
           "buys": {
@@ -823,6 +851,74 @@
           "missing"
         ],
         "title": "Economy",
+        "type": "object"
+      },
+      "EconomyChartView": {
+        "additionalProperties": false,
+        "description": "The whole Economy chart, with the round the round bar was on chosen.",
+        "properties": {
+          "kind": {
+            "const": "economy_chart",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds. It names the round chosen on the chart."
+          }
+        },
+        "required": [
+          "kind",
+          "moment"
+        ],
+        "title": "EconomyChartView",
+        "type": "object"
+      },
+      "EconomyPlayerView": {
+        "additionalProperties": false,
+        "description": "One player's loadout in one round, a row of a team's loadouts on the Economy view.",
+        "properties": {
+          "kind": {
+            "const": "economy_player",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
+          "player_id": {
+            "$ref": "#/components/schemas/ViewId"
+          },
+          "round_number": {
+            "$ref": "#/components/schemas/RoundNumber"
+          },
+          "team_id": {
+            "$ref": "#/components/schemas/ViewId"
+          }
+        },
+        "required": [
+          "kind",
+          "team_id",
+          "player_id",
+          "round_number",
+          "moment"
+        ],
+        "title": "EconomyPlayerView",
         "type": "object"
       },
       "EconomyTeamView": {
@@ -1869,6 +1965,38 @@
         "title": "HeatMapView",
         "type": "object"
       },
+      "HeatNotesView": {
+        "additionalProperties": false,
+        "description": "The Heatmap's legend and notes under the map: what the heat is built from and what it leaves out.",
+        "properties": {
+          "heatmap": {
+            "$ref": "#/components/schemas/HeatChoice"
+          },
+          "kind": {
+            "const": "heat_notes",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          }
+        },
+        "required": [
+          "kind",
+          "heatmap",
+          "moment"
+        ],
+        "title": "HeatNotesView",
+        "type": "object"
+      },
       "HeatPlayer": {
         "properties": {
           "agent": {
@@ -1990,6 +2118,38 @@
           "moment"
         ],
         "title": "HeatPlayerView",
+        "type": "object"
+      },
+      "HeatPlayersView": {
+        "additionalProperties": false,
+        "description": "The Heatmap panel's Each player list: a small map for every player of the team shown.",
+        "properties": {
+          "heatmap": {
+            "$ref": "#/components/schemas/HeatChoice"
+          },
+          "kind": {
+            "const": "heat_players",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          }
+        },
+        "required": [
+          "kind",
+          "heatmap",
+          "moment"
+        ],
+        "title": "HeatPlayersView",
         "type": "object"
       },
       "HeatRule": {
@@ -3484,6 +3644,35 @@
         "title": "RoundTeam",
         "type": "object"
       },
+      "RoundTeamView": {
+        "additionalProperties": false,
+        "description": "One team's block in the Replay's round roster, at a moment of a round.",
+        "properties": {
+          "kind": {
+            "const": "round_team",
+            "title": "Kind",
+            "type": "string"
+          },
+          "round_number": {
+            "$ref": "#/components/schemas/RoundNumber"
+          },
+          "seconds": {
+            "$ref": "#/components/schemas/Seconds",
+            "description": "Seconds from the start of the round."
+          },
+          "team_id": {
+            "$ref": "#/components/schemas/ViewId"
+          }
+        },
+        "required": [
+          "kind",
+          "team_id",
+          "round_number",
+          "seconds"
+        ],
+        "title": "RoundTeamView",
+        "type": "object"
+      },
       "Seconds": {
         "maximum": 36000.0,
         "minimum": 0.0,
@@ -3619,12 +3808,20 @@
         "discriminator": {
           "mapping": {
             "duel": "#/components/schemas/DuelView",
+            "duels_table": "#/components/schemas/DuelsTableView",
+            "economy_chart": "#/components/schemas/EconomyChartView",
+            "economy_player": "#/components/schemas/EconomyPlayerView",
             "economy_team": "#/components/schemas/EconomyTeamView",
             "heat_map": "#/components/schemas/HeatMapView",
+            "heat_notes": "#/components/schemas/HeatNotesView",
             "heat_player": "#/components/schemas/HeatPlayerView",
+            "heat_players": "#/components/schemas/HeatPlayersView",
             "replay_map": "#/components/schemas/ReplayMapView",
+            "round_team": "#/components/schemas/RoundTeamView",
             "stats_map": "#/components/schemas/StatsMapView",
-            "utility_map": "#/components/schemas/UtilityMapView"
+            "utility_choice": "#/components/schemas/UtilityChoiceView",
+            "utility_map": "#/components/schemas/UtilityMapView",
+            "utility_places": "#/components/schemas/UtilityPlacesView"
           },
           "propertyName": "kind"
         },
@@ -3649,6 +3846,30 @@
           },
           {
             "$ref": "#/components/schemas/StatsMapView"
+          },
+          {
+            "$ref": "#/components/schemas/UtilityChoiceView"
+          },
+          {
+            "$ref": "#/components/schemas/UtilityPlacesView"
+          },
+          {
+            "$ref": "#/components/schemas/DuelsTableView"
+          },
+          {
+            "$ref": "#/components/schemas/EconomyChartView"
+          },
+          {
+            "$ref": "#/components/schemas/EconomyPlayerView"
+          },
+          {
+            "$ref": "#/components/schemas/HeatPlayersView"
+          },
+          {
+            "$ref": "#/components/schemas/HeatNotesView"
+          },
+          {
+            "$ref": "#/components/schemas/RoundTeamView"
           }
         ]
       },
@@ -4618,6 +4839,38 @@
         "title": "UtilityChoice",
         "type": "object"
       },
+      "UtilityChoiceView": {
+        "additionalProperties": false,
+        "description": "The Utility panel's choice of team, player and ability.",
+        "properties": {
+          "kind": {
+            "const": "utility_choice",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
+          "utility": {
+            "$ref": "#/components/schemas/UtilityChoice"
+          }
+        },
+        "required": [
+          "kind",
+          "utility",
+          "moment"
+        ],
+        "title": "UtilityChoiceView",
+        "type": "object"
+      },
       "UtilityCount": {
         "description": "The count a screen shows for one ability: over the rounds the filters select.\n\nWithout a side filter it is over every round the player played on this agent, also rounds with no recorded side.\nWith `part` set to `after_plant` it is over the rounds with a plant (D-033).",
         "properties": {
@@ -4914,6 +5167,38 @@
           "moment"
         ],
         "title": "UtilityMapView",
+        "type": "object"
+      },
+      "UtilityPlacesView": {
+        "additionalProperties": false,
+        "description": "The Utility panel's ability with its list of places and uses.",
+        "properties": {
+          "kind": {
+            "const": "utility_places",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
+          "utility": {
+            "$ref": "#/components/schemas/UtilityChoice"
+          }
+        },
+        "required": [
+          "kind",
+          "utility",
+          "moment"
+        ],
+        "title": "UtilityPlacesView",
         "type": "object"
       },
       "UtilityPlayer": {

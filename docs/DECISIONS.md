@@ -208,6 +208,9 @@ Proposed on 2026-12-11 (C9-54) and decided by Abudi on 2026-12-14.
   The Stats tab's map keeps its view (Duels or Economy) and the Duels cell whose fights it showed. It
   keeps no picture and no number. Each time the evaluation opens, the picture is drawn again from the service's match
   data, the same way the review draws it. So the evaluation still holds no match data (D-036), and it stays small.
+- **Panels are parts too (2026-12-15):** the map is clicked for the whole map, with no Whole map button, and each
+  panel can be taken whole: `utility_choice`, `utility_places`, `duels_table`, `economy_chart`, `economy_player`,
+  `heat_players`, `heat_notes` and `round_team`, each drawn again by the panel's own code.
 - **Box in game units:** a box on the map is kept in the map's own coordinates, as the drawings are, so it is the same
   place whichever way the map is turned. The coach's drawings that show in the box (any part of a line, an arrowhead,
   a ring or a label's plate) are copied into the snapshot as they were, up to 200,000 characters of them written as

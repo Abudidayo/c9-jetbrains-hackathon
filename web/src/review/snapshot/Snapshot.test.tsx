@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { useMapImage } from "../../map/useMapImage";
 import { GameReview } from "../GameReview";
 import { LITTLE_HOMIE_LATER } from "./SnapshotNote";
+import { MAP_LABEL, PICK_HINT } from "./SnapshotPicker";
 
 // The map picture is loaded. jsdom loads no pictures, so the hook is replaced.
 vi.mock(import("../../map/useMapImage"), () => ({ useMapImage: vi.fn() }));
@@ -147,6 +148,7 @@ const screenBoxes: [string, DOMRect][] = [
   [".economy-team", new DOMRect(1000, 400, 400, 280)],
   [".heat-mini-wrap", new DOMRect(1000, 520, 130, 150)],
   [".duels-grid td", new DOMRect(1100, 320, 90, 40)],
+  [".review-roster-team", new DOMRect(1000, 200, 400, 200)],
 ];
 
 beforeEach(() => {
@@ -182,7 +184,7 @@ const hasNoArea = (document: EvaluationDocument) => document.content.blocks.some
  */
 function openReview(saved?: EvaluationDocument, game = detail) {
   const service = {
-    saved, version: 1, saves: [] as EvaluationDocument[], duels, answer: [] as (() => Response)[], asked: [] as string[],
+    saved, version: 1, saves: [] as EvaluationDocument[], duels, economy, answer: [] as (() => Response)[], asked: [] as string[],
     /** Another tab saves this evaluation. */
     saveElsewhere(document: EvaluationDocument) {
       service.saved = document;
@@ -224,7 +226,7 @@ function openReview(saved?: EvaluationDocument, game = detail) {
       const answer = utility(side, side ? smokes[side] : [...smokes.defender, ...smokes.attacker]);
       return Response.json({ ...answer, filters: { ...answer.filters, part } });
     }
-    if (url === `/api${path}/stats/economy`) return Response.json(economy);
+    if (url === `/api${path}/stats/economy`) return Response.json(service.economy);
     if (url.includes("/stats/heatmap")) {
       const asked = new URL(url, "http://localhost");
       const rounds = asked.searchParams.getAll("round").map(Number);
@@ -281,10 +283,35 @@ function openReview(saved?: EvaluationDocument, game = detail) {
 }
 
 const camera = () => screen.getByRole("button", { name: "Take a snapshot" });
-const note = () => screen.getByRole("dialog", { name: /^(Map|Heatmap|Duels|Economy) - / });
+const note = () => screen.getByRole("dialog", { name: /^(Map|Heatmap|Duels|Economy|Utility|Replay) - / });
 const savedSnapshots = (service: { saved?: EvaluationDocument }) =>
   (service.saved?.content.blocks ?? []).filter((block): block is SnapshotBlock => block.kind === "snapshot");
 const pointer = (clientX: number, clientY: number) => ({ pointerId: 1, button: 0, clientX, clientY });
+const outlineLabel = () => document.querySelector(".snapshot-outline")?.getAttribute("data-label");
+
+/** Points at a part while picking, and clicks it, as the mouse does. */
+function clickPart(element: Element) {
+  fireEvent.pointerMove(element, pointer(1, 1));
+  fireEvent.pointerDown(element, pointer(1, 1));
+  fireEvent.pointerUp(element, pointer(1, 1));
+  fireEvent.click(element, pointer(1, 1));
+}
+
+/** Saves the note once the evaluation can take it, and waits for the service to have it. */
+async function saveNote(user: ReturnType<typeof userEvent.setup>, service: { saved?: EvaluationDocument }, count: number) {
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  await waitFor(() => expect(savedSnapshots(service)).toHaveLength(count));
+  return savedSnapshots(service)[count - 1];
+}
+
+/** Opens a saved snapshot's place in the review from the Evaluations page. */
+async function openFromEvaluation(user: ReturnType<typeof userEvent.setup>, title: string) {
+  await user.click(screen.getByRole("button", { name: "Evaluations" }));
+  const page = screen.getByRole("dialog", { name: "Evaluations" });
+  await user.click(await within(page).findByRole("button", { name: `Open in review: ${title}` }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+}
 
 /** Drags a box on the map, from and to points on the screen, as the mouse does. */
 function dragOnMap(from: [number, number], to: [number, number]) {
@@ -299,7 +326,7 @@ function dragOnMap(from: [number, number], to: [number, number]) {
 it("takes a box of the Replay's map by dragging, and saves it with a note to the evaluation", async () => {
   const { service, user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
-  expect(screen.getByText("Click a highlighted part to save it, or drag a box on the map. Esc to cancel.")).toBeVisible();
+  expect(screen.getByText(PICK_HINT)).toBeVisible();
   expect(document.body).toHaveClass("is-snapshot-picking");
 
   // A box over the lower left of the map: the left half and the bottom third of its 600 pixels.
@@ -336,10 +363,27 @@ it("takes a box of the Replay's map by dragging, and saves it with a note to the
   expect(view.region!.y_max).toBeGreaterThan(view.region!.y_min);
 });
 
+it("takes the whole map with a click on it, with no Whole map button", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  expect(screen.getByText("Click a part or the map to save it, or drag a box on the map. Esc to cancel.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Whole map" })).not.toBeInTheDocument();
+  // A click is a drag that does not move.
+  dragOnMap([500, 400], [500, 400]);
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Map - Ascent, round 12, 0:00")).toBeVisible();
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
+  expect(savedSnapshots(service)[0].view).toMatchObject({ kind: "replay_map", region: null });
+});
+
 it("takes the whole map from the keyboard", async () => {
   const { service, user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
-  expect(screen.getByRole("button", { name: "Whole map" })).toHaveFocus();
+  // The keyboard starts on the map, outlined.
+  expect(screen.getByRole("dialog", { name: "Pick a part for a snapshot" })).toHaveFocus();
+  expect(outlineLabel()).toBe(MAP_LABEL);
   await user.keyboard("{Enter}");
   const dialog = await waitFor(note);
   expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveFocus();
@@ -961,19 +1005,42 @@ it("can't be cancelled while it is saving, and says it is saving", async () => {
   expect(savedSnapshots(service)).toHaveLength(1);
 });
 
+it("goes through the map and every part with Tab while picking, and takes the one outlined with Enter", async () => {
+  const { user } = openReview();
+  await screen.findByRole("list", { name: "North players" });
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  const picker = screen.getByRole("dialog", { name: "Pick a part for a snapshot" });
+  expect(picker).toHaveAccessibleDescription(`${MAP_LABEL}. Tab and Shift Tab go through the map and the parts, Enter saves the one outlined.`);
+  expect(outlineLabel()).toBe(MAP_LABEL);
+  await user.tab();
+  expect(outlineLabel()).toBe("Replay: North players");
+  expect(picker).toHaveFocus();
+  await user.tab();
+  expect(outlineLabel()).toBe("Replay: South players");
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  expect(document.querySelector(".snapshot-outline")).not.toHaveClass("is-on");
+  await user.tab();
+  expect(outlineLabel()).toBe(MAP_LABEL);
+  await user.tab({ shift: true });
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await user.tab({ shift: true });
+  expect(outlineLabel()).toBe("Replay: South players");
+  await user.keyboard("{Enter}");
+  expect(within(await waitFor(note)).getByText("Replay - South, round 12, 0:00")).toBeVisible();
+});
+
 it("keeps the keyboard inside the picker and inside the note", async () => {
   const { user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
-  const whole = screen.getByRole("button", { name: "Whole map" });
-  expect(whole).toHaveFocus();
-  await user.tab();
-  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
-  await user.tab();
-  expect(whole).toHaveFocus();
-  await user.tab({ shift: true });
-  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  for (let step = 0; step < 6; step++) {
+    await user.tab();
+    expect(screen.getByRole("dialog", { name: "Pick a part for a snapshot" }).contains(document.activeElement)).toBe(true);
+  }
 
-  await user.click(whole);
+  await user.tab({ shift: true });
+  while (outlineLabel() !== MAP_LABEL) await user.tab();
+  await user.keyboard("{Enter}");
   const dialog = await waitFor(note);
   expect(dialog).toHaveAttribute("aria-modal", "true");
   const text = within(dialog).getByRole("textbox", { name: "Note" });
@@ -1101,4 +1168,193 @@ it("says why the Duels map can't be taken while no cell is open", async () => {
   await user.keyboard("{Enter}");
   expect(await screen.findByText("Point at or open a cell in the Duels table first, so the map has fights to show.")).toBeVisible();
   expect(screen.queryByRole("dialog", { name: /^Map - / })).not.toBeInTheDocument();
+});
+
+const moment12 = { round_number: 12, seconds: 0 };
+
+it("takes the Utility panel's choice and its places whole, and opens the Utility tab there again", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Utility" }));
+  const players = await screen.findByRole("group", { name: "Players" });
+  const places = (await screen.findByRole("heading", { name: "Where" })).closest("[data-snapshot-part]")!;
+  await user.click(camera());
+  fireEvent.pointerMove(players, pointer(1100, 200));
+  expect(outlineLabel()).toBe("Utility: team, player and ability");
+  fireEvent.pointerMove(places, pointer(1100, 500));
+  expect(outlineLabel()).toBe("Utility: places and uses");
+
+  clickPart(players);
+  let dialog = await waitFor(note);
+  expect(within(dialog).getByText("Utility - Cy's abilities")).toBeVisible();
+  // The picture is the panel's own choice, drawn again from the ability uses.
+  expect(await within(dialog).findByRole("button", { name: "Cy, Omen" })).toHaveAttribute("aria-pressed", "true");
+  const utility = {
+    side: null, part: null, team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: null,
+  };
+  expect((await saveNote(user, service, 1)).view).toEqual({ kind: "utility_choice", utility, moment: moment12 });
+
+  await user.click(camera());
+  clickPart(places);
+  dialog = await waitFor(note);
+  expect(within(dialog).getByText("Utility - Cy's Dark Cover, by place")).toBeVisible();
+  expect(await within(dialog).findByRole("button", { name: /^A Site: / })).toBeInTheDocument();
+  expect((await saveNote(user, service, 2)).view).toEqual({ kind: "utility_places", utility, moment: moment12 });
+
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  await openFromEvaluation(user, "Utility - Cy's Dark Cover, by place");
+  expect(screen.getByRole("tab", { name: "Utility" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByRole("button", { name: "Cy, Omen" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("takes the whole Duels table, outlining only the smallest part under the pointer", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  const cell = (await screen.findByRole("button", { name: /Ana against Cy/ })).closest("td")!;
+  const sub = screen.getByText("↓ North").closest("p")!;
+  await user.click(camera());
+  fireEvent.pointerMove(cell, pointer(1120, 330));
+  expect(outlineLabel()).toBe("Duels: Ana vs Cy");
+  fireEvent.pointerMove(sub, pointer(1100, 280));
+  expect(outlineLabel()).toBe("Duels: the whole table");
+
+  clickPart(sub);
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Duels - North vs South, all players")).toBeVisible();
+  // The picture is the table, drawn again from the fights, with no cell open.
+  expect(await within(dialog).findByRole("button", { name: /^1 - 1, Ana against Cy/ })).toBeInTheDocument();
+  expect(within(dialog).queryByText("Watch")).not.toBeInTheDocument();
+  expect((await saveNote(user, service, 1)).view).toEqual({ kind: "duels_table", moment: moment12 });
+
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  await openFromEvaluation(user, "Duels - North vs South, all players");
+  expect(screen.getByRole("tab", { name: "Duels" })).toHaveAttribute("aria-selected", "true");
+});
+
+const loadout = (player_id: string, name: string, agent: string): components["schemas"]["PlayerLoadout"] => ({
+  player_id, name, agent, guns: ["Vandal"], abilities: null, armor: 50, credits: 900, loadout_value: 3700,
+  missing: { abilities: "Invented: not recorded." },
+});
+
+it("takes the whole Economy chart and one player's loadout, and opens the Economy view there again", async () => {
+  const { service, user } = openReview();
+  service.economy = {
+    ...economy,
+    buys: economy.buys!.map((item) => item.round_number === 12 && item.team_id === "a"
+      ? { ...item, players: [loadout("ana", "Ana", "Jett"), loadout("bo", "Bo", "Sova")] } : item),
+  };
+  await user.click(await screen.findByRole("tab", { name: "Stats" }));
+  await user.click(await screen.findByRole("tab", { name: "Economy" }));
+  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
+  const row = (await screen.findByText("Ana")).closest("tr")!;
+  const team = screen.getByRole("region", { name: "North loadouts, round 12" });
+  await user.click(camera());
+  fireEvent.pointerMove(row, pointer(1100, 600));
+  expect(outlineLabel()).toBe("Economy: Ana's loadout, round 12");
+  fireEvent.pointerMove(team.querySelector("dl")!, pointer(1100, 450));
+  expect(outlineLabel()).toBe("Economy: North loadouts, round 12");
+  fireEvent.pointerMove(chart, pointer(1100, 200));
+  expect(outlineLabel()).toBe("Economy: the whole chart");
+
+  clickPart(chart);
+  let dialog = await waitFor(note);
+  expect(within(dialog).getByText("Economy - North and South loadouts by round")).toBeVisible();
+  const drawn = await within(dialog).findByRole("group", { name: "Choose a round on the chart" });
+  expect(within(drawn).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
+  expect((await saveNote(user, service, 1)).view).toEqual({ kind: "economy_chart", moment: moment12 });
+
+  await user.click(camera());
+  clickPart(row);
+  dialog = await waitFor(note);
+  expect(within(dialog).getByText("Economy - Ana's loadout, round 12")).toBeVisible();
+  const table = await within(dialog).findByRole("table", { name: "North loadouts at barrier drop, round 12" });
+  expect(within(table).getByText("Ana")).toBeInTheDocument();
+  expect(within(table).queryByText("Bo")).not.toBeInTheDocument();
+  expect((await saveNote(user, service, 2)).view).toEqual({
+    kind: "economy_player", team_id: "a", player_id: "ana", round_number: 12, moment: moment12,
+  });
+
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  await openFromEvaluation(user, "Economy - Ana's loadout, round 12");
+  expect(screen.getByRole("tab", { name: "Economy" })).toHaveAttribute("aria-selected", "true");
+  expect(await screen.findByRole("region", { name: "North loadouts, round 12" })).toBeInTheDocument();
+});
+
+it("takes the Heatmap's Each player list and its key and notes, and opens the Heatmap there again", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
+  const each = (await screen.findByRole("heading", { name: "Each player" })).closest("[data-snapshot-part]")!;
+  const mini = await screen.findByRole("button", { name: /^Ana, / });
+  const foot = (await screen.findByText("Less")).closest("[data-snapshot-part]")!;
+  await user.click(camera());
+  fireEvent.pointerMove(mini, pointer(1050, 560));
+  expect(outlineLabel()).toBe("Heatmap: Ana");
+  fireEvent.pointerMove(each, pointer(1050, 500));
+  expect(outlineLabel()).toBe("Heatmap: each player");
+  // The notes are inside the map, and are a part of their own.
+  fireEvent.pointerMove(foot, pointer(600, 720));
+  expect(outlineLabel()).toBe("Heatmap: key and notes");
+
+  clickPart(each.querySelector(".heat-each-head")!);
+  let dialog = await waitFor(note);
+  expect(within(dialog).getByText("Heatmap - each North player, positions on attack")).toBeVisible();
+  expect(await within(dialog).findByRole("button", { name: /^Ana, / })).toBeInTheDocument();
+  expect(within(dialog).getByText("Each player's positions on attack, over 2 rounds of this game.")).toBeVisible();
+  const heatmap = { team_id: "a", player_id: null, side: "attacker", part: null, kind: "positions", rounds: null, other_games: [] };
+  expect((await saveNote(user, service, 1)).view).toEqual({ kind: "heat_players", heatmap, moment: moment12 });
+
+  await user.click(camera());
+  clickPart(foot);
+  dialog = await waitFor(note);
+  expect(within(dialog).getByText("Heatmap - key and notes, where North were on attack")).toBeVisible();
+  expect(await within(dialog).findByText("More")).toBeInTheDocument();
+  expect(within(dialog).getByText(/^Positions are known only when something happened/)).toBeInTheDocument();
+  expect((await saveNote(user, service, 2)).view).toEqual({ kind: "heat_notes", heatmap, moment: moment12 });
+
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  await openFromEvaluation(user, "Heatmap - key and notes, where North were on attack");
+  expect(screen.getByRole("tab", { name: "Heatmap" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("takes a team of the Replay's round roster at its moment, and opens the Replay there again", async () => {
+  const { service, user } = openReview();
+  service.rounds[13] = { ...roundWithKill, round_number: 13 };
+  await user.click(await screen.findByRole("radio", { name: /^Round 13,/ }));
+  const north = (await screen.findByRole("list", { name: "North players" })).closest("section")!;
+  await within(north).findByText("Ana");
+  await user.click(camera());
+  fireEvent.pointerMove(north, pointer(1100, 250));
+  expect(outlineLabel()).toBe("Replay: North players");
+  clickPart(north);
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Replay - North, round 13, 0:00")).toBeVisible();
+  const drawn = await within(dialog).findByRole("list", { name: "North players" });
+  expect(within(drawn).getByText("Ana")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Cy")).not.toBeInTheDocument();
+  expect((await saveNote(user, service, 1)).view).toEqual({ kind: "round_team", team_id: "a", round_number: 13, seconds: 0 });
+
+  await user.click(screen.getByRole("radio", { name: /^Round 12,/ }));
+  await user.click(screen.getByRole("tab", { name: "Stats" }));
+  await openFromEvaluation(user, "Replay - North, round 13, 0:00");
+  expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
+  roundBarAt(13, "0:00");
+});
+
+it("says in words what a panel snapshot can no longer draw", async () => {
+  const heatmap = { team_id: "a", player_id: "zed", side: "attacker" as const, part: null, kind: "positions" as const, rounds: null, other_games: [] };
+  const { user } = openReview(savedWith(
+    snapshotBlock("s-player", "Economy - Zed's loadout, round 13",
+      { kind: "economy_player", team_id: "a", player_id: "zed", round_number: 13, moment: null }),
+    snapshotBlock("s-team", "Replay - North, round 40, 0:10", { kind: "round_team", team_id: "a", round_number: 40, seconds: 10 }),
+    snapshotBlock("s-notes", "Heatmap - key and notes, where Zed was on attack", { kind: "heat_notes", heatmap, moment: null }),
+    snapshotBlock("s-places", "Utility - Zed's Dark Cover, by place", {
+      kind: "utility_places", moment: null,
+      utility: { side: null, part: null, team_id: "b", player_id: "zed", agent: "Omen", ability_id: "dark-cover", place: null },
+    }),
+  ));
+  const page = await evaluationPage(user);
+  expect(await within(page).findByText("This player's loadout was not recorded in round 13.")).toBeVisible();
+  expect(within(page).getByText("Round 40 is not in this game's record.")).toBeVisible();
+  expect(await within(page).findByText("This player is not in the record of these games any more.")).toBeVisible();
+  expect(await within(page).findByText("This player's ability is not in the record of this game any more.")).toBeVisible();
 });

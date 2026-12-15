@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { MAP_SIZE } from "../../map/projection";
 import { CameraIcon } from "./PartCamera";
 import { mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
 import { dragBox, type PartTarget, type Rect } from "./snapshotView";
-import { useFocusTrap } from "./useFocusTrap";
 
 // The hint's height in snapshot.css.
 const HINT_HEIGHT = 44;
@@ -11,6 +10,8 @@ const HINT_HEIGHT = 44;
 interface SnapshotPickerProps {
   /** The map section of the review. A click there takes the map, a drag a box on it. */
   mapArea: () => HTMLElement | null;
+  /** The review, whose parts the Tab key goes through. */
+  review: () => HTMLElement | null;
   /** Takes what was picked, with where it is on screen, so the note can sit beside it. */
   take: (target: PartTarget, anchor: Rect, part: Element | null) => void;
   cancel: () => void;
@@ -22,6 +23,8 @@ type Point = { x: number; y: number };
 type Drag = { square: Square; from: Point; to: Point };
 
 export const MAP_LABEL = "Map: click for all of it, or drag a box";
+export const PICK_HINT = "Click a part or the map to save it, or drag a box on the map. Esc to cancel.";
+const KEYS_HINT = "Tab and Shift Tab go through the map and the parts, Enter saves the one outlined.";
 // The pointer and mouse events that would reach the review underneath while picking.
 const blocked = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "auxclick"];
 
@@ -52,32 +55,45 @@ function swallowNextClick() {
   setTimeout(() => document.removeEventListener("click", swallow, { capture: true }), 0);
 }
 
+// The parts of the review the keyboard can take, after the map: each part on screen, in the order they are read.
+function partsOn(review: HTMLElement | null): Element[] {
+  return [...review?.querySelectorAll("[data-snapshot-part]") ?? []].filter((part) => {
+    const box = part.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && !part.closest("[inert]");
+  });
+}
+
 /**
  * Picking a part with the camera. The screen dims, and the part under the pointer shows through with an outline and
- * its name. A click takes that part, a click on the map takes the whole map and a drag on it takes a box. Escape, or
- * Cancel, stops picking. Nothing else on the screen takes a click or the keyboard until picking ends. The map's name
- * sits inside the map, so it never covers the tabs or the controls around it.
+ * its name. Parts can hold smaller parts (a team's buy holds its players' rows): the smallest part under the pointer is
+ * the one outlined and taken. A click takes that part, a click on the map takes the whole map and a drag on it takes a
+ * box. From the keyboard, Tab goes through the map and the parts, Enter takes the one outlined. Escape, or Cancel,
+ * stops picking. Nothing else on the screen takes a click or the keyboard until picking ends. The map's name sits
+ * inside the map, so it never covers the tabs or the controls around it.
  */
-export function SnapshotPicker({ mapArea, take, cancel, problem = null }: SnapshotPickerProps) {
+export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }: SnapshotPickerProps) {
   const [shown, setShown] = useState<{ rect: Rect; label: string } | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
   const [hint, setHint] = useState<CSSProperties>({ left: "50%", top: 120 });
-  const wholeMap = useRef<HTMLButtonElement>(null);
   const hintBox = useRef<HTMLDivElement>(null);
-  useFocusTrap(hintBox);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const keysId = useId();
   const dragging = useRef<Drag | null>(null);
-  const latest = useRef({ mapArea, take, cancel });
+  // Where the keyboard is: the map (0), a part (1 and up, in `partsOn` order) or the Cancel button (after the parts).
+  const stop = useRef(0);
+  const latest = useRef({ mapArea, review, take, cancel });
 
   useLayoutEffect(() => {
-    latest.current = { mapArea, take, cancel };
+    latest.current = { mapArea, review, take, cancel };
   });
 
   // The hint sits just above the map, in the middle, over the dimmed tab row, so it never hides what the map says
-  // (a thin-heat warning, its legend) while the coach picks. The keyboard starts on its first button.
+  // (a thin-heat warning, its legend) while the coach picks. The keyboard starts on the map, outlined.
   useLayoutEffect(() => {
     const area = latest.current.mapArea()?.getBoundingClientRect();
     if (area?.width) setHint({ left: area.left + area.width / 2, top: Math.max(8, area.top - HINT_HEIGHT - 4) });
-    wholeMap.current?.focus({ preventScroll: true });
+    hintBox.current?.focus({ preventScroll: true });
+    if (area?.width) setShown({ rect: { left: area.left, top: area.top, right: area.right, bottom: area.bottom }, label: MAP_LABEL });
   }, []);
 
   useEffect(() => {
@@ -139,11 +155,45 @@ export function SnapshotPicker({ mapArea, take, cancel, problem = null }: Snapsh
       }
     }
 
+    // The keyboard's stops: the map, each part, then the Cancel button.
+    function show(at: number) {
+      const parts = partsOn(latest.current.review());
+      const count = parts.length + 2;
+      stop.current = ((at % count) + count) % count;
+      if (stop.current === count - 1) {
+        setShown(null);
+        cancelButton.current?.focus({ preventScroll: true });
+        return;
+      }
+      hintBox.current?.focus({ preventScroll: true });
+      if (stop.current === 0) {
+        const hole = mapHole();
+        return setShown(hole ? { rect: hole, label: MAP_LABEL } : null);
+      }
+      const element = parts[stop.current - 1];
+      element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      const part = partOf(element);
+      if (part) setShown({ rect: padded(element.getBoundingClientRect(), 4), label: part.label });
+    }
+
+    function takeStop() {
+      if (stop.current === 0) {
+        const square = mapSquare(latest.current.mapArea());
+        if (square) latest.current.take({ part: "map" }, square, null);
+        return;
+      }
+      const part = partOf(partsOn(latest.current.review())[stop.current - 1] ?? null);
+      if (part) latest.current.take(part.target, part.element.getBoundingClientRect(), part.element);
+    }
+
     function keys(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      const onButton = event.target instanceof Element && Boolean(event.target.closest("button"));
+      if (event.key === "Tab") show(stop.current + (event.shiftKey ? -1 : 1));
+      else if ((event.key === "Enter" || event.key === " ") && !onButton) takeStop();
+      else if (event.key === "Escape") latest.current.cancel();
+      else return;
       event.preventDefault();
       event.stopPropagation();
-      latest.current.cancel();
     }
 
     const lost = () => setDrag(null);
@@ -177,14 +227,11 @@ export function SnapshotPicker({ mapArea, take, cancel, problem = null }: Snapsh
           style={{ left: box.left, top: box.top, width: box.right - box.left, height: box.bottom - box.top }} />}
       </div>
       <div ref={hintBox} className="snapshot-hint" role="dialog" aria-modal="true" aria-label="Pick a part for a snapshot"
-        data-snapshot-ui data-problem={problem ? "" : undefined} style={hint}>
+        aria-describedby={keysId} tabIndex={-1} data-snapshot-ui data-problem={problem ? "" : undefined} style={hint}>
         <CameraIcon />
-        <span role="status">{problem ?? "Click a highlighted part to save it, or drag a box on the map. Esc to cancel."}</span>
-        <button ref={wholeMap} type="button" onClick={() => {
-          const square = mapSquare(mapArea());
-          if (square) take({ part: "map" }, square, null);
-        }}>Whole map</button>
-        <button type="button" onClick={cancel}>Cancel</button>
+        <span role="status">{problem ?? PICK_HINT}</span>
+        <span id={keysId} className="sr-only">{label ? `${label}. ` : ""}{KEYS_HINT}</span>
+        <button ref={cancelButton} type="button" onClick={cancel}>Cancel</button>
       </div>
     </>
   );

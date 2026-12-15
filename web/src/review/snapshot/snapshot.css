@@ -331,6 +331,13 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 .snapshot-heat-player .heat-mini-art svg { background: #0e1821; }
 .snapshot-heat-player .heat-mini-name { margin-top: 6px; padding: 0; }
 .snapshot-picture .economy-team { margin-top: 0; }
+/* A panel of the review drawn in a picture keeps the panel's look, without the room the review's columns give it. */
+.snapshot-panel.review-side { padding: 0; }
+.snapshot-panel .review-roster-key { margin-top: 0; }
+.snapshot-panel .heat-each-head { margin-top: 0; padding-top: 0; border-top: 0; }
+.snapshot-heat-notes .heat-key { margin: 0 0 8px; }
+.snapshot-heat-notes .heat-thin { margin: 0 auto 8px; }
+.snapshot-heat-notes .heat-foot { padding: 0; }
 .snapshot-picture .economy-team-head { padding-bottom: 4px; }
 
 /* A pair of players, as a snapshot shows it. */

@@ -201,6 +201,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The review can't be reached under the page, so the replay stops while the coach writes.
   const openEvaluation = useCallback(() => {
     clearTimeout(closingTimer.current);
+    // The page the toast points to is open, so the toast has nothing more to say.
+    setSavedCount(0);
     pause();
     setEvaluationView("open");
   }, [pause]);
@@ -350,7 +352,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // `at` is where the pick is on screen and `part` its element, if it has one, so the note can find it again.
   function takeSnapshot(target: PartTarget, at: Rect, part: Element | null, from: HTMLElement | null) {
     const moment = round ? { round_number: round.number, seconds } : null;
-    const taken = snapshotOf(target, { map: mapNow(), heatmap: heatChoiceOf(heat), moment });
+    const taken = snapshotOf(target, {
+      map: mapNow(), heatmap: heatChoiceOf(heat), utility: utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id), moment,
+    });
     // What can't be taken says why, and the coach can still pick something else.
     if ("why" in taken) {
       setSnapshot({ step: "picking", problem: taken.why });
@@ -404,14 +408,30 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
         goTo(view.round_number, view.seconds);
         next = "Replay";
         break;
+      case "round_team":
+        goTo(view.round_number, view.seconds);
+        next = "Replay";
+        break;
       case "utility_map":
+      case "utility_choice":
+      case "utility_places":
         utility.restore(view.utility);
         next = "Utility";
         break;
       case "heat_map":
       case "heat_player":
+      case "heat_players":
+      case "heat_notes":
         heat.restore(view.heatmap);
         next = "Heatmap";
+        break;
+      case "duels_table":
+        stats.setView("Duels");
+        next = "Stats";
+        break;
+      case "economy_chart":
+        stats.setView("Economy");
+        next = "Stats";
         break;
       case "duel":
         stats.setView("Duels");
@@ -419,6 +439,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
         next = "Stats";
         break;
       case "economy_team":
+      case "economy_player":
         stats.setView("Economy");
         goTo(view.round_number, 0);
         next = "Stats";
@@ -526,7 +547,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           }} />
       )}
       {snapshot.step === "picking" && (
-        <SnapshotPicker mapArea={() => mapArea.current} cancel={() => stopSnapshot()} problem={snapshot.problem}
+        <SnapshotPicker mapArea={() => mapArea.current} review={() => reviewBody.current} cancel={() => stopSnapshot()} problem={snapshot.problem}
           take={(target, at, part) => takeSnapshot(target, at, part, camera.current)} />
       )}
       {snapshot.step === "note" && (

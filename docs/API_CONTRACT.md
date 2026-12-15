@@ -710,6 +710,14 @@ again from the match data each time. Its `kind` is one of:
 | `duel` | `row_player_id`, `col_player_id`, `moment` | a pair in Duels |
 | `economy_team` | `team_id`, `round_number`, `moment` | what one team bought in a round |
 | `stats_map` | `stats`, `pair`, `region`, `drawings`, `moment` | the map beside the Stats tab |
+| `utility_choice` | `utility`, `moment` | the Utility panel's team, side, part, player and ability choice |
+| `utility_places` | `utility`, `moment` | the Utility panel's ability with its places and uses |
+| `duels_table` | `moment` | the whole Duels table |
+| `economy_chart` | `moment` | the whole Economy chart, with the round bar's round chosen |
+| `economy_player` | `team_id`, `player_id`, `round_number`, `moment` | one player's loadout row in a team's buy |
+| `heat_players` | `heatmap`, `moment` | the Heatmap panel's Each player list |
+| `heat_notes` | `heatmap`, `moment` | the Heatmap's key, legend and notes |
+| `round_team` | `team_id`, `round_number`, `seconds` | one team's block of the Replay's round roster at a moment |
 
 `region` is a box in game units (`x_min`, `y_min`, `x_max`, `y_max`), or null for the whole map. `drawings` are the
 coach's drawings in the box when the snapshot was taken, as the drawings document keeps them. `utility` holds the
@@ -718,7 +726,8 @@ Utility tab's side, part, team, player, agent, ability and kept place; `heatmap`
 round bar was (`round_number`, `seconds`), or null when the game has no rounds, so Open in review goes back to it.
 A `stats_map` view's `stats` is `duels` or `economy`. On Duels, `pair` (`row_player_id`, `col_player_id`) is the cell
 whose fights the map showed, and is required. On Economy the map showed every kill in the round the bar was on, so
-`pair` is null and `moment` is required.
+`pair` is null and `moment` is required. A panel taken whole (`utility_choice` to `round_team`) keeps the same
+choices as the tab it is on, never what the panel counted: its picture is the panel drawn again by the same code.
 
 `view` is null for a snapshot saved before the camera kept where it came from (the API before C9-54 had no `view`),
 or for a saved view this version can't read. The evaluation still opens: that snapshot shows its title and note with

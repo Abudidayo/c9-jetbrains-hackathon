@@ -9,27 +9,34 @@ import { emptyFrame, indexRound } from "../../map/frame";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { StillDrawings } from "../draw/CoachDrawings";
-import { leftOutMayHold, noTeamNote, thinPicture } from "../heatmap/heatDrawing";
-import { HeatMini } from "../heatmap/HeatmapPanel";
+import { busiestText, leftOutMayHold, noTeamNote, plural as heatPlural, thinPicture } from "../heatmap/heatDrawing";
+import { HeatFoot } from "../heatmap/HeatmapMap";
+import { EachPlayerList, HeatMini, type EachPlayerState } from "../heatmap/HeatmapPanel";
 import { HeatSpots } from "../heatmap/HeatSpots";
-import { drawnSpots, heatMapWords, isThin, miniFacts, miniPictures, miniSummary, shownOf } from "../heatmap/shown";
+import { drawnSpots, heatMapWords, isThin, kindNames, miniFacts, miniPictures, miniSummary, partWords, shownOf, sideWords } from "../heatmap/shown";
 import { ReplayMap } from "../ReplayMap";
+import { RosterKey, RosterTeam } from "../RoundRoster";
 import { roundDuration } from "../roundClock";
 import { buildDuelsGrid } from "../stats/duelsGrid";
-import { DuelCard } from "../stats/DuelsView";
-import { TeamBlock } from "../stats/EconomyView";
+import { DuelCard, DuelsView } from "../stats/DuelsView";
+import { economyTeams } from "../stats/economy";
+import { EconomyChart, Loadouts, TeamBlock } from "../stats/EconomyView";
 import { shownPair, type StatsMapState } from "../stats/shownPair";
 import { StatsMap, type ReadRound } from "../stats/StatsMap";
+import type { StatsState } from "../stats/useStatsState";
 import type { TeamColours } from "../useCoachTeam";
 import { UtilityMap } from "../utility/UtilityMap";
-import { placeKey, placeOfUse } from "../utility/useUtilityState";
+import { UtilityChoice as UtilityChoicePanel, UtilityPlaces } from "../utility/UtilityPanel";
+import { placeKey, placeOfUse, type UtilityState, type UtilityStats } from "../utility/useUtilityState";
 import {
   filtersText, placeCountLabel, placeLabel, playerName as utilityPlayerName, plural, usedText, utilityNotes,
 } from "../utility/utilityText";
 import { utilityView } from "../utility/utilityView";
 import { keptAnswer, usePictureData, type PictureCache } from "./pictureData";
 import { SnapshotContext } from "./snapshotParts";
-import { boxOf, readSnapshotDrawings, type HeatChoice, type MapSnapshotView, type SnapshotView } from "./snapshotView";
+import {
+  boxOf, readSnapshotDrawings, type HeatChoice, type MapSnapshotView, type SnapshotView, type UtilityChoice,
+} from "./snapshotView";
 
 type GameDetail = components["schemas"]["GameDetail"];
 type HeatStats = components["schemas"]["HeatStats"];
@@ -45,6 +52,8 @@ export interface PictureGame {
 const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {} };
 const emptyTime = "1970-01-01T00:00:00Z";
 const noLoad = () => Promise.resolve(null);
+// A panel drawn in a picture is only looked at: what it would do on a click does nothing.
+const noop = () => {};
 // The tallest a map picture is drawn, as on the prototype.
 const MAP_HEIGHT = 260;
 
@@ -158,30 +167,41 @@ function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "sta
   );
 }
 
-function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "utility_map" }>; game: PictureGame }) {
+/** The Utility tab as a snapshot saved it, read-only: its choices, and the answer for its side and part. */
+function readOnlyUtility(choice: UtilityChoice, data: UtilityStats): UtilityState {
+  return {
+    side: choice.side, setSide: noop, part: choice.part, setPart: noop,
+    teamId: choice.team_id ?? undefined, setTeamId: noop,
+    player: choice.player_id ? { playerId: choice.player_id, agent: choice.agent } : undefined, setPlayer: noop,
+    abilityId: choice.ability_id ?? undefined, setAbilityId: noop, keepChoices: noop,
+    keptPlace: choice.place ?? undefined, setKeptPlace: noop, pointedPlace: undefined, setPointedPlace: noop,
+    stats: { loading: false, error: null, data }, shown: data, stale: false, restore: noop,
+  };
+}
+
+/** The ability uses a Utility snapshot was taken from, and what the Utility tab shows for its choices. */
+function useUtilityPicture(choice: UtilityChoice, game: PictureGame) {
   const { detail } = game;
-  const { side, part } = view.utility;
+  const { side, part } = choice;
   const gameId = detail.game.id;
   const answer = usePictureData(game.cache, `utility|${gameId}|${side ?? ""}|${part ?? ""}`, () => getGameUtility(gameId, { side, part }));
-  const drawings = readSnapshotDrawings(view);
-  if (!answer.data) return <Waiting error={answer.error} what="the ability uses" />;
-  const choice = view.utility;
-  const state = {
-    teamId: choice.team_id ?? undefined,
-    player: choice.player_id ? { playerId: choice.player_id, agent: choice.agent } : undefined,
-    abilityId: choice.ability_id ?? undefined,
-    keptPlace: choice.place ?? undefined,
-    pointedPlace: undefined,
-    shown: answer.data,
-    stale: false,
-  };
   const coachTeam = detail.game.teams.find((team) => team.id === game.coachTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== game.coachTeamId);
-  const shown = utilityView(answer.data, state, opponentTeam?.id ?? coachTeam?.id);
+  const state = answer.data ? readOnlyUtility(choice, answer.data) : null;
+  const shown = state && answer.data ? utilityView(answer.data, state, opponentTeam?.id ?? coachTeam?.id) : null;
   // A player or ability no longer in the record is said, never swapped for another one.
-  if (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability)) {
-    return <Missing>This player's ability is not in the record of this game any more.</Missing>;
-  }
+  const gone = Boolean(shown && (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability)));
+  return { answer, state, shown, gone, coachTeam, opponentTeam };
+}
+
+const GONE_ABILITY = "This player's ability is not in the record of this game any more.";
+
+function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "utility_map" }>; game: PictureGame }) {
+  const { detail } = game;
+  const { answer, state, shown, gone, coachTeam, opponentTeam } = useUtilityPicture(view.utility, game);
+  const drawings = readSnapshotDrawings(view);
+  if (!answer.data || !state || !shown) return <Waiting error={answer.error} what="the ability uses" />;
+  if (gone) return <Missing>{GONE_ABILITY}</Missing>;
   // What the uses were counted over, in the Utility tab's words, for the side and part the answer was counted for.
   const { side: countedSide, part: countedPart } = answer.data.filters;
   const overall = shown.ability?.row.overall;
@@ -348,6 +368,206 @@ function EconomyPicture({ view, game }: { view: Extract<SnapshotView, { kind: "e
   );
 }
 
+/** The Utility panel's choice of team, player and ability, drawn by the panel's own code. */
+function UtilityChoicePicture({ view, game }: { view: Extract<SnapshotView, { kind: "utility_choice" }>; game: PictureGame }) {
+  const { answer, state, shown, gone, coachTeam, opponentTeam } = useUtilityPicture(view.utility, game);
+  if (!answer.data || !state || !shown) return <Waiting error={answer.error} what="the ability uses" />;
+  if (gone) return <Missing>{GONE_ABILITY}</Missing>;
+  return (
+    <div className="utility-panel snapshot-panel">
+      <UtilityChoicePanel coachTeam={coachTeam} opponentTeam={opponentTeam} state={state} view={shown} />
+    </div>
+  );
+}
+
+/** The Utility panel's ability with its places and uses, drawn by the panel's own code. */
+function UtilityPlacesPicture({ view, game }: { view: Extract<SnapshotView, { kind: "utility_places" }>; game: PictureGame }) {
+  const { answer, state, shown, gone } = useUtilityPicture(view.utility, game);
+  if (!answer.data || !state || !shown) return <Waiting error={answer.error} what="the ability uses" />;
+  if (gone) return <Missing>{GONE_ABILITY}</Missing>;
+  if (!shown.players.length) return <Missing>No player of this team was recorded in this game.</Missing>;
+  return (
+    <div className="utility-panel snapshot-panel">
+      <UtilityPlaces stats={answer.data} view={shown} state={state} watch={noop} />
+    </div>
+  );
+}
+
+/** The Stats tab as a snapshot shows it: one view, read-only, with the answers given. */
+function readOnlyStats(view: StatsState["view"], duels: StatsState["duels"]): StatsState {
+  return {
+    view, setView: noop, openPair: undefined, setOpenPair: noop, pointedPair: undefined, setPointedPair: noop,
+    duels, economy: { loading: true, error: null, data: null },
+  };
+}
+
+/** The whole Duels table, drawn by the Duels view's own code, with no cell open. */
+function DuelsTablePicture({ game }: { game: PictureGame }) {
+  const { detail, coachTeamId } = game;
+  const gameId = detail.game.id;
+  const answer = usePictureData(game.cache, `duels|${gameId}`, () => getGameDuels(gameId));
+  if (!answer.data) return <Waiting error={answer.error} what="the fights" />;
+  const coachTeam = detail.game.teams.find((team) => team.id === coachTeamId);
+  const opponentTeam = detail.game.teams.find((team) => team.id !== coachTeamId);
+  return (
+    <div className="stats-panel snapshot-panel">
+      <DuelsView gameId={gameId} rounds={detail.rounds} coachTeam={coachTeam} opponentTeam={opponentTeam}
+        selectedRound={undefined} selectRound={noop} watch={noop}
+        state={readOnlyStats("Duels", { loading: false, error: null, data: answer.data })} />
+    </div>
+  );
+}
+
+/** The economy a snapshot of the Economy view was taken from, with what is missing from it in words. */
+function useEconomyPicture(game: PictureGame) {
+  const gameId = game.detail.game.id;
+  const answer = usePictureData(game.cache, `economy|${gameId}`, () => getEconomy(gameId));
+  const data = answer.data;
+  const missing = !data ? null
+    : !data.buys ? data.missing.buys ?? "No round records were available for this game."
+      : !data.buys.length ? "No rounds were recorded for this game." : null;
+  return { answer, missing };
+}
+
+/** The whole Economy chart, drawn by the Economy view's own code, with the round the bar was on chosen. */
+function EconomyChartPicture({ view, game }: { view: Extract<SnapshotView, { kind: "economy_chart" }>; game: PictureGame }) {
+  const { detail, coachTeamId } = game;
+  const { answer, missing } = useEconomyPicture(game);
+  if (!answer.data) return <Waiting error={answer.error} what="the economy" />;
+  if (missing || !answer.data.buys) return <Missing>{missing}</Missing>;
+  const teams = economyTeams(detail.game.teams.find((team) => team.id === coachTeamId),
+    detail.game.teams.find((team) => team.id !== coachTeamId));
+  if (!teams.length) return <Missing>The teams of this game were not recorded.</Missing>;
+  return (
+    // In the Stats panel's look, as the chart is drawn there.
+    <div className="stats-panel economy-view snapshot-panel">
+      <p className="economy-sub">Loadouts at barrier drop include saved and gifted gear.</p>
+      <EconomyChart economy={answer.data} buys={answer.data.buys} teams={teams}
+        known={new Set(detail.rounds?.map((round) => round.number))} selectedRound={view.moment?.round_number}
+        selectRound={noop} />
+    </div>
+  );
+}
+
+/** One player's loadout in a round, as the row of their team's loadouts shows it. */
+function EconomyPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind: "economy_player" }>; game: PictureGame }) {
+  const { answer, missing } = useEconomyPicture(game);
+  const team = game.detail.game.teams.find((item) => item.id === view.team_id);
+  if (!answer.data) return <Waiting error={answer.error} what="the economy" />;
+  if (!team) return <Missing>This team is not in this game's record.</Missing>;
+  if (missing || !answer.data.buys) return <Missing>{missing}</Missing>;
+  const buy = answer.data.buys.find((item) => item.round_number === view.round_number && item.team_id === team.id);
+  const player = buy?.players?.find((item) => item.player_id === view.player_id);
+  if (!player) return <Missing>This player's loadout was not recorded in round {view.round_number}.</Missing>;
+  return (
+    <div className="stats-panel economy-view snapshot-panel">
+      {/* In the team's colour, as the row is in its team's block. */}
+      <div data-team={game.colours.get(team.id) ?? "opponent"}>
+        <Loadouts team={team} round={view.round_number} players={[player]} />
+      </div>
+    </div>
+  );
+}
+
+/** What a heat snapshot was taken from: the answer, and what it shows for the team and player saved. */
+function useHeatPicture(choice: HeatChoice, game: PictureGame) {
+  const { detail } = game;
+  const { answer, noPicks } = useHeat(game.cache, detail.game.id, choice);
+  const data = answer.data ?? null;
+  const teamId = choice.team_id ?? game.coachTeamId;
+  const { player_id: playerId, kind } = choice;
+  const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, detail.game.teams),
+    [data, teamId, playerId, kind, detail.game.teams]);
+  return { answer, noPicks, data, teamId, shown };
+}
+
+/** What each player's count was counted over: the side and part, and the rounds, said once for the whole list. */
+function eachPlayerCounted(players: { counted_over: { round_count: number } }[], choice: HeatChoice, several: boolean) {
+  const side = sideWords[choice.side];
+  const part = choice.part ? ` ${partWords[choice.part]}` : "";
+  const scope = choice.rounds ? "the picked rounds" : several ? "these games" : "this game";
+  const counts = new Set(players.map((player) => player.counted_over.round_count));
+  const over = counts.size === 1
+    ? `over ${heatPlural([...counts][0], choice.rounds ? "picked round" : "round")}${choice.rounds ? "" : ` of ${scope}`}`
+    : `over the rounds each played in ${scope}`;
+  return `Each player's ${kindNames[choice.kind].toLowerCase()} on ${side}${part}, ${over}.`;
+}
+
+/** The Heatmap panel's Each player list, drawn by the panel's own code. */
+function HeatPlayersPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat_players" }>; game: PictureGame }) {
+  const choice = view.heatmap;
+  const { answer, noPicks, data, teamId, shown } = useHeatPicture(choice, game);
+  if (noPicks) return <Missing>No rounds were picked for this heat map.</Missing>;
+  if (!data) return <Waiting error={answer.error} what="the heat map" />;
+  const players = shown.team?.players ?? [];
+  if (!players.length) return <Missing>No players of this team are in the record of these games.</Missing>;
+  const state: EachPlayerState = {
+    answer: { data, stale: false, loading: false, error: null, waitingForPicks: false, roster: data },
+    kind: choice.kind, teamId, playerId: choice.player_id, setPlayerId: noop,
+  };
+  const layers = players.flatMap((player) => player[choice.kind] ?? []);
+  return (
+    <>
+      <div className="heat-panel snapshot-panel">
+        <EachPlayerList game={game.detail.game} state={state} players={players} unit={shown.layer?.unit ?? choice.kind} />
+      </div>
+      <Counted lines={[layers.length === players.length && eachPlayerCounted(layers, choice, data.game_ids.length > 1)]} />
+    </>
+  );
+}
+
+/** The Heatmap's key, legend and notes, drawn by the Heatmap's own code for the answer saved. */
+function HeatNotesPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat_notes" }>; game: PictureGame }) {
+  const choice = view.heatmap;
+  const { answer, noPicks, data, teamId, shown } = useHeatPicture(choice, game);
+  const art = useMapImage(mapImageUrl(game.detail.game.map));
+  if (noPicks) return <Missing>No rounds were picked for this heat map.</Missing>;
+  if (!data) return <Waiting error={answer.error} what="the heat map" />;
+  if (choice.player_id && !shown.player) return <Missing>This player is not in the record of these games any more.</Missing>;
+  const words = heatMapWords({ data, shown, teamId, kind: choice.kind, side: choice.side });
+  const { layer } = shown;
+  const showHeat = Boolean(layer?.total);
+  const thin = layer && showHeat ? thinPicture(shown.roundCount, layer.total, layer.unit) : null;
+  const pictureMissing = art.status === "failed";
+  const places = showHeat && pictureMissing ? busiestText(layer, getMapByName(game.detail.game.map) ?? null, data.grid.cell_size) : null;
+  return (
+    <div className="snapshot-heat-notes">
+      <p className="heat-key">{showHeat ? words.key : words.empty}</p>
+      {thin && <p className="heat-thin">{thin}</p>}
+      <div className="heat-foot">
+        <HeatFoot data={data} kind={choice.kind} drawHeat={showHeat && Boolean(art.image)} places={places} notes={words.notes} />
+      </div>
+    </div>
+  );
+}
+
+/** A team's block of the Replay's round roster at the moment saved, drawn by the roster's own code. */
+function RoundTeamPicture({ view, game }: { view: Extract<SnapshotView, { kind: "round_team" }>; game: PictureGame }) {
+  const { detail, colours } = game;
+  const gameId = detail.game.id;
+  const round = detail.rounds?.find((item) => item.number === view.round_number);
+  const team = detail.game.teams.find((item) => item.id === view.team_id);
+  const duration = roundDuration(round?.started_at, round?.ended_at);
+  const seconds = duration === null ? view.seconds : Math.min(view.seconds, duration);
+  const start = round?.started_at ? timestampMicros(round.started_at) : NaN;
+  const request = usePictureData(game.cache, roundKey(gameId, round?.number ?? ""),
+    () => round ? getRound(gameId, round.number) : noLoad());
+  const frameAt = useMemo(() => request.data ? indexRound(request.data) : null, [request.data]);
+  if (!round) return <Missing>Round {view.round_number} is not in this game's record.</Missing>;
+  if (!team) return <Missing>This team is not in this game's record.</Missing>;
+  if (!request.data) return <Waiting error={request.error} what="the round" />;
+  const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
+  const roster = frame.players.filter((player) => player.team_id === team.id);
+  const carrier = frame.spike.kind === "carried" ? frame.spike.playerId : null;
+  return (
+    <div className="review-side snapshot-panel">
+      {roster.some((player) => player.abilities?.length) && <RosterKey />}
+      <RosterTeam team={team} round={round} roster={roster} colours={colours} carrier={carrier} loading={false} />
+      {!roster.length && <Missing>Player details unavailable at this moment.</Missing>}
+    </div>
+  );
+}
+
 function PictureOf({ view, game }: { view: SnapshotView; game: PictureGame }) {
   switch (view.kind) {
     case "replay_map": return <ReplayPicture view={view} game={game} />;
@@ -357,6 +577,14 @@ function PictureOf({ view, game }: { view: SnapshotView; game: PictureGame }) {
     case "duel": return <DuelPicture view={view} game={game} />;
     case "economy_team": return <EconomyPicture view={view} game={game} />;
     case "stats_map": return <StatsPicture view={view} game={game} />;
+    case "utility_choice": return <UtilityChoicePicture view={view} game={game} />;
+    case "utility_places": return <UtilityPlacesPicture view={view} game={game} />;
+    case "duels_table": return <DuelsTablePicture game={game} />;
+    case "economy_chart": return <EconomyChartPicture view={view} game={game} />;
+    case "economy_player": return <EconomyPlayerPicture view={view} game={game} />;
+    case "heat_players": return <HeatPlayersPicture view={view} game={game} />;
+    case "heat_notes": return <HeatNotesPicture view={view} game={game} />;
+    case "round_team": return <RoundTeamPicture view={view} game={game} />;
   }
 }
 
