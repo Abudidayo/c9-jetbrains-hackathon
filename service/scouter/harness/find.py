@@ -203,7 +203,7 @@ def given_reasons(data: RoundData) -> list[str]:
 def counts_as_kill(kill: Kill) -> bool:
     """As in Duels, a kill counts unless the feed labels it a teamkill or self-kill (D-031). Two players without an id
     are not known to be the same player."""
-    return counts_as_fight(kill) or (kill.label == "kill" and not kill.killer_id.strip())
+    return counts_as_fight(kill)
 
 
 def on_a_game_team(team_id: str | None, game: Game) -> Match:

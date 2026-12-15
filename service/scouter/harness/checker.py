@@ -1157,6 +1157,23 @@ def _closes(rest: str) -> bool:
 
 # A team in a claim: the words that name it, and its name, or None for words such as "their opponents".
 _Mention = tuple[re.Match[str], str | None]
+# Words that join the teams of a list, as in "Cloud9 and Team Liquid", "Cloud9 & Team Liquid" or "Cloud9, Team Liquid
+# and Sentinels".
+LIST_JOIN = re.compile(r"\s*(?:,\s*(?:(?:and|or|nor)\s+|&\s*)?|&\s*|(?:and|or|nor|as\s+well\s+as)\s+)", re.IGNORECASE)
+
+
+def _listed(rest: str, teams: Sequence[_Mention], index: int) -> list[_Mention]:
+    """The teams of the list the team at the index is in, in the order of the text, or that team alone. What a
+    sentence says of a list, it says of each team in it: "Cloud9 and Team Liquid played an eco" says what both bought.
+    Teams joined by commas alone are no list, as in "After Cloud9, Team Liquid played an eco"."""
+    start = end = index
+    while start > 0 and LIST_JOIN.fullmatch(rest, teams[start - 1][0].end(), teams[start][0].start()):
+        start -= 1
+    while end + 1 < len(teams) and LIST_JOIN.fullmatch(rest, teams[end][0].end(), teams[end + 1][0].start()):
+        end += 1
+    if all(rest[teams[i][0].end() : teams[i + 1][0].start()].strip() == "," for i in range(start, end)):
+        return [teams[index]]
+    return list(teams[start : end + 1])
 
 
 @dataclass(frozen=True)
@@ -1260,7 +1277,7 @@ class _Naming:
         Cloud9 (rifles)", and of the team named last before it in its sentence, or first after it."""
         before, after = self.teams_around(word)
         if after and BY_TEAM.fullmatch(self.rest, word.end(), after[0][0].start()):
-            return after[0][1] == team
+            return any(name == team for _, name in _listed(self.rest, after, 0))
         said_of = self.said_of(word)
         mention = said_of or (before[-1] if before else after[0] if after else None)
         if FACED_BUY.search(self.rest, max(0, word.start() - 50), word.start()):
@@ -1271,18 +1288,19 @@ class _Naming:
                 return beside[1] == team
             if beside[1] == team:
                 return True
-        return mention is not None and mention[1] == team
+        return any(name == team for _, name in self.teams_of(word))
 
-    def team_of(self, phrase: re.Match[str]) -> _Mention | None:
-        """The team a phrase is about: the team that words about a team it only stands beside go on about, as in
+    def teams_of(self, phrase: re.Match[str]) -> list[_Mention]:
+        """The teams a phrase is about: the team that words about a team it only stands beside go on about, as in
         "against Team Liquid, who were on an eco in 1 of 2 rounds", or else the team named last before it in its
-        sentence, or else first after it."""
+        sentence, or else first after it, with the teams listed with that team, as in "Cloud9 and Team Liquid played
+        an eco in 1 of 2 rounds"."""
         if said_of := self.said_of(phrase):
-            return said_of
+            return [said_of]
         before, after = self.teams_around(phrase)
         if before:
-            return before[-1]
-        return after[0] if after else None
+            return _listed(self.rest, before, len(before) - 1)
+        return _listed(self.rest, after, 0) if after else []
 
     def unnamed_message(self, words: str) -> str:
         return (
@@ -1442,6 +1460,16 @@ def _read_names(
                     or (beside is not None and unnamed is None and gives_round_set(level, beside[1]))
                 )
             naming.buys.append(_BuyWord(match, level, team, unnamed, describes, beside, faced))
+            if said_of is None and not owned and beside is None and faced is None:
+                # "Cloud9 and Team Liquid played an eco" says what each of them bought.
+                group = _listed(naming.rest, before, len(before) - 1) if before and not by else []
+                if not group and after and (by or not before):
+                    group = _listed(naming.rest, after, 0)
+                for other in group:
+                    if other is not mention:
+                        other_unnamed = other[0][0] if other[1] is None else None
+                        other_describes = opens or gives_round_set(level, other[1])
+                        naming.buys.append(_BuyWord(match, level, other[1], other_unnamed, other_describes))
     if levels:
         # A sentence that says what was bought, or how often, names no team but those the rows count and the round
         # set's team, so its buy words and counts can only be about them. Another team can end it, after "against" or
@@ -2211,6 +2239,51 @@ def _opponent_groups(
     return list(groups.values())
 
 
+def _round_opponents(
+    text: str,
+    round_words: Iterable[re.Match[str]],
+    teams: list[tuple[re.Match[str], set[str]]],
+    facts: _Evidence,
+    chosen: dict[re.Match[str], _CountRow],
+) -> dict[re.Match[str], tuple[frozenset[str], str]]:
+    """For each round the claim names in a sentence that names opponents, as _opponent_groups reads them, the games
+    against the opponents it goes with, and those opponents as the claim names them: "round 5 against Team Liquid" is
+    round 5 of a game against Team Liquid. The opponents of a list after "against", "vs", "versus" or "facing", as in
+    "against Team Liquid and Sentinels", go together. A sentence with one list goes with it. One that names as many
+    rounds as lists, as in "in round 2 against Team Liquid and in round 5 against Sentinels", goes in order of the
+    text. In any other, each round goes with the list nearest it."""
+    games_of = {
+        team: games
+        for group in _opponent_groups(text, teams, facts, _team_counts(text, teams, chosen))
+        for team, games in group
+    }
+    # The lists of each sentence, by where the word before a list starts, or by its team when no word comes before it.
+    lists: dict[int, dict[object, list[re.Match[str]]]] = defaultdict(dict)
+    for team in sorted(games_of, key=lambda team: team.start()):
+        opening = LAST_TEAM.search(text, max(0, team.start() - 200), team.start())
+        lists[_sentence(text, team.start())].setdefault(opening.start() if opening else team, []).append(team)
+    rounds: dict[int, list[re.Match[str]]] = defaultdict(list)
+    for match in sorted(round_words, key=lambda match: match.start()):
+        rounds[_sentence(text, match.start())].append(match)
+    found = {}
+    for sentence, words in rounds.items():
+        if not (named := list(lists[sentence].values())):
+            continue
+        if len(named) == 1:
+            paired = [(match, named[0]) for match in words]
+        elif len(named) == len(words):
+            paired = list(zip(words, named, strict=True))
+        else:
+            paired = [
+                (match, min(named, key=lambda listed: min(_clause_distance(text, match, team) for team in listed)))
+                for match in words
+            ]
+        for match, listed in paired:
+            games = frozenset().union(*(games_of[team] for team in listed))
+            found[match] = (games, " and ".join(dict.fromkeys(_team_words(team) for team in listed)))
+    return found
+
+
 def _definition_problems(
     text: str,
     round_set: RoundSet,
@@ -2372,6 +2445,7 @@ def _check_rounds(
     report: Report,
     report_text: Report,
     named: _Named | None,
+    opponents: dict[re.Match[str], tuple[frozenset[str], str]],
 ):
     if named is None:
         round_times = text_rounds = facts.rounds
@@ -2400,8 +2474,21 @@ def _check_rounds(
             numbers_named = chain(numbers_named, _between(last_round[1], first))
         last_round = (match.end(), last)
         named_keys[match] = set()
+        # A round named next to opponents is one of the games against them, of those the claim is about.
+        their_games, against = opponents.get(match, (frozenset(), ""))
+        their_games &= set(games)
         for number in numbers_named:
             keys = [key for key in by_number.get(number, ()) if key[0] in games]
+            if their_games:
+                if keys and not any(key[0] in their_games for key in keys):
+                    report_text(
+                        15,
+                        f"'{match[0]}' isn't a round of the games against {against} "
+                        f"({_describe(their_games, labels)}). Name a round from those games, or the team the round "
+                        "was played against.",
+                    )
+                    break
+                keys = [key for key in keys if key[0] in their_games]
             excluded = {key: reason for key in keys if (reason := _round_exclusion(key, facts, rows, named))}
             kept = {key for key in keys if key in text_rounds and key not in excluded}
             if kept:
@@ -2602,25 +2689,25 @@ def _check_claim(
                 "name no round.",
             )
     if naming is not None and naming.levels:
-        # A count says how often the team named before it did something: "Team Liquid forced in 1 of 2 rounds".
+        # A count says how often the team named before it did something, "Team Liquid forced in 1 of 2 rounds", or
+        # each team of a list did: "Cloud9 and Team Liquid forced in 1 of 2 rounds".
         for pair in numbers.pairs:
-            if (mention := naming.team_of(pair)) is None:
-                continue
-            words, team = mention
-            if team is None:
-                if (reason := naming.unnamed_message(words[0])) not in foreign:
-                    foreign[reason] = None
-                    report_text(1, reason)
-            elif team not in naming.subjects:
-                report_text(
-                    1,
-                    f"'{pair[0]}' is about {team}, and the cited result doesn't count {team}'s buys. Cite one "
-                    "that does.",
-                )
+            for words, team in naming.teams_of(pair):
+                if team is None:
+                    if (reason := naming.unnamed_message(words[0])) not in foreign:
+                        foreign[reason] = None
+                        report_text(1, reason)
+                elif team not in naming.subjects:
+                    report_text(
+                        1,
+                        f"'{pair[0]}' is about {team}, and the cited result doesn't count {team}'s buys. Cite one "
+                        "that does.",
+                    )
     numbers.maps = maps
     cited = {ref.game_id for ref in claim.rounds}
     games, chosen = _claim_sample(numbers, facts, text, cited, open_game_id, labels, teams, report_text, notes)
-    _check_rounds(claim, facts, text, numbers, chosen, cited, labels, report, report_text, named)
+    opponents = _round_opponents(text, numbers.round_words, teams, facts, chosen)
+    _check_rounds(claim, facts, text, numbers, chosen, cited, labels, report, report_text, named, opponents)
     for rule, reason in text_problems:
         report(rule, reason)
     if chosen:

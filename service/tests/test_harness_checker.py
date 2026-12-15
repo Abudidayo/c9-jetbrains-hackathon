@@ -1710,9 +1710,10 @@ def test_a_buy_word_can_say_which_rounds_the_claim_is_about(runner, team, text, 
             "Cloud9 played an eco in 1 of 2 rounds, round 2, while Team Liquid was on a save, only a few rounds.",
             ["Remove 'on a save', which says what Team Liquid bought", LEAVE_LIQUID],
         ),
+        # The eco is each listed team's: the sentence names Cloud9's eco row, and says what Team Liquid bought.
         (
             "Cloud9 and Team Liquid both played an eco in round 2.",
-            ["Say which count this claim gives", "Remove 'eco', which says what Team Liquid bought", LEAVE_LIQUID],
+            ["Remove 'eco', which says what Team Liquid bought", LEAVE_LIQUID],
         ),
         (
             "Team Liquid forced in 1 of 2 rounds, round 2, while Cloud9 played an eco, only a few rounds.",

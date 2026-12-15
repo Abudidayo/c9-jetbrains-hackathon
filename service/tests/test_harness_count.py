@@ -304,6 +304,109 @@ def test_duels_reports_unassigned_kills_using_game_wide_membership(unknown, reas
     assert all(row.fight_count != 1 for row in result.rows)
 
 
+def blank_kill(*, killer=False, victim=False, beside_fight=False):
+    """Round 2's kill, Fern's of Kite, without its killer's ID, its victim's, or both. Beside the fight, it can come as
+    a second kill as well."""
+
+    def edit(timeline):
+        events = []
+        for event in timeline.events:
+            if isinstance(event, Kill):
+                blank = event.model_copy(
+                    update={
+                        "at": event.at + timedelta(seconds=1),
+                        "killer_id": "" if killer else event.killer_id,
+                        "victim_id": "" if victim else event.victim_id,
+                    }
+                )
+                events.extend([event, blank] if beside_fight else [blank])
+            else:
+                events.append(event)
+        return timeline.model_copy(update={"events": events})
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        blank_kill(victim=True),
+        blank_kill(killer=True),
+        blank_kill(killer=True, victim=True),
+        blank_kill(victim=True, beside_fight=True),
+    ],
+    ids=["no_victim_id", "no_killer_id", "no_ids", "beside_a_fight"],
+)
+def test_duels_leaves_a_round_out_for_a_pair_whose_fight_a_kill_without_a_player_may_be(edit):
+    # Invented: a kill in round 2 doesn't say who one of its players was, so it may have been Fern's fight with Kite.
+    # How often they fought there can't be said, even beside a fight they had.
+    detail, data = sample_source().read_game(GAME_ID)
+    runner = variant_runner(detail, {**data, 2: EditedRound(data[2], edit)})
+    result = runner.run("duels", round_set=find_rounds(runner).name, player="Kite", against="Fern")
+    assert [ref.round_number for ref in result.sample.rounds] == [1, 2]
+    assert [kill.reason for kill in result.excluded_kills] == ["the kill does not say who one of its players was"]
+    (row,) = result.rows
+    assert (row.count, row.out_of, row.fight_count, row.wins_by_player, row.fights) == (
+        0,
+        1,
+        0,
+        {"fern": 0, "kite": 0},
+        [],
+    )
+    assert [(ref.round_number, ref.reason) for ref in row.left_out] == [
+        (2, "a kill in this round does not say who one of its players was, so it may have been their fight")
+    ]
+
+
+def test_a_player_with_a_blank_id_is_no_one_in_any_game():
+    # Invented: Kite's ID is blank in both games, and the player goes by Lark in the first and by Wren in the second.
+    # Neither can be told from the other, so Fern's kills of them are no pair's fights.
+    detail, data = sample_source().read_game(GAME_ID)
+    second = detail.model_copy(update={"game": detail.game.model_copy(update={"id": SECOND})})
+
+    def blanked(name):
+        def player(sample):
+            return sample.model_copy(update={"player_id": "", "name": name}) if sample.player_id == "kite" else sample
+
+        def edit(timeline):
+            events = [
+                event.model_copy(update={"victim_id": ""}) if isinstance(event, Kill) else event
+                for event in timeline.events
+            ]
+            players, roster = [player(p) for p in timeline.players], [player(p) for p in timeline.roster]
+            return timeline.model_copy(update={"players": players, "roster": roster, "events": events})
+
+        return {
+            number: EditedRound(
+                replace(
+                    record, reported_teams={key.replace("kite", ""): ids for key, ids in record.reported_teams.items()}
+                ),
+                edit,
+            )
+            for number, record in data.items()
+        }
+
+    stats = count_duels(
+        [collect_duel_evidence(detail, blanked("Lark")), collect_duel_evidence(second, blanked("Wren"))]
+    )
+    assert stats.pairs == []
+    assert [player.name for roster in stats.rosters for player in roster.players] == ["Fern", "Fern"]
+    assert [(kill.game_id, kill.killer_id, kill.victim_id, kill.reason) for kill in stats.excluded_kills] == [
+        (GAME_ID, "fern", "", "unknown_team"),
+        (SECOND, "fern", "", "unknown_team"),
+    ]
+
+    runner = variant_runner(detail, blanked("Lark"))
+    selected = find_rounds(runner)
+    with pytest.raises(ValueError, match="No player matches 'Lark'"):
+        runner.run("duels", round_set=selected.name, against="Lark")
+    result = runner.run("duels", round_set=selected.name)
+    assert result.rows == []
+    assert [(kill.victim_id, kill.reason) for kill in result.excluded_kills] == [
+        ("", "the kill does not say who one of its players was")
+    ]
+
+
 def test_duels_refuses_unknown_ambiguous_and_duplicate_player_filters(runner):
     selected = find_rounds(runner)
     with pytest.raises(ValueError, match="No player matches 'unknown'"):
@@ -333,10 +436,13 @@ def two_game_runner(
     unknown_opponent=False,
     second_names=None,
     kite_name=None,
+    second_numbers=None,
 ):
     """The invented game and an invented copy of it, against the same team, another team, or other players. The copy
     can lack Cloud9's loadout values, the timelines of its rounds or its roster, record its opponent with neither an
-    ID nor a name, or give its two teams other names, Cloud9's first. Kite can go by another name in both games."""
+    ID nor a name, give its two teams other names, Cloud9's first, or give its rounds other numbers. Kite can go by
+    another name in both games."""
+    numbers = second_numbers or {}
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
     entry = source.entries[GAME_ID]
@@ -363,7 +469,13 @@ def two_game_runner(
         update={
             "game": game,
             "rounds": [
-                record.model_copy(update={"teams": [copied(team) for team in record.teams]}) for record in detail.rounds
+                record.model_copy(
+                    update={
+                        "number": numbers.get(record.number, record.number),
+                        "teams": [copied(t) for t in record.teams],
+                    }
+                )
+                for record in detail.rounds
             ],
         }
     )
@@ -410,7 +522,7 @@ def two_game_runner(
         return timeline.model_copy(update={"players": players, "events": events})
 
     variant_data = {
-        number: EditedRound(
+        numbers.get(number, number): EditedRound(
             replace(
                 record,
                 reported_teams={
@@ -569,6 +681,65 @@ def test_a_claim_against_a_team_is_about_games_against_it(text, both_games, pass
         assert [(problem.rule, problem.reason.split(", but")[0]) for problem in verdict.problems] == [
             (15, "The claim is about games against Team Liquid")
         ]
+
+
+ROUND_5_NOT_LIQUID = "'round 5' isn't a round of the games against Team Liquid"
+ROUND_2_NOT_OTHER = "'round 2' isn't a round of the games against Invented opponent"
+
+
+@pytest.mark.parametrize(
+    ("tool", "text", "turned_down"),
+    [
+        (
+            "economy",
+            "Cloud9 played an eco in round 2 against Team Liquid. Cloud9 played an eco in round 5 against Invented "
+            "opponent.",
+            [],
+        ),
+        ("economy", "Cloud9 played an eco in rounds 2 and 5 against Team Liquid and Invented opponent.", []),
+        (
+            "economy",
+            "Cloud9 played an eco in round 5 against Team Liquid. Cloud9 played an eco in round 2 against Invented "
+            "opponent.",
+            [ROUND_5_NOT_LIQUID, ROUND_2_NOT_OTHER],
+        ),
+        # A sentence about buys names another team only at its end, so these are about fights.
+        ("duels", "Fern and Kite fought in round 2 against Team Liquid and in round 5 against Invented opponent.", []),
+        (
+            "duels",
+            "Fern and Kite fought in round 5 against Team Liquid and in round 2 against Invented opponent.",
+            [ROUND_5_NOT_LIQUID, ROUND_2_NOT_OTHER],
+        ),
+        (
+            "duels",
+            "Against Team Liquid, Fern and Kite fought in round 2, and against Invented opponent in round 5.",
+            [],
+        ),
+        (
+            "duels",
+            "Against Team Liquid, Fern and Kite fought in round 5, and against Invented opponent in round 2.",
+            [ROUND_5_NOT_LIQUID, ROUND_2_NOT_OTHER],
+        ),
+    ],
+)
+def test_a_round_named_next_to_an_opponent_is_a_round_of_a_game_against_it(tool, text, turned_down):
+    # Invented: on defense, Cloud9 played an eco and Fern and Kite fought in round 2 against Team Liquid, and in round
+    # 5 of a second game against another team.
+    runner = two_game_runner(new_opponent=True, second_numbers={2: 5})
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="defender", buy_level="eco")
+    if tool == "economy":
+        result = runner.run("economy", round_set=selected.name, team="Cloud9")
+        row = by_buy(result)["blue", "eco"]
+    else:
+        result = runner.run("duels", round_set=selected.name, player="Kite", against="Fern")
+        (row,) = result.rows
+    assert [(ref.game_id, ref.round_number) for ref in row.rounds] == [(GAME_ID, 2), (SECOND, 5)]
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, runner.results, question="What happened?", open_game_id=GAME_ID, coach_team_id="blue")
+    assert [(problem.rule, problem.reason.split(" (")[0]) for problem in verdict.problems] == [
+        (15, reason) for reason in turned_down
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1007,6 +1178,38 @@ def test_a_claim_on_one_teams_buys_does_not_say_what_the_round_set_team_bought(r
         (1, f"Remove '{word}', which says what Cloud9 bought: the cited result doesn't count Cloud9's buys.")
         for word in words
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "turned_down"),
+    [
+        ("Team Liquid played an eco in 1 of 1 rounds, only a few rounds.", False),
+        ("Cloud9 and Team Liquid played an eco in 1 of 1 rounds, only a few rounds.", True),
+        ("Both Cloud9 and Team Liquid played an eco in 1 of 1 rounds, only a few rounds.", True),
+        ("Cloud9 & Team Liquid both played an eco in 1 of 1 rounds, only a few rounds.", True),
+        ("In 1 of 1 rounds, Team Liquid and Cloud9 played an eco, only a few rounds.", True),
+    ],
+)
+def test_a_buy_word_and_a_count_after_a_list_of_teams_are_about_each_team(text, turned_down):
+    # Invented: in round 2, Cloud9 made a half buy and Team Liquid played an eco.
+    detail, data = sample_source().read_game(GAME_ID)
+    variant = detail.model_copy(deep=True)
+    second = next(record for record in variant.rounds if record.number == 2)
+    next(team for team in second.teams if team.team_id == "blue").loadout_value = RULE.half_buy_from
+    runner = variant_runner(variant, data)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, pistol=False)
+    result = runner.run("economy", round_set=selected.name, team="Team Liquid")
+    eco = by_buy(result)["red", "eco"]
+    assert (eco.count, eco.out_of) == (1, 1)
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=eco.rounds)])
+    verdict = check_draft(
+        draft, runner.results, question="What did they buy?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    reasons = ["Remove 'eco', which says what Cloud9 bought", "'1 of 1 rounds' is about Cloud9"] if turned_down else []
+    assert [problem.rule for problem in verdict.problems] == [1] * len(reasons)
+    for problem, reason in zip(verdict.problems, reasons, strict=True):
+        assert problem.reason.startswith(reason)
 
 
 def kite_called(name):

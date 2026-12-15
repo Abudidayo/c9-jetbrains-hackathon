@@ -56,10 +56,15 @@ def opposing_pairs(players: Iterable[str], teams_by_player: dict[str, str]) -> I
             yield left, right
 
 
+def names_a_player(player_id: str) -> bool:
+    """A blank player ID names no player: two of them are not known to be one player, or two."""
+    return bool(player_id.strip())
+
+
 def counts_as_fight(kill: Kill) -> bool:
-    """Whether the feed's label lets this kill count as a fight: teamkills and self-kills never do (D-031).
-    Duels also needs the two players on opposing teams."""
-    return kill.label == "kill" and kill.killer_id != kill.victim_id
+    """Whether the feed's label lets this kill count as a fight: teamkills and self-kills never do (D-031), and two
+    blank IDs are not known to be the same player. Duels also needs the two players on opposing teams."""
+    return kill.label == "kill" and (kill.killer_id != kill.victim_id or not names_a_player(kill.killer_id))
 
 
 def collect_duel_evidence(
@@ -82,13 +87,18 @@ def collect_duel_evidence(
         players = round_players[number] = set()
         # One observation can list a player on both teams. The replayed state keeps only one, so read every report.
         for player_id, found in rounds[number].reported_teams.items():
-            memberships[player_id] |= found
+            if names_a_player(player_id):
+                memberships[player_id] |= found
         if round_numbers is None or number in round_numbers:
             round_kills[number] = (
                 [event for event in timeline.events if isinstance(event, Kill)] if timeline.events is not None else None
             )
         for sample in timeline.players or []:
             player_id, team_id = sample.player_id, sample.team_id
+            # A sample with a blank ID can't be told from another player's, in this game or the next, so it is no one.
+            # A kill that names that ID is left out with an unknown team.
+            if not names_a_player(player_id):
+                continue
             if team_id:
                 memberships[player_id].add(team_id)
             if not team_id or team_id not in rosters:

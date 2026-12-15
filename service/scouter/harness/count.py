@@ -1,13 +1,13 @@
 """Count selected rounds with the Economy and Duels panels' evidence."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from pydantic import BaseModel, Field, validate_call
 
-from ..duels import GameEvidence, collect_duel_evidence, count_duels
+from ..duels import GameEvidence, collect_duel_evidence, count_duels, names_a_player
 from ..economy import RULE, economy
 from ..models import BuyKind, DuelFight, Game, RoundRef, Team, TeamBuy
 from ..teams import nonblank_text
@@ -37,6 +37,10 @@ DUEL_KILL_REASONS = {
     "ambiguous_team": "the records put a player on more than one team",
     "unknown_team": "a player's team was not recorded",
 }
+# A kill with a blank killer or victim ID doesn't say who that player was. It may have been a fight of any pair with
+# the player it does name, or of any pair at all when it names neither, so those pairs leave its round out.
+UNNAMED_KILL_REASON = "the kill does not say who one of its players was"
+UNSURE_ROUND_REASON = "a kill in this round does not say who one of its players was, so it may have been their fight"
 # The lowest and highest team loadout values of each buy level, by the Economy panel's rule.
 LOADOUT_VALUES: dict[BuyKind, tuple[int | None, int | None]] = {
     "pistol": (None, None),
@@ -398,25 +402,40 @@ class CountTools:
         for player in players:
             players_by_id[player.player_id].append(player)
         game_ids = {game.scope.game_id for game in games}
+        # The rounds of the kills left out that don't say who one of their players was, with the player each names,
+        # or a blank ID for one that names neither, as it may have been any pair's fight.
+        unsure: dict[RoundRef, set[str]] = defaultdict(set)
+        for game in games:
+            for kill in game.excluded_kills:
+                named = {player_id for player_id in (kill.killer_id, kill.victim_id) if names_a_player(player_id)}
+                if len(named) < 2:
+                    unsure[round_ref(kill.game_id, kill.round_number)].update(named or {""})
         rows = []
         for pair in totals.pairs:
             self.find.check_time()
-            over = Sample(
-                rounds=[
-                    round_ref(game.game_id, number) for game in pair.counted_over.games for number in game.round_numbers
-                ],
-                game_ids=[],
-            )
-            counted_refs = set(over.rounds)
+            counted = [
+                round_ref(game.game_id, number) for game in pair.counted_over.games for number in game.round_numbers
+            ]
+            # A round with such a kill that names one of the two, or no one, may hold a fight between them: the count
+            # can't say whether they fought in it, or how often.
+            doubtful = {ref for ref in counted if ref in unsure and unsure[ref] & {"", *pair.player_ids}}
+            over = Sample(rounds=[ref for ref in counted if ref not in doubtful], game_ids=[])
+            counted_refs = set(counted)
             # Only a game in which the two played on opposing teams can leave a round out for the pair. The rounds of
             # the other games are outside the pair's count, and the checker turns down a round any row left out.
             pair_games = {game.scope.game_id for game in games if pair.player_ids in game.pairs}
             left_out = []
             for ref in sample.rounds:
                 self.find.check_time()
-                if ref.game_id in pair_games and ref not in counted_refs:
+                if ref.game_id not in pair_games:
+                    continue
+                if ref in doubtful:
+                    left_out.append(exclude(ref, UNSURE_ROUND_REASON))
+                elif ref not in counted_refs:
                     left_out.append(exclude(ref, "the records do not put both players on opposing teams in this round"))
-            fights = [duel_event(fight, starts) for fight in pair.fights]
+            kept = [fight for fight in pair.fights if round_ref(fight.game_id, fight.round_number) not in doubtful]
+            wins = Counter(fight.killer_id for fight in kept)
+            fights = [duel_event(fight, starts) for fight in kept]
             fought_in = {(fight.game_id, fight.round_number) for fight in fights}
             rounds = [mention(ref) for ref in over.rounds if (ref.game_id, ref.round_number) in fought_in]
             names, playing = [], []
@@ -442,8 +461,8 @@ class CountTools:
                     rounds=rounds,
                     left_out=left_out,
                     sample=over,
-                    fight_count=(pair.fight_count or 0) if over.round_count else None,
-                    wins_by_player=(pair.wins_by_player or dict.fromkeys(pair.player_ids, 0))
+                    fight_count=len(kept) if over.round_count else None,
+                    wins_by_player={player_id: wins[player_id] for player_id in pair.player_ids}
                     if over.round_count
                     else None,
                     fights=fights,
@@ -485,9 +504,9 @@ class CountTools:
                     excluded.append(exclude(ref, reasons.get(number, problem or "round records not available")))
             for kill in game.excluded_kills:
                 event = duel_event(kill, starts)
-                excluded_kills.append(
-                    ExcludedDuelKill(**event.model_dump(exclude={"missing"}), reason=DUEL_KILL_REASONS[kill.reason])
-                )
+                named = names_a_player(kill.killer_id) and names_a_player(kill.victim_id)
+                reason = DUEL_KILL_REASONS[kill.reason] if named else UNNAMED_KILL_REASON
+                excluded_kills.append(ExcludedDuelKill(**event.model_dump(exclude={"missing"}), reason=reason))
 
         players = roster_players(evidence.values())
         selectors = [selector for selector in (player, against) if selector is not None]
