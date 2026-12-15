@@ -1,0 +1,1794 @@
+"""Check a draft against the tools' evidence.
+
+MIN_ROUNDS and SMALL_SAMPLE_ROUNDS are starting values from the harness spec examples. C9-71 decides them (section 12).
+
+Find and Count results have a string name and are read with model_dump(), including computed fields. Numbers can
+appear anywhere in nested dicts and lists. Timing values go under seconds or a key ending in _seconds. A share is a
+fraction from 0 to 1 under share or a key ending in _share, and a percentage goes under percent or a key ending in
+_percent. A threshold a count used goes under at_least or a key starting with min_ when it is a lowest value, such as
+"2 or more kills", and under at_most or a key starting with max_ when it is a highest value, such as "at most 1
+death". A threshold that is a time also ends in _seconds, such as min_seconds for "at least 30 seconds". Round
+references have game_id and round_number, with optional seconds, and can appear in samples, rows or exclusions. Every
+time inside a round reference, at any depth, such as a cast's cast_seconds, is that round's, unless a round reference
+further in holds it. A time outside every round reference, such as a median, is the whole result's. A round under
+excluded_rounds is left out of the whole result, and one under a row's left_out is left out of that row. A round that
+any row left out backs no claim, even one saying it is missing. Results identify their games with game_id and
+game_ids, and a sample reports round_count, game_count and game_ids.
+
+A count row has integer count and out_of fields (a missing count is None), and counts rounds. Its own sample, when
+present, supplies round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies
+the games. For rows with left_out, the games come from the result's sample.rounds after removing those round
+references. A share or percentage is counted over the rounds and games of the nearest count row, sample or round_count
+around it, or else the result's sample, so a row's share goes in the row. A percentage in a claim says the rounds it
+was counted over. A game total describes the count nearest it. A single total can describe several counts together
+when they cover the result's sample games. A Count result names its source RoundSet in round_set. A claim about
+other games that cites a Count result without one is turned down (rule 14).
+
+Game labels carry game_id, team_one, team_two, map and date. Their team and map names, the player_name and agent
+in player records, and the agent display names are treated as names in prose. GameSet rows supply the players
+recorded in each game.
+"""
+
+import math
+import re
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from functools import cache, partial
+from itertools import chain
+
+from pydantic import BaseModel, computed_field
+
+from ..agents import AGENT_NAMES, agent_name, name_key
+from ..places import known_maps
+from .draft import Claim, Draft, Option
+from .find import DOES_NOT_HAVE
+from .results import Coverage, GameSet, PlayerAgent, RoundSet
+
+MIN_ROUNDS = 4
+SMALL_SAMPLE_ROUNDS = 10
+NOT_IN_DATA = "This isn't in the data."
+
+
+class Problem(BaseModel):
+    part: str
+    rule: int
+    reason: str
+
+
+class Verdict(BaseModel):
+    problems: list[Problem]
+    notes: list[str]
+
+    @computed_field
+    @property
+    def passed(self) -> bool:
+        return not self.problems
+
+
+def _whole(pattern: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w)(?:{pattern})(?!\w)", re.IGNORECASE)
+
+
+# Curly quotes, the en dash of a range such as "rounds 1–4", and the minus sign.
+QUOTES = str.maketrans("‘’“”–−", "''\"\"--")
+# Habit words say how often too, so "normally" needs more than half and "frequently" at least half.
+MORE_THAN_HALF = (
+    *("most", "mostly", "usually", "majority", "more than half", "over half"),
+    *("typically", "typical", "generally", "normally", "usual", "tend", "tends", "tended", "prefer", "prefers"),
+    *("preferred", "consistently", "habit", "habits"),
+    *("mainly", "primarily", "predominantly", "largely", "go-to", "their default", "favourite", "favorite", "staple"),
+    *("like to", "likes to", "love to", "loves to"),
+)
+AT_LEAST_HALF = ("often", "at least half", "frequently", "commonly", "regularly", "routinely")
+FEWER_THAN_HALF = ("less than half", "fewer than half", "under half")
+ALL_COUNTS = ("every", "each", "always", "all", "whenever", "every time", "each time", "without fail", "invariably")
+PARTIAL_COUNTS = ("not every", "not all", "not always")
+NEARLY_ALL_COUNTS = tuple(f"{word} {count}" for word in ("almost", "nearly") for count in ("every", "all", "always"))
+PLAIN_COUNTS = {"both", "neither", *PARTIAL_COUNTS}
+ZERO_COUNTS = (
+    "never",
+    "none",
+    "no round",
+    "no rounds",
+    "zero rounds",
+    "not once",
+    "not even once",
+    "not a single round",
+    "not in a single round",
+)
+# These phrases contain a number token, but their count word supplies its meaning.
+MASKED_NUMBER_PHRASES = {
+    "zero rounds",
+    "not once",
+    "not even once",
+    "not a single round",
+    "not in a single round",
+    "all but one",
+}
+FRACTIONS = {
+    "one half": (1, 2),
+    "a quarter": (1, 4),
+    "one quarter": (1, 4),
+    "two quarters": (2, 4),
+    "three quarters": (3, 4),
+    "a fourth": (1, 4),
+    "one fourth": (1, 4),
+    "two fourths": (2, 4),
+    "three fourths": (3, 4),
+    "a third": (1, 3),
+    "one third": (1, 3),
+    "two thirds": (2, 3),
+    "a fifth": (1, 5),
+    "one fifth": (1, 5),
+    "two fifths": (2, 5),
+    "three fifths": (3, 5),
+    "four fifths": (4, 5),
+}
+
+
+def _exact_share(numerator: int, denominator: int) -> Callable[[int, int], bool]:
+    return lambda n, m: denominator * n == numerator * m
+
+
+COUNT_WORDS = {
+    **dict.fromkeys(ALL_COUNTS, lambda n, m: n == m > 0),
+    **dict.fromkeys(PARTIAL_COUNTS, lambda n, m: 0 < n < m),
+    **dict.fromkeys(NEARLY_ALL_COUNTS, lambda n, m: n < m < 2 * n),
+    "all but one": lambda n, m: n == m - 1 and m > 0,
+    "both": lambda n, m: n == m == 2,
+    "neither": lambda n, m: n == 0 and m == 2,
+    **dict.fromkeys(ZERO_COUNTS, lambda n, m: n == 0),
+    **{word: _exact_share(*share) for word, share in FRACTIONS.items()},
+    **dict.fromkeys(MORE_THAN_HALF, lambda n, m: 2 * n > m),
+    **dict.fromkeys(FEWER_THAN_HALF, lambda n, m: 2 * n < m),
+    **dict.fromkeys(("rarely", "seldom"), lambda n, m: 0 < n and 4 * n <= m),
+    **dict.fromkeys(("sometimes", "occasionally"), lambda n, m: 0 < n < m),
+    "half": lambda n, m: 2 * n == m,
+    **dict.fromkeys(AT_LEAST_HALF, lambda n, m: 2 * n >= m),
+    "at most half": lambda n, m: 2 * n <= m,
+}
+# "A third of the rounds" or "a quarter of them" is a share of a count. "A quarter of the map" is a place.
+FRACTION_OF = (
+    r"(?=\s+of\s+(?:them|those|these|(?:(?:the|their|those|these|its|his|her|all)\s+)?(?:[\w'-]+\s+){0,2}?"
+    r"(?:rounds|games|maps|matches|series|halves|times|time|fights|duels|engagements|attempts|tries|casts|uses|kills|"
+    r"deaths|plants|defuses|retakes|executes|pushes|entries|trades|buys|ecos|opportunities|chances|instances|"
+    r"occasions|situations|cases|setups|scenarios))(?!\w))"
+)
+BUY_WORDS = r"(?:eco|pistol|full[ -]?buy|half[ -]?buy|force[ -]?buy|rifle|gun)"
+ROUND_COUNT_OF = (
+    rf"(?=\s+(?:(?:of\s+)?(?:the|their|those|these|our)\s+)?(?:(?:attack(?:ing)?|defen[cs](?:e|ive)|defending|"
+    rf"overtime)\s+)?"
+    rf"(?:{BUY_WORDS}\s+)?rounds?(?!\w))"
+)
+COUNT_WORD_CONTEXT = {**dict.fromkeys(FRACTIONS, FRACTION_OF), **dict.fromkeys(("both", "neither"), ROUND_COUNT_OF)}
+# Longest first, so "more than half" is one count word and not "half".
+COUNT_WORD_PATTERN = _whole(
+    # "Not recorded in every round" says the same thing as "not every round".
+    r"not\s+[\w'-]+\s+in\s+(?P<negated>every|all)|"
+    + "|".join(
+        word.replace(" ", r"[ -]+" if word in FRACTIONS else r"\s+") + COUNT_WORD_CONTEXT.get(word, "")
+        for word in sorted(COUNT_WORDS, key=len, reverse=True)
+    )
+)
+# "At most 5 players" is a threshold, not the count word "most". "They each got a kill" and "they went all in on B"
+# count nothing either.
+COUNT_WORD_EXCEPTIONS = _whole(
+    r"(?:at|after|they|we|you)\s+all(?!\s+but\s+one)|(?:they|we|you)\s+each|each\s+other|all[ -]in\s+on|"
+    r"half[ -]buys?|half[ -]?time|at\s+most(?!\s+half)"
+)
+# What each count word needs of the pair next to it, for the reason sent back to the model.
+COUNT_WORD_NEEDS = {
+    **dict.fromkeys(ALL_COUNTS, "all of them, such as 12 of 12"),
+    **dict.fromkeys(PARTIAL_COUNTS, "some of them but not all, such as 5 of 12"),
+    **dict.fromkeys(NEARLY_ALL_COUNTS, "more than half but not all, such as 11 of 12"),
+    "all but one": "one fewer than all, such as 11 of 12",
+    "both": "2 of 2",
+    "neither": "0 of 2",
+    **dict.fromkeys(ZERO_COUNTS, "none of them, such as 0 of 12"),
+    **{word: f"exactly {word}, such as {n} of {m}" for word, (n, m) in FRACTIONS.items()},
+    **dict.fromkeys(MORE_THAN_HALF, "more than half, such as 7 of 12"),
+    **dict.fromkeys(FEWER_THAN_HALF, "fewer than half, such as 5 of 12"),
+    **dict.fromkeys(("rarely", "seldom"), "a quarter or fewer but not none, such as 2 of 12"),
+    **dict.fromkeys(("sometimes", "occasionally"), "some of them but not all or none, such as 5 of 12"),
+    "half": "exactly half, such as 6 of 12",
+    **dict.fromkeys(AT_LEAST_HALF, "at least half, such as 6 of 12"),
+    "at most half": "half or fewer, such as 6 of 12",
+}
+HALF_OF_GAME = _whole(r"(?:first|second|1st|2nd|other|each|either|this|that)(?P<half>\s+half)")
+# How a claim says which rounds a round set has: "on defense eco rounds", "attack pistol rounds".
+SIDE_WORDS = {
+    "attacker": _whole(
+        r"(?:on|in|playing)\s+(?:the\s+)?(?:attack|offen[cs]e)|as\s+(?:the\s+)?attackers|"
+        rf"(?:attack|attacking|offen[cs]e|offensive)\s+(?:{BUY_WORDS}\s+)?(?:side|half|halves|rounds?)"
+    ),
+    "defender": _whole(
+        r"(?:on|in|playing)\s+(?:the\s+)?defen[cs]e|as\s+(?:the\s+)?defenders|"
+        rf"(?:defen[cs]e|defending|defensive)\s+(?:{BUY_WORDS}\s+)?(?:side|half|halves|rounds?)"
+    ),
+}
+BUY_LEVEL_WORDS = {
+    "eco": _whole(r"ecos?|sav(?:e|ing)\s+rounds?|on\s+(?:a\s+)?save"),
+    "half buy": _whole(r"half[ -]?buys?|force[ -]?buys?|forced\s+buys?|force\s+rounds?"),
+    "full buy": _whole(r"full[ -]?buys?|rifle\s+rounds?|gun\s+rounds?"),
+    # Not "bought pistols": a pistol is also a gun.
+    "pistol": _whole(r"(?<!non-)(?<!non\s)pistol\s+rounds?|on\s+(?:the\s+)?pistols?|both\s+pistols"),
+}
+NON_PISTOL = _whole(r"non[ -]?pistol")
+FEW_ROUNDS = _whole(r"only\s+a\s+few\s+rounds")
+# What an ability is called, for "where did the bolt end up?" or "the Turret secured the round".
+ABILITY_THINGS = (
+    r"(?:arrows?|bolts?|darts?|orbs?|smokes?|mollys?|mollies|molotovs?|grenades?|nades?|flash(?:es)?|flashbangs?|"
+    r"utility|util|abilit(?:y|ies)|ults?|ultimates?|drones?|cameras?|cams?|turrets?|traps?|wires?|satchels?|knives|"
+    r"knife|shells?|bots?|walls?|stars?)"
+)
+AGENTS = "|".join(re.escape(name) for name in sorted(AGENT_NAMES.values(), key=len, reverse=True))
+# A round result, or an advantage in one, that something is said to bring about.
+OUTCOME = r"(?:win|wins|won|take|takes|took|hold|holds|held|retake|retakes|retook|lose|loses|lost|keep|keeps|kept)"
+WHO = r"(?:you|them|us|him|her|the\s+team)"
+# Only start a scan at the beginning of a word or compound, so a long chain is scanned once.
+COMPOUND_START = r"(?<![\w'-])[\w'-]+"
+HABITS = (
+    r"(?:setups?|stacks?|strats?|strateg(?:y|ies)|habits?|defaults?|executes?|splits?|rotations?|retakes?|pushes|"
+    r"positioning|pressure|aggression)"
+)
+RESULT_VERBS = (
+    r"(?:won|wins?|winning|lost|loses?|losing|secured|secures?|securing|clinched|clinches|sealed|seals|decided|decides|"
+    r"earned|earns?|earning)"
+)
+# Words ending in -ing that open a clause without being something a team does: "During round 4 they won".
+NOT_HABIT_GERUNDS = (
+    r"(?:during|including|regarding|following|considering|excluding|counting|according|notwithstanding|morning|evening|"
+    r"nothing|something|everything|anything|opening|closing|remaining|looking|starting|beginning|going|coming|heading)"
+)
+# A habit or an ability that wins or loses: "their B stack won 5 of 12 rounds", "the Turret secured the round", "...,
+# which sealed the game", "stacking B won 5 of 12 rounds", "Kite's crossing won the round". "Team A won the round" and
+# "won 7 of 12 rounds" say what happened. Between an -ing word and the result, a name is blanked out as several spaces
+# and a pronoun says who won, so neither is read as part of the habit: "during round 4 Cloud9 won".
+HABIT_RESULT = (
+    rf"(?:(?:{HABITS}|{ABILITY_THINGS})\s+(?:(?:on|at|in|from)\s+[\w'-]+\s+)?|(?:(?<=[,;.!?])|^)\s*(?:this|that|it|"
+    r"which)\s+|"
+    r"(?:(?<=[,;.!?:])|^)\s*(?:(?:and|but|while)\s+)?(?:(?:their|our|the|this|that|his|her|its|[\w-]*'s)\s+)?"
+    rf"(?!{NOT_HABIT_GERUNDS}(?!\w))[^\W\d_]+ing(?: (?!(?:they|we|he|she|it|you)(?!\w))[\w'%:-]+){{0,3}}? )"
+    rf"{RESULT_VERBS}"
+)
+# A round result and what brought it about: "won 5 of 12 rounds by stacking B", "held B with the Turret", and the
+# other way round, "by stacking B, they won 5 of 12 rounds". "Won by defusing" is how the round ended, which the data
+# has.
+MEANS = (
+    r"(?:by\s+(?!(?:defus|detonat|eliminat)ing)[\w'-]+ing|(?:by|through|via|with|using)\s+(?:[\w'-]+\s+){0,3}?"
+    rf"(?:{HABITS}|{ABILITY_THINGS}))"
+)
+RESULT_THROUGH = (
+    r"(?:win|wins|won|winning|lose|loses|lost|losing|take|takes|took|taking|hold|holds|held|holding|retake|retakes|"
+    rf"retook|retaking|secure|secures|secured|securing|keep|keeps|kept|keeping)(?:\s+[\w'%:-]+){{0,8}}?\s+{MEANS}|"
+    rf"{MEANS}(?:[\s,]+[\w'%:-]+){{0,5}}?[\s,]+"
+    r"(?:won|wins?|lost|loses?|took|takes?|held|holds?|secured|secures?|kept|keeps?|retook|retakes?)"
+)
+DECIDED_RESULT = r"(?:wins?|loss(?:es)?|victor(?:y|ies)|outcomes?|round\s+results?)"
+RESULT_NOUN = rf"(?:rounds?|games?|maps?|match(?:es)?|fights?|{DECIDED_RESULT})"
+ROUND_TURN = (
+    r"(?:carried|carries|carrying|swung|swings?|swinging|turned|turns?|turning|flipped|flips?|flipping)"
+    rf"\s+(?:(?:the|that|this|their|a)\s+)?{RESULT_NOUN}"
+)
+COPULA = r"(?:is|was|are|were)"
+WIN_OR_LOSS = r"(?:win|wins|won|winning|lose|loses|lost|losing)"
+RESULT_OBJECT = rf"(?:(?:the|that|this|their|our|a)\s+)?(?:round\s+[\w'-]+\s+)?(?:{DECIDED_RESULT}|winning|losing)"
+# The focus of "It was the Turret that won" is a habit or ability. A team can win as a plain fact.
+CLEFT_RESULT = (
+    rf"(?:(?:{COMPOUND_START}'s|{COPULA})\s+what\s+(?:{RESULT_VERBS}|{ROUND_TURN})|"
+    rf"what\s+(?:{RESULT_VERBS}|{ROUND_TURN})(?:\s+[\w'-]+){{0,8}}?\s+{COPULA}"
+    r"(?!\s+(?:unclear|unknown|unrecorded|missing|uncertain|unavailable|not\s+known)\b)|"
+    rf"it(?:'s|\s+{COPULA})\s+(?:[\w'-]+\s+){{0,4}}?(?:{HABITS}|{ABILITY_THINGS}|[\w'-]+ing)"
+    rf"(?:\s+[\w'-]+){{0,3}}?\s+(?:that|which)\s+(?:{RESULT_VERBS}|{ROUND_TURN}))"
+)
+# "Came down to the Turret", "the win came from their B stack" and "won on the back of the setup" give a cause. The
+# same words can give a position or a part of a count, so they need a habit or an ability: "came down to B Main",
+# "on the back of B site", "their wins came from eco rounds".
+DOWN_TO = r"(?:came|comes?|coming|boil(?:s|ed|ing)?)\s+down\s+to"
+HABIT_OBJECT = rf"(?:[\w'-]+\s+){{0,3}}?(?:{HABITS}|{ABILITY_THINGS}|(?!{NOT_HABIT_GERUNDS}(?!\w))[\w'-]+ing)(?!\w)"
+BACK_OF = rf"on\s+the\s+back\s+of\s+{HABIT_OBJECT}|off\s+the\s+back\s+of"
+OUTCOME_MEANS = (
+    rf"{DECIDED_RESULT}\s+(?:{DOWN_TO}|{COPULA}\s+down\s+to)|"
+    rf"{DOWN_TO}\s+(?:[\w'-]+\s+){{0,4}}?(?:{HABITS}|{ABILITY_THINGS})|"
+    rf"{DECIDED_RESULT}\s+(?:came|comes?|coming)\s+from\s+{HABIT_OBJECT}|"
+    rf"{RESULT_VERBS}(?:\s+[\w'%:-]+){{0,8}}?\s+(?:{BACK_OF})|{DECIDED_RESULT}\s+{COPULA}\s+(?:{BACK_OF})|"
+    rf"(?:{BACK_OF}),?\s+(?:[\w'-]+\s+){{0,3}}?{RESULT_VERBS}"
+)
+CAUSE_OR_PROMISE = _whole(
+    r"because|causes?|caused|causing|(?:due|thanks)(?:\s+[\w'-]+){0,2}?\s+to|owing\s+to|on\s+account\s+of|"
+    r"as a result|results? in|resulted in|"
+    r"led to|leads? to|leading to|therefore|hence|consequently|"
+    # "That's why", "their B stack is why they won", "this is how they won". "This is how often they won" is a count.
+    rf"{COMPOUND_START}(?:'s|\s+{COPULA})\s+why|the\s+reasons?\s+(?:why|for|they|we)|"
+    rf"{COMPOUND_START}(?:'s|\s+{COPULA})\s+how(?!\s+(?:often|many|much)(?!\w))(?:\s+[\w'-]+){{0,2}}\s+{OUTCOME}|"
+    r"explain(?:s|ed|ing)?\s+(?:why|how)(?!\s+(?:often|many|much)(?!\w))|"
+    rf"(?:meant|means?|meaning)\s+(?:that\s+)?(?:they|we|you|he|she)\s+{WIN_OR_LOSS}|"
+    rf"so(?:\s+[\w'-]+){{0,2}}\s+{OUTCOME}|enough\s+to\s+{OUTCOME}|{HABIT_RESULT}|{RESULT_THROUGH}|"
+    r"behind\s+(?:the|that|this|their|its)\s+(?:round\s+)?(?:wins?|victory|victories)|"
+    # "Their setup won them 5 of 12 rounds", "cost them the site", "gave them an edge", "helped them take B", "helped
+    # win the round". "Cost them 4700 credits" is a price, so cost and the like need what was won or lost.
+    rf"(?:won|wins?|winning|lost|loses?|losing|secured|secures?|securing)\s+{WHO}|"
+    r"(?:gave|gives?|giving|got|gets?|getting|handed|hands?|handing|brought|brings?|bringing|cost|costs|costing|"
+    rf"earned|earns?|earning)\s+{WHO}\s+"
+    r"(?:[\w'-]+\s+){0,3}?(?:rounds?|fights?|duels?|sites?|games?|maps?|plants?|advantage|control|wins?|lead|edge|upper\s+hand)|"
+    rf"(?:helped|helps?|helping)\s+(?:{WHO}\s+)?(?:to\s+)?(?:{OUTCOME}|secure|seal|clinch|decide|earn|close\s+(?:[\w'-]+\s+){{0,2}}?out)|"
+    r"(?:allowed|allows?|allowing|enabled|enables?|enabling|let|lets|letting|made|makes|making)"
+    rf"\s+{WHO}\s+(?:to\s+)?{OUTCOME}|set(?:s|ting)?\s+{WHO}\s+up|pav(?:e|es|ed|ing)\s+the\s+way|"
+    rf"(?:set(?:s|ting)?\s+up|enabl(?:e|es|ed|ing)|produc(?:e|es|ed|ing)|deliver(?:s|ed|ing)?|"
+    rf"brought|bring(?:s|ing)?|yield(?:s|ed|ing)?)\s+{RESULT_OBJECT}|"
+    rf"(?:made|makes?|making)\s+{RESULT_OBJECT}\s+possible|"
+    rf"(?:crucial|instrumental|pivotal|vital|essential|critical)\s+(?:to|in)\s+{RESULT_OBJECT}|"
+    rf"{COPULA}\s+the\s+difference(?!\s+between\b)|"
+    rf"without(?:\s+[\w'-]+){{1,12}},?(?:\s+(?:they|we|you|he|she))?\s+would\s+have\s+(?:won|lost)|"
+    rf"(?:forc(?:e|es|ed|ing)\s+{WHO}\s+to|prevent(?:s|ed|ing)?\s+{WHO}\s+from|"
+    rf"den(?:y|ies|ied|ying)\s+{WHO}\s+(?:[\w'-]+\s+){{0,3}}?(?:sites?|plants?|retakes?|rounds?|entry|control)|"
+    r"(?:stops?|stopped|stopping)\s+(?:their|the\s+enemy's|the\s+opponent's)\s+(?:[\w'-]+\s+){0,3}?"
+    r"(?:push(?:es)?|executes?|retakes?|rotations?|plants?|entries))|"
+    r"contribut(?:e|es|ed|ing)\s+to|pa(?:id|ys|ying)\s+off|makes?\s+the\s+difference|made\s+the\s+difference|"
+    rf"decisive|decided\s+the\s+round|key\s+to|{CLEFT_RESULT}|{ROUND_TURN}|"
+    rf"responsible\s+for\s+(?:(?:the|that|this|their|a)\s+)?(?:{DECIDED_RESULT}|winning|losing)|"
+    rf"deciding\s+factors?|{OUTCOME_MEANS}|"
+    # "Credit for the win goes to their B stack". "Credited with the kill" is who got a kill, which the data has.
+    r"credit(?:\s+[\w'-]+){0,4}?\s+(?:goes|went)\s+to|deserves?\s+(?:the\s+)?credit|"
+    r"counters?|countered|countering|beats?|beaten|beating|"
+    r"wins?\s+(?:the|every|each|any)\s+(?:fights?|duels?|rounds?|sites?)|"
+    r"will|\w+'ll|won't|going to|guarantees?|guaranteed|ensures?|works? against|shuts? down"
+)
+# Amounts that stand for a count without giving it, such as "several" or "in a few rounds". "Only a few rounds" is how
+# rule 3 names a small count, so "a few" after "only" is left out.
+VAGUE_AMOUNTS = _whole(
+    r"many|several|multiple|numerous|countless|plenty|lots|a\s+lot|a\s+handful|dozens|tens|hundreds|thousands|"
+    r"multi-?kills?|(?:(?<!only\s)a\s+few|(?<!a\s)few|some)(?=\s+(?:of\s+(?:the|their|those|these)\s+)?"
+    r"(?:[\w'-]+\s+){0,2}?(?:rounds?|games?|maps?|matches|times)(?!\w))"
+)
+# "This tournament match" is the open game. "Which tournament", "the tournament" or "tournament matches" are not.
+GAP_EXCEPTIONS = _whole(r"(?:this|that|the|our|today's)\s+tournament\s+(?:match|game)")
+MAP_CHOICE = (
+    r"(?:picks?|picked|picking|choices?|choose|chooses|chose|chosen|choosing|selection|selects?|selected|selecting|"
+    r"veto|vetoe?s|vetoed|vetoing|bans?|banned|banning|removes?|removed|removing|draft)"
+)
+MAP_PASSIVE = r"(?:(?:was|were|got)\s+)?(?:picked|vetoed|banned|chosen|selected|removed)"
+MAP_DECISION = r"(?:(?:their|our|the|a)\s+)?(?:(?:first|second|last|next)\s+)?(?:pick|ban|choice|veto)"
+DATA_GAP_PATTERNS = {
+    "Continuous movement": _whole(r"pathing|routes?|movements?|walk|walks|walked|walking|pushed up slowly"),
+    # The data has kills, so "landed the first kill" is not about where an ability landed. "Hit the wall" is, but
+    # "hit his shots" is not.
+    "Where an ability landed": _whole(
+        r"(?:lands?|landed|landing)(?!\s+(?:(?:a|an|the|their|his|her|its|that|this)\s+)?"
+        r"(?:(?:first|last|final|opening)\s+)?(?:kills?|shots?|headshots?|hits?|frags?|picks?|trades?))|"
+        # "Sova lineups" or "smoke lineups to B" are about where an ability lands. "Our lineup" is who played.
+        rf"(?:{AGENTS}|{ABILITY_THINGS})(?:'s)?\s+line-?ups?|line-?ups?\s+(?:to|onto|into)(?!\w)|"
+        r"(?:hit|hits|hitting|stuck|sticks?|sticking|bounced?|bounces|bouncing)\s+(?:(?:on|off|against|into)\s+)?"
+        r"(?:(?:the|a|that|this)\s+)?(?:walls?|ground|floor|ceiling|roof|box|boxes)|"
+        # "Fade's Haunt ended up on B". Not "covers" or "stopped": "the Turret covers B Main" says where it faced,
+        # which the data has, and "Kite ended up on B" is where a player was.
+        rf"(?:{ABILITY_THINGS}(?:'s)?|(?:{AGENTS})'s\s+(?:[\w'/-]+\s+){{0,1}}[\w'/-]+)\s+"
+        r"(?:(?:end|ends|ended|ending)\s+up|settled|settles?|(?:came|comes?|coming)\s+to\s+rest|reached|reaches?|"
+        r"went\s+off|goes\s+off)"
+    ),
+    "Who could see whom, sound, or comms": _whole(
+        r"lines? of sight|sight ?lines?|could see|couldn't see|could not see|(?:see|saw|seen) each other|"
+        r"visible|visibility|invisible|in\s+view|out\s+of\s+view|in\s+sight|out\s+of\s+sight|spotted|"
+        r"hear|hears|heard|hearing|sounds?|footsteps?|audio|comms|voice"
+    ),
+    # Veto is also an agent, so "veto" alone is not enough: "the Veto player" is about the agent. Its other forms, such
+    # as "vetoed", are only ever about maps, and so is "veto" next to a map: "which map did they veto?".
+    "Tournament names, map picks and bans": _whole(
+        r"tournaments?|vetoes|vetoed|vetoing|bans?|banned|banning|playoffs?|brackets?|qualifiers?|grand finals?|"
+        rf"picks?\s*(?:and|&|/)\s*bans?|maps?\s+(?:{MAP_CHOICE}|{MAP_PASSIVE}|(?:was|were)\s+{MAP_DECISION})|"
+        rf"{MAP_CHOICE}\s+(?:(?:a|an|the|their|our|this|that|which|what|first|second|last|next)\s+){{0,2}}maps?|"
+        rf"(?:which|what)\s+maps?\s+(?:[\w'-]+\s+){{0,3}}?{MAP_CHOICE}(?!\s+(?:up|{AGENTS})(?!\w))"
+    ),
+    "Video": _whole(r"videos?|vods?|footage"),
+}
+
+
+def _gaps(text: str, maps: re.Pattern[str], names: re.Pattern[str] | None = None) -> list[str]:
+    text = _blank(GAP_EXCEPTIONS, text.translate(QUOTES))
+    map_choice = _named_map_choice(maps).search(text)
+    if names is not None:
+        text = _blank(names, text)
+    return [
+        item
+        for item in DOES_NOT_HAVE
+        if (item == "Tournament names, map picks and bans" and map_choice) or DATA_GAP_PATTERNS[item].search(text)
+    ]
+
+
+@cache
+def _named_map_choice(maps: re.Pattern[str]) -> re.Pattern[str]:
+    # Require a map-name object, so "pick Split" is a map choice and "pick a split setup" is ordinary prose.
+    named_map = maps.pattern
+    return _whole(
+        rf"{MAP_CHOICE}\s+(?:(?:a|an|the|our|their|this|that|first|second|last|next)\s+){{0,2}}(?:map\s+)?{named_map}"
+        r"(?=\s*(?:$|[,?!;.]|\s+(?:and|or|for|in|on|at|during|against|before|after|last|first|as|over|instead|to|"
+        r"again|once|twice|today|yesterday)\b))|"
+        rf"{named_map}\s+(?:{MAP_CHOICE}|{MAP_PASSIVE}|(?:was|were)\s+{MAP_DECISION})|"
+        rf"(?:was|were)\s+{named_map}\s+{MAP_DECISION}"
+    )
+
+
+def data_gap(text: str) -> str | None:
+    """Find the first gap in standalone text, including choices that name a known map."""
+    return next(iter(_gaps(text, _names_pattern(set(known_maps())))), None)
+
+
+CONTEXT_NUMBERS = {
+    "pair": (2, r"(?=\s+of\b)"),
+    "brace": (2, r"(?=\s+of\b)"),
+    "single": (1, r"(?:(?<=a single)|(?=[ -]+(?:kills?|rounds?)\b))"),
+    "quad": (4, r"(?:(?<=a quad)|(?=[ -]+kills?\b))"),
+}
+NUMBER_WORDS = {
+    **dict(
+        zip(
+            "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+            "seventeen eighteen nineteen twenty".split(),
+            range(21),
+            strict=True,
+        )
+    ),
+    **dict(zip("thirty forty fifty sixty seventy eighty ninety".split(), range(30, 100, 10), strict=True)),
+    "hundred": 100,
+    "thousand": 1000,
+    "million": 1000000,
+    "once": 1,
+    "twice": 2,
+    "couple": 2,
+    "dozen": 12,
+    # Kills in one round: "a triple kill", "an ace".
+    "double": 2,
+    "triple": 3,
+    "quadra": 4,
+    "quadruple": 4,
+    "penta": 5,
+    "ace": 5,
+    **{word: value for word, (value, _) in CONTEXT_NUMBERS.items()},
+}
+ORDINAL_WORDS = {
+    **dict(
+        zip(
+            "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth "
+            "fifteenth sixteenth seventeenth eighteenth nineteenth twentieth".split(),
+            range(1, 21),
+            strict=True,
+        )
+    ),
+    "thirtieth": 30,
+}
+NUMBER_WORD = "|".join(word + CONTEXT_NUMBERS.get(word, (None, ""))[1] for word in NUMBER_WORDS)
+ORDINAL_WORD = "|".join(ORDINAL_WORDS)
+DECIMAL = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+# Longest groups first, so "two thousand and five" is one number. "And" belongs inside a scaled number only.
+UNITS = r"(?:one|two|three|four|five|six|seven|eight|nine)"
+TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+TEENS = r"(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)"
+SMALL_CARDINAL = rf"(?:{TENS}(?:[ -]{UNITS})?|{TEENS}|{UNITS})"
+BEFORE_SCALE = rf"(?:(?:a|{SMALL_CARDINAL})\s+)?"
+AFTER_SCALE = r"(?:\s+and)?\s+"
+HUNDREDS = rf"{BEFORE_SCALE}hundred(?:{AFTER_SCALE}{SMALL_CARDINAL})?"
+THOUSANDS = rf"(?:(?:a|{HUNDREDS}|{SMALL_CARDINAL})\s+)?thousand"
+MILLIONS = rf"(?:(?:a|{HUNDREDS}|{SMALL_CARDINAL})\s+)?million"
+SCALED_WORD = (
+    rf"(?:{MILLIONS}(?:{AFTER_SCALE}{THOUSANDS})?(?:{AFTER_SCALE}(?:{HUNDREDS}|{SMALL_CARDINAL}))?|"
+    rf"{THOUSANDS}(?:{AFTER_SCALE}(?:{HUNDREDS}|{SMALL_CARDINAL}))?|{HUNDREDS})"
+)
+CARDINAL = rf"(?:{SCALED_WORD}|{SMALL_CARDINAL}|{NUMBER_WORD})"
+SHORT_THOUSANDS = rf"{DECIMAL}[kK](?!\w)"
+NUM = rf"(?:{SHORT_THOUSANDS}|\d+|{CARDINAL})"
+MONTH_NAMES = "january february march april may june july august september october november december".split()
+MONTHS = {spelling: index for index, month in enumerate(MONTH_NAMES, 1) for spelling in (month, month[:3])} | {
+    "sept": 9
+}
+MONTH = "|".join(sorted(MONTHS, key=len, reverse=True))
+DAY = r"\d{1,2}(?:st|nd|rd|th)?"
+DATE = _whole(
+    rf"(?P<iso>\d{{4}}-\d{{2}}-\d{{2}})|"
+    rf"(?:(?P<day_first>{DAY})\s+(?P<month_last>{MONTH})|(?P<month_first>{MONTH})\s+(?P<day_last>{DAY}))"
+    rf"(?:(?:,\s*|\s+)(?P<year>\d{{4}})(?!\w))?"
+)
+# "May hold" and "march down B Main" are ordinary prose. A year, game noun or time preposition makes these months.
+MONTH_SCOPE = _whole(
+    rf"(?P<month>{'|'.join(month for month in MONTHS if month not in ('may', 'march', 'mar'))}|"
+    r"(?:may|march|mar)(?=\s+(?:\d{4}|games?|matches|maps?|series)\b))"
+    r"(?:\s+(?P<year>\d{4})(?!\w))?|"
+    r"(?:in|since|during|from|through|until|till|before|after)\s+(?:the\s+month\s+of\s+)?"
+    r"(?P<ambiguous>may|march|mar)(?:\s+(?P<ambiguous_year>\d{4})(?!\w))?"
+)
+# A result following a "since" clause gives a cause unless "since" marks a time.
+SINCE_RESULT = _whole(
+    rf"since(?!\s+(?:{MONTH}|rounds?|r\d+|\d+|last|earlier|yesterday|today|then|the\s+(?:first|last|opening|start))"
+    rf"(?!\w))(?:\s+[\w'-]+){{1,16}}(?:,\s+(?:(?:they|we|you|he|she)\s+)?|\s+(?:they|we|you|he|she)\s+){WIN_OR_LOSS}"
+)
+# A number word needs a space and a whole unit, so "tens" or "ones" is not read as a time.
+TIME = _whole(
+    rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>\d+(?:\.\d+)?|\.\d+)\s*(?:s|secs?|seconds?)|"
+    rf"(?P<word>{CARDINAL}|{SHORT_THOUSANDS})\s+(?:secs?|seconds?)"
+)
+# A label, such as Ascent, can have been blanked out between the number and the unit.
+MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
+# A percentage can say the rounds it was counted over: "34% of 12 rounds".
+PERCENTAGE = _whole(
+    rf"(?P<value>{SHORT_THOUSANDS}|{DECIMAL}|{NUM})\s*(?:%|percent|per\s+cent)"
+    rf"(?:\s+of\s+(?:(?:the|those|these|their|its)\s+)?(?P<over>{NUM})\s+{MODIFIERS}rounds?)?"
+)
+ROUND_SEPARATOR = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s*[&-]\s*|\s+(?:and|or|to|through|thru)\s+)"
+# "Rounds 1 to 4" names rounds 2 and 3 too.
+ROUND_RANGE = re.compile(r"\s*-\s*|\s+(?:to|through|thru)\s+", re.IGNORECASE)
+ROUND = _whole(
+    rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:{ROUND_SEPARATOR}{NUM})*)|"
+    rf"(?P<ordinal>\d+(?:st|nd|rd|th)|{ORDINAL_WORD})\s+round"
+)
+UNNUMBERED_ROUND = _whole(r"(?:last|final|closing|opening)\s+round")
+ROUND_VALUES = _whole(NUM)
+# Up to two words between a count and what it counts, such as "12 defense rounds", but not "12 rounds in 2 games".
+UNIT_MODIFIERS = (
+    r"(?:(?!(?:in|on|at|across|over|from|of|for|both|all|the|those|these|their|its|and|or|to|with|by|"
+    r"rounds?|games?|maps?|match(?:es)?)\s)[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
+)
+# A count is over rounds, so "5 of 12 games" or "5 of 12 fights" can't come from one.
+COUNTED_THINGS = (
+    r"rounds?|games?|maps?|match(?:es)?|series|halves|times|fights?|duels?|engagements?|attempts?|tries|casts?|uses|"
+    r"kills?|deaths?|plants?|defuses?|retakes?|executes?|pushes|entries|trades?|buys?|ecos?|opportunities|chances|"
+    r"instances|occasions|situations|cases|setups?|scenarios|players|sites"
+)
+PAIR = _whole(
+    rf"({NUM})\s+(?:(?:rounds?\s+)?out\s+of|of|in)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})"
+    rf"(?:\s+{UNIT_MODIFIERS}(?P<unit>{COUNTED_THINGS}))?"
+)
+GAME_COUNT = _whole(rf"(?:across|in|over|from)\s+({NUM})\s+{MODIFIERS}games?")
+# Which games a claim says it is about: "in this game" is the open game, "in their other games" the rest.
+THIS_GAME = _whole(r"(?:this|today's|the\s+open|the\s+current)\s+(?:game|match)|today")
+OTHER_GAMES = _whole(
+    r"(?:other|previous|past|earlier|prior|older)\s+(?:(?!(?:rounds?|this|that|these|the|today's)\s)[\w'-]+\s+){0,2}?"
+    r"(?:games?|match|matches)"
+)
+MAP_CONTEXT = re.compile(r"(?<!\w)(?:on|in|at|map|played)\s+(?:the\s+map\s+)?", re.IGNORECASE)
+# A claim about one round, such as "won the round" or "in that eco round", names it by its round reference.
+ONE_ROUND = _whole(r"(?:the|this|that)\s+(?:[\w'-]+\s+){0,2}?round")
+# How a team plays, in the present tense or as a habit noun: "They stack B", "they hold B", "their default". The past
+# tense ("they stacked B") is what happened in the round a claim cites.
+HABIT_STATEMENT = _whole(rf"{HABITS}|holds?|push|rotates?|rush(?:es)?|lurks?|anchors?")
+# "They stack B, as in round 4" says what they usually do, with one round as an example, so it needs the count.
+PRESENT_HABIT = _whole(
+    r"(?:they|we|you)\s+(?:[\w'-]+ly\s+)?(?:stack|hold|push|rotate|rush|lurk|anchor|default|execute|split|retake)"
+)
+# The numbers that give a count or name a round or a moment in one.
+COUNTED_KINDS = {"pair", "percentage", "threshold", "bare", "ordinal", "round", "time", "sample"}
+# A lowest value, checked against at_least and min_ keys, or a highest value, checked against at_most and max_ keys.
+# "More than 4" is a lowest value of 5, "fewer than 5" a highest value of 4, and "no more than 4" a highest value of 4.
+THRESHOLD = _whole(
+    rf"(?:no|not)\s+more\s+than\s+(?P<no_more_than>{NUM})|(?:no|not)\s+(?:fewer|less)\s+than\s+(?P<no_fewer_than>{NUM})|"
+    rf"(?P<at_least>{NUM})\s+or\s+more|at\s+least\s+(?P<at_least_after>{NUM})|(?P<plus>{NUM})\+|"
+    rf"more\s+than\s+(?P<more_than>{NUM})|"
+    rf"(?P<at_most>{NUM})\s+or\s+(?:fewer|less)|at\s+most\s+(?P<at_most_after>{NUM})|"
+    rf"(?:fewer|less)\s+than\s+(?P<fewer_than>{NUM})"
+)
+THRESHOLD_GROUPS = {
+    "no_more_than": ("highest", 0),
+    "no_fewer_than": ("lowest", 0),
+    "at_least": ("lowest", 0),
+    "at_least_after": ("lowest", 0),
+    "plus": ("lowest", 0),
+    "more_than": ("lowest", 1),
+    "at_most": ("highest", 0),
+    "at_most_after": ("highest", 0),
+    "fewer_than": ("highest", -1),
+}
+SAMPLE_SIZE = _whole(rf"({NUM})\s+{MODIFIERS}(rounds?|games?)")
+# "They stacked B in 12 rounds" or "across 12 rounds" uses the size of a round set as a count of what they did, which
+# the set doesn't count. "There were 12 defense rounds", "data for 12 rounds" and "12 rounds across 2 games" say how
+# big it is.
+SAMPLE_AS_COUNT = re.compile(
+    r"(?<!\w)(?P<size>(?:data|information|recorded|available)\s+)?(?:in|during|for|throughout|(?P<spread>across|over))"
+    r"\s+(?:(?:the|those|these|its|their)\s+)?$",
+    re.IGNORECASE,
+)
+# A time after a threshold word, such as "at least 5 seconds" or "5 seconds or more", is a threshold a count used.
+TIME_THRESHOLD_BEFORE = re.compile(
+    r"(?<!\w)(?:(?P<highest>(?:no|not)\s+more\s+than|at\s+most|(?:fewer|less)\s+than)|"
+    r"(?P<lowest>(?:no|not)\s+(?:fewer|less)\s+than|at\s+least|more\s+than))\s+$",
+    re.IGNORECASE,
+)
+TIME_THRESHOLD_AFTER = re.compile(r"\s+or\s+(?:(?P<lowest>more|longer)|(?P<highest>fewer|less|shorter))(?!\w)", re.I)
+BARE_NUMBER = re.compile(rf"{SHORT_THOUSANDS}|{DECIMAL}(?:st|nd|rd|th)?|{_whole(CARDINAL).pattern}", re.IGNORECASE)
+# A year on its own is a date when it reads as one: "in 2026", "their 2026 games".
+YEAR_BEFORE = re.compile(r"(?<!\w)(?:in|of|since|during|from|through|until|till|before|after)\s+$", re.IGNORECASE)
+YEAR_AFTER = re.compile(r"\s+(?:games?|matches|maps?|seasons?|series)(?!\w)", re.IGNORECASE)
+# Spelled ordinals, such as "the third kill", are numbers in a claim. "First" before a number, as in "the first 30
+# seconds", and in the words below is not. An option has no numbers at all, so "a second" is one there: "lingers for
+# a second". In a claim it is "a moment" or "another".
+ORDINAL = _whole(ORDINAL_WORD)
+NOT_NUMBERS = (
+    rf"no\s+one|one[ -]way|(?:first|second|1st|2nd)\s+half|at\s+first|split[ -]second|per\s+second|"
+    r"double[ -](?:stack(?:s|ed|ing)?|peek(?:s|ed|ing)?|swing(?:s|ing)?|flash(?:es|ed|ing)?)|"
+    rf"first(?=\s+{NUM}(?!\w))"
+)
+OPTION_NUMBER_EXCEPTIONS = _whole(NOT_NUMBERS)
+NUMBER_EXCEPTIONS = _whole(rf"{NOT_NUMBERS}|a\s+second")
+# A minus sign right before a number, as in "-34.6 seconds". "Rounds 1-4" is a range.
+MINUS = re.compile(r"(?<![\w.])-$")
+
+
+def _blank(pattern: re.Pattern[str], text: str, char: str = " ") -> str:
+    return pattern.sub(lambda match: char * len(match[0]), text)
+
+
+def _names_pattern(names: set[str], *, case: bool = False) -> re.Pattern[str]:
+    """Names in prose. With case, only as the results write them, so a player called Will is not "will"."""
+    names = {name.translate(QUOTES).strip() for name in names if name.strip()}
+    if not names:
+        return re.compile(r"(?!)")
+    alternation = "|".join(re.escape(name) for name in sorted(names, key=lambda name: (-len(name), name)))
+    return re.compile(rf"(?<!\w)(?:{alternation})(?!\w)", 0 if case else re.IGNORECASE)
+
+
+type Number = int | float
+type Report = Callable[[int, str], None]
+
+
+def _number(text: str) -> Number | None:
+    text = text.lower()
+    if text in NUMBER_WORDS:
+        return NUMBER_WORDS[text]
+    if text in ORDINAL_WORDS:
+        return ORDINAL_WORDS[text]
+    words = re.split(r"[\s-]+", text)
+    if all(word in NUMBER_WORDS or word in ("a", "and") for word in words):
+        total = group = 0
+        for word in words:
+            value = NUMBER_WORDS.get(word, int(word == "a"))
+            if value >= 1000:
+                total += (group or 1) * value
+                group = 0
+            elif value == 100:
+                group = (group or 1) * value
+            else:
+                group += value
+        return total + group
+    if text.endswith("k"):
+        value = _number(text[:-1])
+        return value * 1000 if value is not None else None
+    value = re.sub(r"(?:st|nd|rd|th)$", "", text)
+    try:
+        if "." in value:
+            decimal = float(value)
+            return decimal if math.isfinite(decimal) else None
+        return int(value)
+    except ValueError:
+        return None
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _time_values(value) -> Iterator[Number]:
+    if isinstance(value, list):
+        for item in value:
+            yield from _time_values(item)
+    elif _is_number(value):
+        yield value
+
+
+def _decimals(value: Number | str) -> int:
+    """How many decimals a number shows: "34.6" or 34.6 shows one, "34" or 34.0 none."""
+    if isinstance(value, str):
+        return len(value.partition(".")[2])
+    if isinstance(value, int) or not math.isfinite(value) or value.is_integer():
+        return 0
+    exponent = Decimal(repr(value)).as_tuple().exponent
+    return -exponent if isinstance(exponent, int) and exponent < 0 else 0
+
+
+def _close(value: Number | None, decimals: int, values, *, clock: bool = False) -> bool:
+    """A number matches a value the result gives when it is that value rounded to as many decimals as it shows, so
+    35 or 34.6 seconds matches 34.6, and 35.4 doesn't. On a clock, a whole second can also be the value rounded down,
+    as "0:34" shows 34.6 seconds."""
+    target = _finite(value)
+    if target is None:
+        return False
+    half_step = 10.0**-decimals / 2
+    for given in values:
+        given = _finite(given)
+        if given is not None and (
+            abs(given - target) <= half_step + 1e-9 or (clock and decimals == 0 and target <= given < target + 1)
+        ):
+            return True
+    return False
+
+
+def _finite(value: object) -> float | None:
+    if not _is_number(value):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _walk(value, key: str = "") -> Iterator[tuple[str, object]]:
+    yield key, value
+    if isinstance(value, dict):
+        for child_key, child in value.items():
+            yield from _walk(child, str(child_key))
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child, key)
+
+
+def _round_key(row: dict) -> tuple[str, int] | None:
+    game_id, round_number = row.get("game_id"), row.get("round_number")
+    return (game_id, round_number) if isinstance(game_id, str) and _is_int(round_number) else None
+
+
+def _is_time_key(key: object) -> bool:
+    return isinstance(key, str) and (key == "seconds" or key.endswith("_seconds"))
+
+
+def _item_times(row: dict) -> Iterator[Number]:
+    """The times in a dict's items at any depth, such as a round reference's seconds or a cast's cast_seconds inside
+    it. A round reference further in gives its own round's times, so they are left out."""
+    for key, child in row.items():
+        yield from _time_values(child) if _is_time_key(key) else _times_outside_rounds(child)
+
+
+def _times_outside_rounds(value) -> Iterator[Number]:
+    """The times anywhere in value except inside round references, such as a median over all the counted rounds."""
+    if isinstance(value, list):
+        for child in value:
+            yield from _times_outside_rounds(child)
+    elif isinstance(value, dict) and _round_key(value) is None:
+        yield from _item_times(value)
+
+
+def _game_ids(sample: dict) -> frozenset[str]:
+    ids = sample.get("game_ids")
+    return frozenset(item for item in ids if isinstance(item, str)) if isinstance(ids, list) else frozenset()
+
+
+@dataclass(frozen=True)
+class _CountRow:
+    rounds: int
+    games: frozenset[str]
+    left_out: tuple[tuple[tuple[str, int], str], ...] = ()
+
+    @classmethod
+    def read(cls, row: dict, sample: dict):
+        left_out = row.get("left_out")
+        excluded = tuple(
+            (key, str(ref.get("reason") or "no reason given")) for ref in left_out or [] if (key := _round_key(ref))
+        )
+        row_sample = row.get("sample")
+        if isinstance(row_sample, dict) and _is_int(row_sample.get("round_count")):
+            return cls(row_sample["round_count"], _game_ids(row_sample), excluded)
+        if isinstance(left_out, list):
+            excluded_keys = dict(excluded)
+            games = {
+                key[0] for ref in sample.get("rounds", []) if (key := _round_key(ref)) and key not in excluded_keys
+            }
+            return cls(row["out_of"], frozenset(games), excluded)
+        return cls(row["out_of"], _game_ids(sample))
+
+
+def _frame(value: dict, sample: dict) -> _CountRow | None:
+    """The rounds and games a share in this dict is counted over, when the dict says: a count row, a sample, or a
+    round_count with its game_ids."""
+    if _is_int(value.get("count")) and _is_int(value.get("out_of")):
+        return _CountRow.read(value, sample)
+    own = value.get("sample")
+    if isinstance(own, dict) and _is_int(own.get("round_count")):
+        return _CountRow(own["round_count"], _game_ids(own))
+    if _is_int(value.get("round_count")):
+        return _CountRow(value["round_count"], _game_ids(value))
+    return None
+
+
+def _shares(value, frame: _CountRow | None, sample: dict, key: str = "") -> Iterator[tuple[Number, _CountRow | None]]:
+    """Each share or percentage, as a percentage, with the nearest frame around it."""
+    if isinstance(value, dict):
+        frame = _frame(value, sample) or frame
+        for child_key, child in value.items():
+            yield from _shares(child, frame, sample, str(child_key))
+    elif isinstance(value, list):
+        for child in value:
+            yield from _shares(child, frame, sample, key)
+    elif _is_number(value) and (number := _finite(value)) is not None:
+        if key == "share" or key.endswith("_share"):
+            yield 100 * number, frame
+        elif key == "percent" or key.endswith("_percent"):
+            yield number, frame
+
+
+@dataclass
+class _Evidence:
+    sample_games: frozenset[str]
+    sample_game_count: int | None
+    sample_round_count: int | None
+    # Find results (coverage, game and round sets) say what the library holds. Any other result counts something.
+    is_find: bool = False
+    numbers: set[Number] = field(default_factory=set)
+    seconds: set[Number] = field(default_factory=set)
+    # The times outside any round reference, which no one round owns, such as a median.
+    free_seconds: set[Number] = field(default_factory=set)
+    time_thresholds: dict[str, set[Number]] = field(default_factory=lambda: {"lowest": set(), "highest": set()})
+    # Each share or percentage, as a percentage, with the rounds and games it was counted over.
+    percentages: list[tuple[Number, _CountRow | None]] = field(default_factory=list)
+    # Thresholds by direction: "lowest" for at_least and min_ keys, "highest" for at_most and max_ keys.
+    thresholds: dict[str, set[Number]] = field(default_factory=lambda: {"lowest": set(), "highest": set()})
+    rounds: dict[tuple[str, int], set[Number | None]] = field(default_factory=dict)
+    # Both kinds of exclusion apply to the whole result. A row exclusion can also appear in the sample or another row.
+    excluded_rounds: dict[tuple[str, int], str] = field(default_factory=dict)
+    row_exclusions: dict[tuple[str, int], str] = field(default_factory=dict)
+    game_ids: set[str] = field(default_factory=set)
+    game_counts: set[int] = field(default_factory=set)
+    rows: dict[tuple[int, int], list[_CountRow]] = field(default_factory=lambda: defaultdict(list))
+    round_set: RoundSet | None = None
+
+    def read(self, key: str, value, sample: dict):
+        if _is_number(value):
+            self.numbers.add(value)
+            if _is_time_key(key):
+                self.seconds.add(value)
+                # A time a count used as a threshold, such as max_seconds: "at most 30 seconds".
+                if key.startswith("min_"):
+                    self.time_thresholds["lowest"].add(value)
+                elif key.startswith("max_"):
+                    self.time_thresholds["highest"].add(value)
+            if key == "at_least" or key.startswith("min_"):
+                self.thresholds["lowest"].add(value)
+            elif key == "at_most" or key.startswith("max_"):
+                self.thresholds["highest"].add(value)
+            if key == "game_count":
+                self.game_counts.add(value)
+        if key == "game_id" and isinstance(value, str):
+            self.game_ids.add(value)
+        if key == "game_ids" and isinstance(value, list):
+            self.game_ids.update(item for item in value if isinstance(item, str))
+        if isinstance(value, dict):
+            round_key = _round_key(value)
+            if round_key is not None and key in ("excluded_rounds", "left_out"):
+                exclusions = self.excluded_rounds if key == "excluded_rounds" else self.row_exclusions
+                exclusions.setdefault(round_key, str(value.get("reason") or "no reason given"))
+            elif round_key is not None:
+                # A time inside a round reference is that round's, so it can't back a claim about another round.
+                self.rounds.setdefault(round_key, set()).update(set(_item_times(value)) or {None})
+            count, out_of = value.get("count"), value.get("out_of")
+            if _is_int(count) and _is_int(out_of):
+                row = _CountRow.read(value, sample)
+                self.rows[count, out_of].append(row)
+                self.game_counts.add(len(row.games))
+
+
+def _read_results(results: Sequence[BaseModel]):
+    evidence = {}
+    labels = {}
+    agents = set(AGENT_NAMES.values())
+    names = set()
+    players: dict[str, list[PlayerAgent]] = defaultdict(list)
+    round_sets = {result.name: result for result in results if isinstance(result, RoundSet)}
+    for result in results:
+        dump = result.model_dump()
+        sample = dump.get("sample") or {}
+        result_name = getattr(result, "name", None)
+        facts = None
+        if isinstance(result_name, str):
+            facts = _Evidence(
+                _game_ids(sample),
+                sample.get("game_count"),
+                sample.get("round_count"),
+                is_find=isinstance(result, (Coverage, GameSet, RoundSet)),
+            )
+            round_set = getattr(result, "round_set", None)
+            if isinstance(result, RoundSet):
+                facts.round_set = result
+            elif isinstance(round_set, str):
+                facts.round_set = round_sets.get(round_set)
+            facts.percentages = list(_shares(dump, None, sample))
+            facts.free_seconds = set(_times_outside_rounds(dump))
+            evidence[result_name] = facts
+        for key, value in _walk(dump):
+            if facts is not None:
+                facts.read(key, value, sample)
+            if isinstance(value, dict):
+                game_id = value.get("game_id")
+                if isinstance(game_id, str) and {"team_one", "team_two", "map", "date"} <= value.keys():
+                    labels.setdefault(game_id, value)
+                if "player_name" in value or "player_id" in value:
+                    if isinstance(name := value.get("player_name"), str):
+                        names.add(name)
+                    if isinstance(agent := value.get("agent"), str):
+                        agents.add(agent)
+        if isinstance(result, GameSet):
+            for game in result.games:
+                if game.label.game_id is not None and game.players is not None:
+                    players[game.label.game_id].extend(game.players)
+    names.update(
+        name
+        for label in labels.values()
+        for key in ("team_one", "team_two", "map")
+        if isinstance(name := label[key], str)
+    )
+    return evidence, labels, names, agents, players
+
+
+def _tokenize(text: str, facts: _Evidence | None = None) -> Iterator[tuple[str, re.Match[str]]]:
+    """The numbers in a claim, or with no facts, in an option or a suggested question."""
+    if facts is not None:
+        # "Not once" and fractional count words are checked against their pair as a whole.
+        segments = []
+        end = 0
+        for word in _count_words(text):
+            if _count_word(word) in FRACTIONS or _count_word(word) in MASKED_NUMBER_PHRASES:
+                segments.extend((text[end : word.start()], "\0" * len(word[0])))
+                end = word.end()
+        if segments:
+            text = "".join([*segments, text[end:]])
+    text = _blank(NUMBER_EXCEPTIONS if facts is not None else OPTION_NUMBER_EXCEPTIONS, text, "\0")
+    patterns = (
+        ("date", DATE),
+        ("month", MONTH_SCOPE),
+        ("time", TIME),
+        ("percentage", PERCENTAGE),
+        ("round", ROUND),
+        ("pair", PAIR),
+        ("games", GAME_COUNT),
+        ("threshold", THRESHOLD),
+        ("sample", SAMPLE_SIZE),
+        ("ordinal", ORDINAL),
+        ("bare", BARE_NUMBER),
+    )
+    for kind, pattern in patterns:
+        if kind == "sample" and facts is None:
+            continue
+        segments = []
+        end = 0
+        for match in pattern.finditer(text):
+            # An option or a suggested question may say "first" for an order of steps. A claim states what happened.
+            if kind == "ordinal" and facts is None and match[0].lower() == "first":
+                continue
+            # The digits after a decimal point belong to the number before it: ".5 of 12" is not "5 of 12". A bare
+            # number reads the whole decimal.
+            if kind != "bare" and match.start() > 0 and text[match.start() - 1] == "." and match[0][:1].isdigit():
+                continue
+            if kind == "sample" and facts is not None:
+                # "12 rounds" can only be the whole sample of a result that has no counts of its own, such as a round
+                # set. Next to counts it could be read as one, so a count says "5 of 12 rounds" instead.
+                size = facts.sample_round_count if match[2].lower().startswith("round") else facts.sample_game_count
+                if facts.rows or _number(match[1]) != size:
+                    continue
+            yield kind, match
+            segments.extend((text[end : match.start()], "\0" * len(match[0])))
+            end = match.end()
+        # A separator that can't be matched by another numeric token, with each original position unchanged.
+        if segments:
+            text = "".join([*segments, text[end:]])
+
+
+def _dates(game_ids: Iterable[str], labels: dict) -> set[date]:
+    dates = set()
+    for game_id in game_ids:
+        value = labels.get(game_id, {}).get("date")
+        if isinstance(value, str):
+            try:
+                value = date.fromisoformat(value)
+            except ValueError:
+                continue
+        if isinstance(value, date):
+            dates.add(value)
+    return dates
+
+
+def _shown_date(match: re.Match[str], dates: set[date]) -> bool:
+    if match.re is MONTH_SCOPE:
+        month = MONTHS[(match["month"] or match["ambiguous"]).lower()]
+        year = match["year"] or match["ambiguous_year"]
+        return any(d.month == month and (year is None or d.year == int(year)) for d in dates)
+    if iso := match["iso"]:
+        year, month, day = map(int, iso.split("-"))
+    else:
+        year = int(match["year"]) if match["year"] else None
+        month = MONTHS[(match["month_first"] or match["month_last"]).lower()]
+        day = _number(match["day_first"] or match["day_last"])
+    return any(d.day == day and d.month == month and (year is None or d.year == year) for d in dates)
+
+
+def _text_time(match: re.Match[str]) -> tuple[Number | None, int]:
+    """The time a match gives, in seconds, and how many decimals it shows."""
+    if (value := match["value"] or match["word"]) is not None:
+        return _number(value), _decimals(value)
+    minutes, seconds = _number(match["minutes"]), int(match["seconds"])
+    return (60 * minutes + seconds if minutes is not None and seconds < 60 else None), 0
+
+
+def _between(start: Number | None, stop: Number | None) -> range:
+    """The rounds inside a range such as "rounds 1 to 4", without its ends. It is read lazily, so a range of any size
+    stops at the first round the result doesn't have."""
+    if not (_is_int(start) and _is_int(stop)):
+        return range(0)
+    return range(min(start, stop) + 1, max(start, stop))
+
+
+def _round_numbers(match: re.Match[str]) -> Iterator[Number | None]:
+    if not (listed := match["listed"]):
+        yield _number(match["short"] or match["ordinal"])
+        return
+    previous, end = None, 0
+    for number in ROUND_VALUES.finditer(listed):
+        value = _number(number[0])
+        if ROUND_RANGE.fullmatch(listed[end : number.start()]):
+            yield from _between(previous, value)
+        yield value
+        previous, end = value, number.end()
+
+
+def _round_ends(match: re.Match[str]) -> tuple[Number | None, Number | None]:
+    if listed := match["listed"]:
+        values = ROUND_VALUES.findall(listed)
+        return _number(values[0]), _number(values[-1])
+    value = _number(match["short"] or match["ordinal"])
+    return value, value
+
+
+def _count_words(text: str) -> list[re.Match[str]]:
+    text = _blank(COUNT_WORD_EXCEPTIONS, text)
+    text = HALF_OF_GAME.sub(lambda match: match[0][: -len(match["half"])] + " " * len(match["half"]), text)
+    return list(COUNT_WORD_PATTERN.finditer(text))
+
+
+def _count_word(match: re.Match[str]) -> str:
+    """The count word a match found, as COUNT_WORDS spells it."""
+    if match["negated"]:
+        return f"not {match['negated'].lower()}"
+    word = match[0].lower()
+    return word if word == "go-to" else " ".join(word.replace("-", " ").split())
+
+
+def _negative(text: str, start: int) -> bool:
+    return start > 0 and MINUS.match(text, start - 1, start) is not None
+
+
+def _threshold(match: re.Match[str]) -> tuple[str, Number | None]:
+    """Which way a threshold such as "at least 5" points, and the value it gives in whole numbers."""
+    name = next(name for name in THRESHOLD_GROUPS if match[name] is not None)
+    direction, shift = THRESHOLD_GROUPS[name]
+    value = _number(match[name])
+    return direction, (value + shift if value is not None else None)
+
+
+def _cause_words(text: str) -> list[str]:
+    matches = chain(CAUSE_OR_PROMISE.finditer(text), SINCE_RESULT.finditer(text))
+    return list(dict.fromkeys(match[0] for match in matches))
+
+
+def _distance(word: re.Match[str], pair: re.Match[str]) -> int:
+    return max(pair.start() - word.end(), word.start() - pair.end(), 0)
+
+
+SENTENCE_BREAK = re.compile(r"[!?;]|\.(?!\d)")
+CLAUSE_BREAK = _whole(r"and|but|while|whereas|versus")
+
+
+def _clause_distance(text: str, phrase: re.Match[str], count: re.Match[str]) -> tuple[int, int, int]:
+    # "3 of 4 against Team B and 3 of 4 against Team C" keeps the first opponent with the first count.
+    left, right = sorted((phrase, count), key=lambda match: match.start())
+    between = text[left.end() : right.start()]
+    return len(SENTENCE_BREAK.findall(between)), len(CLAUSE_BREAK.findall(between)), _distance(phrase, count)
+
+
+def _nearest_count(text: str, phrase: re.Match[str], counts: Iterable[re.Match[str]]) -> re.Match[str] | None:
+    return min(counts, key=lambda count: _clause_distance(text, phrase, count), default=None)
+
+
+@dataclass
+class _ClaimNumbers:
+    # What kinds of number the claim gives, such as "pair" or "round".
+    kinds: set[str] = field(default_factory=set)
+    pairs: list[re.Match[str]] = field(default_factory=list)
+    game_counts: set[Number] = field(default_factory=set)
+    game_count_words: list[tuple[Number, re.Match[str]]] = field(default_factory=list)
+    # For each count the result gives, such as "5 of 12 rounds", the rows it can come from, and for each percentage,
+    # such as "34% of 12 rounds", the rows or samples it can be counted over.
+    pair_rows: list[tuple[re.Match[str], list[_CountRow]]] = field(default_factory=list)
+    percentage_frames: list[tuple[re.Match[str], list[_CountRow]]] = field(default_factory=list)
+    dates: list[re.Match[str]] = field(default_factory=list)
+    years: list[re.Match[str]] = field(default_factory=list)
+    maps: list[re.Match[str]] = field(default_factory=list)
+    round_words: list[re.Match[str]] = field(default_factory=list)
+    times: list[re.Match[str]] = field(default_factory=list)
+    has_unsampled_percentage: bool = False
+    has_bare_number: bool = False
+
+    @classmethod
+    def check(cls, text: str, facts: _Evidence, dates: set[date], report: Report):
+        found = cls()
+        years = {game_date.year for game_date in dates}
+        for kind, match in _tokenize(text, facts):
+            if kind != "bare":
+                found.kinds.add(kind)
+            # A bare number or a percentage reads its own sign.
+            if kind not in ("bare", "percentage") and _negative(text, match.start()):
+                report(1, f"Remove the minus sign before '{match[0]}'. A count or a time is never below zero.")
+            if kind == "sample":
+                before = SAMPLE_AS_COUNT.search(text, max(0, match.start() - 40), match.start())
+                # "12 rounds across 2 games" is how big the sample is.
+                spread_games = before is not None and before["spread"] and match[2].lower().startswith("game")
+                if before is not None and not before["size"] and not spread_games:
+                    report(
+                        3,
+                        f"'{text[before.start() : match.end()]}' says how often, which the cited result doesn't count. "
+                        "Give a count from a Count result, such as 5 of 12 rounds, or name the round the claim is "
+                        "about.",
+                    )
+                continue
+            if kind == "month":
+                found.dates.append(match)
+                continue
+            if kind == "date":
+                shown = _shown_date(match, dates)
+                if shown:
+                    found.dates.append(match)
+            elif kind == "time":
+                found.times.append(match)
+                continue
+            elif kind == "percentage":
+                over = _number(match["over"]) if match["over"] else None
+                found.has_unsampled_percentage |= over is None
+                value = match["value"]
+                # The share has to be counted over the rounds the claim says, not over another row's.
+                frames = [
+                    frame
+                    for share, frame in facts.percentages
+                    if _close(_number(value), _decimals(value), (share,))
+                    and (over is None or (frame is not None and frame.rounds == over))
+                ]
+                shown = bool(frames)
+                if shown and over is not None:
+                    found.percentage_frames.append(
+                        (match, [frame for frame in dict.fromkeys(frames) if frame is not None])
+                    )
+            elif kind == "round":
+                found.round_words.append(match)
+                continue
+            elif kind == "pair":
+                found.pairs.append(match)
+                shown = (_number(match[1]), _number(match[2])) in facts.rows
+                if shown:
+                    found.pair_rows.append((match, facts.rows[_number(match[1]), _number(match[2])]))
+                unit = match["unit"]
+                if shown and unit is not None and not unit.lower().startswith("round"):
+                    report(1, f"Say rounds, not {unit}, in '{match[0]}'. The count is over rounds.")
+            elif kind == "games":
+                number = _number(match[1])
+                shown = number in facts.game_counts
+                if shown:
+                    found.game_counts.add(number)
+                    found.game_count_words.append((number, match))
+            elif kind == "threshold":
+                direction, value = _threshold(match)
+                shown = value in facts.thresholds[direction]
+                # Pairs are found first, so a threshold knows whether the claim gives a count to go with it.
+                if shown and not found.pairs:
+                    report(3, f"Say what '{match[0]}' was counted over, such as 5 of 12 rounds.")
+            else:
+                number = _number(match[0])
+                if (
+                    len(match[0]) == 4
+                    and match[0].isdecimal()
+                    and number in years
+                    and (
+                        YEAR_BEFORE.search(text, max(0, match.start() - 10), match.start())
+                        or YEAR_AFTER.match(text, match.end())
+                    )
+                ):
+                    found.years.append(match)
+                    continue
+                found.kinds.add(kind)
+                found.has_bare_number = True
+                shown = number in facts.numbers
+                if shown:
+                    report(3, f"Say what '{match[0]}' was counted over, such as 5 of 12 rounds.")
+            if not shown:
+                label = {
+                    "bare": "number",
+                    "ordinal": "number",
+                    "games": "game count",
+                    "round": "round number",
+                    "pair": "count",
+                }.get(kind, kind)
+                report(1, f"Replace '{match[0]}' with a supported {label} from the cited result.")
+        return found
+
+
+def _few_rounds_problems(rounds: int, text: str, has_habit: bool) -> list[str]:
+    problems = []
+    if rounds < MIN_ROUNDS:
+        if not FEW_ROUNDS.search(text):
+            problems.append("Say 'only a few rounds' for this count.")
+        if has_habit:
+            problems.append("Remove the habit words when there are only a few rounds.")
+    return problems
+
+
+def _claim_sample(
+    numbers: _ClaimNumbers,
+    facts: _Evidence,
+    text: str,
+    cited: set[str],
+    open_game_id: str,
+    labels: dict,
+    teams: list[tuple[re.Match[str], set[str]]],
+    report: Report,
+    notes: dict[str, None],
+) -> tuple[set[str], dict[re.Match[str], _CountRow]]:
+    """The games a claim is counted over, and the row for each of its counts and percentages."""
+    count_words = _count_words(text)
+    has_habit = any(_count_word(word) not in PLAIN_COUNTS for word in count_words)
+    for word in count_words:
+        nearest = _nearest_count(text, word, numbers.pairs)
+        pair = (_number(nearest[1]), _number(nearest[2])) if nearest is not None else None
+        if pair not in facts.rows or not COUNT_WORDS[_count_word(word)](*pair):
+            needs = COUNT_WORD_NEEDS[_count_word(word)]
+            report(1, f"'{word[0]}' needs a count from the cited result next to it that is {needs}.")
+
+    # Each rule 3 problem is reported once, even when a count and a percentage both need it.
+    sample_problems: dict[str, None] = {}
+    if numbers.has_unsampled_percentage:
+        sample_problems["Say what the percentage was counted over, such as 34% of 12 rounds."] = None
+    counted = dict(sorted((*numbers.pair_rows, *numbers.percentage_frames), key=lambda item: item[0].start()))
+    if not (numbers.pairs or counted):
+        if (numbers.has_unsampled_percentage or numbers.has_bare_number) and len(facts.sample_games) > 1:
+            if facts.sample_game_count not in numbers.game_counts:
+                games_needed = len(facts.sample_games)
+                sample_problems[f"Say how many games the count covers, such as 'across {games_needed} games'."] = None
+        games = set(facts.sample_games)
+    else:
+        games = set()
+
+    totals = defaultdict(list)
+    for number, phrase in numbers.game_count_words:
+        totals[_nearest_count(text, phrase, counted)].append((number, phrase))
+    # A single total before or after all the counts might describe them together: "3 of 4 and 7 of 12, across 3
+    # games". Between two counts it goes with the one nearest it. Don't use it to break a tie between rows.
+    only_total = numbers.game_count_words[0] if len(numbers.game_count_words) == 1 else None
+    starts = [match.start() for match in counted]
+    possible_overall = (
+        len(counted) > 1
+        and only_total is not None
+        and only_total[0] == facts.sample_game_count
+        and not min(starts) < only_total[1].start() < max(starts)
+    )
+    scopes = defaultdict(list)
+    for phrase in THIS_GAME.finditer(text):
+        scopes[_nearest_count(text, phrase, counted)].append(lambda row: row.games == {open_game_id})
+    for phrase in OTHER_GAMES.finditer(text):
+        scopes[_nearest_count(text, phrase, counted)].append(lambda row: open_game_id not in row.games)
+    for phrase in numbers.dates:
+        scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_date, phrase, labels))
+    for phrase in numbers.years:
+        scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_year, int(phrase[0]), labels))
+    for phrase in numbers.maps:
+        scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_map, phrase[0], labels))
+    for phrase, team_games in teams:
+        scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_team, team_games))
+
+    # Resolve explicitly scoped counts first so an unscoped tie can use the remaining row.
+    chosen = {}
+    nearby_totals = {} if possible_overall else totals
+    for match in sorted(counted, key=lambda match: not (scopes[match] or nearby_totals.get(match))):
+        candidates = counted[match]
+        sizes = {number for number, _ in nearby_totals.get(match, ())}
+        chosen[match] = min(
+            candidates,
+            key=lambda row: (
+                sum(not fits(row) for fits in scopes[match]),
+                bool(sizes) and len(row.games) not in sizes,
+                row.games != cited,
+                not row.games <= cited,
+                row in chosen.values(),
+                len(row.games) > 1 and len(row.games) not in numbers.game_counts,
+            ),
+        )
+    covered = frozenset().union(*(row.games for row in chosen.values()))
+    # "3 of 4 against Team B and 1 of 5 against Team C, across 4 games" gives the games of the whole result.
+    overall = possible_overall and covered == facts.sample_games
+    for match in counted:
+        row = chosen[match]
+        games.update(row.games)
+        size = len(row.games)
+        problems = _few_rounds_problems(row.rounds, text, has_habit)
+        if not overall:
+            game_counts = {number for number, _ in totals[match]}
+            if size > 1 and size not in game_counts:
+                problems.append(f"Say how many games the count covers, such as 'across {size} games'.")
+            for number, words in totals[match]:
+                if number != size:
+                    if size == 1:
+                        problems.append(f"Remove '{words[0]}'. The count covers one game.")
+                    else:
+                        problems.append(
+                            f"Replace '{words[0]}' with 'across {size} games', the games this count covers."
+                        )
+        sample_problems.update(dict.fromkeys(problems))
+        if not problems and MIN_ROUNDS <= row.rounds < SMALL_SAMPLE_ROUNDS:
+            suffix = f" in {size} games" if size > 1 else ""
+            notes[f"Small sample: {row.rounds} rounds{suffix}."] = None
+    for problem in sample_problems:
+        report(3, problem)
+    return games, chosen
+
+
+def _row_has_date(phrase: re.Match[str], labels: dict, row: _CountRow) -> bool:
+    return _shown_date(phrase, _dates(row.games, labels))
+
+
+def _row_has_year(year: int, labels: dict, row: _CountRow) -> bool:
+    return any(game_date.year == year for game_date in _dates(row.games, labels))
+
+
+def _has_map(name: str, labels: dict, game_ids: Iterable[str]) -> bool:
+    return any(name.casefold() == (labels.get(game_id, {}).get("map") or "").casefold() for game_id in game_ids)
+
+
+def _row_has_map(name: str, labels: dict, row: _CountRow) -> bool:
+    return _has_map(name, labels, row.games)
+
+
+def _row_has_team(team_games: set[str], row: _CountRow) -> bool:
+    return bool(team_games & row.games)
+
+
+def _definition_problems(text: str, round_set: RoundSet) -> list[str]:
+    """Side and buy words that say other rounds than the round set has, read from the round set's team."""
+    buy = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
+    wrong = []
+    for side, pattern in SIDE_WORDS.items():
+        if side != round_set.side:
+            wrong.extend(match[0] for match in pattern.finditer(text))
+    for level, pattern in BUY_LEVEL_WORDS.items():
+        if level != buy:
+            wrong.extend(match[0] for match in pattern.finditer(text))
+    if round_set.pistol is not False:
+        wrong.extend(match[0] for match in NON_PISTOL.finditer(text))
+    return [
+        f"Say the rounds as the round set does ({round_set.definition}), not '{words}'."
+        for words in dict.fromkeys(wrong)
+    ]
+
+
+def _game_description(game_id: str, labels: dict) -> str:
+    label = labels.get(game_id)
+    if label is None:
+        return game_id
+    team_one, team_two = label["team_one"] or "unknown team", label["team_two"] or "unknown team"
+    return f"{team_one} vs {team_two}, {label['map'] or 'map unknown'}, {label['date'] or 'date unknown'}"
+
+
+def _describe(game_ids: Iterable[str], labels: dict) -> str:
+    return " / ".join(_game_description(game_id, labels) for game_id in sorted(game_ids))
+
+
+def _scope_problems(
+    text: str,
+    numbers: _ClaimNumbers,
+    chosen: dict[re.Match[str], _CountRow],
+    cited: set[str],
+    open_game_id: str,
+    labels: dict,
+    teams: list[tuple[re.Match[str], set[str]]],
+    report: Report,
+):
+    """The games a claim says it is about are the games of its counts, or with no counts, of its round references
+    (rule 15): "in this game" is the open game alone and "in their other games" leaves it out, each for the count
+    nearest it. Each date, month, year, map or team the claim names belongs to one of those games."""
+    scope = {game_id for row in chosen.values() for game_id in row.games} or cited
+    if not scope:
+        return
+
+    def games_near(phrase: re.Match[str]) -> set[str]:
+        if not chosen:
+            return cited
+        return set(chosen[_nearest_count(text, phrase, chosen)].games)
+
+    for phrase in THIS_GAME.finditer(text):
+        if (games := games_near(phrase)) != {open_game_id}:
+            report(
+                15,
+                f"'{phrase[0]}' is the open game alone, but the count it goes with covers {_describe(games, labels)}. "
+                "Use a count from the open game, or say which games the count covers.",
+            )
+    for phrase in OTHER_GAMES.finditer(text):
+        if open_game_id in games_near(phrase):
+            report(
+                15,
+                f"'{phrase[0]}' leaves out the open game, but the count it goes with covers it. Use a count from the "
+                "other games.",
+            )
+    for match in numbers.dates:
+        games = games_near(match)
+        if not _shown_date(match, _dates(games, labels)):
+            period = "month" if match.re is MONTH_SCOPE else "date"
+            report(15, f"'{match[0]}' isn't the {period} of a game this claim is about ({_describe(games, labels)}).")
+    for match in numbers.years:
+        games = games_near(match)
+        if int(match[0]) not in {game_date.year for game_date in _dates(games, labels)}:
+            report(15, f"'{match[0]}' isn't the year of a game this claim is about ({_describe(games, labels)}).")
+    for match in numbers.maps:
+        games = games_near(match)
+        if not _has_map(match[0], labels, games):
+            report(15, f"{match[0]} isn't a map in the games this claim is about ({_describe(games, labels)}).")
+    for team, team_games in teams:
+        games = games_near(team)
+        if not team_games & games:
+            report(15, f"{team[0]} didn't play in the games this claim is about ({_describe(games, labels)}).")
+
+
+def _round_exclusion(key: tuple[str, int], facts: _Evidence, rows: Iterable[_CountRow]) -> str | None:
+    if reason := facts.excluded_rounds.get(key):
+        return reason
+    return next((why for row in rows for ref, why in row.left_out if ref == key), facts.row_exclusions.get(key))
+
+
+def _excluded_reason(key: tuple[str, int], facts: _Evidence, reason: str) -> str:
+    # "The spike was not planted in round 2, which is missing" would still make missing data a result, so a left-out
+    # round is never named, not even as missing.
+    if key in facts.excluded_rounds:
+        return f"The cited result left it out: {reason.rstrip('.')}. Use a round the result kept."
+    return f"A count in the cited result left it out: {reason.rstrip('.')}. Use a round every count kept."
+
+
+def _check_rounds(
+    claim: Claim,
+    facts: _Evidence,
+    text: str,
+    numbers: _ClaimNumbers,
+    chosen: dict[re.Match[str], _CountRow],
+    cited: set[str],
+    labels: dict,
+    report: Report,
+    report_text: Report,
+):
+    by_number = defaultdict(list)
+    if numbers.round_words:
+        available = facts.rounds.keys() | facts.excluded_rounds.keys() | facts.row_exclusions.keys()
+        for key in sorted(available):
+            by_number[key[1]].append(key)
+    # The number and end position of the last mention, for "from round 3 to round 5".
+    last_round: tuple[int, Number | None] | None = None
+    named_keys: dict[re.Match[str], set[tuple[str, int]]] = {}
+    for match in numbers.round_words:
+        nearest = _nearest_count(text, match, chosen)
+        row = chosen[nearest] if nearest is not None else None
+        games = row.games if row is not None else cited
+        rows = (row,) if nearest is not None and _clause_distance(text, match, nearest)[:2] == (0, 0) else ()
+        first, last = _round_ends(match)
+        named = _round_numbers(match)
+        if last_round is not None and ROUND_RANGE.fullmatch(text[last_round[0] : match.start()]):
+            named = chain(named, _between(last_round[1], first))
+        last_round = (match.end(), last)
+        named_keys[match] = set()
+        for number in named:
+            keys = [key for key in by_number.get(number, ()) if key[0] in games]
+            excluded = {key: reason for key in keys if (reason := _round_exclusion(key, facts, rows))}
+            kept = {key for key in keys if key in facts.rounds and key not in excluded}
+            if kept:
+                if numbers.times:
+                    named_keys[match].update(kept)
+                continue
+            message = f"Replace '{match[0]}' with a supported round number from the cited result."
+            if excluded:
+                key, reason = next(iter(excluded.items()))
+                message += f" {_excluded_reason(key, facts, reason)}"
+            report_text(1, message)
+            break
+
+    if not claim.rounds:
+        report(2, "Add a round reference from the cited result.")
+    for ref in claim.rounds:
+        key = (ref.game_id, ref.round_number)
+        times = facts.rounds.get(key)
+        round_name = f"round {ref.round_number} in {_game_description(ref.game_id, labels)}"
+        if reason := _round_exclusion(key, facts, chosen.values()):
+            report(2, f"Replace the reference to {round_name}. {_excluded_reason(key, facts, reason)}")
+        elif times is None:
+            report(2, f"Replace the reference to {round_name} with a round from the cited result.")
+        elif ref.seconds is not None and not _close(ref.seconds, _decimals(ref.seconds), times, clock=True):
+            report(2, f"Use a time from the cited result for {round_name}.")
+    for match in UNNUMBERED_ROUND.finditer(text):
+        report_text(1, f"Give the round number instead of '{match[0]}'.")
+    if numbers.times:
+        _check_text_times(claim, numbers.times, facts, text, named_keys, report_text)
+
+
+def _check_text_times(
+    claim: Claim,
+    times: list[re.Match[str]],
+    facts: _Evidence,
+    text: str,
+    named_keys: dict[re.Match[str], set[tuple[str, int]]],
+    report: Report,
+):
+    # A result can report a time outside any round, such as a median. Keep that fallback for prose without a round in
+    # the clause. A round's own times are only that round's.
+    ref_times = set(facts.seconds)
+    if claim.rounds:
+        ref_times = set(facts.free_seconds)
+        for ref in claim.rounds:
+            key = (ref.game_id, ref.round_number)
+            if not _round_exclusion(key, facts, ()):
+                ref_times.update(facts.rounds.get(key, ()))
+    for match in times:
+        value, decimals = _text_time(match)
+        clock = match["minutes"] is not None
+        before = TIME_THRESHOLD_BEFORE.search(text, max(0, match.start() - 30), match.start())
+        if threshold := before or TIME_THRESHOLD_AFTER.match(text, match.end()):
+            limits = facts.time_thresholds["lowest" if threshold["lowest"] else "highest"]
+            if not _close(value, decimals, limits, clock=clock):
+                phrase = text[min(threshold.start(), match.start()) : max(threshold.end(), match.end())]
+                report(1, f"Replace '{phrase}' with a supported threshold from the cited result.")
+            continue
+        nearest = _nearest_count(text, match, named_keys)
+        if nearest is not None and _clause_distance(text, match, nearest)[:2] == (0, 0):
+            values = chain.from_iterable(facts.rounds[key] for key in named_keys[nearest])
+        else:
+            values = ref_times
+        if not _close(value, decimals, values, clock=clock):
+            reason = "a supported time from the cited result"
+            if _close(value, decimals, facts.seconds, clock=clock):
+                reason = "a time the cited result gives for that round"
+            report(1, f"Replace '{match[0]}' with {reason}.")
+
+
+def _check_claim(
+    claim: Claim,
+    facts: _Evidence,
+    text: str,
+    gap: str | None,
+    open_game_id: str,
+    labels: dict,
+    teams: list[tuple[re.Match[str], set[str]]],
+    maps: list[re.Match[str]],
+    report: Report,
+    notes: dict[str, None],
+) -> set[str]:
+    """Report the claim's problems, and return the games it is counted over."""
+    if gap:
+        report(4, f"Remove the claim about '{gap}'. The data doesn't have that.")
+    if causes := _cause_words(text):
+        report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
+
+    # Select the count rows before checking round references. Return reference problems first.
+    text_problems = []
+
+    def report_text(rule: int, reason: str):
+        text_problems.append((rule, reason))
+
+    vague = list(dict.fromkeys(match[0] for match in VAGUE_AMOUNTS.finditer(text)))
+    for word in vague:
+        report_text(1, f"Replace '{word}' with a count from the cited result, such as 5 of 12 rounds.")
+    numbers = _ClaimNumbers.check(text, facts, _dates(facts.game_ids, labels), report_text)
+    numbers.maps = maps
+    cited = {ref.game_id for ref in claim.rounds}
+    games, chosen = _claim_sample(numbers, facts, text, cited, open_game_id, labels, teams, report_text, notes)
+    _check_rounds(claim, facts, text, numbers, chosen, cited, labels, report, report_text)
+    for rule, reason in text_problems:
+        report(rule, reason)
+    if chosen:
+        # The round references show the rounds behind the claim's counts.
+        for game_id in sorted(cited - games):
+            game = _game_description(game_id, labels)
+            report(2, f"Use round references from the games the count covers, not from {game}.")
+    # A claim on a Count result gives the count, or is about the round it names: "They held B in 2 games" or "they
+    # hold B on defense" doesn't say how often. So does a claim on a Find result that says how a team plays ("They
+    # stack B"); one that states a fact about its round or game ("In this game, Kite played Jett") needn't. A count
+    # word or a vague amount has had its problem already.
+    gives_count = numbers.kinds & COUNTED_KINDS or vague or _count_words(text)
+    describes_play = not facts.is_find or HABIT_STATEMENT.search(text)
+    if (habit := PRESENT_HABIT.search(text)) and not (
+        numbers.kinds & {"pair", "percentage"} or vague or _count_words(text)
+    ):
+        report(
+            3,
+            f"Give the count from the cited result, such as 5 of 12 rounds, or say what happened in the round, such as "
+            f"'they stacked B in round 4': '{habit[0]}' says what they usually do.",
+        )
+    elif describes_play and not (gives_count or ONE_ROUND.search(text)):
+        report(
+            3,
+            "Give the count from the cited result, such as 5 of 12 rounds, or name the round the claim is about, "
+            "such as round 4.",
+        )
+    _scope_problems(text, numbers, chosen, cited, open_game_id, labels, teams, report)
+    if facts.round_set is not None:
+        for problem in _definition_problems(text, facts.round_set):
+            report(14, problem)
+    if games - {open_game_id}:
+        missing = games - cited
+        if missing:
+            descriptions = [_game_description(game_id, labels) for game_id in sorted(missing)]
+            report(15, f"Add a round reference from each missing game ({' / '.join(descriptions)}).")
+        if (round_set := facts.round_set) is not None:
+            if round_set.side is None:
+                report(14, "Use a round set with one side for a claim about other games.")
+            if round_set.buy_level is None and round_set.pistol is not True:
+                report(14, "Use a round set with one buy level or only pistol rounds for a claim about other games.")
+        elif not facts.is_find:
+            report(14, "Count over a round set with one side and one buy level for a claim about other games.")
+    return games
+
+
+def _definition(facts: _Evidence) -> tuple[tuple | None, str] | None:
+    """The side and buy level a claim's rounds were picked by, and how the round set says them. None for a game set
+    or a coverage result, which count nothing."""
+    if (round_set := facts.round_set) is not None:
+        buy = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
+        return (round_set.side, buy, round_set.pistol is False), round_set.definition
+    return None if facts.is_find else (None, "a count with no round set")
+
+
+# Agent names that are also everyday verbs. At the start of a sentence and followed by an object or "back", the word
+# gives an order: "Fade back after the Cloudburst", "Breach the B Main choke". Followed by anything else it names the
+# agent: "Fade drones B Main", "Breach's flash", "Fade on B".
+VERB_AGENTS = frozenset({"breach", "deadlock", "fade", "harbor", "hush", "raze", "veto", "waylay"})
+ORDER_OBJECT = re.compile(r"\s+(?:the|a|an|their|them|it|this|that|these|those|back|out|away|off|through|past|into)\b")
+
+
+def _gives_an_order(text: str, match: re.Match[str]) -> bool:
+    before = text[: match.start()].rstrip()
+    return (
+        name_key(match[0]) in VERB_AGENTS
+        and (not before or before[-1] in ".!?;:")
+        and ORDER_OBJECT.match(text, match.end()) is not None
+    )
+
+
+def _check_option(
+    option: Option,
+    text: str,
+    mentioned_agents: Iterable[str],
+    players: dict[str, list[PlayerAgent]],
+    open_game_id: str,
+    coach_team_id: str,
+    report: Report,
+):
+    if next(_tokenize(text), None) or _count_words(text) or VAGUE_AMOUNTS.search(text):
+        report(5, "Remove numbers and count words from the option.")
+    if causes := _cause_words(text):
+        report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
+
+    if open_game_id not in players:
+        report(5, "The agents in the open game aren't known. Run find_games for the open game.")
+    if option.game_id is not None and option.game_id not in players:
+        report(5, f"'{option.game_id}' isn't a game from find_games. Name one from find_games, or leave the game out.")
+    own_players = [player for player in players.get(open_game_id, []) if player.team_id == coach_team_id]
+    own_ids = {player.player_id for player in own_players if player.player_id is not None}
+    # The coach's team's agents in the open game, and those one of their players played in the game the option names.
+    game_players = [*own_players, *(players.get(option.game_id, []) if option.game_id is not None else [])]
+    eligible = {
+        name_key(agent_name(player.agent))
+        for player in game_players
+        if player.agent and (player.team_id == coach_team_id or player.player_id in own_ids)
+    }
+    agents = {name_key(agent_name(agent)): agent_name(agent) for agent in (option.agent, *mentioned_agents)}
+    for key, agent in agents.items():
+        if key in eligible:
+            continue
+        if option.game_id is not None:
+            report(5, f"Name a game from find_games where one of the coach's players played {agent}.")
+        elif open_game_id in players:
+            report(5, f"Use an agent from the open game or name a game where the coach's team played {agent}.")
+
+
+def check_draft(
+    draft: Draft,
+    results: Sequence[BaseModel],
+    *,
+    question: str,
+    open_game_id: str,
+    coach_team_id: str,
+) -> Verdict:
+    evidence, labels, other_names, agents, players = _read_results(results)
+    names = other_names | agents
+    # The model writes names as the results do. A coach typing a question may not.
+    name_pattern = _names_pattern(names, case=True)
+    # Agent names stay in for the data-gap patterns, which read "Sova lineups" or "Fade's Haunt" by them and "Veto"
+    # alone as the agent.
+    gap_names = _names_pattern(other_names - agents, case=True)
+    # As the results write them, so "break a deadlock" and "the chamber door" name no agent.
+    agent_names = _names_pattern(agents, case=True)
+    map_names = _names_pattern({*known_maps(), *(label["map"] for label in labels.values() if label["map"])})
+    team_games: dict[str, set[str]] = defaultdict(set)
+    for game_id, label in labels.items():
+        for key in ("team_one", "team_two"):
+            if isinstance(team := label[key], str) and team.strip():
+                team_games[team.strip()].add(game_id)
+    problems: list[Problem] = []
+    notes: dict[str, None] = {}
+
+    def add(part, rule, reason):
+        problems.append(Problem(part=part, rule=rule, reason=reason))
+
+    claim_games: list[tuple[set[str], _Evidence]] = []
+    for index, claim in enumerate(draft.claims, 1):
+        part = f"claim {index}"
+        facts = evidence.get(claim.result)
+        if facts is None:
+            add(part, 12, f"'{claim.result}' isn't a result for this question. Cite a result from this question.")
+            continue
+        original = claim.text.translate(QUOTES)
+        text = _blank(name_pattern, original)
+        gap = next(iter(_gaps(original, map_names, gap_names)), None)
+        teams = [
+            (match, games)
+            for team, games in team_games.items()
+            for match in _names_pattern({team}, case=True).finditer(original)
+        ]
+        map_starts = {context.end() for context in MAP_CONTEXT.finditer(original)}
+        maps = [match for match in map_names.finditer(original) if match[0][0].isupper() or match.start() in map_starts]
+        games = _check_claim(claim, facts, text, gap, open_game_id, labels, teams, maps, partial(add, part), notes)
+        claim_games.append((games, facts))
+    # Like for like (rule 14): an answer that looks beyond the open game counts every claim over one side and one buy
+    # level, so "on defense eco rounds in this game" isn't set against attack full buys in other games.
+    if any(games - {open_game_id} for games, _ in claim_games):
+        definitions = dict(definition for _, facts in claim_games if (definition := _definition(facts)) is not None)
+        if len(definitions) > 1:
+            add(
+                "draft",
+                14,
+                "Count every claim over the same side and buy level when the answer looks beyond the open game. "
+                f"The claims count over: {' / '.join(dict.fromkeys(definitions.values()))}.",
+            )
+
+    for index, option in enumerate(draft.options, 1):
+        part = f"option {index}"
+        own_names = {name.strip() for name in (option.agent, agent_name(option.agent), option.ability) if name.strip()}
+        original = option.text.translate(QUOTES)
+        text = _blank(_names_pattern(names | own_names, case=True), original)
+        mentioned_agents = (
+            match[0] for match in agent_names.finditer(original) if not _gives_an_order(original, match)
+        )
+        _check_option(option, text, mentioned_agents, players, open_game_id, coach_team_id, partial(add, part))
+
+    question_gaps = _gaps(question, map_names, _names_pattern(other_names - agents))
+    if question_gaps and draft.not_in_data is None:
+        add(
+            "draft",
+            4,
+            f"The question asks about {question_gaps[0].lower()}, which isn't in the data. "
+            "Reply that it isn't in the data, with a question it can answer instead.",
+        )
+    if reply := draft.not_in_data:
+        item = reply.item.strip().casefold()
+        if item not in {listed.casefold() for listed in DOES_NOT_HAVE}:
+            add("draft", 4, "Pick an item from the list of things the data doesn't have.")
+        elif not question_gaps:
+            add(
+                "draft",
+                4,
+                "The question doesn't ask about something the data doesn't have. Answer it from the results.",
+            )
+        elif item not in {listed.casefold() for listed in question_gaps}:
+            add("draft", 4, f"Pick the item the question asks about: {' / '.join(question_gaps)}.")
+        instead = _blank(name_pattern, reply.instead.translate(QUOTES))
+        if not reply.instead.rstrip().endswith("?"):
+            add("draft", 4, "End the question the data can answer with a question mark.")
+        if next(_tokenize(instead), None) or _count_words(instead):
+            add("draft", 4, "Remove numbers and count words from the question the data can answer.")
+        if gap := next(iter(_gaps(reply.instead, map_names, gap_names)), None):
+            add("draft", 4, f"Ask a different question. The data doesn't have '{gap}'.")
+        if draft.claims or draft.options:
+            add("draft", 4, "Remove the claims and options when the question can't be answered from the data.")
+    if draft.claims and not any(isinstance(result, Coverage) for result in results):
+        add("draft", 4, "Run check_coverage first for a draft with claims.")
+    if not (draft.claims or draft.options or draft.not_in_data):
+        add("draft", 12, "Add a claim, an option or a reply saying what the data doesn't have.")
+
+    return Verdict(problems=problems, notes=list(notes))
