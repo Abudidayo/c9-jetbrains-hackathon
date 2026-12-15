@@ -1,0 +1,663 @@
+"""Check a draft against the tools' evidence.
+
+MIN_ROUNDS and SMALL_SAMPLE_ROUNDS are starting values from the harness spec examples. C9-71 decides them (section 12).
+
+Find and Count results have a string name and are read with model_dump(), including computed fields. Numbers can
+appear anywhere in nested dicts and lists. Timing values go under seconds or a key ending in _seconds. Round
+references have game_id and round_number, with optional seconds, and can appear in samples, rows or exclusions.
+Results identify their games with game_id and game_ids, and a sample reports round_count, game_count and game_ids.
+
+A count row has integer count and out_of fields (a missing count is None). Its own sample, when present, supplies
+round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies the games.
+For rows with left_out, the games come from the result's sample.rounds after removing those round references.
+A Count result can name its source RoundSet in round_set.
+
+Game labels carry game_id, team_one, team_two, map and date. Their team and map names, the player_name and agent
+in player records, and the agent display names are treated as names in prose. GameSet rows supply the players
+recorded in each game.
+"""
+
+import math
+import re
+from collections import defaultdict
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from functools import partial
+
+from pydantic import BaseModel, computed_field
+
+from ..agents import AGENT_NAMES, agent_name, name_key
+from .draft import Claim, Draft, Option
+from .find import DOES_NOT_HAVE
+from .results import Coverage, GameSet, PlayerAgent, RoundSet
+
+MIN_ROUNDS = 4
+SMALL_SAMPLE_ROUNDS = 10
+NOT_IN_DATA = "This isn't in the data."
+
+
+class Problem(BaseModel):
+    part: str
+    rule: int
+    reason: str
+
+
+class Verdict(BaseModel):
+    problems: list[Problem]
+    notes: list[str]
+
+    @computed_field
+    @property
+    def passed(self) -> bool:
+        return not self.problems
+
+
+def _whole(pattern: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w)(?:{pattern})(?!\w)", re.IGNORECASE)
+
+
+QUOTES = str.maketrans("‘’“”", "''\"\"")
+COUNT_WORDS = {
+    **dict.fromkeys(("every", "each", "always", "all"), lambda n, m: n == m > 0),
+    **dict.fromkeys(("never", "none"), lambda n, m: n == 0),
+    **dict.fromkeys(("most", "mostly", "usually"), lambda n, m: 2 * n > m),
+    **dict.fromkeys(("rarely", "seldom"), lambda n, m: 0 < n and 4 * n <= m),
+    "half": lambda n, m: 2 * n == m,
+    "often": lambda n, m: 2 * n >= m,
+}
+COUNT_WORD_PATTERN = _whole("|".join(COUNT_WORDS))
+COUNT_WORD_EXCEPTIONS = _whole(r"(?:at|after)\s+all|each\s+other|half[ -]buys?|half-?time")
+HALF_OF_GAME = _whole(r"(?:first|second|1st|2nd|other|each|either|this|that)(?P<half>\s+half)")
+FEW_ROUNDS = _whole(r"only\s+a\s+few\s+rounds")
+# Count words, excluding the exceptions above, are also habit words.
+HABIT_WORDS = _whole(
+    r"tend|tends|tended|typically|typical|generally|normally|usual|habits?|regularly|consistently|"
+    r"frequently|commonly|sometimes|prefer|prefers|preferred"
+)
+CAUSE_OR_PROMISE = _whole(
+    r"because|causes?|caused|causing|due to|thanks to|as a result|results? in|resulted in|"
+    r"led to|leads? to|leading to|therefore|hence|consequently|that is why|which is why|that's why|"
+    r"so(?:\s+[\w'-]+){0,2}\s+(?:won|lost|took|retook|held|wins?|loses?|takes?)|"
+    r"counters?|countered|countering|beats?|beaten|beating|"
+    r"wins?\s+(?:the|every|each|any)\s+(?:fights?|duels?|rounds?|sites?)|"
+    r"will|\w+'ll|won't|going to|guarantees?|guaranteed|ensures?|works? against|shuts? down"
+)
+DATA_GAP_PATTERNS = {
+    "Continuous movement": _whole(r"pathing|routes?|movements?|walk|walks|walked|walking|pushed up slowly"),
+    "Where an ability landed": _whole(r"lands?|landed|landing|line-?ups?"),
+    "Who could see whom, sound, or comms": _whole(
+        r"lines? of sight|sight ?lines?|could see|couldn't see|could not see|(?:see|saw|seen) each other|"
+        r"hear|hears|heard|hearing|sounds?|footsteps?|audio|comms|voice"
+    ),
+    # Veto is also an agent. The singular term needs context such as "map veto" or "the veto".
+    "Tournament names, map picks and bans": _whole(
+        r"tournaments?|map picks?|bans?|banned|vetoes|(?:map|the|a|their|our|this|that)\s+veto|"
+        r"playoffs?|brackets?|qualifiers?|grand finals?"
+    ),
+    "Video": _whole(r"videos?|vods?|footage"),
+}
+
+
+def data_gap(text: str) -> str | None:
+    text = text.translate(QUOTES)
+    return next((item for item in DOES_NOT_HAVE if DATA_GAP_PATTERNS[item].search(text)), None)
+
+
+NUMBER_WORDS = {
+    **dict(
+        zip(
+            "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+            "seventeen eighteen nineteen twenty".split(),
+            range(21),
+            strict=True,
+        )
+    ),
+    **dict(zip("thirty forty fifty sixty seventy eighty ninety hundred".split(), range(30, 101, 10), strict=True)),
+    "once": 1,
+    "twice": 2,
+}
+NUMBER_WORD = "|".join(NUMBER_WORDS)
+NUM = rf"(?:\d+|{NUMBER_WORD})"
+DECIMAL = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+MONTH_NAMES = "january february march april may june july august september october november december".split()
+MONTHS = {spelling: index for index, month in enumerate(MONTH_NAMES, 1) for spelling in (month, month[:3])} | {
+    "sept": 9
+}
+MONTH = "|".join(sorted(MONTHS, key=len, reverse=True))
+DAY = r"\d{1,2}(?:st|nd|rd|th)?"
+DATE = _whole(
+    rf"(?P<iso>\d{{4}}-\d{{2}}-\d{{2}})|"
+    rf"(?:(?P<day_first>{DAY})\s+(?P<month_last>{MONTH})|(?P<month_first>{MONTH})\s+(?P<day_last>{DAY}))"
+    rf"(?:(?:,\s*|\s+)(?P<year>\d{{4}})(?!\w))?"
+)
+TIME = _whole(rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>{NUM})\s*(?:s|secs?|seconds?)")
+PERCENTAGE = _whole(rf"(?P<value>{DECIMAL}|{NUM})\s*(?:%|percent|per\s+cent)")
+ROUND_SEPARATOR = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s*[&-]\s*|\s+(?:and|or|to)\s+)"
+ROUND = _whole(
+    rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:{ROUND_SEPARATOR}{NUM})*)|"
+    rf"(?P<ordinal>\d+)(?:st|nd|rd|th)\s+round"
+)
+ROUND_VALUES = _whole(NUM)
+PAIR = _whole(rf"({NUM})\s+(?:out\s+of|of)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})")
+# A label, such as Ascent, can have been blanked out between the number and the unit.
+MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
+GAME_COUNT = _whole(rf"(?:across|in|over|from)\s+({NUM})\s+{MODIFIERS}games")
+THRESHOLD = _whole(
+    rf"({NUM})\s+or\s+(?:more|fewer|less)|(?:at least|at most|more than|fewer than|less than)\s+({NUM})|({NUM})\+"
+)
+SAMPLE_SIZE = _whole(rf"({NUM})\s+{MODIFIERS}(rounds|games)")
+BARE_NUMBER = re.compile(rf"{DECIMAL}(?:st|nd|rd|th)?|{_whole(NUMBER_WORD).pattern}", re.IGNORECASE)
+NUMBER_EXCEPTIONS = _whole(r"no\s+one|one[ -]way")
+
+
+def _blank(pattern: re.Pattern[str], text: str, char: str = " ") -> str:
+    return pattern.sub(lambda match: char * len(match[0]), text)
+
+
+def _names_pattern(names: set[str]) -> re.Pattern[str]:
+    names = {name.translate(QUOTES).strip() for name in names if name.strip()}
+    return _whole("|".join(re.escape(name) for name in sorted(names, key=lambda name: (-len(name), name))))
+
+
+type Number = int | float
+type Report = Callable[[int, str], None]
+
+
+def _number(text: str) -> Number | None:
+    text = text.lower()
+    if text in NUMBER_WORDS:
+        return NUMBER_WORDS[text]
+    value = re.sub(r"(?:st|nd|rd|th)$", "", text)
+    try:
+        if "." in value:
+            decimal = float(value)
+            return decimal if math.isfinite(decimal) else None
+        return int(value)
+    except ValueError:
+        return None
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _time_values(value) -> Iterator[Number]:
+    if isinstance(value, list):
+        for item in value:
+            yield from _time_values(item)
+    elif _is_number(value):
+        yield value
+
+
+def _shown_seconds(values) -> set[Number]:
+    shown = set()
+    for value in values:
+        if isinstance(value, int):
+            shown.add(value)
+        elif value is not None and math.isfinite(value):
+            shown.update((math.floor(value), round(value)))
+    return shown
+
+
+def _walk(value, key: str = "") -> Iterator[tuple[str, object]]:
+    yield key, value
+    if isinstance(value, dict):
+        for child_key, child in value.items():
+            yield from _walk(child, child_key)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child, key)
+
+
+def _round_key(row: dict) -> tuple[str, int] | None:
+    game_id, round_number = row.get("game_id"), row.get("round_number")
+    return (game_id, round_number) if isinstance(game_id, str) and _is_int(round_number) else None
+
+
+def _game_ids(sample: dict) -> frozenset[str]:
+    ids = sample.get("game_ids")
+    return frozenset(item for item in ids if isinstance(item, str)) if isinstance(ids, list) else frozenset()
+
+
+@dataclass(frozen=True)
+class _CountRow:
+    rounds: int
+    games: frozenset[str]
+
+    @classmethod
+    def read(cls, row: dict, sample: dict):
+        row_sample = row.get("sample")
+        if isinstance(row_sample, dict):
+            return cls(row_sample["round_count"], _game_ids(row_sample))
+        left_out = row.get("left_out")
+        if isinstance(left_out, list):
+            excluded = {_round_key(ref) for ref in left_out}
+            games = {key[0] for ref in sample.get("rounds", []) if (key := _round_key(ref)) and key not in excluded}
+            return cls(row["out_of"], frozenset(games))
+        return cls(row["out_of"], _game_ids(sample))
+
+
+@dataclass
+class _Evidence:
+    sample_games: frozenset[str]
+    sample_game_count: int | None
+    numbers: set[Number] = field(default_factory=set)
+    seconds: set[Number] = field(default_factory=set)
+    rounds: dict[tuple[str, int], set[Number | None]] = field(default_factory=dict)
+    game_ids: set[str] = field(default_factory=set)
+    game_counts: set[int] = field(default_factory=set)
+    round_counts: set[int] = field(default_factory=set)
+    rows: dict[tuple[int, int], list[_CountRow]] = field(default_factory=lambda: defaultdict(list))
+    round_set: RoundSet | None = None
+
+    def read(self, key: str, value, sample: dict):
+        if _is_number(value):
+            self.numbers.add(value)
+            if key == "seconds" or key.endswith("_seconds"):
+                self.seconds.add(value)
+            if key == "round_count":
+                self.round_counts.add(value)
+            elif key == "game_count":
+                self.game_counts.add(value)
+        if key == "game_id" and isinstance(value, str):
+            self.game_ids.add(value)
+        if key == "game_ids" and isinstance(value, list):
+            self.game_ids.update(item for item in value if isinstance(item, str))
+        if isinstance(value, dict):
+            round_key = _round_key(value)
+            if round_key is not None:
+                seconds = value.get("seconds")
+                times = self.rounds.setdefault(round_key, set())
+                if seconds is None:
+                    times.add(None)
+                else:
+                    times.update(_time_values(seconds))
+            count, out_of = value.get("count"), value.get("out_of")
+            if _is_int(count) and _is_int(out_of):
+                row = _CountRow.read(value, sample)
+                self.rows[count, out_of].append(row)
+                self.round_counts.add(row.rounds)
+                self.game_counts.add(len(row.games))
+
+
+def _read_results(results: Sequence[BaseModel]):
+    evidence = {}
+    labels = {}
+    names = set(AGENT_NAMES.values())
+    players: dict[str, list[PlayerAgent]] = defaultdict(list)
+    round_sets = {result.name: result for result in results if isinstance(result, RoundSet)}
+    for result in results:
+        dump = result.model_dump()
+        sample = dump.get("sample") or {}
+        result_name = getattr(result, "name", None)
+        facts = None
+        if isinstance(result_name, str):
+            facts = _Evidence(_game_ids(sample), sample.get("game_count"))
+            round_set = getattr(result, "round_set", None)
+            if isinstance(result, RoundSet):
+                facts.round_set = result
+            elif isinstance(round_set, str):
+                facts.round_set = round_sets.get(round_set)
+            evidence[result_name] = facts
+        for key, value in _walk(dump):
+            if facts is not None:
+                facts.read(key, value, sample)
+            if isinstance(value, dict):
+                game_id = value.get("game_id")
+                if isinstance(game_id, str) and {"team_one", "team_two", "map", "date"} <= value.keys():
+                    labels.setdefault(game_id, value)
+                if "player_name" in value or "player_id" in value:
+                    names.update(name for key in ("player_name", "agent") if isinstance(name := value.get(key), str))
+        if isinstance(result, GameSet):
+            for game in result.games:
+                if game.label.game_id is not None and game.players is not None:
+                    players[game.label.game_id].extend(game.players)
+    names.update(
+        name
+        for label in labels.values()
+        for key in ("team_one", "team_two", "map")
+        if isinstance(name := label[key], str)
+    )
+    return evidence, labels, names, players
+
+
+def _tokenize(text: str, facts: _Evidence | None = None) -> Iterator[tuple[str, re.Match[str]]]:
+    text = _blank(NUMBER_EXCEPTIONS, text, "\0")
+    patterns = (
+        ("date", DATE),
+        ("time", TIME),
+        ("percentage", PERCENTAGE),
+        ("round", ROUND),
+        ("pair", PAIR),
+        ("games", GAME_COUNT),
+        ("threshold", THRESHOLD),
+        ("sample", SAMPLE_SIZE),
+        ("bare", BARE_NUMBER),
+    )
+    for kind, pattern in patterns:
+        if kind == "sample" and facts is None:
+            continue
+        segments = []
+        end = 0
+        for match in pattern.finditer(text):
+            if kind == "sample" and facts is not None:
+                counts = facts.round_counts if match[2].lower() == "rounds" else facts.game_counts
+                if _number(match[1]) not in counts:
+                    continue
+            yield kind, match
+            segments.extend((text[end : match.start()], "\0" * len(match[0])))
+            end = match.end()
+        # A separator that can't be matched by another numeric token, with each original position unchanged.
+        if segments:
+            text = "".join([*segments, text[end:]])
+
+
+def _dates(game_ids: set[str], labels: dict) -> set[date]:
+    dates = set()
+    for game_id in game_ids:
+        value = labels.get(game_id, {}).get("date")
+        if isinstance(value, str):
+            try:
+                value = date.fromisoformat(value)
+            except ValueError:
+                continue
+        if isinstance(value, date):
+            dates.add(value)
+    return dates
+
+
+def _shown_date(match: re.Match[str], dates: set[date]) -> bool:
+    if iso := match["iso"]:
+        year, month, day = map(int, iso.split("-"))
+    else:
+        year = int(match["year"]) if match["year"] else None
+        month = MONTHS[(match["month_first"] or match["month_last"]).lower()]
+        day = _number(match["day_first"] or match["day_last"])
+    return any(d.day == day and d.month == month and (year is None or d.year == year) for d in dates)
+
+
+def _text_time(match: re.Match[str]) -> Number | None:
+    if match["value"] is not None:
+        return _number(match["value"])
+    minutes, seconds = _number(match["minutes"]), int(match["seconds"])
+    return 60 * minutes + seconds if minutes is not None and seconds < 60 else None
+
+
+def _shown_percentages(numbers: set[Number]) -> set[Number]:
+    percentages = set(numbers)
+    for number in numbers:
+        percent = 100 * number
+        if isinstance(percent, int) or math.isfinite(percent):
+            percentages.add(round(percent))
+    return percentages
+
+
+def _round_numbers(match: re.Match[str]) -> Iterator[Number | None]:
+    if listed := match["listed"]:
+        for number in ROUND_VALUES.finditer(listed):
+            yield _number(number[0])
+    else:
+        yield _number(match["short"] or match["ordinal"])
+
+
+def _count_words(text: str) -> list[re.Match[str]]:
+    text = _blank(COUNT_WORD_EXCEPTIONS, text)
+    text = HALF_OF_GAME.sub(lambda match: match[0][: -len(match["half"])] + " " * len(match["half"]), text)
+    return list(COUNT_WORD_PATTERN.finditer(text))
+
+
+def _cause_words(text: str) -> list[str]:
+    return list(dict.fromkeys(match[0] for match in CAUSE_OR_PROMISE.finditer(text)))
+
+
+def _distance(word: re.Match[str], pair: re.Match[str]) -> int:
+    return max(pair.start() - word.end(), word.start() - pair.end(), 0)
+
+
+@dataclass
+class _ClaimNumbers:
+    pairs: list[re.Match[str]] = field(default_factory=list)
+    game_counts: set[Number] = field(default_factory=set)
+    has_percentage: bool = False
+    has_sample_size: bool = False
+    has_bare_number: bool = False
+
+    @classmethod
+    def check(cls, text: str, facts: _Evidence, dates: set[date], report: Report):
+        found = cls()
+        years = {game_date.year for game_date in dates}
+        seconds = _shown_seconds(facts.seconds)
+        percentages = _shown_percentages(facts.numbers)
+        rounds = {number for _, number in facts.rounds}
+        for kind, match in _tokenize(text, facts):
+            if kind == "sample":
+                found.has_sample_size = True
+                continue
+            if kind == "date":
+                shown = _shown_date(match, dates)
+            elif kind == "time":
+                shown = _text_time(match) in seconds
+            elif kind == "percentage":
+                found.has_percentage = True
+                shown = _number(match["value"]) in percentages
+            elif kind == "round":
+                shown = all(number in rounds for number in _round_numbers(match))
+            elif kind == "pair":
+                found.pairs.append(match)
+                shown = (_number(match[1]), _number(match[2])) in facts.rows
+            elif kind == "games":
+                number = _number(match[1])
+                shown = number in facts.game_counts
+                if shown:
+                    found.game_counts.add(number)
+            elif kind == "threshold":
+                shown = _number(next(value for value in match.groups() if value is not None)) in facts.numbers
+            else:
+                number = _number(match[0])
+                if len(match[0]) == 4 and match[0].isdecimal() and number in years:
+                    continue
+                found.has_bare_number = True
+                shown = number in facts.numbers
+                if shown:
+                    report(3, f"Say what '{match[0]}' was counted over, such as 5 of 12 rounds.")
+            if not shown:
+                label = {"bare": "number", "games": "game count", "round": "round number", "pair": "count"}.get(
+                    kind, kind
+                )
+                report(1, f"Replace '{match[0]}' with a supported {label} from the cited result.")
+        return found
+
+
+def _row_problems(row: _CountRow, facts: _Evidence, text: str, has_habit: bool, game_counts: set[Number]) -> list[str]:
+    problems = []
+    games = len(row.games)
+    if games > 1 and not game_counts.intersection((games, facts.sample_game_count)):
+        problems.append(f"Say how many games the count covers, such as 'across {games} games'.")
+    if row.rounds < MIN_ROUNDS:
+        if not FEW_ROUNDS.search(text):
+            problems.append("Say 'only a few rounds' for this count.")
+        if has_habit:
+            problems.append("Remove the habit words when there are only a few rounds.")
+    return problems
+
+
+def _claim_sample(
+    numbers: _ClaimNumbers, facts: _Evidence, text: str, report: Report, notes: dict[str, None]
+) -> set[str]:
+    count_words = _count_words(text)
+    for word in count_words:
+        nearest = min(numbers.pairs, key=lambda pair: _distance(word, pair), default=None)
+        pair = (_number(nearest[1]), _number(nearest[2])) if nearest is not None else None
+        if pair not in facts.rows or not COUNT_WORDS[word[0].lower()](*pair):
+            report(1, f"'{word[0]}' needs the count it stands for, such as 12 of 12 for 'every'.")
+
+    if numbers.has_percentage and not (numbers.pairs or numbers.has_sample_size):
+        report(3, "Give the count or sample size behind the percentage.")
+    if not numbers.pairs:
+        if (numbers.has_percentage or numbers.has_bare_number) and len(facts.sample_games) > 1:
+            if facts.sample_game_count not in numbers.game_counts:
+                report(3, f"Say how many games the count covers, such as 'across {len(facts.sample_games)} games'.")
+        return set(facts.sample_games)
+
+    games = set()
+    has_habit = bool(count_words or HABIT_WORDS.search(text))
+    for pair in numbers.pairs:
+        candidates = facts.rows.get((_number(pair[1]), _number(pair[2])), ())
+        if not candidates:
+            continue
+        checked = [(row, _row_problems(row, facts, text, has_habit, numbers.game_counts)) for row in candidates]
+        chosen, problems = next(((row, errors) for row, errors in checked if not errors), checked[0])
+        games.update(chosen.games)
+        for problem in problems:
+            report(3, problem)
+        if not problems and MIN_ROUNDS <= chosen.rounds < SMALL_SAMPLE_ROUNDS:
+            suffix = f" in {len(chosen.games)} games" if len(chosen.games) > 1 else ""
+            notes[f"Small sample: {chosen.rounds} rounds{suffix}."] = None
+    return games
+
+
+def _game_description(game_id: str, labels: dict) -> str:
+    label = labels.get(game_id)
+    if label is None:
+        return game_id
+    team_one, team_two = label["team_one"] or "unknown team", label["team_two"] or "unknown team"
+    return f"{team_one} vs {team_two}, {label['map'] or 'map unknown'}, {label['date'] or 'date unknown'}"
+
+
+def _check_claim(
+    claim: Claim,
+    facts: _Evidence,
+    text: str,
+    gap: str | None,
+    open_game_id: str,
+    labels: dict,
+    report: Report,
+    notes: dict[str, None],
+):
+    if gap:
+        report(4, f"Remove the claim about '{gap}'. The data doesn't have that.")
+    if causes := _cause_words(text):
+        report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
+
+    if not claim.rounds:
+        report(2, "Add a round reference from the cited result.")
+    for ref in claim.rounds:
+        times = facts.rounds.get((ref.game_id, ref.round_number))
+        round_name = f"round {ref.round_number} in {_game_description(ref.game_id, labels)}"
+        if times is None:
+            report(2, f"Replace the reference to {round_name} with a round from the cited result.")
+        elif ref.seconds is not None and ref.seconds not in _shown_seconds(times):
+            report(2, f"Use a time from the cited result for {round_name}.")
+
+    numbers = _ClaimNumbers.check(text, facts, _dates(facts.game_ids, labels), report)
+    games = _claim_sample(numbers, facts, text, report, notes)
+    if games - {open_game_id}:
+        missing = games - {ref.game_id for ref in claim.rounds}
+        if missing:
+            descriptions = [_game_description(game_id, labels) for game_id in sorted(missing)]
+            report(15, f"Add a round reference from each missing game ({' / '.join(descriptions)}).")
+        if (round_set := facts.round_set) is not None:
+            if round_set.side is None:
+                report(14, "Use a round set with one side for a claim about other games.")
+            if round_set.buy_level is None and round_set.pistol is not True:
+                report(14, "Use a round set with one buy level or only pistol rounds for a claim about other games.")
+
+
+def _check_option(
+    option: Option,
+    text: str,
+    players: dict[str, list[PlayerAgent]],
+    open_game_id: str,
+    coach_team_id: str,
+    report: Report,
+):
+    if next(_tokenize(text), None) or _count_words(text):
+        report(5, "Remove numbers and count words from the option.")
+    if causes := _cause_words(text):
+        report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
+
+    if open_game_id not in players:
+        report(5, "The agents in the open game aren't known. Run find_games for the open game.")
+    own_players = [player for player in players.get(open_game_id, []) if player.team_id == coach_team_id]
+    own_ids = {player.player_id for player in own_players if player.player_id is not None}
+    agent = name_key(agent_name(option.agent))
+    game_players = players.get(option.game_id, []) if option.game_id is not None else own_players
+    eligible = any(
+        player.agent
+        and name_key(agent_name(player.agent)) == agent
+        and (player.team_id == coach_team_id or player.player_id in own_ids)
+        for player in game_players
+    )
+    if option.game_id is None:
+        if open_game_id in players and not eligible:
+            report(5, f"Use an agent from the open game or name a game where the coach's team played {option.agent}.")
+    elif not eligible:
+        report(5, f"Name a game from find_games where one of the coach's players played {option.agent}.")
+
+
+def check_draft(
+    draft: Draft,
+    results: Sequence[BaseModel],
+    *,
+    question: str,
+    open_game_id: str,
+    coach_team_id: str,
+) -> Verdict:
+    evidence, labels, names, players = _read_results(results)
+    name_pattern = _names_pattern(names)
+    # Retain the word "veto" for the data-gap pattern, which distinguishes it by context.
+    gap_names = _names_pattern({name for name in names if name.strip().casefold() != "veto"})
+    problems: list[Problem] = []
+    notes: dict[str, None] = {}
+
+    def add(part, rule, reason):
+        problems.append(Problem(part=part, rule=rule, reason=reason))
+
+    for index, claim in enumerate(draft.claims, 1):
+        part = f"claim {index}"
+        facts = evidence.get(claim.result)
+        if facts is None:
+            add(part, 12, f"'{claim.result}' isn't a result for this question. Cite a result from this question.")
+            continue
+        original = claim.text.translate(QUOTES)
+        text = _blank(name_pattern, original)
+        gap = data_gap(_blank(gap_names, original))
+        _check_claim(claim, facts, text, gap, open_game_id, labels, partial(add, part), notes)
+
+    for index, option in enumerate(draft.options, 1):
+        part = f"option {index}"
+        own_names = {name.strip() for name in (option.agent, agent_name(option.agent), option.ability) if name.strip()}
+        text = _blank(_names_pattern(names | own_names), option.text.translate(QUOTES))
+        _check_option(option, text, players, open_game_id, coach_team_id, partial(add, part))
+
+    gap = data_gap(_blank(gap_names, question.translate(QUOTES)))
+    if gap and draft.not_in_data is None:
+        add(
+            "draft",
+            4,
+            f"The question asks about {gap.lower()}, which isn't in the data. "
+            "Reply that it isn't in the data, with a question it can answer instead.",
+        )
+    if reply := draft.not_in_data:
+        if reply.item.strip().casefold() not in {item.casefold() for item in DOES_NOT_HAVE}:
+            add("draft", 4, "Pick an item from the list of things the data doesn't have.")
+        instead = _blank(name_pattern, reply.instead.translate(QUOTES))
+        if not reply.instead.endswith("?"):
+            add("draft", 4, "End the question the data can answer with a question mark.")
+        if next(_tokenize(instead), None) or _count_words(instead):
+            add("draft", 4, "Remove numbers and count words from the question the data can answer.")
+        if gap := data_gap(_blank(gap_names, reply.instead.translate(QUOTES))):
+            add("draft", 4, f"Ask a different question. The data doesn't have '{gap}'.")
+        if draft.claims or draft.options:
+            add("draft", 4, "Remove the claims and options when the question can't be answered from the data.")
+    if draft.claims and not any(isinstance(result, Coverage) for result in results):
+        add("draft", 4, "Run check_coverage first for a draft with claims.")
+    if not (draft.claims or draft.options or draft.not_in_data):
+        add("draft", 12, "Add a claim, an option or a reply saying what the data doesn't have.")
+
+    return Verdict(problems=problems, notes=list(notes))

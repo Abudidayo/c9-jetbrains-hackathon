@@ -1,0 +1,593 @@
+from datetime import date
+
+import pytest
+from pydantic import BaseModel, Field
+
+from scouter.agents import AGENT_NAMES
+from scouter.harness.checker import NOT_IN_DATA, check_draft, data_gap
+from scouter.harness.draft import Claim, Draft, NotInData, Option
+from scouter.harness.find import DOES_NOT_HAVE
+from scouter.harness.results import (
+    Coverage,
+    CoverageRow,
+    ExcludedRound,
+    GameLabel,
+    GameRow,
+    GameSet,
+    PlayerAgent,
+    RoundMention,
+    RoundSet,
+    Sample,
+)
+from scouter.harness.runner import ToolRunner
+from scouter.harness.source import sample_source
+from scouter.models import RoundRef
+from scouter.places import _maps
+
+OPEN = "practice.1.ascent"
+QUESTION = "What did they do on B?"
+R1 = RoundMention(game_id=OPEN, round_number=1)
+R2 = RoundMention(game_id=OPEN, round_number=2)
+
+
+class CountRow(BaseModel):
+    """Invented evidence in the shape a Count tool can return."""
+
+    label: str = "Recorded on B"
+    count: int | None
+    out_of: int
+    rounds: list[RoundMention] = Field(default_factory=list)
+    sample: Sample | None = None
+
+
+class CountResult(BaseModel):
+    name: str = "C1"
+    round_set: str = "R1"
+    rows: list[CountRow]
+    sample: Sample
+    detail: dict = Field(default_factory=dict)
+
+
+@pytest.fixture
+def runner():
+    runner = ToolRunner(sample_source(), OPEN, "blue")
+    runner.run("check_coverage", team="blue")
+    games = runner.run("find_games")
+    runner.run("find_rounds", game_set=games.name, team="blue")
+    runner.run("map_areas", map="Ascent")
+    return runner
+
+
+def judge(draft, results, question=QUESTION):
+    return check_draft(draft, results, question=question, open_game_id=OPEN, coach_team_id="blue")
+
+
+def claim(text, result="V1", rounds=(R1,)):
+    return Claim(text=text, result=result, rounds=list(rounds))
+
+
+def check_claim(text, results, result="V1", rounds=(R1,)):
+    return judge(Draft(claims=[claim(text, result, rounds)]), results)
+
+
+def check_option(text, results, agent="Jett", ability="Cloudburst", game_id=None):
+    return judge(Draft(options=[Option(agent=agent, ability=ability, text=text, game_id=game_id)]), results)
+
+
+def rules(verdict):
+    assert verdict.passed == (not verdict.problems)
+    assert verdict.model_dump()["passed"] == verdict.passed
+    return {problem.rule for problem in verdict.problems}
+
+
+def sample(*games):
+    """Each tuple gives an invented game ID and how many rounds it had."""
+    return Sample(
+        game_ids=[game_id for game_id, _ in games],
+        rounds=[RoundRef(game_id=game_id, round_number=i) for game_id, n in games for i in range(1, n + 1)],
+    )
+
+
+def count_row(over, count, *, rounds=()):
+    return CountRow(sample=over, count=count, out_of=over.round_count, rounds=list(rounds))
+
+
+def count_results(runner, over, *rows, side="defender", buy_level="eco", pistol=None, detail=None):
+    round_set = RoundSet(
+        name="R1",
+        game_set="G1",
+        definition="Team A on defense in invented games",
+        rounds=over.rounds,
+        excluded_rounds=[],
+        unavailable_games=[],
+        sample=over,
+        side=side,
+        buy_level=buy_level,
+        pistol=pistol,
+    )
+    count = CountResult(rows=list(rows), sample=over, detail=detail or {})
+    return (*runner.results[:2], round_set, count)
+
+
+def add_game(runner, game_id, *, opponent="Team B", players=(), played=date(2026, 10, 30)) -> GameSet:
+    games = runner.results[1]
+    row = GameRow(
+        label=GameLabel(
+            game_id=game_id, team_one="Team A", team_two=opponent, map="Ascent", date=played, source="invented"
+        ),
+        players=list(players),
+        rounds=[],
+    )
+    return games.model_copy(update={"games": [*games.games, row]})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kite cast 91 times.",
+        "Kite cast nine times.",
+        "Kite got a 3K.",
+        "Kite cast at 0:34.",
+        "Kite cast thirty seconds into the round.",
+        "Kite cast on 30th October.",
+        "Kite cast on Jan 1, 2027.",
+        "Kite cast in round 7.",
+        "Kite cast in rounds 1, 2 and 7.",
+        "Kite cast in R7.",
+        "Kite cast in the 7th round.",
+        "Kite cast in 1 of 1 rounds.",
+        "Kite cast in 1 of 2 rounds, across 2 games, only a few rounds.",
+        "At least 7 players were on B.",
+        "Kite had 1.5 charges.",
+        "Kite cast " + "9" * 5000 + " times.",
+    ],
+)
+def test_numbers_must_come_from_the_cited_result(runner, text):
+    assert rules(check_claim(text, runner.results, result="R1")) == {1}
+
+
+@pytest.mark.parametrize("text", ["R1 and Round 2 were played.", "Rounds 1, 2 were played.", "The 2nd round ended."])
+def test_round_numbers_in_text_can_come_from_the_result(runner, text):
+    assert check_claim(text, runner.results, result="R1").passed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kite cast on 1 Jan.",
+        "Kite cast on 1st January.",
+        "Kite cast on 1 Jan 2026.",
+        "Kite cast on Jan 1, 2026.",
+        "Kite cast on 2026-01-01.",
+        "Kite cast in 2026.",
+        "Kite cast in one out of those two rounds, only a few rounds.",
+        "Kite recorded at least one cast.",
+        "Kite recorded 1+ casts.",
+        "Kite held a one-way and no one crossed.",
+        "Kite set up a one way.",
+    ],
+)
+def test_supported_numbers_and_number_word_exceptions(runner, text):
+    assert check_claim(text, runner.results).passed
+
+
+def test_supported_unsampled_count_is_a_rule_three_problem(runner):
+    verdict = check_claim("Kite cast twice.", runner.results)
+    assert rules(verdict) == {3}
+    assert "twice" in verdict.problems[0].reason
+
+
+def test_a_label_from_an_unrelated_game_cannot_back_a_date(runner):
+    extra_games = add_game(runner, "other")
+    assert rules(check_claim("Kite cast on Oct 30.", (*runner.results, extra_games))) == {1}
+
+
+@pytest.mark.parametrize(
+    "rounds", [(), (RoundMention(game_id=OPEN, round_number=7),), (R1.model_copy(update={"game_id": "other"}),)]
+)
+def test_claims_need_round_chips_from_the_result(runner, rounds):
+    assert rules(check_claim("Kite cast from B Main.", runner.results, rounds=rounds)) == {2}
+
+
+@pytest.mark.parametrize(
+    ("text", "rule"),
+    [
+        ("In this game 2 of 2 eco rounds.", 3),
+        ("Typically, in this game 2 of 2 eco rounds, only a few rounds.", 3),
+        ("Always, in this game 2 of 2 eco rounds, only a few rounds.", 3),
+        ("In this game 2 of 2 eco rounds, only a few rounds.", None),
+    ],
+)
+def test_few_rounds_are_called_few_and_cannot_describe_a_habit(runner, text, rule):
+    assert rules(check_claim(text, runner.results)) == ({rule} if rule else set())
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("They held B in every round.", False),
+        ("They always held B.", False),
+        ("They held B on most rounds.", False),
+        ("They held B every time, in 11 of 12 rounds.", False),
+        ("They held B every time, in 12 of 12 rounds.", True),
+        ("They held B in most rounds, 7 of 12.", True),
+        ("They held B in most rounds, 6 of 12.", False),
+        ("They held B in half the rounds, 6 of 12.", True),
+        ("They often held B, 6 of 12.", True),
+        ("They rarely held B, 3 of 12.", True),
+        ("They seldom held B, 0 of 12.", False),
+        ("They never held B, 0 of 12.", True),
+        ("They held B in 11 of 12 rounds and held A every time, 12 of 12.", True),
+        ("They held B every time, 11 of 12 rounds, and A in 12 of 12.", False),
+        ("They held B on a half buy.", True),
+        ("They were on half-buy rounds in the first half.", True),
+        ("They held B in each half.", False),
+        ("They did not hold B at all.", True),
+    ],
+)
+def test_count_words_need_the_nearest_backing_pair(runner, text, passes):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, *(count_row(over, count) for count in (0, 3, 6, 7, 11, 12)))
+    assert rules(check_claim(text, results, result="C1")) == (set() if passes else {1})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "They lost because Kite crossed.",
+        "Kite crossed, so they won.",
+        "Kite crossed, so they quickly took B.",
+        "Kite's cast led to the win.",
+        "Kite crossed, so they’ll win.",
+        "They lose B because the Turret faces B Main.",
+    ],
+)
+def test_claims_reject_cause_and_promises(runner, text):
+    verdict = check_claim(text, runner.results)
+    assert rules(verdict) == {5}
+    assert verdict.problems[0].part == "claim 1"
+    assert "words of cause or promise" in verdict.problems[0].reason
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Cloudburst counters this setup.",
+        "Cloudburst will work.",
+        "Fault Line wins the fight for the corner.",
+        "Haunt beats this setup.",
+        "Cloudburst blocks 2 angles.",
+        "Cloudburst blocks two angles.",
+        "Cloudburst blocks most angles.",
+        "Cloudburst hides the approach at 0:34.",
+        "Cloudburst hides the approach on 1 Jan.",
+        "Cloudburst hides 34 percent of the approach.",
+    ],
+)
+def test_options_reject_promises_and_numbers(runner, text):
+    verdict = check_option(text, runner.results)
+    assert rules(verdict) == {5}
+    assert verdict.problems[0].part == "option 1"
+
+
+@pytest.mark.parametrize(
+    ("game_id", "player_id", "team_id", "passes"),
+    [
+        (None, "kite", "blue", False),
+        ("other", "kite", "blue", True),
+        ("other", "kite", "old-team", True),
+        ("other", None, "blue", True),
+        ("other", None, "red", False),
+        ("other", "fern", "red", False),
+        ("unlisted", "kite", "blue", False),
+    ],
+)
+def test_other_agents_need_a_game_where_one_of_the_coachs_players_played_them(
+    runner, game_id, player_id, team_id, passes
+):
+    # The invented name is deliberately reused. A former teammate is identified by player ID, never by name.
+    player = PlayerAgent(player_name="Kite", player_id=player_id, team_id=team_id, agent="Sage")
+    games = add_game(runner, "other", players=[player])
+    verdict = check_option("Barrier Orb blocks the entrance.", (*runner.results, games), "Sage", "Barrier Orb", game_id)
+    assert rules(verdict) == (set() if passes else {5})
+
+
+def test_options_need_players_from_find_games(runner):
+    verdict = check_option("Cloudburst hides the entrance.", runner.results[:1])
+    assert rules(verdict) == {5}
+    assert "run find_games" in verdict.problems[0].reason.lower()
+
+
+def test_ability_names_and_agent_spellings_are_recognised(runner):
+    kay_o_id = next(agent_id for agent_id, name in AGENT_NAMES.items() if name == "KAY/O")
+    player = PlayerAgent(player_name="Kite", player_id="kite", team_id="blue", agent=kay_o_id)
+    games = add_game(runner, "other", players=[player])
+    results = (*runner.results, games)
+    assert check_option("ZERO/point reveals defenders.", results, "kayo", "ZERO/point", "other").passed
+
+
+def test_teams_and_players_in_labels_are_treated_as_names(runner):
+    game_set = runner.results[1]
+    row = game_set.games[0]
+    row = row.model_copy(
+        update={
+            "label": row.label.model_copy(update={"team_one": "100 Thieves"}),
+            "players": [row.players[0].model_copy(update={"player_name": "Will"})],
+        }
+    )
+    results = (game_set.model_copy(update={"games": [row]}), runner.results[0])
+    assert check_claim("Will from 100 Thieves cast from B Site.", results, result="G1").passed
+
+
+@pytest.mark.parametrize(
+    ("question", "entry"),
+    [
+        ("How did they walk onto B?", "Continuous movement"),
+        ("Where did their Sova arrows land on B?", "Where an ability landed"),
+        ("Who couldn’t see the player on B?", "Who could see whom, sound, or comms"),
+        ("What was the map veto?", "Tournament names, map picks and bans"),
+        ("Where's the VOD?", "Video"),
+    ],
+)
+def test_data_gap_finds_each_entry(question, entry):
+    assert entry in DOES_NOT_HAVE
+    assert data_gap(question) == entry
+
+
+def test_agent_and_place_names_do_not_trigger_data_gap():
+    names = {*AGENT_NAMES.values(), *(place.name for places in _maps().values() for place in places)}
+    for name in names:
+        assert data_gap(name) is None, name
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Where did Killjoy stand when she used the Turret on B?",
+        "When did Sage use Slow Orb?",
+        "When did Waylay use Convergent Paths?",
+        "When did Veto use Interceptor?",
+        "Who won the fights on B Main?",
+        "How do we get onto B against this?",
+    ],
+)
+def test_questions_about_recorded_facts_do_not_trigger_data_gap(question):
+    assert data_gap(question) is None
+
+
+@pytest.mark.parametrize("question", ["Where did their Sova arrows land on B?", "What was the map veto?"])
+def test_questions_about_missing_data_need_a_gap_reply(runner, question):
+    verdict = judge(Draft(claims=[claim("Kite cast from B Site.")]), runner.results, question)
+    assert rules(verdict) == {4}
+    assert verdict.problems[0].part == "draft"
+    reply = NotInData(item=f" {data_gap(question).lower()} ", instead="Where did Sova stand when he used his ability?")
+    assert judge(Draft(not_in_data=reply), runner.results, question).passed
+    assert NOT_IN_DATA == "This isn't in the data."
+
+
+@pytest.mark.parametrize(
+    ("item", "instead"),
+    [
+        ("Weather", "Where did Sova stand when he cast?"),
+        ("Where an ability landed", "Where did Sova stand when he cast"),
+        ("Where an ability landed", "Where did Sova stand in round two?"),
+        ("Where an ability landed", "Where did their abilities land?"),
+    ],
+)
+def test_gap_reply_has_a_listed_item_and_an_answerable_unnumbered_question(item, instead):
+    verdict = judge(Draft(not_in_data=NotInData(item=item, instead=instead)), ())
+    assert rules(verdict) == {4}
+
+
+def test_claims_cannot_say_where_an_ability_landed(runner):
+    assert rules(check_claim("Sova's arrow landed on B.", runner.results)) == {4}
+
+
+def test_spec_examples_for_turret_and_haunt(runner):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, count_row(over, 5))
+    text = "Killjoy used the Turret from B Site, facing B Main, in 5 of 12 defense rounds."
+    assert check_claim(text, results, "C1").passed
+
+    fade = PlayerAgent(player_id="kite", player_name="Kite", team_id="blue", agent="Fade")
+    games = add_game(runner, OPEN, players=[fade])
+    text = "Haunt over the B Main wall shows who is on site before anyone walks in."
+    assert check_option(text, (*results, games), "Fade", "Haunt").passed
+
+
+def other_games(runner):
+    chips = [R1, *(RoundMention(game_id=game_id, round_number=1) for game_id in ("b", "c", "d"))]
+    games = runner.results[1]
+    for i, ref in enumerate(chips[1:], 1):
+        extra = add_game(runner, ref.game_id, opponent=f"Team {ref.game_id.upper()}", played=date(2026, 10, i))
+        games = games.model_copy(update={"games": [*games.games, extra.games[-1]]})
+    return chips, games
+
+
+def test_split_spec_example_names_the_games_and_uses_the_overall_game_count(runner):
+    chips, games = other_games(runner)
+    against_b, against_c = sample((OPEN, 2), ("b", 2)), sample(("c", 3), ("d", 2))
+    over = Sample(rounds=[*against_b.rounds, *against_c.rounds], game_ids=[])
+    results = (*count_results(runner, over, count_row(against_b, 3), count_row(against_c, 1)), games)
+    text = (
+        "On defense eco rounds, Team A stacked B in 3 of 4 rounds against Team B "
+        "and 1 of 5 against Team C, across 4 games."
+    )
+    draft = Draft(claims=[claim(text, "C1", chips), claim(text, "C1", chips)])
+    verdict = judge(draft, results)
+    assert verdict.passed, verdict.problems
+    assert verdict.notes == ["Small sample: 4 rounds in 2 games.", "Small sample: 5 rounds in 2 games."]
+    assert rules(check_claim("Team A always stacks B on eco.", results, "C1", chips)) == {1}
+
+
+@pytest.mark.parametrize(
+    ("side", "buy_level", "pistol", "include_other", "has_game_count", "rule"),
+    [
+        ("defender", "eco", None, True, True, None),
+        ("defender", "eco", None, False, True, 15),
+        (None, "eco", None, True, True, 14),
+        ("defender", None, False, True, True, 14),
+        ("defender", None, True, True, True, None),
+        ("defender", "eco", None, True, False, 3),
+    ],
+)
+def test_other_game_claims_need_chips_one_side_one_buy_level_and_a_game_count(
+    runner, side, buy_level, pistol, include_other, has_game_count, rule
+):
+    other = RoundMention(game_id="other", round_number=1)
+    over = sample((OPEN, 2), ("other", 2))
+    results = (
+        *count_results(runner, over, count_row(over, 3), side=side, buy_level=buy_level, pistol=pistol),
+        add_game(runner, "other"),
+    )
+    text = "Team A held B in 3 of 4 rounds"
+    if has_game_count:
+        text += " across two Ascent games"
+    verdict = check_claim(text + ".", results, "C1", [R1, other] if include_other else [R1])
+    assert rules(verdict) == ({rule} if rule else set())
+    if rule == 15:
+        assert "Team A vs Team B, Ascent, 2026-10-30" in verdict.problems[0].reason
+
+
+def test_rule_fourteen_also_applies_to_round_sets_cited_directly(runner):
+    other = RoundMention(game_id="other", round_number=1)
+    over = sample((OPEN, 2), ("other", 2))
+    results = count_results(runner, over, side=None)
+    assert rules(check_claim("They played 4 rounds.", results, "R1", [R1, other])) == {14}
+
+
+def test_nine_rounds_in_four_games_are_called_a_small_sample(runner):
+    chips, games = other_games(runner)
+    over = sample((OPEN, 3), ("b", 2), ("c", 2), ("d", 2))
+    results = (*count_results(runner, over, count_row(over, 7)), games)
+    verdict = check_claim("They held B in 7 of 9 rounds across four games.", results, "C1", chips)
+    assert verdict.passed, verdict.problems
+    assert verdict.notes == ["Small sample: 9 rounds in 4 games."]
+
+
+def test_uses_first_candidate_that_passes_its_row_checks(runner):
+    two_games = sample((OPEN, 2), ("other", 2))
+    one_game = sample((OPEN, 4))
+    results = count_results(runner, two_games, count_row(two_games, 3), count_row(one_game, 3))
+    verdict = check_claim("They held B in 3 of 4 rounds.", results, "C1")
+    assert verdict.passed, verdict.problems
+    assert verdict.notes == ["Small sample: 4 rounds."]
+
+
+def test_coverage_row_games_exclude_left_out_rounds_and_their_games(runner):
+    open_rounds = sample((OPEN, 2))
+    over = sample((OPEN, 2), ("other", 1))
+    coverage = runner.results[0]
+    row = CoverageRow(
+        count=2,
+        out_of=2,
+        rounds=open_rounds.rounds,
+        left_out=[
+            ExcludedRound(game_id="other", round_number=1, reason="Not recorded"),
+        ],
+    )
+    assert isinstance(coverage, Coverage)
+    coverage = coverage.model_copy(update={"sample": over, "kills": row})
+    verdict = check_claim("Kills were recorded in 2 of 2 rounds, only a few rounds.", (coverage,))
+    assert verdict.passed, verdict.problems
+    assert check_claim(
+        "The result lists Round 1 as excluded.", (coverage,), rounds=[RoundMention(game_id="other", round_number=1), R1]
+    ).passed
+
+
+def test_generic_rows_without_sample_use_the_result_sample_and_missing_counts_do_not_back_pairs(runner):
+    over = sample((OPEN, 4))
+    rows = [CountRow(count=2, out_of=4), CountRow(count=None, out_of=4)]
+    results = count_results(runner, over, *rows)
+    assert check_claim("They held B in 2 of 4 rounds.", results, "C1").passed
+    assert rules(check_claim("They held B in 0 of 4 rounds.", results, "C1")) == {1}
+
+
+@pytest.mark.parametrize(
+    ("text", "chip", "expected"),
+    [
+        ("Kite cast at 0:34.", 34, set()),
+        ("Kite cast at 35 secs.", 35, set()),
+        ("Kite cast at 12 s.", None, set()),
+        ("Kite cast at twelve seconds.", 34, set()),
+        ("Kite cast at 37 s.", 34, {1}),
+        ("Kite cast at 0:34.", 12, {2}),
+        ("Kite cast at 0:34.", None, set()),
+    ],
+)
+def test_times_in_nested_results_and_chips_use_floor_or_round(runner, text, chip, expected):
+    over = sample((OPEN, 4))
+    timed = R1.model_copy(update={"seconds": 34.6})
+    row = count_row(over, 2, rounds=[timed])
+    results = count_results(runner, over, row, detail={"casts": [{"cast_seconds": [12.2], "duration": 37}]})
+    assert rules(check_claim(text, results, "C1", [R1.model_copy(update={"seconds": chip})])) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("They held B in 34% of 12 rounds.", set()),
+        ("They held B in 34 percent of 12 rounds.", set()),
+        ("They held B in 25 per cent of 12 rounds.", set()),
+        ("They held B in 34%.", {3}),
+        ("They held B in 37% of 12 rounds.", {1}),
+        ("They held B in 34% of 7 rounds.", {3}),
+        ("They held B in 34% of 19 rounds.", {1, 3}),
+        ("At least 5 players were recorded.", set()),
+    ],
+)
+def test_percentages_thresholds_and_sample_sizes_use_nested_numeric_evidence(runner, text, expected):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, detail={"nested": [{"metrics": [0.341, 25, 5]}]})
+    assert rules(check_claim(text, results, "C1")) == expected
+
+
+def test_booleans_are_not_numeric_evidence(runner):
+    chips = [R2, RoundMention(game_id="other", round_number=2)]
+    over = Sample(rounds=[RoundRef(game_id=chip.game_id, round_number=2) for chip in chips], game_ids=[])
+    results = count_results(runner, over, detail={"nested": [{"flags": [True, False]}]})
+    assert rules(check_claim("At least one player was recorded.", results, "C1", chips)) == {1}
+
+
+def test_percentage_without_a_pair_still_needs_the_sample_game_count(runner):
+    over = sample((OPEN, 3), ("other", 3))
+    chips = [R1, RoundMention(game_id="other", round_number=1)]
+    results = count_results(runner, over, detail={"share": 0.5})
+    assert rules(check_claim("They held B in 50% of 6 rounds.", results, "C1", chips)) == {3}
+    assert check_claim("They held B in 50% of 6 rounds across 2 games.", results, "C1", chips).passed
+
+
+def test_unknown_results_skip_other_claim_checks_and_empty_drafts_are_refused(runner):
+    verdict = judge(Draft(claims=[claim("They won because of 99 kills.", "C9", [])]), runner.results)
+    assert [(p.part, p.rule) for p in verdict.problems] == [("claim 1", 12)]
+    assert rules(judge(Draft(), runner.results)) == {12}
+
+
+def test_draft_collects_independent_problems_and_requires_coverage_for_claims(runner):
+    draft = Draft(
+        claims=[claim("Kite landed on B because of 99 kills.", "R1", [])],
+        options=[Option(agent="Sage", ability="Barrier Orb", text="It counters two angles.")],
+        not_in_data=NotInData(item="Video", instead="Where did Kite stand?"),
+    )
+    verdict = judge(draft, runner.results[1:])
+    assert [(p.part, p.rule) for p in verdict.problems] == [
+        ("claim 1", 4),
+        ("claim 1", 5),
+        ("claim 1", 2),
+        ("claim 1", 1),
+        ("option 1", 5),
+        ("option 1", 5),
+        ("option 1", 5),
+        ("draft", 4),
+        ("draft", 4),
+    ]
+    assert "check_coverage" in verdict.problems[-1].reason
+
+
+def test_find_rounds_records_the_filters_for_later_results(runner):
+    default = runner.results[2]
+    assert (default.side, default.buy_level, default.pistol) == (None, None, None)
+    defense = runner.run("find_rounds", game_set="G1", team="blue", side="defense", buy_level="eco", pistol=False)
+    assert (defense.side, defense.buy_level, defense.pistol) == ("defender", "eco", False)
+    pistol = runner.run("find_rounds", game_set="G1", team="blue", side="attack", pistol=True)
+    assert (pistol.side, pistol.buy_level, pistol.pistol) == ("attacker", None, True)
