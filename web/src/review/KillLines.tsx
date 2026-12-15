@@ -5,6 +5,7 @@ import { AppearanceContext, iconScale } from "../map/appearance";
 import type { RoundFrame, Timeline } from "../map/frame";
 import { PORTRAIT_SIZE } from "../map/layout";
 import { playerName } from "../map/playerDisplay";
+import type { Movement } from "../map/movement";
 import type { MapProjection } from "../map/projection";
 
 type Point = { x: number; y: number };
@@ -21,7 +22,7 @@ const CRAMPED = 18;
 
 interface KillLinesProps {
   timeline: Timeline;
-  frameAt: (at: string) => RoundFrame;
+  frameAt: (at: string, movement?: Movement) => RoundFrame;
   /** The round's start, in microseconds. */
   start: number;
   seconds: number;
@@ -47,11 +48,12 @@ function headGap(icon: PlayerIcon | undefined, to: Point, length: number, angle:
 
 /** A line from each recent killer's place to where the player they killed died, in the colour of the killer's icon. */
 export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view, icons }: KillLinesProps) {
-  const portrait = PORTRAIT_SIZE * iconScale[useContext(AppearanceContext).icons];
+  const { icons: iconSize, movement } = useContext(AppearanceContext);
+  const portrait = PORTRAIT_SIZE * iconScale[iconSize];
   // The places where the map shows both players at the moment of the kill. The line stays there when they move on.
   const kills = useMemo(() => (timeline.events ?? []).flatMap(event => {
     if (event.kind !== "kill") return [];
-    const { players } = frameAt(event.at);
+    const { players } = frameAt(event.at, movement);
     const killer = players.find(player => player.player_id === event.killer_id);
     const victim = players.find(player => player.player_id === event.victim_id);
     if (!killer?.position || !victim?.position) return [];
@@ -64,7 +66,7 @@ export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view
       length: distance(from, to),
       angle: Math.atan2(to.y - from.y, to.x - from.x),
     }];
-  }), [timeline, frameAt, coachTeamId, view]);
+  }), [timeline, frameAt, coachTeamId, view, movement]);
   // The moment the map shows, to the microsecond.
   const now = start + Math.round(seconds * 1_000_000);
 

@@ -181,16 +181,31 @@ it("draws the portrait at the eased position during playback", () => {
     ],
   });
   const map = (gap: number) => <MapView mapName="Ascent" coachTeamId="blue" hasSamples glide frame={frame(gap)} />;
-  const { container, rerender } = render(map(49));
+  const { container, rerender } = render(map(60));
   expect(container.querySelectorAll(".map-leaders line")).toHaveLength(0);
 
   now.mockReturnValue(116);
-  rerender(map(47));
+  // 20 units apart, each icon has to move 18 aside to keep 56 between them.
+  rerender(map(20));
   const portrait = screen.getByRole("button", { name: /^Wren/ }).closest("g")!;
   const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
-  expect(x).toBeCloseTo(300 - 29 * (1 - Math.exp(-16 / 90)));
+  expect(x).toBeCloseTo(300 - 18 * (1 - Math.exp(-16 / 90)));
   expect(y).toBeCloseTo(400);
   expect(container.querySelector(".map-leaders")).toBeNull();
+});
+
+it("moves crowded icons a little at a time as one player walks past another, never regrouping at once", () => {
+  // Invented: Moth walks past Wren, 10 map units to the side, one map unit at a time.
+  let previous: ReturnType<typeof playerMarkers<{ position: { x: number; y: number } }>> | undefined;
+  let largest = 0;
+  for (let x = 150; x <= 450; x++) {
+    const markers = playerMarkers([{ position: { x: 300, y: 400 } }, { position: { x, y: 410 } }], point => point);
+    for (const [index, marker] of markers.entries()) {
+      if (previous) largest = Math.max(largest, Math.hypot(marker.x - previous[index].x, marker.y - previous[index].y));
+    }
+    previous = markers;
+  }
+  expect(largest).toBeLessThan(5);
 });
 
 // Invented Ascent positions. Adjacent chain links are 650 cm = 46.592 SVG units.
@@ -216,9 +231,14 @@ it.each([
     totalY += anchorY;
     for (const other of centres) expect(Math.hypot(x - other.x, y - other.y)).toBeGreaterThanOrEqual(48);
     centres.push({ x, y });
+    // No icon covers another player's place.
+    for (const other of markers) {
+      if (other.anchor !== anchor) expect(Math.hypot(x - other.anchor.x, y - other.anchor.y)).toBeGreaterThan(24);
+    }
   }
-  expect(centres.reduce((sum, p) => sum + p.x, 0)).toBeCloseTo(totalX, 5);
-  expect(centres.reduce((sum, p) => sum + p.y, 0)).toBeCloseTo(totalY, 5);
+  // Keeping clear of each other's places can move the group as a whole a little.
+  expect(centres.reduce((sum, p) => sum + p.x, 0)).toBeCloseTo(totalX, -1);
+  expect(centres.reduce((sum, p) => sum + p.y, 0)).toBeCloseTo(totalY, -1);
 });
 
 it("keeps a lone player inside the edge without a second marker", () => {
@@ -231,7 +251,7 @@ it("keeps a lone player inside the edge without a second marker", () => {
   expect(container.querySelector(".map-leaders")).toBeNull();
 });
 
-it.each(Object.entries(iconScale))("keeps %s portraits inside the board and clear of all recorded points at map edges", (_, scale) => {
+it.each(Object.entries(iconScale))("keeps %s portraits inside the board and apart at map edges", (_, scale) => {
   const size = PORTRAIT_SIZE * scale;
   // Invented projected points form a tight group at each corner.
   for (const x of [0, 1024]) {
@@ -246,16 +266,15 @@ it.each(Object.entries(iconScale))("keeps %s portraits inside the board and clea
         expect(marker.x).toBeLessThanOrEqual(1024 - size / 2);
         expect(marker.y).toBeLessThanOrEqual(1024 - size / 2);
         for (const peer of markers) {
-          expect(Math.hypot(marker.x - peer.anchor.x, marker.y - peer.anchor.y)).toBeGreaterThan(size / 2 + 3);
+          // Packed into a corner, icons stay whole and apart. Keeping off each other's places gives way there.
           if (peer !== marker) expect(Math.hypot(marker.x - peer.x, marker.y - peer.y)).toBeGreaterThanOrEqual(size);
         }
       }
     }
   }
-  // A player alone at the edge moves in too, clear of their own spot.
+  // A player alone at the edge moves in just far enough to be whole.
   const [alone] = playerMarkers([{ position: { x: 512, y: 1009 } }], point => point, size);
-  expect(alone.y).toBeLessThanOrEqual(1024 - size / 2);
-  expect(1009 - alone.y).toBeGreaterThan(size / 2 + 3);
+  expect(alone.y).toBeCloseTo(1024 - size / 2 - 8);
 });
 
 it.each([["small", 35.2], ["medium", 48], ["large", 64]] as const)(
@@ -420,18 +439,57 @@ it("describes missing art in plain words and sends the setup command to the cons
   info.mockRestore();
 });
 
-it("shows movement only while travelling, and pulses at the recorded planter until resolution", () => {
+it("faces the way of travel from the first move, holds it at a stop, and pulses at the recorded planter until resolution", () => {
   const timeline = { ...props.timeline, players: [player, { ...player, at: plant, position: { x: 5100, y: -4000 } }],
     events: props.timeline.events!.map(event => event.at === plant ? { ...event, actor_position: point } : event) };
   const at = (time: string) => <MapView {...props} timeline={timeline} at={time} />;
-  const { container, rerender } = render(at("2030-01-01T12:00:02Z"));
-  expect(container.querySelector(".map-motion")).toBeInTheDocument();
+  const { container, rerender } = render(at(first));
+  // Before the first move there is no way of travel to show.
+  expect(container.querySelector(".map-facing")).toBeNull();
+  rerender(at("2030-01-01T12:00:02Z"));
+  const facing = () => container.querySelector(".map-facing")!.getAttribute("transform");
+  const travelling = facing();
+  expect(travelling).toMatch(/rotate\(/);
   expect(container.querySelector(".map-plant-wave")).toBeNull();
   rerender(at(plant));
-  expect(container.querySelector(".map-motion")).toBeNull();
+  // Stopped, the arrow still points the way the player came.
+  expect(facing()?.match(/rotate\([^)]*\)/)?.[0]).toBe(travelling?.match(/rotate\([^)]*\)/)?.[0]);
   const placed = mapProjection(getMapByName("Ascent")!, "attacker").project(point);
   expect(container.querySelector(".map-plant-wave")?.parentElement)
     .toHaveAttribute("transform", `translate(${placed.x} ${placed.y})`);
   rerender(at(after));
   expect(container.querySelector(".map-spike")).toBeNull();
+});
+
+it("draws each movement style's marks, and the ring in Routes grows while the last recorded place gets older", () => {
+  // Invented: Wren walks east in three recorded steps, a second apart.
+  const walk = [0, 1, 2].map(step => ({ ...player, at: `2030-01-01T12:00:0${step}Z`,
+    previous_event_at: step ? `2030-01-01T12:00:0${step - 1}Z` : null, position: { x: 5000 + step * 300, y: -4000 } }));
+  const timeline = { ...props.timeline, players: walk, events: [] };
+  const map = (movement: Appearance["movement"], at: string) =>
+    looking({ movement }, <MapView {...props} timeline={timeline} at={at} />);
+  const { container, rerender } = render(map("smooth", "2030-01-01T12:00:01.500Z"));
+  const view = screen.getByRole("figure", { name: "Ascent round map" });
+  expect(view).toHaveAttribute("data-movement", "smooth");
+  expect(container.querySelector(".map-facing")).toBeInTheDocument();
+  expect(container.querySelector(".map-trail, .map-route")).toBeNull();
+  expect(view).toHaveTextContent("Movement between recorded spots is estimated");
+
+  rerender(map("recorded", "2030-01-01T12:00:02.500Z"));
+  expect(container.querySelector(".map-facing, .map-route")).toBeNull();
+  expect(container.querySelectorAll(".map-trail line")).toHaveLength(2);
+  expect(view).toHaveTextContent("Players shown at their last recorded spot");
+
+  rerender(map("routes", "2030-01-01T12:00:02.500Z"));
+  expect(container.querySelector(".map-facing, .map-trail")).toBeNull();
+  expect(container.querySelector(".map-route polyline")?.getAttribute("points")?.split(" ")).toHaveLength(3);
+  const ring = () => Number(container.querySelector(".map-reach")!.getAttribute("r"));
+  const fresh = ring();
+  expect(fresh).toBeGreaterThan(PORTRAIT_SIZE / 2);
+  rerender(map("routes", "2030-01-01T12:00:06Z"));
+  expect(ring()).toBeGreaterThan(fresh);
+  rerender(map("routes", "2030-01-01T12:00:30Z"));
+  // It stops growing at one icon size wider.
+  expect(ring()).toBeCloseTo(PORTRAIT_SIZE / 2 + 4 + PORTRAIT_SIZE);
+  expect(view).toHaveTextContent("Rings grow while a player's last recorded spot gets older");
 });

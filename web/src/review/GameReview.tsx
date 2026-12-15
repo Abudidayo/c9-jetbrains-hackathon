@@ -9,7 +9,7 @@ import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
 import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
-import { AppearanceContext, defaultAppearance } from "../map/appearance";
+import { AppearanceContext, useStoredAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
 import { MAP_SIZE } from "../map/projection";
 import { AppearanceMenu } from "./AppearanceMenu";
@@ -577,7 +577,7 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
   const utility = useUtilityState(detail.game.id, tab === "Utility");
   // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
   const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap");
-  const [appearance, setAppearance] = useState(defaultAppearance);
+  const [appearance, setAppearance] = useStoredAppearance();
   return (
     <AppearanceContext value={appearance}>
       <ReviewFrame detail={detail} team={team} editor={editor} tab={tab} setTab={setTab} setAppearance={setAppearance}
