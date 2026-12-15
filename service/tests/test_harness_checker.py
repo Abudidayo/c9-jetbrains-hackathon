@@ -1292,6 +1292,7 @@ def test_digits_after_a_thousands_comma_are_not_read_as_a_time(runner):
 
 ECO = ("Cloud9", "eco")
 FULL_BUY = ("Cloud9", "full buy")
+LEAVE_LIQUID = "Leave Team Liquid out of this sentence, or name it only at its end, as in 'against Team Liquid'"
 
 
 def buy_rows(over):
@@ -1471,15 +1472,54 @@ def test_a_count_of_0_names_no_round_in_its_text(runner):
             "Cloud9 played an eco in 1 of 2 rounds, round 2, as did Team Liquid, only a few rounds.",
             "Remove 'as did Team Liquid'",
         ),
-        # A team that Cloud9 played against is not the buyer.
-        ("Against their opponents, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
+        # A team that Cloud9 played against is not the buyer. It can only end the sentence.
         ("Cloud9 played an eco in 1 of 2 rounds against their opponents, round 2, only a few rounds.", None),
-        ("Cloud9 played an eco against Team Liquid in 1 of 2 rounds, round 2, only a few rounds.", None),
-        ("Facing Team Liquid, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
+        (
+            "Against their opponents, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Write the team's name instead of 'opponents'",
+        ),
+        (
+            "Cloud9 played an eco against Team Liquid in 1 of 2 rounds, round 2, only a few rounds.",
+            "Leave Team Liquid out of this sentence, or name it only at its end",
+        ),
+        (
+            "Facing Team Liquid, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Leave Team Liquid out of this sentence, or name it only at its end",
+        ),
         # "The pistol round" can say when, and "the other side" the half after the switch.
         ("Cloud9 played an eco in round 2 right after the pistol round.", None),
         ("After the pistol round, Cloud9 played an eco in round 2.", None),
+        ("Cloud9 played an eco in round 2, after losing the pistol round.", None),
+        ("Cloud9 played an eco in round 2 after their pistol round.", None),
         ("Cloud9 switched to the other side and played an eco in round 2.", None),
+        # Otherwise "the other side" is the team Cloud9 played.
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, and the other side was on an eco too, only a few rounds.",
+            "Write the team's name instead of 'other side'",
+        ),
+        (
+            "Cloud9 played an eco in round 2. The other side played an eco in 1 of 2 rounds too, only a few rounds.",
+            "Write the team's name instead of 'other side'",
+        ),
+        ("Cloud9 played an eco in round 2, as did the opposing side.", "Remove 'as did the opposing side'"),
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, and their rivals did too, only a few rounds.",
+            "Write the team's name instead of 'rivals'",
+        ),
+        # More words that say what the team Cloud9 played bought.
+        ("Cloud9 lost round 2 to an eco.", "'lost round 2 to an eco' says what the other team bought"),
+        ("Cloud9 faced an opposing eco in round 2.", "'faced an opposing eco' says what the other team bought"),
+        (
+            "Cloud9 faced back-to-back ecos in 1 of 2 rounds, round 2, only a few rounds.",
+            "'faced back-to-back ecos' says what the other team bought",
+        ),
+        ("Cloud9 took on an eco in round 2.", "'took on an eco' says what the other team bought"),
+        # Words that go on about the team Cloud9 played say what it faced too.
+        (
+            "Cloud9 played against Team Liquid, who were up against an eco in 1 of 2 rounds, round 2, only a few "
+            "rounds.",
+            "'against an eco' says what the other team bought",
+        ),
     ],
 )
 def test_a_buy_word_and_a_count_are_about_a_team_the_claim_names(runner, text, reason):
@@ -1519,6 +1559,9 @@ def test_a_claim_names_one_row(runner, text, reason):
         ("Cloud9 played an eco in 1 of 2 eco rounds, round 2, only a few rounds.", {14}),
         # A buy level that names no row is left for the repair, which names the row.
         ("They played an eco in 1 of 2 rounds, round 2, only a few rounds.", {1}),
+        # Next to a count, "after the pistol round" says which rounds it is over, which the round set doesn't say.
+        ("After the pistol round, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", {14}),
+        ("Cloud9 played an eco in 1 of 2 rounds after the pistol round, round 2, only a few rounds.", {14}),
     ],
 )
 def test_a_buy_level_that_names_a_row_says_what_was_counted(runner, text, expected):
@@ -1632,21 +1675,24 @@ def test_a_buy_word_can_say_which_rounds_the_claim_is_about(runner, team, text, 
     ("text", "reasons"),
     [
         ("Cloud9 played an eco in 1 of 2 rounds against Team Liquid, round 2, only a few rounds.", []),
-        ("Against Team Liquid, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", []),
-        ("Cloud9 played an eco against Team Liquid in 1 of 2 rounds, round 2, only a few rounds.", []),
-        ("In 1 of 2 rounds against Team Liquid, Cloud9 played an eco (round 2), only a few rounds.", []),
-        # The result counts Cloud9's buys only.
+        # The result counts Cloud9's buys only, so a sentence about them names Team Liquid only at its end.
+        ("Against Team Liquid, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", [LEAVE_LIQUID]),
+        ("Cloud9 played an eco against Team Liquid in 1 of 2 rounds, round 2, only a few rounds.", [LEAVE_LIQUID]),
+        ("In 1 of 2 rounds against Team Liquid, Cloud9 played an eco (round 2), only a few rounds.", [LEAVE_LIQUID]),
         (
             "Cloud9 played an eco in 1 of 2 rounds, round 2, while Team Liquid was on a save, only a few rounds.",
-            ["Remove 'on a save', which says what Team Liquid bought"],
+            ["Remove 'on a save', which says what Team Liquid bought", LEAVE_LIQUID],
         ),
         (
             "Cloud9 and Team Liquid both played an eco in round 2.",
-            ["Say which count this claim gives", "Remove 'eco', which says what Team Liquid bought"],
+            ["Say which count this claim gives", "Remove 'eco', which says what Team Liquid bought", LEAVE_LIQUID],
         ),
         (
             "Team Liquid forced in 1 of 2 rounds, round 2, while Cloud9 played an eco, only a few rounds.",
-            ["'1 of 2 rounds' is about Team Liquid, and the cited result doesn't count Team Liquid's buys."],
+            [
+                LEAVE_LIQUID,
+                "'1 of 2 rounds' is about Team Liquid, and the cited result doesn't count Team Liquid's buys.",
+            ],
         ),
     ],
 )
@@ -1656,6 +1702,46 @@ def test_a_buy_word_and_a_count_are_about_the_team_named_before_them(runner, tex
     assert [problem.rule for problem in verdict.problems] == [1] * len(reasons)
     for problem, reason in zip(verdict.problems, reasons, strict=True):
         assert problem.reason.startswith(reason)
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("Cloud9 played an eco in 1 of 2 rounds, round 2, against Team Liquid, only a few rounds.", True),
+        ("Cloud9 played an eco in 1 of 2 rounds vs Team Liquid (round 2), only a few rounds.", True),
+        # A sentence that says nothing about buys can name any team.
+        ("Team Liquid were the other team. Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", True),
+        # Anything after the team can say what it bought or did.
+        ("Cloud9 played an eco in round 2 against Team Liquid, who forced.", False),
+        ("Cloud9 played an eco in round 2 against Team Liquid's full buy.", False),
+        ("Cloud9 played against Team Liquid, who, in round 2, were on an eco.", False),
+        ("Cloud9 played against Team Liquid, which, like Cloud9, played an eco in round 2.", False),
+        ("Team Liquid played against Cloud9, who faced an eco in round 2.", False),
+        ("Team Liquid played against Cloud9 (who faced an eco) in round 2.", False),
+        ("Cloud9 played an eco in 1 of 2 rounds, round 2, as Team Liquid did, only a few rounds.", False),
+        ("Cloud9 played an eco in 1 of 2 rounds, round 2, and Team Liquid did too, only a few rounds.", False),
+        # True, but Team Liquid comes first.
+        ("Team Liquid played against Cloud9, who were on an eco in 1 of 2 rounds, round 2, only a few rounds.", False),
+    ],
+)
+def test_a_sentence_about_buys_names_another_team_only_at_its_end(runner, text, passes):
+    over = sample((OPEN, 2))
+    verdict = check_claim(text, count_results(runner, over, *buy_rows(over), buy_level=None), "C1", (R2,))
+    if passes:
+        assert verdict.passed, verdict.problems
+    else:
+        assert rules(verdict) == {1}
+        assert any(problem.reason.startswith(LEAVE_LIQUID) for problem in verdict.problems), verdict.problems
+
+
+def test_a_buy_word_after_a_teams_name_and_s_is_that_teams(runner):
+    over = sample((OPEN, 2))
+    results = count_results(runner, over, *buy_rows(over), buy_level=None)
+    verdict = check_claim("Team Liquid faced Cloud9's eco in round 2.", results, "C1", (R2,))
+    # It names Cloud9's eco, which the result counts. Team Liquid can only end the sentence.
+    assert [problem.reason for problem in verdict.problems if problem.rule == 1] == [
+        f"{LEAVE_LIQUID}, with nothing after it but round references: the cited result counts the buys of Cloud9 only."
+    ]
 
 
 def test_a_name_inside_a_longer_name_is_not_read(runner):
