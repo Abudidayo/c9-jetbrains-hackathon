@@ -67,7 +67,16 @@ COUNT_WORDS = {
     "often": lambda n, m: 2 * n >= m,
 }
 COUNT_WORD_PATTERN = _whole("|".join(COUNT_WORDS))
-COUNT_WORD_EXCEPTIONS = _whole(r"(?:at|after)\s+all|each\s+other|half[ -]buys?|half-?time")
+COUNT_WORD_EXCEPTIONS = _whole(r"(?:at|after)\s+all|each\s+other|half[ -]buys?|half[ -]?time")
+# What each count word needs of the pair next to it, for the reason sent back to the model.
+COUNT_WORD_NEEDS = {
+    **dict.fromkeys(("every", "each", "always", "all"), "all of them, such as 12 of 12"),
+    **dict.fromkeys(("never", "none"), "none of them, such as 0 of 12"),
+    **dict.fromkeys(("most", "mostly", "usually"), "more than half, such as 7 of 12"),
+    **dict.fromkeys(("rarely", "seldom"), "a quarter or fewer but not none, such as 2 of 12"),
+    "half": "exactly half, such as 6 of 12",
+    "often": "at least half, such as 6 of 12",
+}
 HALF_OF_GAME = _whole(r"(?:first|second|1st|2nd|other|each|either|this|that)(?P<half>\s+half)")
 FEW_ROUNDS = _whole(r"only\s+a\s+few\s+rounds")
 # Count words, excluding the exceptions above, are also habit words.
@@ -90,10 +99,11 @@ DATA_GAP_PATTERNS = {
         r"lines? of sight|sight ?lines?|could see|couldn't see|could not see|(?:see|saw|seen) each other|"
         r"hear|hears|heard|hearing|sounds?|footsteps?|audio|comms|voice"
     ),
-    # Veto is also an agent. The singular term needs context such as "map veto" or "the veto".
+    # Veto is also an agent, so "veto" alone is not enough: "the Veto player" is about the agent. Its other forms, such
+    # as "vetoed", are only ever about maps.
     "Tournament names, map picks and bans": _whole(
-        r"tournaments?|map picks?|bans?|banned|vetoes|(?:map|the|a|their|our|this|that)\s+veto|"
-        r"playoffs?|brackets?|qualifiers?|grand finals?"
+        r"tournaments?|map\s+picks?|map\s+vetoe?s?|vetoes|vetoed|vetoing|bans?|banned|playoffs?|brackets?|qualifiers?|"
+        r"grand finals?"
     ),
     "Video": _whole(r"videos?|vods?|footage"),
 }
@@ -131,8 +141,18 @@ DATE = _whole(
     rf"(?:(?P<day_first>{DAY})\s+(?P<month_last>{MONTH})|(?P<month_first>{MONTH})\s+(?P<day_last>{DAY}))"
     rf"(?:(?:,\s*|\s+)(?P<year>\d{{4}})(?!\w))?"
 )
-TIME = _whole(rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>{NUM})\s*(?:s|secs?|seconds?)")
-PERCENTAGE = _whole(rf"(?P<value>{DECIMAL}|{NUM})\s*(?:%|percent|per\s+cent)")
+# A number word needs a space and a whole unit, so "tens" or "ones" is not read as a time.
+TIME = _whole(
+    rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)|"
+    rf"(?P<word>{NUMBER_WORD})\s+(?:secs?|seconds?)"
+)
+# A label, such as Ascent, can have been blanked out between the number and the unit.
+MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
+# A percentage can say the rounds it was counted over: "34% of 12 rounds".
+PERCENTAGE = _whole(
+    rf"(?P<value>{DECIMAL}|{NUM})\s*(?:%|percent|per\s+cent)"
+    rf"(?:\s+of\s+(?:(?:the|those|these|their|its)\s+)?(?P<over>{NUM})\s+{MODIFIERS}rounds?)?"
+)
 ROUND_SEPARATOR = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s*[&-]\s*|\s+(?:and|or|to)\s+)"
 ROUND = _whole(
     rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:{ROUND_SEPARATOR}{NUM})*)|"
@@ -140,13 +160,11 @@ ROUND = _whole(
 )
 ROUND_VALUES = _whole(NUM)
 PAIR = _whole(rf"({NUM})\s+(?:out\s+of|of)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})")
-# A label, such as Ascent, can have been blanked out between the number and the unit.
-MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
-GAME_COUNT = _whole(rf"(?:across|in|over|from)\s+({NUM})\s+{MODIFIERS}games")
+GAME_COUNT = _whole(rf"(?:across|in|over|from)\s+({NUM})\s+{MODIFIERS}games?")
 THRESHOLD = _whole(
     rf"({NUM})\s+or\s+(?:more|fewer|less)|(?:at least|at most|more than|fewer than|less than)\s+({NUM})|({NUM})\+"
 )
-SAMPLE_SIZE = _whole(rf"({NUM})\s+{MODIFIERS}(rounds|games)")
+SAMPLE_SIZE = _whole(rf"({NUM})\s+{MODIFIERS}(rounds?|games?)")
 BARE_NUMBER = re.compile(rf"{DECIMAL}(?:st|nd|rd|th)?|{_whole(NUMBER_WORD).pattern}", re.IGNORECASE)
 NUMBER_EXCEPTIONS = _whole(r"no\s+one|one[ -]way")
 
@@ -204,6 +222,12 @@ def _shown_seconds(values) -> set[Number]:
     return shown
 
 
+def _same_second(value: Number | None, times) -> bool:
+    """A time matches one the result gives when both read as the same whole second, rounded down or to the nearest,
+    so a time copied from the result matches it, and so does "0:34" for 34.6 seconds."""
+    return value is not None and bool(_shown_seconds([value]) & _shown_seconds(times))
+
+
 def _walk(value, key: str = "") -> Iterator[tuple[str, object]]:
     yield key, value
     if isinstance(value, dict):
@@ -246,6 +270,7 @@ class _CountRow:
 class _Evidence:
     sample_games: frozenset[str]
     sample_game_count: int | None
+    sample_round_count: int | None
     numbers: set[Number] = field(default_factory=set)
     seconds: set[Number] = field(default_factory=set)
     rounds: dict[tuple[str, int], set[Number | None]] = field(default_factory=dict)
@@ -297,7 +322,7 @@ def _read_results(results: Sequence[BaseModel]):
         result_name = getattr(result, "name", None)
         facts = None
         if isinstance(result_name, str):
-            facts = _Evidence(_game_ids(sample), sample.get("game_count"))
+            facts = _Evidence(_game_ids(sample), sample.get("game_count"), sample.get("round_count"))
             round_set = getattr(result, "round_set", None)
             if isinstance(result, RoundSet):
                 facts.round_set = result
@@ -346,8 +371,10 @@ def _tokenize(text: str, facts: _Evidence | None = None) -> Iterator[tuple[str, 
         end = 0
         for match in pattern.finditer(text):
             if kind == "sample" and facts is not None:
-                counts = facts.round_counts if match[2].lower() == "rounds" else facts.game_counts
-                if _number(match[1]) not in counts:
+                # "12 rounds" can only be the whole sample of a result that has no counts of its own, such as a round
+                # set. Next to counts it could be read as one, so a count says "5 of 12 rounds" instead.
+                size = facts.sample_round_count if match[2].lower().startswith("round") else facts.sample_game_count
+                if facts.rows or _number(match[1]) != size:
                     continue
             yield kind, match
             segments.extend((text[end : match.start()], "\0" * len(match[0])))
@@ -382,8 +409,8 @@ def _shown_date(match: re.Match[str], dates: set[date]) -> bool:
 
 
 def _text_time(match: re.Match[str]) -> Number | None:
-    if match["value"] is not None:
-        return _number(match["value"])
+    if (value := match["value"] or match["word"]) is not None:
+        return _number(value)
     minutes, seconds = _number(match["minutes"]), int(match["seconds"])
     return 60 * minutes + seconds if minutes is not None and seconds < 60 else None
 
@@ -424,27 +451,28 @@ class _ClaimNumbers:
     pairs: list[re.Match[str]] = field(default_factory=list)
     game_counts: set[Number] = field(default_factory=set)
     has_percentage: bool = False
-    has_sample_size: bool = False
+    has_unsampled_percentage: bool = False
     has_bare_number: bool = False
 
     @classmethod
     def check(cls, text: str, facts: _Evidence, dates: set[date], report: Report):
         found = cls()
         years = {game_date.year for game_date in dates}
-        seconds = _shown_seconds(facts.seconds)
         percentages = _shown_percentages(facts.numbers)
         rounds = {number for _, number in facts.rounds}
         for kind, match in _tokenize(text, facts):
             if kind == "sample":
-                found.has_sample_size = True
                 continue
             if kind == "date":
                 shown = _shown_date(match, dates)
             elif kind == "time":
-                shown = _text_time(match) in seconds
+                shown = _same_second(_text_time(match), facts.seconds)
             elif kind == "percentage":
                 found.has_percentage = True
-                shown = _number(match["value"]) in percentages
+                found.has_unsampled_percentage |= match["over"] is None
+                shown = _number(match["value"]) in percentages and (
+                    match["over"] is None or _number(match["over"]) in facts.round_counts
+                )
             elif kind == "round":
                 shown = all(number in rounds for number in _round_numbers(match))
             elif kind == "pair":
@@ -494,10 +522,11 @@ def _claim_sample(
         nearest = min(numbers.pairs, key=lambda pair: _distance(word, pair), default=None)
         pair = (_number(nearest[1]), _number(nearest[2])) if nearest is not None else None
         if pair not in facts.rows or not COUNT_WORDS[word[0].lower()](*pair):
-            report(1, f"'{word[0]}' needs the count it stands for, such as 12 of 12 for 'every'.")
+            needs = COUNT_WORD_NEEDS[word[0].lower()]
+            report(1, f"'{word[0]}' needs a count from the cited result next to it that is {needs}.")
 
-    if numbers.has_percentage and not (numbers.pairs or numbers.has_sample_size):
-        report(3, "Give the count or sample size behind the percentage.")
+    if numbers.has_unsampled_percentage and not numbers.pairs:
+        report(3, "Say what the percentage was counted over, such as 34% of 12 rounds.")
     if not numbers.pairs:
         if (numbers.has_percentage or numbers.has_bare_number) and len(facts.sample_games) > 1:
             if facts.sample_game_count not in numbers.game_counts:
@@ -551,7 +580,7 @@ def _check_claim(
         round_name = f"round {ref.round_number} in {_game_description(ref.game_id, labels)}"
         if times is None:
             report(2, f"Replace the reference to {round_name} with a round from the cited result.")
-        elif ref.seconds is not None and ref.seconds not in _shown_seconds(times):
+        elif ref.seconds is not None and not _same_second(ref.seconds, times):
             report(2, f"Use a time from the cited result for {round_name}.")
 
     numbers = _ClaimNumbers.check(text, facts, _dates(facts.game_ids, labels), report)
@@ -647,7 +676,7 @@ def check_draft(
         if reply.item.strip().casefold() not in {item.casefold() for item in DOES_NOT_HAVE}:
             add("draft", 4, "Pick an item from the list of things the data doesn't have.")
         instead = _blank(name_pattern, reply.instead.translate(QUOTES))
-        if not reply.instead.endswith("?"):
+        if not reply.instead.rstrip().endswith("?"):
             add("draft", 4, "End the question the data can answer with a question mark.")
         if next(_tokenize(instead), None) or _count_words(instead):
             add("draft", 4, "Remove numbers and count words from the question the data can answer.")

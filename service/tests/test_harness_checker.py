@@ -165,6 +165,7 @@ def test_round_numbers_in_text_can_come_from_the_result(runner, text):
         "Kite recorded 1+ casts.",
         "Kite held a one-way and no one crossed.",
         "Kite set up a one way.",
+        "Kite cast in 1 game.",
     ],
 )
 def test_supported_numbers_and_number_word_exceptions(runner, text):
@@ -326,6 +327,8 @@ def test_teams_and_players_in_labels_are_treated_as_names(runner):
         ("Where did their Sova arrows land on B?", "Where an ability landed"),
         ("Who couldn’t see the player on B?", "Who could see whom, sound, or comms"),
         ("What was the map veto?", "Tournament names, map picks and bans"),
+        ("Which maps were vetoed?", "Tournament names, map picks and bans"),
+        ("Who was vetoing maps?", "Tournament names, map picks and bans"),
         ("Where's the VOD?", "Video"),
     ],
 )
@@ -347,6 +350,8 @@ def test_agent_and_place_names_do_not_trigger_data_gap():
         "When did Sage use Slow Orb?",
         "When did Waylay use Convergent Paths?",
         "When did Veto use Interceptor?",
+        "What did the Veto player do on B?",
+        "Where did our Veto stand?",
         "Who won the fights on B Main?",
         "How do we get onto B against this?",
     ],
@@ -512,6 +517,9 @@ def test_generic_rows_without_sample_use_the_result_sample_and_missing_counts_do
         ("Kite cast at twelve seconds.", 34, set()),
         ("Kite cast at 37 s.", 34, {1}),
         ("Kite cast at 0:34.", 12, {2}),
+        ("Kite cast at 0:34.", 34.6, set()),
+        ("Kite cast at 34.6 seconds.", 35, set()),
+        ("Kite held the ones on B and cast tens of times.", None, set()),
         ("Kite cast at 0:34.", None, set()),
     ],
 )
@@ -531,8 +539,8 @@ def test_times_in_nested_results_and_chips_use_floor_or_round(runner, text, chip
         ("They held B in 25 per cent of 12 rounds.", set()),
         ("They held B in 34%.", {3}),
         ("They held B in 37% of 12 rounds.", {1}),
-        ("They held B in 34% of 7 rounds.", {3}),
-        ("They held B in 34% of 19 rounds.", {1, 3}),
+        ("They held B in 34% of 7 rounds.", {1}),
+        ("They held B in 34% of 19 rounds.", {1}),
         ("At least 5 players were recorded.", set()),
     ],
 )
@@ -591,3 +599,33 @@ def test_find_rounds_records_the_filters_for_later_results(runner):
     assert (defense.side, defense.buy_level, defense.pistol) == ("defender", "eco", False)
     pistol = runner.run("find_rounds", game_set="G1", team="blue", side="attack", pistol=True)
     assert (pistol.side, pistol.buy_level, pistol.pistol) == ("attacker", None, True)
+
+
+@pytest.mark.parametrize(
+    ("result", "text", "expected"),
+    [
+        ("R1", "They played 2 rounds in 1 game.", set()),
+        ("R1", "They played 1 round.", {3}),
+        ("C1", "They held B in 12 rounds.", {3}),
+        ("C1", "They held B in 5 of 12 rounds, and A in 12 rounds.", {3}),
+        ("C1", "They held B in 5 of 12 rounds.", set()),
+    ],
+)
+def test_a_sample_size_alone_is_only_the_whole_sample_of_a_result_without_counts(runner, result, text, expected):
+    # The sample round set has 2 rounds in 1 game and no counts of its own. Next to counts, "12 rounds" could be read
+    # as one, so a count result says "5 of 12 rounds".
+    over = sample((OPEN, 12))
+    results = runner.results if result == "R1" else count_results(runner, over, count_row(over, 5))
+    assert rules(check_claim(text, results, result)) == expected
+
+
+def test_a_count_word_reason_says_what_the_word_needs(runner):
+    over = sample((OPEN, 12))
+    verdict = check_claim("They mostly held B, 5 of 12 rounds.", count_results(runner, over, count_row(over, 5)), "C1")
+    assert rules(verdict) == {1}
+    assert "more than half, such as 7 of 12" in verdict.problems[0].reason
+
+
+def test_a_gap_reply_may_end_with_spaces_after_its_question_mark(runner):
+    reply = NotInData(item="Video", instead="Where did Kite stand in this round?  ")
+    assert judge(Draft(not_in_data=reply), runner.results, "Where's the VOD?").passed
