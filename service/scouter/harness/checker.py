@@ -24,12 +24,14 @@ counted, so the text of a count of 0 names none. A round that the row or the who
 Its thresholds are the row's own, from the row's at_least, at_most, min_ and max_ fields, so a claim about Cloud9's eco
 can't give the lowest loadout value of a full buy.
 
-A claim on a Count result says what happened, as the result counts it. A word such as "not" or "didn't" turns a count
-or a round around, so it is turned down, unless it is part of a count word such as "not every" or a threshold such as
-"no more than 4", or every count the claim gives is 0 and its text names no round, as in "They did not hold B at all,
-0 of 12 rounds". A Count result names its tool in tool. Economy counts each round's buy level, and duels the rounds in
-which two players fought, whoever won, so on those a word that says who won a round, and on duels a word that says who
-won a fight, such as "won" or "killed", is turned down.
+A claim on a Count result says what happened, as the result counts it. A word such as "not", "didn't" or "without"
+turns a count or a round around, so it is turned down, unless it is part of a count word such as "not every" or a
+threshold such as "no more than 4", or every count the claim gives is 0, each such word is in a sentence with one of
+those counts, and the text names no round, not even as "that round": "They did not hold B at all, 0 of 12 rounds". A
+Count result names its tool in tool. Economy counts each round's buy level, and duels the rounds in which two players
+fought, whoever won, so on those a word that says who won a round, such as "won" or "took round 2", and on duels a
+word that says who won a fight, such as "killed" or "took down", is turned down. A name that is also such a word, as a
+player called "won" would be, is read as the word.
 
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
@@ -596,8 +598,11 @@ PRESENT_HABIT = _whole(
 COUNTED_KINDS = {"pair", "percentage", "threshold", "bare", "ordinal", "round", "time", "sample"}
 # A lowest value, checked against at_least and min_ keys, or a highest value, checked against at_most and max_ keys.
 # "More than 4" is a lowest value of 5, "fewer than 5" a highest value of 4, and "no more than 4" a highest value of 4.
+# "Less than or equal to 4" and "equal to or less than 4" are a highest value of 4.
 THRESHOLD = _whole(
     rf"(?:no|not)\s+more\s+than\s+(?P<no_more_than>{NUM})|(?:no|not)\s+(?:fewer|less)\s+than\s+(?P<no_fewer_than>{NUM})|"
+    rf"(?:equal\s+to\s+or\s+(?:fewer|less)\s+than|(?:fewer|less)\s+than\s+or\s+equal\s+to)\s+(?P<or_less>{NUM})|"
+    rf"(?:equal\s+to\s+or\s+(?:more|greater)\s+than|(?:more|greater)\s+than\s+or\s+equal\s+to)\s+(?P<or_more>{NUM})|"
     rf"(?P<at_least>{NUM})\s+or\s+more|at\s+least\s+(?P<at_least_after>{NUM})|(?P<plus>{NUM})\+|"
     rf"more\s+than\s+(?P<more_than>{NUM})|"
     rf"(?P<at_most>{NUM})\s+or\s+(?:fewer|less)|at\s+most\s+(?P<at_most_after>{NUM})|"
@@ -606,6 +611,8 @@ THRESHOLD = _whole(
 THRESHOLD_GROUPS = {
     "no_more_than": ("highest", 0),
     "no_fewer_than": ("lowest", 0),
+    "or_less": ("highest", 0),
+    "or_more": ("lowest", 0),
     "at_least": ("lowest", 0),
     "at_least_after": ("lowest", 0),
     "plus": ("lowest", 0),
@@ -1588,25 +1595,32 @@ def _count_words(text: str) -> list[re.Match[str]]:
 
 # Words that say something didn't happen. A count word such as "not every" or "not once", or a threshold such as "no
 # more than 4", says how many, and is checked as one.
-NEGATION = _whole(r"not|no|nor|cannot|[^\W\d_]+n't")
+NEGATION = _whole(r"not|no|nor|neither|without|nothing|nobody|nowhere|cannot|fail(?:s|ed|ing)?\s+to|[^\W\d_]+n't")
 NEGATED_THRESHOLD = _whole(r"(?:no|not)\s+(?:more|fewer|less)\s+than")
 
 
-def _negations(text: str) -> list[str]:
+def _negations(text: str) -> list[re.Match[str]]:
     """The words in a claim that say something didn't happen, outside count words and thresholds."""
     text = _blank(NEGATED_THRESHOLD, text)
     for word in _count_words(text):
         text = f"{text[: word.start()]}{' ' * len(word[0])}{text[word.end() :]}"
-    return list(dict.fromkeys(match[0] for match in NEGATION.finditer(text)))
+    return list(NEGATION.finditer(text))
 
 
 # Words that say who won a round or a fight, by the tools whose results don't count it: economy counts each round's
 # buy level, and duels the rounds in which two players fought, whoever won. "Cloud9 played an eco and won in 1 of 2
-# rounds" and "Kite killed Fern in 1 of 2 rounds" give those counts as counts of something else.
-ROUND_RESULT = r"won|wins?|winning|lost|loses?|losing|beat(?:s|en|ing)?|defeat(?:s|ed|ing)?"
+# rounds" and "Kite killed Fern in 1 of 2 rounds" give those counts as counts of something else. "Took round 2" and
+# "dropped the round" say who won it, and "took an eco" and "dropped a Vandal" say what they bought.
+ROUND_RESULT = (
+    r"won|wins?|winning|lost|loses?|losing|beat(?:s|en|ing)?|defeat(?:s|ed|ing)?|clutch(?:es|ed|ing)?|"
+    r"convert(?:s|ed|ing)?|clinch(?:es|ed|ing)?|"
+    r"(?:t(?:ook|akes?|aking)|secur(?:e|es|ed|ing)|seal(?:s|ed|ing)?|drop(?:s|ped|ping)?|clos(?:e|es|ed|ing)\s+out)"
+    r"\s+(?:(?:the|that|this|both|all)\s+)?(?:[\w'-]+\s+)?rounds?"
+)
 FIGHT_RESULT = (
     r"kill(?:s|ed|ing)?|died|dies|dying|deaths?|trad(?:e|es|ed|ing)|out(?:duel|aim|gun|fight|play)\w*|"
-    r"frag(?:s|ged|ging)?|eliminat\w*|got\s+the\s+better\s+of"
+    r"frag(?:s|ged|ging)?|eliminat\w*|got\s+the\s+better\s+of|first\s+blood|one[\s-]?tap\w*|headshot\w*|"
+    r"t(?:ook|akes?|aking)\s+(?:down|out|(?:the\s+)?(?:duel|fight)s?)|pick(?:s|ed|ing)?\s+off"
 )
 NOT_COUNTED = {
     "economy": (
@@ -1619,6 +1633,12 @@ NOT_COUNTED = {
         "that they fought.",
     ),
 }
+
+
+def _says_what_happened(name: str) -> bool:
+    """Whether a name is also a word that says what happened or didn't, as a player called "won" or "not" would be."""
+    word = name.translate(QUOTES).strip()
+    return any(pattern.fullmatch(word) for pattern in (NEGATION, *(pattern for pattern, _ in NOT_COUNTED.values())))
 
 
 def _count_word(match: re.Match[str]) -> str:
@@ -1652,6 +1672,11 @@ def _distance(word: re.Match[str], pair: re.Match[str]) -> int:
 
 SENTENCE_BREAK = re.compile(r"[!?;]|\.(?!\d)")
 CLAUSE_BREAK = _whole(r"and|but|while|whereas|versus")
+
+
+def _sentence(text: str, position: int) -> int:
+    """Which sentence of a claim a position is in, counted from 0."""
+    return len(SENTENCE_BREAK.findall(text, 0, position))
 
 
 def _clause_distance(text: str, phrase: re.Match[str], count: re.Match[str]) -> tuple[int, int, int]:
@@ -2202,9 +2227,11 @@ def _check_claim(
     report: Report,
     notes: dict[str, None],
     naming: _Naming | None = None,
+    word_text: str | None = None,
 ) -> set[str]:
     """Report the claim's problems, and return the games it is counted over. On a result whose rows have names, the
-    naming says which rows the claim names: it names one, and its counts and rounds come from that row."""
+    naming says which rows the claim names: it names one, and its counts and rounds come from that row. The word text
+    is the claim with only the names blanked out that can't be read as a word for what happened."""
     if gap:
         report(4, f"Remove the claim about '{gap}'. The data doesn't have that.")
     if causes := _cause_words(text):
@@ -2278,19 +2305,29 @@ def _check_claim(
     for word in vague:
         report_text(1, f"Replace '{word}' with a count from the cited result, such as 5 of 12 rounds.")
     numbers = _ClaimNumbers.check(text, facts, _dates(facts.game_ids, labels), report_text, named)
+    # Words for what happened are read with every name blanked out but one that is such a word, as a player called
+    # "won" would be, so a name can't hide one.
+    scanned = text if word_text is None else word_text
     if (not_counted := NOT_COUNTED.get(facts.tool)) is not None:
         pattern, reason = not_counted
-        if words := list(dict.fromkeys(match[0] for match in pattern.finditer(text))):
-            report_text(1, f"Remove {', '.join(f"'{word}'" for word in words)}. {reason}")
+        if found := list(dict.fromkeys(match[0] for match in pattern.finditer(scanned))):
+            report_text(1, f"Remove {', '.join(f"'{word}'" for word in found)}. {reason}")
     # A Count result counts what happened. "Cloud9 didn't play an eco in round 2" names a round its row counted, and
     # "didn't play an eco in 1 of 2 rounds" turns the count around. "They did not hold B at all, 0 of 12 rounds" is a
-    # count of 0.
-    if not facts.is_find and (negations := _negations(text)):
-        zero = bool(numbers.pairs) and all(_number(pair[1]) == 0 for pair in numbers.pairs)
-        if not zero or numbers.kinds & {"round", "ordinal", "time", "percentage"}:
+    # count of 0, which backs only the sentence it is in, and names no round, not even as "that round".
+    if not facts.is_find and (negations := _negations(scanned)):
+        zero = (
+            bool(numbers.pairs)
+            and all(_number(pair[1]) == 0 for pair in numbers.pairs)
+            and not numbers.kinds & {"round", "ordinal", "time", "percentage"}
+            and ONE_ROUND.search(text) is None
+        )
+        zero_sentences = {_sentence(text, pair.start()) for pair in numbers.pairs} if zero else set()
+        if unbacked := [negation for negation in negations if _sentence(text, negation.start()) not in zero_sentences]:
+            said = dict.fromkeys(negation[0] for negation in unbacked)
             report_text(
                 1,
-                f"Remove {', '.join(f"'{word}'" for word in negations)} and say what happened, as the cited result "
+                f"Remove {', '.join(f"'{word}'" for word in said)} and say what happened, as the cited result "
                 "counts it. To say that something never happened, give a count of 0, such as 0 of 12 rounds, and "
                 "name no round.",
             )
@@ -2435,6 +2472,8 @@ def check_draft(
     names = other_names | agents
     # The model writes names as the results do. A coach typing a question may not.
     name_pattern = _names_pattern(names, case=True)
+    # A name that is also a word for what happened, such as a player called "won", is read as that word.
+    word_name_pattern = _names_pattern({name for name in names if not _says_what_happened(name)}, case=True)
     # Agent names stay in for the data-gap patterns, which read "Sova lineups" or "Fade's Haunt" by them and "Veto"
     # alone as the agent.
     gap_names = _names_pattern(other_names - agents, case=True)
@@ -2466,13 +2505,14 @@ def check_draft(
             continue
         original = claim.text.translate(QUOTES)
         text = _blank(name_pattern, original)
+        word_text = _blank(word_name_pattern, original)
         gap = next(iter(_gaps(original, map_names, gap_names)), None)
         teams = [(match, team_spellings[match[0]]) for match in team_names.finditer(original)]
         map_starts = {context.end() for context in MAP_CONTEXT.finditer(original)}
         maps = [match for match in map_names.finditer(original) if match[0][0].isupper() or match.start() in map_starts]
         naming = _read_names(original, facts.named, names, team_games, facts.round_set) if facts.named else None
         games = _check_claim(
-            claim, facts, text, gap, open_game_id, labels, teams, maps, partial(add, part), notes, naming
+            claim, facts, text, gap, open_game_id, labels, teams, maps, partial(add, part), notes, naming, word_text
         )
         claim_games.append((games, facts))
     # Like for like (rule 14): an answer that looks beyond the open game counts every claim over one side and one buy

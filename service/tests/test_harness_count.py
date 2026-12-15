@@ -323,9 +323,9 @@ def test_duels_refuses_unknown_ambiguous_and_duplicate_player_filters(runner):
         variant.run("duels", round_set=selected.name, player="SAME")
 
 
-def two_game_runner(*, new_opponent, new_players=False, missing_loadout=False, no_timelines=False):
+def two_game_runner(*, new_opponent, new_players=False, missing_loadout=False, no_timelines=False, no_roster=False):
     """The invented game and an invented copy of it, against the same team, another team, or other players. The copy
-    can lack Cloud9's loadout values or the timelines of its rounds."""
+    can lack Cloud9's loadout values, the timelines of its rounds or its roster."""
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
     entry = source.entries[GAME_ID]
@@ -372,6 +372,8 @@ def two_game_runner(*, new_opponent, new_players=False, missing_loadout=False, n
                 else event
                 for event in events
             ]
+        if no_roster:
+            return timeline.model_copy(update={"players": None, "roster": [], "events": events})
         return timeline.model_copy(update={"players": players, "events": events})
 
     variant_data = {
@@ -435,9 +437,9 @@ def test_count_splits_per_game_and_opponent_and_preserves_game_on_references(new
 
 
 def test_count_splits_every_game_of_the_round_set_even_one_with_nothing_counted():
-    # Invented: the second game has neither Cloud9's loadout values nor round timelines, so neither tool counts a round
-    # in it. The round set still spans both games.
-    runner = two_game_runner(new_opponent=True, missing_loadout=True, no_timelines=True)
+    # Invented: the second game has neither Cloud9's loadout values nor round timelines nor a roster, so neither tool
+    # counts a round in it. The round set still spans both games.
+    runner = two_game_runner(new_opponent=True, missing_loadout=True, no_timelines=True, no_roster=True)
     selected = find_rounds(runner, pistol=False)
     assert selected.sample.game_ids == [GAME_ID, SECOND]
     for tool, filters in [("economy", {"team": "Cloud9"}), ("duels", {"player": "Kite", "against": "Fern"})]:
@@ -573,6 +575,9 @@ def test_each_economy_row_gives_the_loadout_values_of_its_buy_level(runner):
         # The lowest loadout values of a full buy and of a half buy, which the result also gives.
         ("17,500 or more", False),
         ("at least 10,000", False),
+        ("less than or equal to 9,999", True),
+        # 10,000 is the lowest loadout value of a half buy.
+        ("equal to or less than 10,000", False),
     ],
 )
 def test_a_claim_gives_the_threshold_of_the_row_it_names(runner, threshold, passes):
@@ -599,11 +604,18 @@ def test_a_claim_gives_the_threshold_of_the_row_it_names(runner, threshold, pass
         ("duels", "Kite died to Fern in round 2.", "died"),
         ("duels", "Kite won against Fern in round 2.", "won"),
         ("duels", "Fern got the better of Kite in round 2.", "got the better of"),
+        ("duels", "Fern took down Kite in round 2.", "took down"),
+        ("duels", "Fern picked off Kite in round 2.", "picked off"),
+        ("duels", "Fern took the duel against Kite in round 2.", "took the duel"),
         ("duels", "Fern and Kite fought in 1 of 2 rounds, round 2, only a few rounds.", None),
         ("economy", "Cloud9 played an eco and won in 1 of 2 rounds, round 2, only a few rounds.", "won"),
         ("economy", "Cloud9 played an eco in round 2 and lost it.", "lost"),
         ("economy", "After losing the pistol round, Cloud9 played an eco in round 2.", "losing"),
+        ("economy", "Cloud9 took round 2 on an eco.", "took round"),
+        ("economy", "Cloud9 converted their eco in round 2.", "converted"),
         ("economy", "After the pistol round, Cloud9 played an eco in round 2.", None),
+        # "Took an eco" says what they bought.
+        ("economy", "Cloud9 took an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
     ],
 )
 def test_a_claim_on_economy_or_duels_does_not_say_who_won(runner, tool, text, word):
@@ -625,6 +637,37 @@ def test_a_claim_on_economy_or_duels_does_not_say_who_won(runner, tool, text, wo
         assert [(problem.rule, problem.reason.split(".")[0]) for problem in verdict.problems] == [
             (1, f"Remove '{word}'")
         ]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"), [("won", "Cloud9 won round 2 on an eco."), ("not", "Cloud9 did not play an eco in round 2.")]
+)
+def test_a_name_that_is_a_word_for_what_happened_is_read_as_the_word(name, text):
+    # Invented: Kite is called "won" or "not".
+    detail, data = sample_source().read_game(GAME_ID)
+
+    def renamed(timeline):
+        def rename(player):
+            return player.model_copy(update={"name": name}) if player.player_id == "kite" else player
+
+        return timeline.model_copy(
+            update={
+                "players": [rename(p) for p in timeline.players or []],
+                "roster": [rename(p) for p in timeline.roster],
+            }
+        )
+
+    runner = variant_runner(detail, {number: EditedRound(record, renamed) for number, record in data.items()})
+    runner.run("check_coverage", team="blue")
+    result = runner.run("economy", round_set=find_rounds(runner).name, team="Cloud9")
+    assert name in {player.player_name for game in runner.results[1].games for player in game.players}
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=by_buy(result)["blue", "eco"].rounds)])
+    verdict = check_draft(
+        draft, runner.results, question="What did they buy?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    assert [(problem.rule, problem.reason.split(" and say")[0].split(".")[0]) for problem in verdict.problems] == [
+        (1, f"Remove '{name}'")
+    ]
 
 
 @pytest.mark.parametrize("value", ["17500", "17,500", "17.5k"])

@@ -1794,9 +1794,12 @@ def test_the_game_check_reads_a_name_inside_a_longer_name_as_the_longer_name(run
         ("Cloud9 did not play an eco in round 2.", (R2,), False),
         ("Cloud9 didn't play an eco in round 2.", (R2,), False),
         ("Cloud9 did not play an eco in 1 of 2 rounds, round 2, only a few rounds.", (R2,), False),
+        ("Cloud9 played round 2 without an eco.", (R2,), False),
+        ("Cloud9 failed to play an eco in round 2.", (R2,), False),
         # A count of 0 says that it never happened, and names no round.
         ("Cloud9 did not have a full buy at all, 0 of 2 rounds, only a few rounds.", (R1, R2), True),
         ("Cloud9 had no full buy in 0 of 2 rounds, including round 1, only a few rounds.", (R1, R2), False),
+        ("Cloud9 did not have a full buy in that round, 0 of 2 rounds, only a few rounds.", (R1, R2), False),
     ],
 )
 def test_a_claim_on_a_count_says_what_happened(runner, text, rounds, passes):
@@ -1807,6 +1810,16 @@ def test_a_claim_on_a_count_says_what_happened(runner, text, rounds, passes):
         assert any(
             "and say what happened, as the cited result counts it" in problem.reason for problem in verdict.problems
         )
+
+
+def test_a_count_of_0_backs_only_the_sentence_it_is_in(runner):
+    over = sample((OPEN, 2))
+    results = count_results(runner, over, *buy_rows(over), buy_level=None)
+    text = "Cloud9 did not have a full buy at all, 0 of 2 rounds, only a few rounds. Cloud9 didn't play an eco either."
+    verdict = check_claim(text, results, "C1", (R1, R2))
+    assert [
+        problem.reason.split(" and say")[0] for problem in verdict.problems if "say what happened" in problem.reason
+    ] == ["Remove 'didn't'"]
 
 
 def test_a_round_a_named_row_left_out_backs_none_of_its_claims(runner):
