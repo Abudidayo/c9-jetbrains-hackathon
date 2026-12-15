@@ -7,13 +7,15 @@ import { AppearanceContext } from "../../map/appearance";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "../../map/floor";
-import { busiestPlaces, heatAt, heatStyle, plural, thinPicture, unitWord } from "./heatDrawing";
+import { snapshotPart } from "../snapshot/snapshotParts";
+import { busiestPlaces, busiestText, heatAt, heatStyle, plural, thinPicture, unitWord, type HeatKind } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
 import { drawnSpots, heatMapWords, partWords, pictureKey, shownOf } from "./shown";
 import type { HeatmapState } from "./useHeatmapState";
 import "./heatmap.css";
 
 type Game = components["schemas"]["Game"];
+type HeatStats = components["schemas"]["HeatStats"];
 
 type Death = components["schemas"]["HeatDeath"];
 
@@ -55,6 +57,27 @@ const footnotes = {
   kills: () => ["Each kill is drawn where the killer was last recorded, at or before the kill."],
   deaths: () => ["Each death is drawn where the player who died was last recorded, at or before the death. Teamkills and self-kills count as deaths."],
 };
+
+/**
+ * The legend and the notes under the heat: how to read it, what it is built from and what it leaves out. A snapshot of
+ * them is drawn by the same code.
+ */
+export function HeatFoot({ data, kind, drawHeat, places, notes }: {
+  data: HeatStats | null; kind: HeatKind; drawHeat: boolean;
+  /** The busiest places in words, when the heat can't be drawn. */
+  places: string | null; notes: string[];
+}) {
+  return (
+    <>
+      {drawHeat && (
+        <p className="heat-legend" aria-hidden="true"><span>Less</span><i /><span>More</span></p>
+      )}
+      {places && <p className="heat-places" aria-hidden="true">{`Busiest places: ${places}.`}</p>}
+      {data && footnotes[kind](data.rule.lead_seconds).map((line) => <p key={line}>{line}</p>)}
+      {notes.map((note) => <p key={note} className="heat-note">{note}</p>)}
+    </>
+  );
+}
 
 /** The Heatmap's map: the heat of the team or player picked in the side panel, what it is built from, and its limits. */
 export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapProps) {
@@ -147,24 +170,25 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     ...words.notes,
     state.droppedPlayer && `${state.droppedPlayer} is not in ${words.several ? "these games" : "this game"}, so the whole team is shown.`,
   ].filter((note): note is string => Boolean(note));
-  const places = layer && map ? busiestPlaces(layer.cells, cellSize, map.callouts, 3) : [];
-  const placesText = layer ? places.map((place) => `${place.name ? `near ${place.name}` : "a square"}, ${unitWord(place.count, layer.unit)}`).join("; ") : "";
+  const placesText = busiestText(layer, map ?? null, cellSize);
   // Games that cannot be counted together are refused. Asking again gives the same answer, so the way out is back.
   const refused = error instanceof ApiError && error.status === 422;
   const heatKey = pictureKey(data, state, String(Boolean(thin)));
+  // The key above the map and the notes under it are one part for the camera, once there is an answer to explain.
+  const notesPart = data ? snapshotPart({ part: "heat_notes", name: who }, "Heatmap: key and notes") : {};
   const heat = useMemo(() => showHeat && view && art.image
     ? <HeatSpots key={view.rotation} layerKey={heatKey} spots={spots} mask={{ href: art.image.src, rotation: view.rotation }} />
     : null, [showHeat, view, heatKey, spots, art.image]);
 
   return (
     <div className="heat-map" aria-busy={loading}>
-      <p className="heat-key" role="status">
+      <p className="heat-key" role="status" {...notesPart}>
         {showHeat && layer && total
           ? <>{words.key}{drawHeat && " Point at a bright area to see how many there."}</>
           : <span aria-hidden="true">&nbsp;</span>}
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>
-      {thin && showHeat && <p className="heat-thin">{thin}</p>}
+      {thin && showHeat && <p className="heat-thin" {...notesPart}>{thin}</p>}
       <div className="heat-board" ref={board} onPointerMove={point} onPointerLeave={() => setHover(null)}
         data-stale={stale || undefined}>
         {map && view ? (
@@ -205,13 +229,9 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
           </div>
         )}
       </div>
-      <div className="heat-foot">
-        {drawHeat && (
-          <p className="heat-legend" aria-hidden="true"><span>Less</span><i /><span>More</span></p>
-        )}
-        {showHeat && pictureMissing && layer && <p className="heat-places" aria-hidden="true">{`Busiest places: ${placesText}.`}</p>}
-        {data && footnotes[state.kind](data.rule.lead_seconds).map((line) => <p key={line}>{line}</p>)}
-        {notes.map((note) => <p key={note} className="heat-note">{note}</p>)}
+      <div className="heat-foot" {...notesPart}>
+        <HeatFoot data={data} kind={state.kind} drawHeat={drawHeat} notes={notes}
+          places={showHeat && pictureMissing && layer ? placesText : null} />
       </div>
       {showHeat && layer && total ? (
         <p className="sr-only">

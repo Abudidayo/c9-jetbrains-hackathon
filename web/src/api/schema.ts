@@ -799,6 +799,19 @@ export interface components {
             moment: components["schemas"]["RoundMoment"] | null;
             row_player_id: components["schemas"]["ViewId"];
         };
+        /**
+         * DuelsTableView
+         * @description The whole Duels table: every player of the coach's team against every opponent.
+         */
+        DuelsTableView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "duels_table";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+        };
         /** Economy */
         Economy: {
             /**
@@ -829,6 +842,35 @@ export interface components {
              * @description The teams this list was limited to; both teams when not filtered.
              */
             team_ids: string[];
+        };
+        /**
+         * EconomyChartView
+         * @description The whole Economy chart, with the round the round bar was on chosen.
+         */
+        EconomyChartView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "economy_chart";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. It names the round chosen on the chart. */
+            moment: components["schemas"]["RoundMoment"] | null;
+        };
+        /**
+         * EconomyPlayerView
+         * @description One player's loadout in one round, a row of a team's loadouts on the Economy view.
+         */
+        EconomyPlayerView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "economy_player";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+            player_id: components["schemas"]["ViewId"];
+            round_number: components["schemas"]["RoundNumber"];
+            team_id: components["schemas"]["ViewId"];
         };
         /**
          * EconomyTeamView
@@ -1179,6 +1221,20 @@ export interface components {
             /** @description Null when the coach took the whole map. */
             region: components["schemas"]["MapRegion"] | null;
         };
+        /**
+         * HeatNotesView
+         * @description The Heatmap's legend and notes under the map: what the heat is built from and what it leaves out.
+         */
+        HeatNotesView: {
+            heatmap: components["schemas"]["HeatChoice"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "heat_notes";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+        };
         /** HeatPlayer */
         HeatPlayer: {
             /** Agent */
@@ -1212,6 +1268,20 @@ export interface components {
              * @enum {string}
              */
             kind: "heat_player";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+        };
+        /**
+         * HeatPlayersView
+         * @description The Heatmap panel's Each player list: a small map for every player of the team shown.
+         */
+        HeatPlayersView: {
+            heatmap: components["schemas"]["HeatChoice"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "heat_players";
             /** @description The round and moment the round bar was on, or null when the game has no rounds. */
             moment: components["schemas"]["RoundMoment"] | null;
         };
@@ -1737,6 +1807,21 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        /**
+         * RoundTeamView
+         * @description One team's block in the Replay's round roster, at a moment of a round.
+         */
+        RoundTeamView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "round_team";
+            round_number: components["schemas"]["RoundNumber"];
+            /** @description Seconds from the start of the round. */
+            seconds: components["schemas"]["Seconds"];
+            team_id: components["schemas"]["ViewId"];
+        };
         Seconds: number;
         /** @enum {string} */
         Side: "attacker" | "defender";
@@ -1789,7 +1874,7 @@ export interface components {
         };
         /** @description Up to 200,000 characters written as compact JSON. */
         SnapshotDrawings: components["schemas"]["JsonValue"][];
-        SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"] | components["schemas"]["StatsMapView"];
+        SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"] | components["schemas"]["StatsMapView"] | components["schemas"]["UtilityChoiceView"] | components["schemas"]["UtilityPlacesView"] | components["schemas"]["DuelsTableView"] | components["schemas"]["EconomyChartView"] | components["schemas"]["EconomyPlayerView"] | components["schemas"]["HeatPlayersView"] | components["schemas"]["HeatNotesView"] | components["schemas"]["RoundTeamView"];
         /** @enum {string} */
         Source: "invented" | "local";
         /** Spike */
@@ -2143,6 +2228,20 @@ export interface components {
             team_id: components["schemas"]["ViewId"] | null;
         };
         /**
+         * UtilityChoiceView
+         * @description The Utility panel's choice of team, player and ability.
+         */
+        UtilityChoiceView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "utility_choice";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+            utility: components["schemas"]["UtilityChoice"];
+        };
+        /**
          * UtilityCount
          * @description The count a screen shows for one ability: over the rounds the filters select.
          *
@@ -2249,6 +2348,20 @@ export interface components {
             moment: components["schemas"]["RoundMoment"] | null;
             /** @description Null when the coach took the whole map. */
             region: components["schemas"]["MapRegion"] | null;
+            utility: components["schemas"]["UtilityChoice"];
+        };
+        /**
+         * UtilityPlacesView
+         * @description The Utility panel's ability with its list of places and uses.
+         */
+        UtilityPlacesView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "utility_places";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
             utility: components["schemas"]["UtilityChoice"];
         };
         /**

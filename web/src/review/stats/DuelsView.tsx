@@ -250,8 +250,9 @@ export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, stat
   const notes = notesFor(grid);
   const coachName = teamName(coachTeam);
   const opponentName = teamName(opponentTeam);
+  const table = { part: "duels_table" as const, name: `${coachName} vs ${opponentName}` };
   return (
-    <div className="duels">
+    <div className="duels" {...snapshotPart(table, "Duels: the whole table")}>
       <p className="duels-sub">
         <span data-team="coach">↓ {coachName}</span>
         <span data-team="opponent">→ {opponentName}</span>

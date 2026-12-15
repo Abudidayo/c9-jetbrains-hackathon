@@ -254,6 +254,15 @@ INVENTED_HEAT = {
     "rounds": [1, 2],
     "other_games": [],
 }
+INVENTED_UTILITY = {
+    "side": "defender",
+    "part": "after_plant",
+    "team_id": "red",
+    "player_id": "invented-red-1",
+    "agent": "Sage",
+    "ability_id": "invented-ability",
+    "place": "named:B Site",
+}
 # One snapshot of every kind the camera takes, each with only where it came from.
 EVERY_VIEW = [
     {
@@ -268,15 +277,7 @@ EVERY_VIEW = [
         "kind": "utility_map",
         "region": None,
         "drawings": [],
-        "utility": {
-            "side": "defender",
-            "part": "after_plant",
-            "team_id": "red",
-            "player_id": "invented-red-1",
-            "agent": "Sage",
-            "ability_id": "invented-ability",
-            "place": "named:B Site",
-        },
+        "utility": INVENTED_UTILITY,
         "moment": {"round_number": 12, "seconds": 30},
     },
     {
@@ -314,6 +315,21 @@ EVERY_VIEW = [
         "pair": {"row_player_id": "invented-blue-1", "col_player_id": "invented-red-1"},
         "moment": None,
     },
+    # The panels beside the map, each taken whole.
+    {"kind": "utility_choice", "utility": INVENTED_UTILITY, "moment": {"round_number": 12, "seconds": 30}},
+    {"kind": "utility_places", "utility": INVENTED_UTILITY | {"place": None}, "moment": None},
+    {"kind": "duels_table", "moment": {"round_number": 2, "seconds": 0}},
+    {"kind": "economy_chart", "moment": {"round_number": 13, "seconds": 0}},
+    {
+        "kind": "economy_player",
+        "team_id": "red",
+        "player_id": "invented-red-1",
+        "round_number": 13,
+        "moment": {"round_number": 13, "seconds": 0},
+    },
+    {"kind": "heat_players", "heatmap": INVENTED_HEAT | {"player_id": None}, "moment": None},
+    {"kind": "heat_notes", "heatmap": INVENTED_HEAT, "moment": {"round_number": 3, "seconds": 0}},
+    {"kind": "round_team", "team_id": "blue", "round_number": 2, "seconds": 31.5},
 ]
 
 
@@ -460,6 +476,29 @@ def test_snapshots_of_every_kind_come_back_after_a_restart(tmp_path):
             "moment": {"round_number": 1, "seconds": 0},
             "kills": [{"x": 1, "y": 2}],
         },
+        # A panel taken whole keeps the choices on screen and where the round bar was, never what it counted.
+        {"kind": "utility_choice", "utility": INVENTED_UTILITY},
+        {"kind": "utility_places", "utility": INVENTED_UTILITY | {"side": "both"}, "moment": None},
+        {"kind": "utility_places", "moment": None},
+        {"kind": "duels_table", "moment": None, "pair": {"row_player_id": "a", "col_player_id": "b"}},
+        {"kind": "duels_table"},
+        {"kind": "economy_chart", "moment": None, "rounds": [{"round_number": 1, "loadout_value": 800}]},
+        {"kind": "economy_player", "team_id": "red", "round_number": 1, "moment": None},
+        {"kind": "economy_player", "team_id": "red", "player_id": "", "round_number": 1, "moment": None},
+        {
+            "kind": "economy_player",
+            "team_id": "red",
+            "player_id": "invented-red-1",
+            "round_number": 1,
+            "moment": None,
+            "credits": 900,
+        },
+        {"kind": "heat_players", "heatmap": INVENTED_HEAT | {"kind": "assists"}, "moment": None},
+        {"kind": "heat_players", "heatmap": INVENTED_HEAT, "moment": None, "totals": [9]},
+        {"kind": "heat_notes", "moment": None},
+        {"kind": "round_team", "team_id": "blue", "round_number": 0, "seconds": 0},
+        {"kind": "round_team", "team_id": "blue", "round_number": 1},
+        {"kind": "round_team", "team_id": "blue", "round_number": 1, "seconds": 0, "alive": 5},
     ],
 )
 def test_snapshots_keep_where_they_came_from_and_nothing_counted(tmp_path, view):

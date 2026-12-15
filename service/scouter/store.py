@@ -250,8 +250,87 @@ class StatsMapView(MapPart):
         return self
 
 
+class UtilityChoiceView(ViewModel):
+    """The Utility panel's choice of team, player and ability."""
+
+    kind: Literal["utility_choice"]
+    utility: UtilityChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class UtilityPlacesView(ViewModel):
+    """The Utility panel's ability with its list of places and uses."""
+
+    kind: Literal["utility_places"]
+    utility: UtilityChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class DuelsTableView(ViewModel):
+    """The whole Duels table: every player of the coach's team against every opponent."""
+
+    kind: Literal["duels_table"]
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class EconomyChartView(ViewModel):
+    """The whole Economy chart, with the round the round bar was on chosen."""
+
+    kind: Literal["economy_chart"]
+    moment: RoundMoment | None = Field(description=f"{MOMENT_DESCRIPTION} It names the round chosen on the chart.")
+
+
+class EconomyPlayerView(ViewModel):
+    """One player's loadout in one round, a row of a team's loadouts on the Economy view."""
+
+    kind: Literal["economy_player"]
+    team_id: ViewId
+    player_id: ViewId
+    round_number: RoundNumber
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class HeatPlayersView(ViewModel):
+    """The Heatmap panel's Each player list: a small map for every player of the team shown."""
+
+    kind: Literal["heat_players"]
+    heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class HeatNotesView(ViewModel):
+    """The Heatmap's legend and notes under the map: what the heat is built from and what it leaves out."""
+
+    kind: Literal["heat_notes"]
+    heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class RoundTeamView(ViewModel):
+    """One team's block in the Replay's round roster, at a moment of a round."""
+
+    kind: Literal["round_team"]
+    team_id: ViewId
+    round_number: RoundNumber
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
 type SnapshotView = Annotated[
-    ReplayMapView | UtilityMapView | HeatMapView | HeatPlayerView | DuelView | EconomyTeamView | StatsMapView,
+    ReplayMapView
+    | UtilityMapView
+    | HeatMapView
+    | HeatPlayerView
+    | DuelView
+    | EconomyTeamView
+    | StatsMapView
+    | UtilityChoiceView
+    | UtilityPlacesView
+    | DuelsTableView
+    | EconomyChartView
+    | EconomyPlayerView
+    | HeatPlayersView
+    | HeatNotesView
+    | RoundTeamView,
     Field(discriminator="kind"),
 ]
 

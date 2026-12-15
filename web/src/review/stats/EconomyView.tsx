@@ -10,7 +10,9 @@ import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import { TeamName } from "../TeamName";
 import type { TeamColours } from "../useCoachTeam";
-import { buyBands, chartTop, formatValue, kindNames, roundAxis, runs, sideName, type TeamBuy } from "./economy";
+import {
+  buyBands, chartName, chartTop, economyTeams, formatValue, kindNames, roundAxis, runs, sideName, type TeamBuy, type Teams,
+} from "./economy";
 import type { StatsViewProps } from "./useStatsState";
 import "./economy.css";
 
@@ -247,7 +249,11 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   );
 }
 
-function LoadoutRow({ player }: { player: components["schemas"]["PlayerLoadout"] }) {
+type PlayerLoadout = components["schemas"]["PlayerLoadout"];
+
+function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: string; round: number }) {
+  const name = playerName(player.name);
+  const part = { part: "economy_player" as const, teamId, playerId: player.player_id, round, name };
   const portrait = agentPortraitUrl(player.agent);
   const abilities = player.abilities?.map(({ id, charges }) => ({ info: abilityInfo(player.agent, id), charges }))
     .sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
@@ -255,11 +261,11 @@ function LoadoutRow({ player }: { player: components["schemas"]["PlayerLoadout"]
     ? <span aria-label="Not recorded" title={player.missing[field]}>-</span>
     : formatValue(player[field]);
   return (
-    <tr>
+    <tr {...snapshotPart(part, `Economy: ${name}'s loadout, round ${round}`)}>
       <th scope="row">
         <div className="economy-player">
           {portrait && <img src={portrait} alt="" />}
-          <div>{playerName(player.name)}<small>{agentDisplayName(player.agent) || "Agent unknown"}</small></div>
+          <div>{name}<small>{agentDisplayName(player.agent) || "Agent unknown"}</small></div>
         </div>
       </th>
       <td>
@@ -279,6 +285,18 @@ function LoadoutRow({ player }: { player: components["schemas"]["PlayerLoadout"]
       <td>{number("loadout_value")}</td>
       <td>{number("credits")}</td>
     </tr>
+  );
+}
+
+/** A team's players' loadouts in a round. A snapshot of one player's row shows the same table with that row only. */
+export function Loadouts({ team, round, players }: { team: Team; round: number; players: PlayerLoadout[] }) {
+  return (
+    <table className="economy-loadouts" aria-label={`${teamName(team)} loadouts at barrier drop, round ${round}`}>
+      <thead>
+        <tr><th>Player</th><th>Guns &amp; abilities</th><th>Armor</th><th>Value</th><th>Left</th></tr>
+      </thead>
+      <tbody>{players.map(player => <LoadoutRow key={player.player_id} player={player} teamId={team.id} round={round} />)}</tbody>
+    </table>
   );
 }
 
@@ -318,34 +336,16 @@ export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: Te
           </dd>
         </dl>
       ) : <p>Nothing was recorded for this team in round {round}.</p>}
-      {buy && (buy.players?.length ? (
-        <table className="economy-loadouts" aria-label={`${name} loadouts at barrier drop, round ${round}`}>
-          <thead>
-            <tr><th>Player</th><th>Guns &amp; abilities</th><th>Armor</th><th>Value</th><th>Left</th></tr>
-          </thead>
-          <tbody>{buy.players.map(player => <LoadoutRow key={player.player_id} player={player} />)}</tbody>
-        </table>
-      ) : <p className="economy-players">Player loadouts not recorded.</p>)}
+      {buy && (buy.players?.length
+        ? <Loadouts team={team} round={round} players={buy.players} />
+        : <p className="economy-players">Player loadouts not recorded.</p>)}
     </section>
   );
 }
 
-function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, selectedRound, selectRound }:
-  StatsViewProps & { economy: Economy }) {
-  const { buys } = economy;
-  if (!buys) return <p>{economy.missing.buys ?? "No round records were available for this game."}</p>;
-  if (!buys.length) return <p>No rounds were recorded for this game.</p>;
-
-  const teams = [
-    coachTeam && { team: coachTeam, colour: "coach" as const },
-    opponentTeam && { team: opponentTeam, colour: "opponent" as const },
-  ].filter((entry) => entry !== undefined);
-  if (!teams.length) return <p>The teams of this game were not recorded.</p>;
-
-  const colours: TeamColours = new Map(teams.map(({ team, colour }) => [team.id, colour]));
-  const known = new Set(gameRounds?.map((round) => round.number));
-  // One column for every round from 1 up, so a round nobody recorded stays an empty column and never closes the gap.
-  const rounds: Round[] = roundAxis(buys.map((buy) => buy.round_number), [...known]).map((number) => {
+/** One column for every round from 1 up, so a round nobody recorded stays an empty column and never closes the gap. */
+function economyRounds(buys: TeamBuy[], teams: Teams, known: ReadonlySet<number>): Round[] {
+  return roundAxis(buys.map((buy) => buy.round_number), [...known]).map((number) => {
     const entries = teams.map((entry): Entry => ({
       ...entry,
       buy: buys.find((buy) => buy.round_number === number && buy.team_id === entry.team.id),
@@ -358,17 +358,51 @@ function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, sel
       pistol: entries.some((entry) => entry.buy?.kind === "pistol"),
     };
   });
+}
+
+/**
+ * The chart of every round's loadouts and its key, with the chosen round marked. A snapshot of the chart is drawn by
+ * the same code. `buys` must hold at least one round.
+ */
+export function EconomyChart({ economy, buys, teams, known, selectedRound, selectRound }: {
+  economy: Economy; buys: TeamBuy[]; teams: Teams; known: ReadonlySet<number>; selectedRound: number | undefined;
+  selectRound: (roundNumber: number) => void;
+}) {
+  const rounds = economyRounds(buys, teams, known);
   const top = chartTop(buys.map((buy) => buy.loadout_value));
   const selected = rounds.find((round) => round.number === selectedRound);
-
   // A team with no value in a round the other team has one is drawn as a dashed outline.
   const missing = rounds.some((round) => round.valued && round.entries.some((entry) => entry.buy?.loadout_value == null));
-
   return (
     <>
       <Chart economy={economy} rounds={rounds} top={top} selectedRound={selectedRound} selectRound={selectRound}
         known={known} />
       <Key teams={teams} selectedRound={selected ? selectedRound : undefined} missing={missing} />
+    </>
+  );
+}
+
+function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, selectedRound, selectRound }:
+  StatsViewProps & { economy: Economy }) {
+  const { buys } = economy;
+  if (!buys) return <p>{economy.missing.buys ?? "No round records were available for this game."}</p>;
+  if (!buys.length) return <p>No rounds were recorded for this game.</p>;
+
+  const teams = economyTeams(coachTeam, opponentTeam);
+  if (!teams.length) return <p>The teams of this game were not recorded.</p>;
+
+  const colours: TeamColours = new Map(teams.map(({ team, colour }) => [team.id, colour]));
+  const known = new Set(gameRounds?.map((round) => round.number));
+  const selected = selectedRound === undefined ? undefined : economyRounds(buys, teams, known)
+    .find((round) => round.number === selectedRound);
+  const chart = { part: "economy_chart" as const, name: chartName(teams) };
+
+  return (
+    <>
+      <div className="economy-chart-part" {...snapshotPart(chart, "Economy: the whole chart")}>
+        <EconomyChart economy={economy} buys={buys} teams={teams} known={known} selectedRound={selectedRound}
+          selectRound={selectRound} />
+      </div>
       {selectedRound === undefined ? (
         <p className="economy-hint">Choose a round on the chart to see each team’s loadout.</p>
       ) : selected?.recorded ? (

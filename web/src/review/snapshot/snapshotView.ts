@@ -22,7 +22,16 @@ export type PartTarget =
   | { part: "map"; box?: BoardBox }
   | { part: "heat_player"; playerId: string; name: string }
   | { part: "duel"; row: string; col: string; name: string }
-  | { part: "economy_team"; teamId: string; round: number; name: string };
+  | { part: "economy_team"; teamId: string; round: number; name: string }
+  // The panels beside the map, each taken whole. `name` is what the panel shows: the teams, a team or a player.
+  | { part: "utility_choice" }
+  | { part: "utility_places" }
+  | { part: "duels_table"; name: string }
+  | { part: "economy_chart"; name: string }
+  | { part: "economy_player"; teamId: string; playerId: string; round: number; name: string }
+  | { part: "heat_players"; name: string }
+  | { part: "heat_notes"; name: string }
+  | { part: "round_team"; teamId: string; name: string };
 
 /** A part the camera can take whole, as the part's own element carries it. */
 export type WholePart = Exclude<PartTarget, { part: "map" }>;
