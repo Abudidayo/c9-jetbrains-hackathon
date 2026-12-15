@@ -14,9 +14,10 @@ game_ids.
 A count row has integer count and out_of fields (a missing count is None), and counts rounds. Its own sample, when
 present, supplies round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies
 the games. For rows with left_out, the games come from the result's sample.rounds after removing those round
-references. A percentage in a claim says the rounds it was counted over, and its games are those of the rows with that
-many rounds, or else the result's sample. A Count result names its source RoundSet in round_set. A claim about other
-games that cites a Count result without one is turned down (rule 14).
+references. A share or percentage is counted over the rounds and games of the nearest count row, sample or round_count
+around it, or else the result's sample, so a row's share goes in the row. A percentage in a claim says the rounds it
+was counted over. A Count result names its source RoundSet in round_set. A claim about other games that cites a Count
+result without one is turned down (rule 14).
 
 Game labels carry game_id, team_one, team_two, map and date. Their team and map names, the player_name and agent
 in player records, and the agent display names are treated as names in prose. GameSet rows supply the players
@@ -116,16 +117,25 @@ ROUND_RESULT = (
     r"(?:rounds?|wins?|games?|maps?|match|matches|victory|victories)|"
     r"(?:the|that|this)\s+(?:round\s+)?(?:wins?|victory|victories)"
 )
+# A habit that wins or loses: "their B stack won 5 of 12 rounds".
+HABIT_RESULT = (
+    r"(?:setups?|stacks?|strats?|strateg(?:y|ies)|habits?|defaults?|executes?|splits?|rotations?|retakes?|pushes|"
+    r"utility|util|positioning)\s+(?:(?:on|at|in|from)\s+[\w'-]+\s+)?"
+    r"(?:won|wins?|winning|lost|loses?|losing|secured|secures?|securing|clinched|clinches|sealed|seals|decided|"
+    r"decides)"
+)
 CAUSE_OR_PROMISE = _whole(
     r"because|causes?|caused|causing|due to|thanks to|as a result|results? in|resulted in|"
     r"led to|leads? to|leading to|therefore|hence|consequently|"
     r"(?:that|this|which|it)(?:'s|\s+is|\s+was)\s+why|the\s+reasons?\s+(?:why|for|they|we)|"
     rf"(?:that|this|which|it)(?:'s|\s+is|\s+was)\s+how(?:\s+[\w'-]+){{0,2}}\s+{OUTCOME}|"
-    rf"so(?:\s+[\w'-]+){{0,2}}\s+{OUTCOME}|enough\s+to\s+{OUTCOME}|{ROUND_RESULT}|"
-    # "Their setup won them the site", "gave them an edge", "helped them take B".
-    r"(?:won|wins?|winning|lost|loses?|losing|cost|costs|costing|gave|gives?|giving|earned|earns?|earning)\s+"
-    rf"{WHO}\s+(?:(?:the|a|an|that|this|their|our)\s+)?"
-    r"(?:rounds?|fights?|duels?|sites?|games?|maps?|advantage|control|win|lead|edge|upper\s+hand)|"
+    rf"so(?:\s+[\w'-]+){{0,2}}\s+{OUTCOME}|enough\s+to\s+{OUTCOME}|{ROUND_RESULT}|{HABIT_RESULT}|"
+    # "Their setup won them 5 of 12 rounds", "cost them the site", "gave them an edge", "helped them take B". "Cost
+    # them 4700 credits" is a price, so cost and the like need what was won or lost.
+    rf"(?:won|wins?|winning|lost|loses?|losing|secured|secures?|securing)\s+{WHO}|"
+    r"(?:gave|gives?|giving|got|gets?|getting|handed|hands?|handing|brought|brings?|bringing|cost|costs|costing|"
+    rf"earned|earns?|earning)\s+{WHO}\s+"
+    r"(?:[\w'-]+\s+){0,3}?(?:rounds?|fights?|duels?|sites?|games?|maps?|advantage|control|wins?|lead|edge|upper\s+hand)|"
     r"(?:helped|helps?|helping|allowed|allows?|allowing|enabled|enables?|enabling|let|lets|letting|made|makes|making)"
     rf"\s+{WHO}\s+(?:to\s+)?{OUTCOME}|set(?:s|ting)?\s+{WHO}\s+up|pav(?:e|es|ed|ing)\s+the\s+way|"
     r"contribut(?:e|es|ed|ing)\s+to|pa(?:id|ys|ying)\s+off|makes?\s+the\s+difference|made\s+the\s+difference|"
@@ -137,8 +147,17 @@ CAUSE_OR_PROMISE = _whole(
 # Amounts that stand for a count without giving it. "Only a few rounds" is how rule 3 names a small count, so "a
 # few" is left out.
 VAGUE_AMOUNTS = _whole(
-    r"many|several|multiple|numerous|countless|plenty|lots|a\s+lot|a\s+handful|dozens|tens|hundreds|thousands"
+    r"many|several|multiple|numerous|countless|plenty|lots|a\s+lot|a\s+handful|dozens|tens|hundreds|thousands|"
+    r"multi-?kills?"
 )
+# What an ability is called in a question, for "where did the bolt end up?".
+ABILITY_THINGS = (
+    r"(?:arrows?|bolts?|darts?|orbs?|smokes?|mollys?|mollies|molotovs?|grenades?|nades?|flash(?:es)?|flashbangs?|"
+    r"utility|util|abilit(?:y|ies)|ults?|ultimates?|drones?|cameras?|cams?|turrets?|traps?|wires?|satchels?|knives|"
+    r"knife|shells?|bots?|walls?|stars?)"
+)
+# "This tournament match" is the open game. "Which tournament", "the tournament" or "tournament matches" are not.
+GAP_EXCEPTIONS = _whole(r"(?:this|that|the|our|today's)\s+tournament\s+(?:match|game)")
 DATA_GAP_PATTERNS = {
     "Continuous movement": _whole(r"pathing|routes?|movements?|walk|walks|walked|walking|pushed up slowly"),
     # The data has kills, so "landed the first kill" is not about where an ability landed. "Hit the wall" is, but
@@ -147,7 +166,10 @@ DATA_GAP_PATTERNS = {
         r"(?:lands?|landed|landing)(?!\s+(?:(?:a|an|the|their|his|her|its|that|this)\s+)?"
         r"(?:(?:first|last|final|opening)\s+)?(?:kills?|shots?|headshots?|hits?|frags?|picks?|trades?))|line-?ups?|"
         r"(?:hit|hits|hitting|stuck|sticks?|sticking|bounced?|bounces|bouncing)\s+(?:(?:on|off|against|into)\s+)?"
-        r"(?:(?:the|a|that|this)\s+)?(?:walls?|ground|floor|ceiling|roof|box|boxes)"
+        r"(?:(?:the|a|that|this)\s+)?(?:walls?|ground|floor|ceiling|roof|box|boxes)|"
+        # Not "covers" or "stopped": "the Turret covers B Main" says where it faced, which the data has.
+        rf"{ABILITY_THINGS}(?:'s)?\s+(?:(?:end|ends|ended|ending)\s+up|settled|settles?|"
+        r"(?:came|comes?|coming)\s+to\s+rest|reached|reaches?|went\s+off|goes\s+off)"
     ),
     "Who could see whom, sound, or comms": _whole(
         r"lines? of sight|sight ?lines?|could see|couldn't see|could not see|(?:see|saw|seen) each other|"
@@ -165,7 +187,7 @@ DATA_GAP_PATTERNS = {
 
 
 def _gaps(text: str) -> list[str]:
-    text = text.translate(QUOTES)
+    text = _blank(GAP_EXCEPTIONS, text.translate(QUOTES))
     return [item for item in DOES_NOT_HAVE if DATA_GAP_PATTERNS[item].search(text)]
 
 
@@ -187,6 +209,13 @@ NUMBER_WORDS = {
     "twice": 2,
     "couple": 2,
     "dozen": 12,
+    # Kills in one round: "a triple kill", "an ace".
+    "double": 2,
+    "triple": 3,
+    "quadra": 4,
+    "quadruple": 4,
+    "penta": 5,
+    "ace": 5,
 }
 ORDINAL_WORDS = {
     **dict(
@@ -239,10 +268,15 @@ UNIT_MODIFIERS = (
     r"(?:(?!(?:in|on|at|across|over|from|of|for|both|all|the|those|these|their|its|and|or|to|with|by|"
     r"rounds?|games?|maps?|match(?:es)?)\s)[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
 )
-# A count is over rounds, so "5 of 12 games" or "5 of 12 maps" can't come from one.
+# A count is over rounds, so "5 of 12 games" or "5 of 12 fights" can't come from one.
+COUNTED_THINGS = (
+    r"rounds?|games?|maps?|match(?:es)?|series|halves|times|fights?|duels?|engagements?|attempts?|tries|casts?|uses|"
+    r"kills?|deaths?|plants?|defuses?|retakes?|executes?|pushes|entries|trades?|buys?|ecos?|opportunities|chances|"
+    r"instances|occasions|situations|cases|setups?|scenarios|players|sites"
+)
 PAIR = _whole(
     rf"({NUM})\s+(?:out\s+of|of)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})"
-    rf"(?:\s+{UNIT_MODIFIERS}(?P<unit>rounds?|games?|maps?|match|matches))?"
+    rf"(?:\s+{UNIT_MODIFIERS}(?P<unit>{COUNTED_THINGS}))?"
 )
 GAME_COUNT = _whole(rf"(?:across|in|over|from)\s+({NUM})\s+{MODIFIERS}games?")
 # A lowest value, checked against at_least and min_ keys, or a highest value, checked against at_most and max_ keys.
@@ -398,6 +432,35 @@ class _CountRow:
         return cls(row["out_of"], _game_ids(sample))
 
 
+def _frame(value: dict, sample: dict) -> _CountRow | None:
+    """The rounds and games a share in this dict is counted over, when the dict says: a count row, a sample, or a
+    round_count with its game_ids."""
+    if _is_int(value.get("count")) and _is_int(value.get("out_of")):
+        return _CountRow.read(value, sample)
+    own = value.get("sample")
+    if isinstance(own, dict) and _is_int(own.get("round_count")):
+        return _CountRow(own["round_count"], _game_ids(own))
+    if _is_int(value.get("round_count")):
+        return _CountRow(value["round_count"], _game_ids(value))
+    return None
+
+
+def _shares(value, frame: _CountRow | None, sample: dict, key: str = "") -> Iterator[tuple[Number, _CountRow | None]]:
+    """Each share or percentage, as a percentage, with the nearest frame around it."""
+    if isinstance(value, dict):
+        frame = _frame(value, sample) or frame
+        for child_key, child in value.items():
+            yield from _shares(child, frame, sample, child_key)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _shares(child, frame, sample, key)
+    elif _is_number(value) and (number := _finite(value)) is not None:
+        if key == "share" or key.endswith("_share"):
+            yield 100 * number, frame
+        elif key == "percent" or key.endswith("_percent"):
+            yield number, frame
+
+
 @dataclass
 class _Evidence:
     sample_games: frozenset[str]
@@ -407,13 +470,13 @@ class _Evidence:
     is_find: bool = False
     numbers: set[Number] = field(default_factory=set)
     seconds: set[Number] = field(default_factory=set)
-    percentages: set[Number] = field(default_factory=set)
+    # Each share or percentage, as a percentage, with the rounds and games it was counted over.
+    percentages: list[tuple[Number, _CountRow | None]] = field(default_factory=list)
     # Thresholds by direction: "lowest" for at_least and min_ keys, "highest" for at_most and max_ keys.
     thresholds: dict[str, set[Number]] = field(default_factory=lambda: {"lowest": set(), "highest": set()})
     rounds: dict[tuple[str, int], set[Number | None]] = field(default_factory=dict)
     game_ids: set[str] = field(default_factory=set)
     game_counts: set[int] = field(default_factory=set)
-    round_counts: set[int] = field(default_factory=set)
     rows: dict[tuple[int, int], list[_CountRow]] = field(default_factory=lambda: defaultdict(list))
     round_set: RoundSet | None = None
 
@@ -422,18 +485,11 @@ class _Evidence:
             self.numbers.add(value)
             if key == "seconds" or key.endswith("_seconds"):
                 self.seconds.add(value)
-            if key == "share" or key.endswith("_share"):
-                if (share := _finite(value)) is not None:
-                    self.percentages.add(100 * share)
-            elif key == "percent" or key.endswith("_percent"):
-                self.percentages.add(value)
             if key == "at_least" or key.startswith("min_"):
                 self.thresholds["lowest"].add(value)
             elif key == "at_most" or key.startswith("max_"):
                 self.thresholds["highest"].add(value)
-            if key == "round_count":
-                self.round_counts.add(value)
-            elif key == "game_count":
+            if key == "game_count":
                 self.game_counts.add(value)
         if key == "game_id" and isinstance(value, str):
             self.game_ids.add(value)
@@ -452,7 +508,6 @@ class _Evidence:
             if _is_int(count) and _is_int(out_of):
                 row = _CountRow.read(value, sample)
                 self.rows[count, out_of].append(row)
-                self.round_counts.add(row.rounds)
                 self.game_counts.add(len(row.games))
 
 
@@ -479,6 +534,7 @@ def _read_results(results: Sequence[BaseModel]):
                 facts.round_set = result
             elif isinstance(round_set, str):
                 facts.round_set = round_sets.get(round_set)
+            facts.percentages = list(_shares(dump, None, sample))
             evidence[result_name] = facts
         for key, value in _walk(dump):
             if facts is not None:
@@ -633,8 +689,10 @@ def _distance(word: re.Match[str], pair: re.Match[str]) -> int:
 class _ClaimNumbers:
     pairs: list[re.Match[str]] = field(default_factory=list)
     game_counts: set[Number] = field(default_factory=set)
-    # The rounds a percentage says it was counted over: "34% of 12 rounds".
-    percentage_rounds: set[int] = field(default_factory=set)
+    # For each count the result gives, such as "5 of 12 rounds", the rows it can come from, and for each percentage,
+    # such as "34% of 12 rounds", the rows or samples it can be counted over.
+    pair_rows: list[list[_CountRow]] = field(default_factory=list)
+    percentage_frames: list[list[_CountRow]] = field(default_factory=list)
     has_unsampled_percentage: bool = False
     has_bare_number: bool = False
 
@@ -659,11 +717,16 @@ class _ClaimNumbers:
                 over = _number(match["over"]) if match["over"] else None
                 found.has_unsampled_percentage |= over is None
                 value = match["value"]
-                shown = _close(_number(value), _decimals(value), facts.percentages) and (
-                    over is None or over in facts.round_counts
-                )
-                if shown and _is_int(over):
-                    found.percentage_rounds.add(over)
+                # The share has to be counted over the rounds the claim says, not over another row's.
+                frames = [
+                    frame
+                    for share, frame in facts.percentages
+                    if _close(_number(value), _decimals(value), (share,))
+                    and (over is None or (frame is not None and frame.rounds == over))
+                ]
+                shown = bool(frames)
+                if shown and over is not None:
+                    found.percentage_frames.append([frame for frame in dict.fromkeys(frames) if frame is not None])
             elif kind == "round":
                 first, last = _round_ends(match)
                 named = _round_numbers(match)
@@ -674,6 +737,8 @@ class _ClaimNumbers:
             elif kind == "pair":
                 found.pairs.append(match)
                 shown = (_number(match[1]), _number(match[2])) in facts.rows
+                if shown:
+                    found.pair_rows.append(facts.rows[_number(match[1]), _number(match[2])])
                 unit = match["unit"]
                 if shown and unit is not None and not unit.lower().startswith("round"):
                     report(1, f"Say rounds, not {unit}, in '{match[0]}'. The count is over rounds.")
@@ -718,18 +783,16 @@ def _few_rounds_problems(rounds: int, text: str, has_habit: bool) -> list[str]:
     return problems
 
 
-def _row_problems(row: _CountRow, facts: _Evidence, text: str, has_habit: bool, game_counts: set[Number]) -> list[str]:
+def _row_problems(
+    row: _CountRow, facts: _Evidence, text: str, has_habit: bool, game_counts: set[Number], overall: bool
+) -> list[str]:
+    """What a claim has to say about one count. With overall, the result's game count can stand for the count's."""
     problems = []
     games = len(row.games)
-    if games > 1 and not game_counts.intersection((games, facts.sample_game_count)):
+    allowed = {games, facts.sample_game_count} if overall else {games}
+    if games > 1 and not game_counts & allowed:
         problems.append(f"Say how many games the count covers, such as 'across {games} games'.")
     return problems + _few_rounds_problems(row.rounds, text, has_habit)
-
-
-def _rows_over(rounds: int, facts: _Evidence) -> list[_CountRow]:
-    """The rows a percentage over this many rounds can come from. With none, it is over the result's sample."""
-    rows = [row for same_count in facts.rows.values() for row in same_count if row.rounds == rounds]
-    return list(dict.fromkeys(rows)) or [_CountRow(rounds, facts.sample_games)]
 
 
 def _claim_sample(
@@ -749,27 +812,33 @@ def _claim_sample(
     if numbers.has_unsampled_percentage:
         sample_problems["Say what the percentage was counted over, such as 34% of 12 rounds."] = None
     games = set()
-    if not (numbers.pairs or numbers.percentage_rounds):
+    counted = [candidates for candidates in (*numbers.pair_rows, *numbers.percentage_frames) if candidates]
+    if not (numbers.pairs or counted):
         if (numbers.has_unsampled_percentage or numbers.has_bare_number) and len(facts.sample_games) > 1:
             if facts.sample_game_count not in numbers.game_counts:
                 games_needed = len(facts.sample_games)
                 sample_problems[f"Say how many games the count covers, such as 'across {games_needed} games'."] = None
         games = set(facts.sample_games)
 
-    counted = [facts.rows.get((_number(pair[1]), _number(pair[2])), []) for pair in numbers.pairs]
-    counted += [_rows_over(rounds, facts) for rounds in sorted(numbers.percentage_rounds)]
-    for candidates in counted:
-        if not candidates:
-            continue
-        checked = [(row, _row_problems(row, facts, text, has_habit, numbers.game_counts)) for row in candidates]
-        # Rows can tie, such as 3 of 4 rounds against two opponents. Take the first the text fits, preferring one
-        # whose games the claim's round references name.
-        chosen, problems = min(checked, key=lambda item: (bool(item[1]), not item[0].games <= cited))
-        games.update(chosen.games)
+    def problems_of(row: _CountRow, overall: bool) -> list[str]:
+        return _row_problems(row, facts, text, has_habit, numbers.game_counts, overall)
+
+    # Counts can tie, such as 3 of 4 rounds against two opponents. Take the one whose games the claim's round
+    # references name, then one they include, then one the text fits.
+    chosen = [
+        min(candidates, key=lambda row: (row.games != cited, not row.games <= cited, bool(problems_of(row, True))))
+        for candidates in counted
+    ]
+    # "3 of 4 against Team B and 1 of 5 against Team C, across 4 games" gives the games of the whole result. That
+    # stands for each count's games only when the counts together cover them.
+    overall = len(chosen) > 1 and frozenset().union(*(row.games for row in chosen)) == facts.sample_games
+    for row in chosen:
+        problems = problems_of(row, overall)
+        games.update(row.games)
         sample_problems.update(dict.fromkeys(problems))
-        if not problems and MIN_ROUNDS <= chosen.rounds < SMALL_SAMPLE_ROUNDS:
-            suffix = f" in {len(chosen.games)} games" if len(chosen.games) > 1 else ""
-            notes[f"Small sample: {chosen.rounds} rounds{suffix}."] = None
+        if not problems and MIN_ROUNDS <= row.rounds < SMALL_SAMPLE_ROUNDS:
+            suffix = f" in {len(row.games)} games" if len(row.games) > 1 else ""
+            notes[f"Small sample: {row.rounds} rounds{suffix}."] = None
     for problem in sample_problems:
         report(3, problem)
     return games
