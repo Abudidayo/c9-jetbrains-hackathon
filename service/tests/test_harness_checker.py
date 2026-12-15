@@ -1,4 +1,5 @@
 from datetime import date
+from time import process_time
 
 import pytest
 from pydantic import BaseModel, Field
@@ -301,7 +302,8 @@ def test_count_words_need_the_nearest_backing_pair(runner, text, passes):
     ],
 )
 def test_claims_reject_cause_and_promises(runner, text):
-    verdict = check_claim(text, runner.results)
+    # Naming the round keeps rule 3 out of it: a habit such as "their B stack" needs its count or its round.
+    verdict = check_claim(f"In round 1, {text}", runner.results)
     assert rules(verdict) == {5}
     assert verdict.problems[0].part == "claim 1"
     assert "words of cause or promise" in verdict.problems[0].reason
@@ -1204,14 +1206,21 @@ def test_a_map_named_with_a_pick_or_ban_is_a_map_pick(runner):
         ("No spike was planted in round 2, which was excluded.", (R2,), {1, 2}),
         ("The spike was not planted in round 2. Round 1 had a missing start.", (R1,), {1}),
         ("Round 2 was not recorded, and the spike was not planted in round 2.", (R2,), {1, 2}),
-        ("Kills were recorded in 2 of 2 rounds, only a few rounds. The spike was not planted in round 2.", (R2,), {1}),
+        (
+            "Kills were recorded in 2 of 2 rounds, only a few rounds. The spike was not planted in round 2.",
+            (R2,),
+            {1, 2},
+        ),
         ("Round 2 was not excluded.", (R2,), {1, 2}),
         ("The round was not recorded.", (R2,), {2}),
-        ("Kills were recorded in 2 of 2 rounds, including round 2. It was only a few rounds.", (R2,), set()),
+        ("Kills were recorded in 2 of 2 rounds, including round 2. It was only a few rounds.", (R2,), {1, 2}),
+        ("Kills were recorded in 2 of 2 rounds, only a few rounds.", (R2,), {2}),
+        ("Kills were recorded in 2 of 2 rounds, including round 2, only a few rounds.", (R1,), {1}),
+        ("Kills were recorded in 2 of 2 rounds, including round 1, only a few rounds.", (R1,), set()),
         ("Spike plants were recorded in 1 of 1 rounds, only a few rounds, including round 2.", (R2,), {1, 2}),
     ],
 )
-def test_a_coverage_exclusion_only_applies_to_its_count(runner, text, rounds, expected):
+def test_a_coverage_row_exclusion_applies_to_the_whole_result(runner, text, rounds, expected):
     coverage = runner.results[0]
     excluded = ExcludedRound(game_id=OPEN, round_number=2, reason="Its start is missing")
     open_rounds = sample((OPEN, 2)).rounds
@@ -1222,7 +1231,8 @@ def test_a_coverage_exclusion_only_applies_to_its_count(runner, text, rounds, ex
     assert rules(verdict) == expected
     if expected:
         assert any(
-            "The cited result left it out: Its start is missing." in problem.reason for problem in verdict.problems
+            "A count in the cited result left it out: Its start is missing." in problem.reason
+            for problem in verdict.problems
         )
 
 
@@ -1462,4 +1472,369 @@ def test_exclusion_feedback_comes_from_the_count_the_claim_cites(runner):
     result = coverage.model_copy(update={"spike_plant": spike, "kills": kills})
     verdict = check_claim("Plant data was recorded in 0 of 1 rounds, only a few rounds.", (result,), rounds=[R2])
     assert rules(verdict) == {2}
-    assert "The cited result left it out: The round start is missing." in verdict.problems[0].reason
+    assert "A count in the cited result left it out: The round start is missing." in verdict.problems[0].reason
+
+
+@pytest.mark.parametrize(
+    ("phrase", "word", "value"),
+    [
+        ("a pair of kills", "pair", 2),
+        ("a brace of kills", "brace", 2),
+        ("a single kill", "single", 1),
+        ("a quad kill", "quad", 4),
+        ("a quad", "quad", 4),
+        ("a penta", "penta", 5),
+        ("a double kill", "double", 2),
+    ],
+)
+def test_kill_count_words_are_numbers(runner, phrase, word, value):
+    over = sample((OPEN, 1))
+    results = count_results(runner, over, detail={"kill_count": value})
+    verdict = check_claim(f"Kite got {phrase} in round 1.", results, "C1")
+    assert rules(verdict) == {3}
+    assert f"'{word}'" in verdict.problems[0].reason
+
+
+def test_pair_as_a_verb_is_an_unnumbered_option(runner):
+    assert check_option("Pair the flash with a smoke.", runner.results).passed
+
+
+@pytest.mark.parametrize(
+    ("word", "count"), [("both rounds", 2), ("both of the rounds", 2), ("both eco rounds", 2), ("neither round", 0)]
+)
+def test_both_and_neither_need_the_right_round_count(runner, word, count):
+    over = sample((OPEN, 2))
+    results = count_results(runner, over, *(count_row(over, n) for n in (0, 1, 2)))
+    phrase = f"The spike was planted in {word}"
+    assert rules(check_claim(f"{phrase} in round 1.", results, "C1")) == {1}
+    assert rules(check_claim(f"{phrase}, 1 of 2, only a few rounds.", results, "C1")) == {1}
+    assert check_claim(f"{phrase}, {count} of 2, only a few rounds.", results, "C1").passed
+
+
+@pytest.mark.parametrize("group", ["both teams", "both sites", "both Sova and Killjoy"])
+def test_both_only_counts_rounds(runner, group):
+    assert check_claim(f"In round 1 they recorded positions for {group}.", runner.results).passed
+
+
+@pytest.mark.parametrize("result", ["V1", "R1", "G1"])
+@pytest.mark.parametrize("text", ["Their setup is a B stack.", "Their setup was a B split.", "Kite holds B Main."])
+def test_find_claims_on_how_a_team_plays_give_a_count_or_name_the_round(runner, result, text):
+    assert rules(check_claim(text, runner.results, result)) == {3}
+    assert check_claim(f"{text[:-1]} in round 1.", runner.results, result).passed
+
+
+@pytest.mark.parametrize("result", ["V1", "G1", "R1", "C1"])
+@pytest.mark.parametrize("text", ["They stack B.", "They hold B, as in round 1.", "In round 1, they push A Main."])
+def test_a_present_tense_habit_needs_the_count(runner, result, text):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, count_row(over, 5))
+    assert rules(check_claim(text, results, result)) == {3}
+    assert check_claim("They stacked B in round 1.", results, result).passed
+    assert check_claim("They stack B in 5 of 12 rounds.", results, "C1").passed
+
+
+@pytest.mark.parametrize("result", ["V1", "R1", "G1"])
+@pytest.mark.parametrize(
+    "text", ["In this game, Kite played Jett.", "Kite played Jett.", "Kite cast from B Main.", "They stacked B."]
+)
+def test_find_claims_can_state_what_happened_in_their_round(runner, result, text):
+    assert check_claim(text, runner.results, result).passed
+
+
+def test_the_sample_size_answers_a_find_claim(runner):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over)
+    assert check_claim("There were 12 defense rounds in this game.", results, "R1").passed
+
+
+@pytest.mark.parametrize(
+    ("phrase", "minimum"),
+    [
+        *[(f"They {word} stack B", 7) for word in ("mainly", "primarily", "predominantly", "largely")],
+        *[(f"They {word} to stack B", 7) for word in ("like", "love")],
+        *[(f"Kite {word} to stack B", 7) for word in ("likes", "loves")],
+        *[(f"Their {word} is to stack B", 7) for word in ("go-to", "default", "favourite", "favorite", "staple")],
+        ("Whenever they defend B, they stack it", 12),
+        *[(f"They stack B {word}", 12) for word in ("every time", "each time", "without fail")],
+        ("They invariably stack B", 12),
+        ("They routinely stack B", 6),
+    ],
+)
+def test_habit_words_need_a_count_with_the_right_frequency(runner, phrase, minimum):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, count_row(over, minimum), count_row(over, minimum - 1))
+    assert rules(check_claim(f"{phrase}, as in round 1.", results, "C1")) == {1}
+    assert rules(check_claim(f"{phrase}, {minimum - 1} of 12.", results, "C1")) == {1}
+    assert check_claim(f"{phrase}, {minimum} of 12.", results, "C1").passed
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "By default they started on B",
+        "Kite held the default angle",
+        "They go to B",
+        "They each held a corner of B",
+        "They went all in on B",
+    ],
+)
+def test_ordinary_phrases_are_not_habit_words(runner, phrase):
+    assert check_claim(f"{phrase} in round 1.", runner.results).passed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "They won round 1 owing to their B stack.",
+        "They won round 1 on account of their B stack.",
+        "They won round 1 thanks largely to their B stack.",
+        "They won round 1 due in part to their B stack.",
+        "The round 1 win was down to their B stack.",
+        "Their B stack explains why they won round 1.",
+        "Their B stack explains how they won round 1.",
+        "Their B stack meant that they won round 1.",
+        "They stacked B in round 1, meaning they won the round.",
+        "They won round 1 off the back of their B stack.",
+        "Their B stack set up the win in round 1.",
+        "Their B stack enabled the win in round 1.",
+        "Their B stack made the round 1 win possible.",
+        "Their B stack was instrumental in winning round 1.",
+        "Their B stack was the difference in round 1.",
+        "Without their B stack, they would have lost round 1.",
+        "Since they stacked B, they won round 1.",
+        *[
+            f"Their B stack was {word} to the win in round 1."
+            for word in ("crucial", "pivotal", "vital", "essential", "critical")
+        ],
+        *[f"Their B stack {verb} the win in round 1." for verb in ("produced", "delivered", "brought", "yielded")],
+    ],
+)
+def test_additional_cause_phrases_break_rule_five(runner, text):
+    assert 5 in rules(check_claim(text, runner.results))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Since round 3 they held B in 5 of 12 rounds.",
+        "Since October, they won 5 of 12 rounds.",
+        "Since October 2026 they held B in 5 of 12 rounds.",
+        "The difference between A and B was recorded in round 1.",
+        "They won 5 of 12 rounds.",
+    ],
+)
+def test_plain_results_can_describe_time_and_differences(runner, text):
+    over = sample((OPEN, 12))
+    coverage = runner.results[0]
+    labels = [label.model_copy(update={"date": date(2026, 10, 1)}) for label in coverage.games]
+    results = (coverage.model_copy(update={"games": labels}), *count_results(runner, over, count_row(over, 5))[1:])
+    assert check_claim(text, results, "C1").passed
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "it gives you the site",
+        "to win you the round",
+        "which gets you the plant",
+        "this stops their B push",
+        "this forces them to rotate",
+        "this prevents them from entering",
+        "this denies them the site",
+    ],
+)
+def test_options_cannot_promise_results_for_either_team(runner, phrase):
+    verdict = check_option(f"Smoke B Main early, {phrase}.", runner.results)
+    assert rules(verdict) == {5}
+    assert "words of cause or promise" in verdict.problems[0].reason
+
+
+@pytest.mark.parametrize("phrase", ["blocks vision of B Main", "slows anyone in the area"])
+def test_options_can_say_what_an_ability_does(runner, phrase):
+    assert check_option(f"Cloudburst {phrase}.", runner.results).passed
+
+
+def test_options_check_every_agent_the_text_names(runner):
+    text = "Have Sova drone B Main, then Cloudburst the entrance."
+    verdict = check_option(text, runner.results)
+    assert rules(verdict) == {5}
+    assert "the coach's team played Sova" in verdict.problems[0].reason
+    assert check_option("Have Jett Cloudburst the entrance.", runner.results).passed
+
+    open_jett = runner.results[1].games[0].players[0]
+    sova = PlayerAgent(player_id="other-coach-player", player_name="Scout", team_id="blue", agent="Sova")
+    played = add_game(runner, "other", players=[open_jett, sova])
+    results = (*runner.results, played)
+    assert rules(check_option(text, results, game_id="unlisted")) == {5}
+    assert check_option(text, results, game_id="other").passed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Breach the B Main choke with the Cloudburst.",
+        "Fade back after the Cloudburst.",
+        "Smoke B Main. Raze the corner with the Cloudburst.",
+        "Use the Cloudburst to break a deadlock on B.",
+        "Cloudburst the chamber door.",
+    ],
+)
+def test_everyday_words_in_options_are_not_agents(runner, text):
+    assert check_option(text, runner.results).passed
+
+
+@pytest.mark.parametrize(
+    ("text", "agent"),
+    [
+        ("Fade drones B Main, then Cloudburst the entrance.", "Fade"),
+        ("Breach's flash opens B Main for the Cloudburst.", "Breach"),
+        ("Fade on B, Cloudburst on A.", "Fade"),
+        ("Cloudburst B Main, then have Raze clear the corner.", "Raze"),
+    ],
+)
+def test_agent_names_that_are_also_verbs_still_count_as_agents(runner, text, agent):
+    verdict = check_option(text, runner.results)
+    assert rules(verdict) == {5}
+    assert f"the coach's team played {agent}" in verdict.problems[0].reason
+
+
+@pytest.mark.parametrize(
+    ("text", "rounds", "expected"),
+    [
+        ("In round 1 Kite cast at 0:50.", (R1, R2), {1}),
+        ("In round 1, Kite cast at 0:34.", (R1,), set()),
+        ("In round 1 Kite cast at 0:34, but in round 2 at 0:50.", (R1, R2), set()),
+        ("In round 1 Kite cast at 0:50, but in round 2 at 0:34.", (R1, R2), {1}),
+        ("Kite cast at 0:50.", (R1,), {1}),
+        ("Kite cast at 0:50.", (R1, R2), set()),
+    ],
+)
+def test_times_in_prose_are_tied_to_the_round_they_describe(runner, text, rounds, expected):
+    timed = [R1.model_copy(update={"seconds": 34.6}), R2.model_copy(update={"seconds": 50})]
+    over = sample((OPEN, 2))
+    results = count_results(runner, over, count_row(over, 2, rounds=timed))
+    assert rules(check_claim(text, results, "C1", rounds)) == expected
+
+
+@pytest.mark.parametrize("word", ["last", "final", "closing", "opening"])
+def test_relative_round_names_need_a_number(runner, word):
+    verdict = check_claim(f"They held B in the {word} round.", runner.results)
+    assert rules(verdict) == {1}
+    assert f"Give the round number instead of '{word} round'." in verdict.problems[0].reason
+    assert check_claim("They held B in the first round.", runner.results).passed
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [
+        ("On Haven", {15}),
+        ("On Ascent", set()),
+        ("In December", {15}),
+        ("In January 2027", {15}),
+        ("In January 2026", set()),
+        ("In May", {15}),
+        ("Their May games show", {15}),
+        ("May 2026", {15}),
+        ("In March", {15}),
+        ("They may hold B and then march down B Main", set()),
+        ("They ran a split", set()),
+    ],
+)
+def test_maps_and_months_follow_the_round_references_without_a_count(runner, phrase, expected):
+    assert rules(check_claim(f"{phrase}, positions were recorded in round 1.", runner.results)) == expected
+
+
+def test_maps_and_months_follow_the_nearest_count(runner):
+    games = add_game(runner, "other")
+    other = games.games[-1]
+    other = other.model_copy(update={"label": other.label.model_copy(update={"map": "Haven"})})
+    games = games.model_copy(update={"games": [*games.games[:-1], other]})
+    home, away = sample((OPEN, 4)), sample(("other", 5))
+    over = sample((OPEN, 4), ("other", 5))
+    results = (*count_results(runner, over, count_row(home, 3), count_row(away, 2)), games)
+    chips = (R1, RoundMention(game_id="other", round_number=1))
+    right = "On Ascent in January they held B in 3 of 4 rounds, and on Haven in October in 2 of 5 rounds."
+    assert check_claim(right, results, "C1", chips).passed
+    for wrong in (right.replace("Ascent", "Haven"), right.replace("October", "January")):
+        assert rules(check_claim(wrong, results, "C1", chips)) == {15}
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Haven was picked?",
+        "Haven was their pick?",
+        "Haven was their first pick?",
+        "Was Haven their ban?",
+        "Did they pick Haven on Monday?",
+        "Did they pick Haven twice?",
+    ],
+)
+def test_named_map_choices_are_gaps_in_both_entry_points(runner, question):
+    item = "Tournament names, map picks and bans"
+    assert data_gap(question) == item
+    reply = Draft(not_in_data=NotInData(item=item, instead="What map did Kite pick Jett on?"))
+    assert judge(reply, runner.results, question).passed
+    draft = Draft(claims=[claim("Kite played Jett on Ascent in round 1.", "G1")])
+    assert rules(judge(draft, runner.results, question)) == {4}
+    assert judge(draft, runner.results, "Which agent did they pick?").passed
+    assert judge(draft, runner.results, "What map did Kite pick Jett on?").passed
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    ["double stack", "double-stack", "double-stacked", "double peek", "double-peek", "double swing", "double flash"],
+)
+def test_double_setup_words_do_not_claim_a_number(runner, phrase):
+    assert check_option(f"Try a {phrase} on B.", runner.results).passed
+
+
+@pytest.mark.parametrize("pronoun", ["they", "we", "you"])
+def test_all_players_is_not_a_round_count(runner, pronoun):
+    assert check_claim(f"In round 1 {pronoun} all stacked B.", runner.results).passed
+
+
+def test_a_round_unit_can_precede_out_of(runner):
+    assert check_claim("Kills were recorded in 1 round out of 2, only a few rounds.", runner.results).passed
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, count_row(over, 3))
+    assert check_claim("They held B in 3 rounds out of 12.", results, "C1").passed
+
+
+@pytest.mark.parametrize(
+    ("word", "count", "wrong"),
+    [
+        ("not every round", 11, 12),
+        ("not all rounds", 11, 0),
+        ("not always", 5, 12),
+        ("almost every round", 11, 12),
+        ("nearly all rounds", 11, 5),
+        ("almost always", 11, 0),
+        ("all but one round", 11, 10),
+    ],
+)
+def test_partial_counts_need_the_right_count(runner, word, count, wrong):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, count_row(over, count), count_row(over, wrong))
+    assert check_claim(f"They held B {word}, {count} of 12.", results, "C1").passed
+    assert rules(check_claim(f"They held B {word}, {wrong} of 12.", results, "C1")) == {1}
+
+
+def test_not_every_round_can_describe_a_small_sample(runner):
+    assert check_claim("Kills were not recorded in every round: 1 of 2, only a few rounds.", runner.results).passed
+
+
+def test_incomplete_row_sample_falls_back_to_the_result_sample(runner):
+    over = sample((OPEN, 2))
+    detail = {"row": {"count": 1, "out_of": 2, "sample": {"game_ids": [OPEN]}}}
+    results = count_results(runner, over, detail=detail)
+    assert check_claim("They held B in 1 of 2 rounds, only a few rounds.", results, "C1").passed
+
+
+@pytest.mark.parametrize("word", ["a-", "a'"])
+def test_compound_punctuation_chains_are_checked_quickly(runner, word):
+    # 40,000 characters take a fraction of a second when each pattern scans the chain once, and many seconds when one
+    # backtracks over it.
+    start = process_time()
+    check_claim(word * 20_000, runner.results, "R1")
+    assert process_time() - start < 2
