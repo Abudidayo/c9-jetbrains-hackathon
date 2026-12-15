@@ -588,9 +588,12 @@ def test_coverage_row_games_exclude_left_out_rounds_and_their_games(runner):
     coverage = coverage.model_copy(update={"sample": over, "kills": row})
     verdict = check_claim("Kills were recorded in 2 of 2 rounds, only a few rounds.", (coverage,))
     assert verdict.passed, verdict.problems
-    assert check_claim(
+    # A left-out round backs no claim, not even one saying it was left out. "Round 1" in the text is still the open
+    # game's round 1.
+    verdict = check_claim(
         "The result lists Round 1 as excluded.", (coverage,), rounds=[RoundMention(game_id="other", round_number=1), R1]
-    ).passed
+    )
+    assert rules(verdict) == {2}
 
 
 def test_generic_rows_without_sample_use_the_result_sample_and_missing_counts_do_not_back_pairs(runner):
@@ -1182,3 +1185,281 @@ def test_a_map_named_with_a_pick_or_ban_is_a_map_pick(runner):
         assert judge(Draft(not_in_data=reply), runner.results, question).passed
     assert rules(check_claim("They picked Ascent before the match.", runner.results)) == {4}
     assert check_claim("Kite picked Jett on Ascent.", runner.results, "G1").passed
+
+
+@pytest.mark.parametrize(
+    ("text", "rounds", "expected"),
+    [
+        ("The spike was not planted in round 2.", (R2,), {1, 2}),
+        ("The spike was not planted in round 2.", (R1,), {1}),
+        ("The spike was not planted in the second round.", (R1,), {1}),
+        ("The spike was not planted in rounds 1 to 2.", (R1,), {1}),
+        # Saying the round is missing doesn't make it a round the count kept: the same words can come with a result.
+        ("The spike plant was not recorded in round 2.", (R2,), {1, 2}),
+        ("Round 2 could not be checked for the spike plant.", (R2,), {1, 2}),
+        ("Round 2 was missing from the spike plant count.", (R2,), {1, 2}),
+        ("There was no record of the spike plant in round 2.", (R2,), {1, 2}),
+        ("The spike was not planted in round 2, which was missing a start.", (R2,), {1, 2}),
+        ("The spike was not planted in the round with a missing start.", (R2,), {2}),
+        ("No spike was planted in round 2, which was excluded.", (R2,), {1, 2}),
+        ("The spike was not planted in round 2. Round 1 had a missing start.", (R1,), {1}),
+        ("Round 2 was not recorded, and the spike was not planted in round 2.", (R2,), {1, 2}),
+        ("Kills were recorded in 2 of 2 rounds, only a few rounds. The spike was not planted in round 2.", (R2,), {1}),
+        ("Round 2 was not excluded.", (R2,), {1, 2}),
+        ("The round was not recorded.", (R2,), {2}),
+        ("Kills were recorded in 2 of 2 rounds, including round 2. It was only a few rounds.", (R2,), set()),
+        ("Spike plants were recorded in 1 of 1 rounds, only a few rounds, including round 2.", (R2,), {1, 2}),
+    ],
+)
+def test_a_coverage_exclusion_only_applies_to_its_count(runner, text, rounds, expected):
+    coverage = runner.results[0]
+    excluded = ExcludedRound(game_id=OPEN, round_number=2, reason="Its start is missing")
+    open_rounds = sample((OPEN, 2)).rounds
+    spike = CoverageRow(count=1, out_of=1, rounds=open_rounds[:1], left_out=[excluded])
+    kills = CoverageRow(count=2, out_of=2, rounds=open_rounds, left_out=[])
+    result = coverage.model_copy(update={"spike_plant": spike, "kills": kills})
+    verdict = check_claim(text, (result,), rounds=rounds)
+    assert rules(verdict) == expected
+    if expected:
+        assert any(
+            "The cited result left it out: Its start is missing." in problem.reason for problem in verdict.problems
+        )
+
+
+def test_result_exclusions_apply_even_when_a_sample_lists_the_round(runner):
+    result = runner.run("find_rounds", game_set="G1", team="blue")
+    excluded = ExcludedRound(game_id=OPEN, round_number=2, reason="Its start is missing")
+    result = result.model_copy(update={"excluded_rounds": [excluded]})
+    results = (*runner.results[:2], result)
+    assert rules(check_claim("They won round 2.", results, result.name, (R2,))) == {1, 2}
+    assert rules(check_claim("Round 2 was left out.", results, result.name, (R2,))) == {1, 2}
+
+
+@pytest.mark.parametrize(
+    ("number", "value"),
+    [
+        ("a thousand", 1000),
+        ("two thousand", 2000),
+        ("fifteen hundred", 1500),
+        ("a hundred and fifty", 150),
+        ("one million two thousand and five", 1002005),
+        ("three hundred twenty-five", 325),
+        ("ten", 10),
+        ("5k", 5000),
+        ("4.7K", 4700),
+    ],
+)
+def test_large_numbers_are_checked_as_one_number(runner, number, value):
+    text = f"They saved {number} credits in round 1."
+    over = sample((OPEN, 4))
+    assert rules(check_claim(text, count_results(runner, over), "C1")) == {1}
+    results = count_results(runner, over, detail={"credits": value})
+    verdict = check_claim(text, results, "C1")
+    assert rules(verdict) == {3}
+    assert len(verdict.problems) == 1
+    assert f"'{number}'" in verdict.problems[0].reason
+
+
+@pytest.mark.parametrize(
+    ("word", "count", "total"),
+    [
+        ("a quarter of the rounds", 3, 12),
+        ("one half of the rounds", 6, 12),
+        ("a fourth of the rounds", 3, 12),
+        ("one quarter of the rounds", 3, 12),
+        ("three quarters of the rounds", 9, 12),
+        ("a third of the rounds", 4, 12),
+        ("two-thirds of the rounds", 8, 12),
+        ("a fifth of the rounds", 2, 10),
+        ("no rounds", 0, 12),
+        ("not once", 0, 12),
+        ("not even once", 0, 12),
+        ("zero rounds", 0, 12),
+        ("not a single round", 0, 12),
+    ],
+)
+def test_fraction_and_zero_words_need_the_count_they_describe(runner, word, count, total):
+    over = sample((OPEN, total))
+    results = count_results(runner, over, count_row(over, count), count_row(over, count + 1))
+    text = f"They held B {word}"
+    assert rules(check_claim(text + ".", results, "C1")) == {1}
+    assert rules(check_claim(f"{text}, {count + 1} of {total} rounds.", results, "C1")) == {1}
+    assert check_claim(f"{text}, {count} of {total} rounds.", results, "C1").passed
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("They held a quarter of the map in round 4.", True),
+        ("They held B in a quarter of them, 3 of 12 rounds.", True),
+        ("They held B in a quarter of them.", False),
+        ("They held B a third of the time.", False),
+    ],
+)
+def test_a_fraction_is_a_count_only_when_it_is_a_share_of_rounds(runner, text, passes):
+    over = sample((OPEN, 12))
+    verdict = check_claim(text, count_results(runner, over, count_row(over, 3)), "C1")
+    assert verdict.passed is passes, verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("They held B in 1 in 4 rounds.", set()),
+        ("They held B one in four rounds.", set()),
+        ("They held B two in four rounds.", {1}),
+        ("They held B one in four games.", {1}),
+        ("They held B in the third round.", set()),
+        ("They got the third kill.", {3}),
+    ],
+)
+def test_in_pairs_are_counts_and_ordinals_still_name_order(runner, text, expected):
+    over = sample((OPEN, 4))
+    assert rules(check_claim(text, count_results(runner, over, count_row(over, 1)), "C1")) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("Their B stack is what won the round.", False),
+        ("What won the round was their B stack.", False),
+        ("It was their B stack that won the round.", False),
+        ("It's the Turret that wins them rounds.", False),
+        ("The Turret was what clinched the round.", False),
+        ("What swung the round in their favor was the flash.", False),
+        ("Their B stack carried the round.", False),
+        ("The Turret swung the round.", False),
+        ("Their setup turned the round around.", False),
+        ("Their B stack is responsible for the win.", False),
+        ("The win came down to their B stack.", False),
+        ("Holding B boils down to that flash.", False),
+        ("The Turret was the deciding factor.", False),
+        ("They won the round on the back of that setup.", False),
+        ("On the back of that setup, they won the round.", False),
+        ("Their win was on the back of that setup.", False),
+        ("It came down to the Turret.", False),
+        ("That's what won the round.", False),
+        ("Their B stack's what won the round.", False),
+        ("Their win came from the B stack.", False),
+        ("The B stack earned the round.", False),
+        ("Credit for the win goes to their B stack.", False),
+        ("They won the round.", True),
+        ("They won 5 of 12 rounds.", True),
+        ("What they did in round 4 was stack B.", True),
+        ("It was round 4 when they stacked B.", True),
+        ("It was Cloud9 that won the round.", True),
+        ("Cloud9 won the round and stacked B.", True),
+        ("Cloud9 turned the corner in round 4.", True),
+        ("Kite came down to B Main in round 4.", True),
+        ("Kite stood on the back of the box in round 4.", True),
+        ("On the back of B site, they won the round.", True),
+        ("In round 4 their win came from an eco buy.", True),
+        ("Kite was credited with the kill in round 4.", True),
+        ("What won the round was unclear.", True),
+    ],
+)
+def test_cause_phrases_distinguish_habits_from_plain_round_results(runner, text, passes):
+    over = sample((OPEN, 12))
+    verdict = check_claim(text, count_results(runner, over, count_row(over, 5)), "C1")
+    assert verdict.passed if passes else 5 in rules(verdict)
+
+
+@pytest.mark.parametrize(
+    ("totals", "passes"),
+    [
+        ("3 of 4 rounds across 2 games and 7 of 12 rounds across 3 games", True),
+        ("3 of 4 rounds across 3 games and 7 of 12 rounds across 2 games", False),
+        ("3 of 4 rounds across 2 games and 7 of 12 rounds", False),
+        ("3 of 4 rounds and 7 of 12 rounds across 3 games", True),
+        ("3 of 4 rounds across 2 games and 7 of 12 rounds across 2 games", False),
+        ("Across 2 games, 3 of 4 rounds. Across 3 games, 7 of 12 rounds.", True),
+        # One total between two counts goes with the count it follows, not with both.
+        ("3 of 4 rounds across 3 games and 7 of 12 rounds", False),
+        ("Across 3 games, 3 of 4 rounds and 7 of 12 rounds", True),
+    ],
+)
+def test_each_game_total_belongs_to_the_nearest_count(runner, totals, passes):
+    chips, games = other_games(runner)
+    two = sample(("b", 2), ("c", 2))
+    three = sample(("b", 4), ("c", 4), ("d", 4))
+    results = (*count_results(runner, three, count_row(two, 3), count_row(three, 7)), games)
+    assert rules(check_claim(f"They held B: {totals}", results, "C1", chips[1:])) == (set() if passes else {3})
+
+
+@pytest.mark.parametrize("row_kind", ["pair", "percent", "no count"])
+@pytest.mark.parametrize("rounds_named", ["round 5", "rounds 3 to 5", "round 14", "rounds 11 to 14"])
+def test_prose_rounds_are_checked_in_the_games_the_claim_covers(runner, row_kind, rounds_named):
+    chips, games = other_games(runner)
+    home = sample((OPEN, 12))
+    over = sample((OPEN, 12), ("b", 16))
+    results = (*count_results(runner, over, count_row(home, 6, share=0.5)), games)
+    prefix = {
+        "pair": "In this game they held B in 6 of 12 rounds, including",
+        "percent": "In this game they held B in 50% of 12 rounds, including",
+        "no count": "In this game they held B in",
+    }[row_kind]
+    # Without a count, this result still requires chips for its two-game sample.
+    expected = {15} if row_kind == "no count" else set()
+    if "14" in rounds_named:
+        expected.add(1)
+    assert rules(check_claim(f"{prefix} {rounds_named}.", results, "C1", chips[:1])) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("In their other games: 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", True),
+        ("In this game: 3 of 4 rounds. In their other games: 3 of 4 rounds across 2 games.", True),
+        ("3 of 4 rounds across 2 games, and 3 of 4 rounds.", True),
+        ("3 of 4 rounds, and in this game 3 of 4 rounds, across 3 games.", True),
+        ("On Oct 1, 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", True),
+        ("Against Team B, 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", True),
+        ("In this game: 3 of 4 rounds across 2 games. In their other games: 3 of 4 rounds across 1 game.", False),
+        ("Against Team D, 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", False),
+        ("In this game on Oct 1: 3 of 4 rounds. In their other games: 3 of 4 rounds across 2 games.", False),
+        ("In this game against Team B: 3 of 4 rounds. In their other games: 3 of 4 rounds across 2 games.", False),
+    ],
+)
+def test_equal_counts_are_selected_by_nearby_scope_words(runner, text, passes):
+    chips, games = other_games(runner)
+    home, away = sample((OPEN, 4)), sample(("b", 2), ("c", 2))
+    over = sample((OPEN, 4), ("b", 2), ("c", 2))
+    results = (*count_results(runner, over, count_row(home, 3), count_row(away, 3)), games)
+    assert check_claim(text, results, "C1", chips[:3]).passed is passes
+
+
+@pytest.mark.parametrize(
+    "map_name", ["Split", "Bind", "Breeze", "Haven", "Lotus", "Pearl", "Summit", "Sunset", "Abyss"]
+)
+def test_public_data_gap_recognises_map_picks_and_keeps_agent_picks(map_name):
+    assert data_gap(f"Did they pick {map_name}?") == "Tournament names, map picks and bans"
+    assert data_gap(f"{map_name} was picked.") == "Tournament names, map picks and bans"
+    assert data_gap(f"Which agents did they pick on {map_name}?") is None
+
+
+@pytest.mark.parametrize(
+    "text", ["Do they split B on attack?", "Which map did they play?", "Did they pick a split setup on B?"]
+)
+def test_public_data_gap_keeps_ordinary_uses_of_map_words(text):
+    assert data_gap(text) is None
+
+
+def test_exclusion_feedback_comes_from_the_count_the_claim_cites(runner):
+    coverage = runner.results[0]
+    open_rounds = sample((OPEN, 2)).rounds
+    kills = CoverageRow(
+        count=1,
+        out_of=1,
+        rounds=open_rounds[:1],
+        left_out=[ExcludedRound(game_id=OPEN, round_number=2, reason="Kills were not recorded")],
+    )
+    spike = CoverageRow(
+        count=0,
+        out_of=1,
+        rounds=[],
+        left_out=[ExcludedRound(game_id=OPEN, round_number=2, reason="The round start is missing")],
+    )
+    result = coverage.model_copy(update={"spike_plant": spike, "kills": kills})
+    verdict = check_claim("Plant data was recorded in 0 of 1 rounds, only a few rounds.", (result,), rounds=[R2])
+    assert rules(verdict) == {2}
+    assert "The cited result left it out: The round start is missing." in verdict.problems[0].reason
