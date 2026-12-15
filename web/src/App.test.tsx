@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -1295,10 +1297,83 @@ it("shows agent coverage when no agent was recorded for a player", async () => {
   }];
   respondWithTeam(overview);
 
-  await openApp("/", true);
+  const user = await openApp("/", true);
   const card = (await screen.findByRole("heading", { name: "Practice Player" })).closest("li")!;
   expect(within(card).getByText(note)).toBeVisible();
+  await user.click(within(card).getByRole("button", { name: /Details for Practice Player/ }));
   expect(within(card).getByText("0 of 1 game with an agent recorded")).toBeVisible();
+});
+
+it("shows on each player's row what the K/D was counted over, and the totals behind it in the details", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  const overview = teamOverview(blue, [blueGame]);
+  const [player] = overview.players!;
+  // Invented players and numbers.
+  overview.players = [
+    player,
+    {
+      ...player, id: "invented-second", name: "Practice Second",
+      agents: ["Jett", "Sova", "Omen", "Viper", "Fade"].map((agent, index) => ({ agent, games: 5 - index })),
+      games_with_agent: 15, observed_games: 16,
+      kd: { ratio: 1.25, kills: 150, deaths: 120, games: 16, missing: {} },
+    },
+  ];
+  respondWithTeam(overview);
+
+  const user = await openApp("/", true);
+  const row = (await screen.findByRole("heading", { name: "Practice Second" })).closest("li")!;
+  expect(within(row).getByText("1.25")).toBeVisible();
+  expect(within(row).getByText("K/D over 16 games")).toHaveAttribute("title", "150 kills, 120 deaths");
+  // The row keeps to three agents; Details shows the rest and what the K/D was counted from.
+  const agents = within(row).getByRole("list", { name: "Games played by agent" });
+  expect(within(agents).getAllByRole("listitem")).toHaveLength(3);
+  const details = within(row).getByRole("button", { name: /\+2.*Details for Practice Second/ });
+  expect(details).toHaveAttribute("aria-expanded", "false");
+  expect(within(row).getByText("150 kills, 120 deaths over 16 games")).not.toBeVisible();
+
+  await user.click(details);
+  expect(details).toHaveAttribute("aria-expanded", "true");
+  expect(within(agents).getAllByRole("listitem")).toHaveLength(5);
+  expect(within(row).getByText("150 kills, 120 deaths over 16 games")).toBeVisible();
+  expect(within(row).getByText("15 of 16 games with an agent recorded")).toBeVisible();
+
+  // One player's details at a time.
+  const first = screen.getByRole("heading", { name: "Practice Player" }).closest("li")!;
+  await user.click(within(first).getByRole("button", { name: /Details for Practice Player/ }));
+  expect(details).toHaveAttribute("aria-expanded", "false");
+  expect(within(first).getByText("2 kills, 1 death over 1 game")).toBeVisible();
+});
+
+it("keeps the games in the page's own scroll instead of a box of their own", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  respondWithTeam(teamOverview(blue, [blueGame]));
+  await openApp("/", true);
+  const games = await screen.findByRole("list", { name: "Games" });
+
+  // Every rule of the page's styles, at every screen width, against the game list and everything around it.
+  // Vitest leaves CSS imports empty, so the styles are read from their files.
+  const style = document.createElement("style");
+  style.textContent = ["my-team.css", "games.css"]
+    .map((name) => readFileSync(join(import.meta.dirname, "games", name), "utf8")).join("\n");
+  document.head.append(style);
+  const sheet = style.sheet!;
+  style.remove();
+  expect(sheet.cssRules.length).toBeGreaterThan(50);
+  const rules = (list: CSSRuleList): CSSStyleRule[] => [...list].flatMap((rule) =>
+    rule instanceof CSSStyleRule ? [rule] : "cssRules" in rule ? rules((rule as CSSGroupingRule).cssRules) : []);
+  const around: Element[] = [];
+  for (let element: Element | null = games; element && element.tagName !== "MAIN"; element = element.parentElement) {
+    around.push(element);
+  }
+  const boxes = rules(sheet.cssRules).filter((rule) =>
+    around.some((element) => element.matches(rule.selectorText))
+    && ["overflow", "overflow-y", "max-height", "height"].some((name) => rule.style.getPropertyValue(name)));
+  expect(boxes.map((rule) => rule.selectorText)).toEqual([]);
+  // Players sit beside or above the games, never below a list that grows.
+  const players = screen.getByRole("region", { name: "Players" });
+  expect(players.compareDocumentPosition(games) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("numbers players that would otherwise read the same", async () => {
