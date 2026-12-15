@@ -134,9 +134,9 @@ export function countedOverLabel(count: Count) {
 /** "5 of 12" on a place row: the rounds with a use here, over the known rounds of the ability's count. */
 export const placeCountText = (place: PlaceUsage, count: Count) => knownCountText(place.rounds_used.length, count);
 
-/** "used here in 5 of 12 rounds, 7 uses", for a screen reader. */
-export const placeCountLabel = (place: PlaceUsage, count: Count) =>
-  `used here in ${knownCountLabel(place.rounds_used.length, count)}, ${plural(place.use_count, "use")}`;
+/** "used here in 5 of 12 rounds, 7 uses", for a screen reader. Utility placed from afar was only cast from here. */
+export const placeCountLabel = (place: PlaceUsage, count: Count, afar = false) =>
+  `${afar ? "cast from here" : "used here"} in ${knownCountLabel(place.rounds_used.length, count)}, ${plural(place.use_count, "use")}`;
 
 export function placeLabel(place: Pick<PlaceUsage, "place" | "status">) {
   if (place.status === "named" && place.place) return place.place;

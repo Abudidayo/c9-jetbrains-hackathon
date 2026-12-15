@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
-from scouter.feed import RoundData, read_game, supplement_casts
+from scouter.feed import CastSample, RoundData, read_game, supplement_casts
 from scouter.library import PickError, validate_replay
 from scouter.models import ReplayPlayer
 
@@ -116,7 +116,7 @@ def test_missing_facts_are_explained_and_zero_charges_survive(starter, monkeypat
     cast = client.get(ROUND + "1").json()["events"][0]
     assert cast["charges_left"] == 0
     assert cast["cast_position"] is None and cast["position_source"] is None
-    assert set(cast["missing"]) == {"cast_position", "position_source"}
+    assert set(cast["missing"]) == {"cast_position", "cast_direction", "position_source"}
 
 
 @pytest.mark.parametrize(
@@ -1700,7 +1700,7 @@ def test_a_supplement_spend_that_cannot_be_read_is_unknown(tmp_path, consumed):
     casts = tmp_path / "casts.json"
     cast = {"game_id": "invented", "grid_event_id": "invented-cast", "in_grid": True, "charges_consumed": consumed}
     casts.write_text(json.dumps([cast]))
-    assert supplement_casts(SimpleNamespace(supplement=casts, grid_id="invented")) == {"invented-cast": (None, None)}
+    assert supplement_casts(SimpleNamespace(supplement=casts, grid_id="invented")) == {"invented-cast": CastSample()}
 
 
 def test_untimed_kill_reversal_removes_the_timed_kill_and_death(starter):

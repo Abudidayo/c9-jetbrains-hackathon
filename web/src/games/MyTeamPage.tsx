@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
-import { cloud9In } from "../teams/cloud9";
-import { getMyTeam, getTeamOverview, isNothingSaved, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
+import { cloud9GcIn, cloud9In } from "../teams/cloud9";
+import { TEAM_PAGE_SIZE, getMyTeam, getTeamOverview, isNothingSaved, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
@@ -252,16 +252,66 @@ function PlayerRow({ player, name, open, onToggle }: {
   );
 }
 
-function TeamRoster({ overview, names }: { overview: TeamOverview; names: Map<string, TeamLabel> }) {
+type Roster = { overview: TeamOverview | null; error: Error | null };
+
+/**
+ * The team's players. One answer reads players for a few seconds at most, newest games first, so a team with many
+ * games not read yet shows the players found so far and asks again until every game is checked.
+ */
+function useTeamRoster(teamId: string, source: Source, totalGames: number) {
+  const [attempt, setAttempt] = useState(0);
+  const [roster, setRoster] = useState<Roster>({ overview: null, error: null });
+  useEffect(() => {
+    if (!totalGames) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      let checked = -1;
+      try {
+        for (;;) {
+          const overview = await getTeamOverview(teamId, source, signal, { limit: 0 });
+          if (signal.aborted) return;
+          setRoster({ overview, error: null });
+          if (overview.games_checked >= overview.game_list.total_games) return;
+          // Each answer checks at least one more game. One that doesn't would ask again forever.
+          if (overview.games_checked <= checked) throw new Error("The rest of this team's games could not be checked for players.");
+          checked = overview.games_checked;
+        }
+      } catch (cause) {
+        if (signal.aborted) return;
+        const error = cause instanceof Error ? cause : new Error("Players could not be loaded.");
+        setRoster((previous) => ({ overview: previous.overview, error }));
+      }
+    })();
+    return () => controller.abort();
+  }, [teamId, source, totalGames, attempt]);
+
+  function retry() {
+    setRoster((previous) => ({ overview: previous.overview, error: null }));
+    setAttempt((count) => count + 1);
+  }
+  return { ...roster, retry };
+}
+
+function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: Source; totalGames: number }) {
   const [open, setOpen] = useState<string>();
-  const coverage = `Players recorded in ${overview.games_with_players} of ${gameCount(overview.game_list.total_games)}.`;
+  const { overview, error, retry } = useTeamRoster(teamId, source, totalGames);
+  const names = numberedLabels(
+    overview?.players ?? [], (player) => player.id, (player) => ({ name: player.name?.trim() || "Unknown player" }),
+  );
+  const checked = overview?.games_checked ?? 0;
+  const reading = !error && totalGames > 0 && (!overview || checked < totalGames);
+  const coverage = reading
+    ? `Players recorded in ${overview?.games_with_players ?? 0} of the newest ${gameCount(checked)}; checking the other ${totalGames - checked}.`
+    : `Players recorded in ${overview?.games_with_players ?? 0} of ${gameCount(totalGames)}.`;
+  const players = overview?.players;
   return (
-    <section className="my-team-roster" aria-labelledby="my-team-players">
+    <section className="my-team-roster" aria-labelledby="my-team-players" aria-busy={reading}>
       <div className="my-team-section-bar"><h2 id="my-team-players">Players</h2></div>
-      {overview.players ? (
+      {players ? (
         <div className="my-team-roster-panel">
           <ul className="my-team-players" aria-label="Players" role="list">
-            {overview.players.map((player) => (
+            {players.map((player) => (
               <PlayerRow
                 key={player.id} player={player} name={labelText(names.get(player.id)!)}
                 open={open === player.id} onToggle={() => setOpen(open === player.id ? undefined : player.id)}
@@ -270,8 +320,23 @@ function TeamRoster({ overview, names }: { overview: TeamOverview; names: Map<st
           </ul>
           <p className="my-team-roster-note">Main agent, and games played on each agent. {coverage}</p>
         </div>
-      ) : (
-        <p className="text-muted">{overview.missing.players} {coverage}</p>
+      ) : reading ? (
+        <>
+          <LoadingPlaceholder variant="players" label="Loading players…" />
+          <p className="my-team-roster-note my-team-roster-progress">
+            {overview ? coverage : `Checking ${totalGames === 1 ? "the game" : `${totalGames} games`} for players, newest first.`}
+          </p>
+        </>
+      ) : !error && (
+        <p className="my-team-roster-empty">
+          No players recorded{totalGames > 0 && ` in ${totalGames === 1 ? "this game" : `these ${totalGames} games`}`}.
+        </p>
+      )}
+      {error && (
+        <div className="my-team-roster-failed" role="alert">
+          <p>{players ? "The rest of the players could not be loaded." : "Players could not be loaded."} {error.message}</p>
+          <button type="button" className="my-team-button" onClick={retry}>Try again</button>
+        </div>
       )}
     </section>
   );
@@ -287,14 +352,14 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
   heading: HeadingRef;
   controls: ReactNode;
 }) {
+  // The record and the first cards come at once. Players take longer to read, so they follow on their own.
   const loadOverview = useCallback(
-    (signal: AbortSignal) => getTeamOverview(current.id, source, signal), [current.id, source],
+    (signal: AbortSignal) => getTeamOverview(current.id, source, signal, {
+      limit: TEAM_PAGE_SIZE, include_players: false,
+    }), [current.id, source],
   );
   const { data, loading, error } = useApi(loadOverview);
   const labels = teamLabels(teams, data?.opponents);
-  const players = numberedLabels(
-    data?.players ?? [], (player) => player.id, (player) => ({ name: player.name?.trim() || "Unknown player" }),
-  );
   return (
     <>
       <TeamHeader
@@ -308,7 +373,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
       {data && (
         // Players come first so a narrow screen shows them above the games; a wide one moves them to the side.
         <div className="my-team-body" key={current.id}>
-          <TeamRoster overview={data} names={players} />
+          <TeamRoster teamId={current.id} source={source} totalGames={data.game_list.total_games} />
           <TeamGames
             overview={data} labels={labels} source={source}
             coachTeamId={coachTeamId} canAddGames={canAddGames}
@@ -327,6 +392,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
   const directory = useApi(loadTeams);
   const savedTeam = useApi(readTeamChoice);
+  const [showGc, setShowGc] = useState(false);
   const [choice, setChoice] = useState<string>();
   const [preview, setPreview] = useState<LibraryTeam>();
   const [saving, setSaving] = useState(false);
@@ -335,8 +401,11 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const teams = directory.data?.teams ?? [];
   // Cloud9 is home in this build and the saved team only when Cloud9 isn't in the Library (D-040). The saved team is
   // kept even when it has left the Library, so the page can say so.
-  const home = cloud9In(teams);
-  const coachTeamId = home?.id ?? choice ?? savedTeam.data?.team_id;
+  const mainRoster = cloud9In(teams);
+  const gcRoster = cloud9GcIn(teams);
+  const home = mainRoster ?? gcRoster;
+  const selectedRoster = showGc && gcRoster ? gcRoster : home;
+  const coachTeamId = selectedRoster?.id ?? choice ?? savedTeam.data?.team_id;
 
   // Saving a choice removes the button that made it, so the keyboard carries on from the team's name.
   useEffect(() => {
@@ -366,7 +435,8 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const current = preview ?? coachTeam ?? (coachTeamId && {
     id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
   });
-  const others = teams.filter((team) => team.id !== coachTeamId);
+  const others = teams.filter(team =>
+    team.id !== coachTeamId && team.id !== mainRoster?.id && team.id !== gcRoster?.id);
   const labels = teamLabels(teams);
   // Only a saved team that has left the Library isn't on the list.
   const labelOf = (team: LibraryTeam) => labels.get(teamKey(team)) ?? { name: "My team" };
@@ -420,15 +490,29 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
           heading={heading}
           controls={
             <div className="my-team-switcher">
-              {/* The coach's team in a framed switch, as on the board, lit while it is the team shown. */}
               <div className="my-team-mine">
-                <button
-                  type="button" className="my-team-button"
-                  aria-pressed={current.id === coachTeamId} onClick={() => show()}
-                >
-                  {coachTeam && <TeamBadge team={coachTeam} />}
-                  {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
-                </button>
+                {mainRoster && gcRoster ? [mainRoster, gcRoster].map(roster => (
+                  <button
+                    key={roster.id} type="button" className="my-team-button"
+                    aria-pressed={current.id === roster.id}
+                    onClick={() => {
+                      setShowGc(roster.id === gcRoster.id);
+                      show();
+                    }}
+                  >
+                    <TeamBadge team={roster} />
+                    {/* The board names both rosters in full: Cloud9 and Cloud9 GC. */}
+                    <TeamName label={labelOf(roster)} />
+                  </button>
+                )) : (
+                  <button
+                    type="button" className="my-team-button"
+                    aria-pressed={current.id === coachTeamId} onClick={() => show()}
+                  >
+                    {coachTeam && <TeamBadge team={coachTeam} />}
+                    {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
+                  </button>
+                )}
               </div>
               {others.length > 0 && (
                 <TeamDisclosure

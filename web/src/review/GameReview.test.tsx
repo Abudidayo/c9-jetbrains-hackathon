@@ -979,7 +979,7 @@ it("draws a kill over the area names and under the players, and says above the m
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });
   const player = await within(map).findByRole("button", { name: /^Lark/ });
-  expect(within(map).getByText("Teal: Team unknown. Red: North. Faded: dead this round.")).toBeVisible();
+  expect(within(map).getByText("Teal: Team unknown. Red: North. X marks a death.")).toBeVisible();
   expect(within(map).queryByRole("img")).not.toBeInTheDocument();
   fireEvent.change(scrubber(), { target: { value: 4 } });
   const line = within(map).getByRole("img", { name: "Lark killed Fern" });
@@ -993,7 +993,7 @@ it("draws a kill over the area names and under the players, and says above the m
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   const statsMap = within(screen.getByRole("region", { name: "Stats map" }));
   expect(statsMap.queryByRole("img", { name: "Lark killed Fern" })).not.toBeInTheDocument();
-  expect(statsMap.queryByText("Teal: Team unknown. Red: North. Faded: dead this round.")).not.toBeInTheDocument();
+  expect(statsMap.queryByText("Teal: Team unknown. Red: North. X marks a death.")).not.toBeInTheDocument();
 });
 
 it.each([
@@ -1401,14 +1401,23 @@ it.each([
   const unavailable = "No round-end reason was recorded.";
   const round = { ...detail.rounds[0], winner_team_id: winner, end_reason: reason,
     missing: reason === null ? { end_reason: unavailable } : {} };
-  openReview(Response.json({ ...detail, rounds: [round] }));
+  const user = openReview(Response.json({ ...detail, rounds: [round] }));
   const result = await screen.findByText((_, element) => element?.tagName === "P" && element.textContent === label);
   expect(result).toBeVisible();
   if (reason === null) expect(result).toHaveAttribute("title", unavailable);
   if (reason === "roundVoided") {
     expect(result).toHaveAttribute("title", "The record's wording for how the round ended wasn't recognised.");
   }
-  expect(screen.getByRole("radio").parentElement).toHaveAttribute("title", `Round 12, ${label}`);
+  // The round chip's styled tooltip says the same, on hover and on focus from the keyboard.
+  const chip = screen.getByRole("radio");
+  expect(chip.parentElement).not.toHaveAttribute("title");
+  expect(chip).toHaveAccessibleDescription(how);
+  await user.hover(chip.parentElement!);
+  expect(document.querySelector(".review-round-tip")).toHaveTextContent(`Round 12: ${label}`);
+  await user.unhover(chip.parentElement!);
+  expect(document.querySelector(".review-round-tip")).toBeNull();
+  act(() => chip.focus());
+  expect(document.querySelector(".review-round-tip")).toHaveTextContent(`Round 12: ${label}`);
   expect(screen.getByTitle(`1:30 Round over, ${how}`)).toBeInTheDocument();
 });
 
@@ -1628,6 +1637,11 @@ it("lets the coach pick how players move, and remembers the look in this browser
   await again.click(screen.getByRole("button", { name: "Appearance" }));
   expect(movement()).toBe("Routes");
   expect(chosenAppearance().at(-1)).toBe("Defender side");
+});
+
+it("says under the drawing tools that drawings stay on every round and tab, as the board does", async () => {
+  await openEditor();
+  expect(screen.getByText("Drawings stay on every round and tab.")).toBeVisible();
 });
 
 it("closes the Appearance panel with its button, its X, Escape, or a click or the keyboard focus elsewhere", async () => {
@@ -2999,7 +3013,7 @@ it("brings a round chosen elsewhere into view by scrolling the round list sidewa
 
 const askName = "Ask little homie";
 const standInAnswer = "Little homie can't answer questions yet.";
-const askIntro = "Pick a question below, or type your own.";
+const askIntro = "Use the pencil next to little homie to highlight an area of the map or a block on the right. Or pick a question below.";
 const suggestions = [
   "How do we get onto B against their setup?",
   "How do they hold A on defense?",

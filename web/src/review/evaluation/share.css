@@ -1,0 +1,22 @@
+.share-evaluation {
+  margin: auto;
+  width: min(480px, 94vw);
+  max-height: 88dvh;
+  background: var(--color-header);
+  color: var(--color-ink);
+  border: 1px solid var(--color-border-strong);
+  padding: 22px;
+  font-size: 15px;
+}
+.share-evaluation::backdrop { background: #030810bd; }
+.share-evaluation h2 { font: 700 26px var(--font-display); }
+.share-evaluation p { margin: 10px 0; color: #bac6cc; }
+.share-lines { max-height: 40dvh; overflow: auto; margin: 16px 0; background: var(--color-canvas); }
+.share-lines label { display: flex; align-items: baseline; gap: 12px; padding: 12px; cursor: pointer; }
+.share-lines label:hover { background: var(--color-selected); }
+.share-lines span { overflow-wrap: anywhere; white-space: pre-wrap; }
+.share-lines span:not([data-kind="p"]) { font-weight: 700; }
+.share-lines input { accent-color: var(--color-accent); }
+.share-evaluation input[readonly] { width: 100%; padding: 8px; background: var(--color-selected); }
+.share-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.share-actions .evaluation-button:disabled { opacity: .5; cursor: default; }

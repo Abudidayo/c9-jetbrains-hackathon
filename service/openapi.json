@@ -59,6 +59,17 @@
             "title": "At",
             "type": "string"
           },
+          "cast_direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No reliable horizontal cast direction."
+          },
           "cast_position": {
             "anyOf": [
               {
@@ -262,6 +273,17 @@
             "format": "date-time",
             "title": "At",
             "type": "string"
+          },
+          "cast_direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No reliable horizontal cast direction."
           },
           "cast_position": {
             "anyOf": [
@@ -4302,6 +4324,11 @@
           "game_list": {
             "$ref": "#/components/schemas/TeamGames"
           },
+          "games_checked": {
+            "description": "The team's newest games whose records were checked for players. Fewer than the team's games while the rest are still to be read: ask again to read on.",
+            "title": "Games Checked",
+            "type": "integer"
+          },
           "games_with_players": {
             "title": "Games With Players",
             "type": "integer"
@@ -4340,7 +4367,7 @@
                 "type": "null"
               }
             ],
-            "description": "No players could be read from this team's games.",
+            "description": "No players were recorded in the games checked for players.",
             "title": "Players"
           },
           "recent": {
@@ -4359,6 +4386,7 @@
           "recent",
           "players",
           "games_with_players",
+          "games_checked",
           "opponents",
           "maps",
           "game_list",
@@ -7419,6 +7447,35 @@
               "title": "Order",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
           }
         ],
         "responses": {
@@ -7466,6 +7523,94 @@
         "summary": "List Games"
       }
     },
+    "/teams/lineups": {
+      "get": {
+        "operationId": "getTeamLineups",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "enum": [
+                "invented",
+                "local"
+              ],
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "map_name",
+            "required": true,
+            "schema": {
+              "title": "Map Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Getteamlineups",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Lineups"
+      }
+    },
     "/teams/overview": {
       "get": {
         "operationId": "getTeamOverview",
@@ -7490,6 +7635,34 @@
               ],
               "title": "Source",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_players",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Players",
+              "type": "boolean"
             }
           }
         ],

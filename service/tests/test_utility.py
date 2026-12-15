@@ -151,9 +151,10 @@ def test_the_sample_use_says_when_where_and_over_which_rounds():
         "part": "before_plant",
         "cast_position": {"x": 25.0, "y": 46.0},
         "position_source": "supplement",
+        "cast_direction": None,
         "place": "Attacker Side Spawn",
         "place_status": "named",
-        "missing": {},
+        "missing": {"cast_direction": "No reliable horizontal cast direction."},
     }
     replay_cast = client.get(f"/games/{GAME}/rounds/1").json()["events"][0]
     assert (use["at"], use["cast_position"]) == (replay_cast["at"], replay_cast["cast_position"])
@@ -202,6 +203,43 @@ def test_a_use_has_a_cast_position_and_never_a_landing_position():
             assert "land" not in text and "impact" not in text, f"{name}.{field_name}"
     assert "cast_position" in utility["AbilityUse"]["properties"]
     assert "where the player stood when casting, never where the ability landed" in utility["AbilityUse"]["description"]
+
+
+def test_utility_placed_from_afar_is_where_the_caster_stood_and_each_activation_is_a_use(starter):
+    """Invented Astra-style casts: she places stars from Astral Form and later turns them into two smokes and a pull,
+    all from where her body stands. The feed records only that spot, so that is the use's position, never the star's,
+    and each activation is its own use."""
+    root, envelopes = starter
+    body = {"x": 81, "y": 36}
+    insert_before(
+        envelopes,
+        "player-completed-plantBomb",
+        [
+            cast("2026-01-01T12:00:15Z", "astra-0", player="fern", ability="astral-form", at_point=body),
+            cast("2026-01-01T12:00:16Z", "astra-1", player="fern", ability="nebula", at_point=body, charges=1),
+            cast("2026-01-01T12:00:16.200Z", "astra-2", player="fern", ability="nebula", at_point=body),
+            cast("2026-01-01T12:00:16.400Z", "astra-3", player="fern", ability="gravity-well", at_point=body),
+        ],
+    )
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    stats = get_stats(client)
+
+    smoke = ability_of(stats, "fern", "nebula")
+    assert [(u["cast_position"], u["position_source"]) for u in smoke["uses"]] == [(body, "feed"), (body, "feed")]
+    assert (smoke["overall"]["use_count"], smoke["overall"]["rounds_used"]) == (2, [ref(1)])
+    assert [u["cast_position"] for u in ability_of(stats, "fern", "gravity-well")["uses"]] == [body]
+    assert [u["cast_position"] for u in ability_of(stats, "fern", "astral-form")["uses"]] == [body]
+    # The Replay draws the same spot for each, with no landing field and no aim to project one from.
+    replayed = [e for e in client.get(f"/games/{GAME}/rounds/1").json()["events"] if e["kind"] == "cast"]
+    astra = [e for e in replayed if e["player_id"] == "fern"]
+    assert [(e["ability_id"], e["cast_position"], e["cast_direction"]) for e in astra] == [
+        ("astral-form", body, None),
+        ("nebula", body, None),
+        ("nebula", body, None),
+        ("gravity-well", body, None),
+    ]
+    assert not [key for e in astra for key in e if "land" in key]
 
 
 def test_counts_by_side_and_part_follow_the_round_replay(starter):
@@ -309,7 +347,7 @@ def test_a_use_with_no_recorded_position_is_missing_not_zero(starter):
     assert use["cast_position"] is None and use["position_source"] is None
     # With no position there is no place either, and the place says why.
     assert (use["place"], use["place_status"]) == (None, "no_position")
-    assert set(use["missing"]) == {"cast_position", "position_source", "place"}
+    assert set(use["missing"]) == {"cast_position", "position_source", "cast_direction", "place"}
     assert use["seconds"] == 9.0 and use["side"] == "attacker"
 
 
@@ -927,3 +965,29 @@ def test_the_usual_time_of_uses_before_the_barriers_drop_keeps_its_bounds():
     assert usual_time([-12.0, 3.0, None]) == UsualTime(
         from_seconds=-15, to_seconds=5, covers="all", uses_timed=2, uses_in_range=2
     )
+
+
+@pytest.mark.parametrize(
+    "quality,view,expected",
+    [
+        ("ok", {"x": 0.6, "y": -0.8, "z": 0}, {"x": 0.6, "y": -0.8}),
+        ("gap_exceeded", {"x": 0, "y": 1}, None),
+        ("missing_after", {"x": 1, "y": 0}, None),
+        ("ok", {"x": 0, "y": 0, "z": 1}, None),
+        ("ok", {"x": "NaN", "y": 1}, None),
+        ("ok", None, None),
+    ],
+)
+def test_utility_and_replay_share_only_reliable_cast_aim(starter, quality, view, expected):
+    root, envelopes = starter
+    write_feed(root, envelopes)
+    path = root / "val/casts.json"
+    casts = json.loads(path.read_text())
+    casts[0]["quality"] = quality
+    casts[0]["interpolated"].update(view=view, velocity={"x": 1, "y": 0})
+    path.write_text(json.dumps(casts))
+    client = signed_in_client(root)
+    replay = client.get(f"/games/{GAME}/rounds/1").json()["events"][0]
+    use = ability_of(get_stats(client), "kite", "cloudburst")["uses"][0]
+    assert replay["cast_direction"] == use["cast_direction"] == expected
+    assert ("cast_direction" in use["missing"]) is (expected is None)

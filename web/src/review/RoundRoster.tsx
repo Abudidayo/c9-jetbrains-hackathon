@@ -8,6 +8,7 @@ import { agentPortraitUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { clockLabel } from "./roundClock";
+import { PartCamera } from "./snapshot/PartCamera";
 import { snapshotPart } from "./snapshot/snapshotParts";
 import { sideWord } from "./roundHalves";
 import { TeamName } from "./TeamName";
@@ -65,14 +66,6 @@ function leftText({ info, left }: RosterAbility) {
   return left ? `${left} left` : "used or not bought";
 }
 
-// Players whose status is unknown are counted apart, so they never pass for dead.
-function aliveText(players: Player[]) {
-  const alive = players.filter(player => player.alive).length;
-  const unknown = players.filter(player => player.alive === null).length;
-  if (!unknown) return `${alive} alive`;
-  return unknown < players.length ? `${alive} alive, ${unknown} unknown` : `${unknown} unknown`;
-}
-
 // As on the prototype, the row names the agent only; the weapon is not shown.
 const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities, missing, carrier }: {
   name: Player["name"]; agent: Player["agent"]; alive: Player["alive"];
@@ -119,15 +112,6 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
   );
 });
 
-/** How to read the players' abilities. */
-export function RosterKey() {
-  return (
-    <p className="review-roster-key">
-      Bright: left to use. Faded: used or not bought. Faded with ?: not recorded. 2: uses left. Underline: ultimate ready.
-    </p>
-  );
-}
-
 const teamName = (team: Team) => team.name?.trim() || "Unknown team";
 
 /** The players of a round's teams at a moment, by team, in the order the round frame lists them. */
@@ -150,12 +134,14 @@ export function RosterTeam({ team, round, roster, colours, carrier, loading }: {
 }) {
   const info = round.teams.find(item => item.team_id === team.id);
   const name = teamName(team);
+  const part = { part: "round_team", teamId: team.id, name } as const;
   return (
     <section className="review-roster-team" data-team={colours.get(team.id)}
-      {...snapshotPart({ part: "round_team", teamId: team.id, name }, `Replay: ${name} players`)}>
+      {...snapshotPart(part, `Replay: ${name} players`)}>
       <div className="review-roster-team-head">
         <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
-        {roster.length > 0 && <span>{aliveText(roster)}</span>}
+        {/* As on the board, the team's own camera shows at the end of its heading on hover. */}
+        <PartCamera target={part} label={`${name} players`} className="review-roster-camera" />
       </div>
       {loading && <LoadingPlaceholder label={`Loading players for ${team.name?.trim() || "unknown team"}...`} variant="players" />}
       <ul aria-label={`${name} players`}>
@@ -187,7 +173,6 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
         {duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
         {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon planted />Spike planted</span>}
       </div>
-      {round && players.some(player => player.abilities?.length) && <RosterKey />}
       {round && orderedTeams.map(team => (
         <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}
           carrier={carrier} loading={loading} />

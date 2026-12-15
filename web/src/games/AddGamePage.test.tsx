@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { watchScrolling } from "./scrollWatch.testing";
 
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
@@ -86,6 +87,7 @@ beforeEach(() => {
   respond("/work/evaluation-statuses", {});
   respond("/games", { games: [], unreadable: [] });
   respond("/library/games", emptyLibrary);
+  respond("/teams?source=local", { teams: [] });
   respond("/library/imports", job("checking"), 202);
   respond(reviewPath, importedDetail);
   respond(`${reviewPath}/rounds/1`, {
@@ -324,7 +326,7 @@ it.each(["Open game", "Go to Library"])("shows checking, copying and success, th
   }
 
   expect(await screen.findByRole("link", { name: /Ascent/ })).toHaveAttribute("href", `/library${reviewPath}`);
-  expect(screen.getByRole("link", { name: /Add a game/ })).toHaveTextContent("From a file or folder on this computer");
+  expect(screen.getByRole("link", { name: /Add a game/ })).toHaveTextContent("Pick a team, a map and a year");
   expect(requestsFor("/library/games")).toHaveLength(1);
 });
 
@@ -420,20 +422,20 @@ it("offers to check progress after an empty job object arrives in the start repl
 it("shows the saved copy's details on the success card when the original changed before the add", async () => {
   const user = await findGames();
   const add = await screen.findByRole("button", { name: "Add to Library" });
-  expect(screen.getByLabelText("Stage: Practice Groups")).toBeVisible();
+  expect(screen.getByText("Ascent")).toBeVisible();
   respond(reviewPath, {
     ...importedDetail,
-    game: { ...importedGame, stage: "Practice Finals" },
+    game: { ...importedGame, map: "Lotus" },
   } satisfies components["schemas"]["GameDetail"]);
   respond(jobPath, job("done"));
   await user.click(add);
 
   expect(await screen.findByText("Added to your Library")).toBeVisible();
-  expect(screen.getByLabelText("Stage: Practice Finals")).toBeVisible();
-  expect(screen.queryByLabelText("Stage: Practice Groups")).toBeNull();
+  expect(screen.getByText("Lotus")).toBeVisible();
+  expect(screen.queryByText("Ascent")).toBeNull();
 });
 
-it("shows the saved stage when the folder recheck finds that another tab added the game", async () => {
+it("shows the saved map when the folder recheck finds that another tab added the game", async () => {
   checked({
     game: null,
     game_id: null,
@@ -444,13 +446,13 @@ it("shows the saved stage when the folder recheck finds that another tab added t
   });
   const user = await findGames();
   const [card] = within(await screen.findByRole("list", { name: "Games found" })).getAllByRole("listitem");
-  expect(within(card).getByLabelText("Stage: Practice Groups")).toBeVisible();
-  checked({ already_in_library: true, game: { ...importedGame, stage: "Practice Finals" } });
+  expect(within(card).getByText("Ascent")).toBeVisible();
+  checked({ already_in_library: true, game: { ...importedGame, map: "Lotus" } });
   await user.click(within(card).getByRole("button", { name: "Add to Library" }));
 
   expect(await within(card).findByText("In your Library")).toBeVisible();
-  expect(within(card).getByLabelText("Stage: Practice Finals")).toBeVisible();
-  expect(within(card).queryByLabelText("Stage: Practice Groups")).toBeNull();
+  expect(within(card).getByText("Lotus")).toBeVisible();
+  expect(within(card).queryByText("Ascent")).toBeNull();
   expect(requestsFor("/library/imports")).toHaveLength(0);
 });
 
@@ -1049,4 +1051,43 @@ it("aborts the add request and stops polling as soon as the screen closes", asyn
   await vi.advanceTimersByTimeAsync(1500);
   expect(requestsFor(jobPath)).toHaveLength(1);
   expect(requestsFor(jobPath)[0]?.signal?.aborted).toBe(true);
+});
+
+it("browses one team's games by map and year, shows more as the coach scrolls, and keeps file import separate", async () => {
+  const scrolling = watchScrolling();
+  const team = { id: "ivy", name: "Ivy", missing: {} };
+  const other = { id: "oak", name: "Oak", missing: {} };
+  respond("/teams?source=local", { teams: [team, other] });
+  const games = Array.from({ length: 13 }, (_, index) => ({
+    game: { ...game, id: `invented:${index}`, map: index === 11 ? "Haven" : "Ascent",
+      started_at: index === 12 ? "2029-12-01T10:00:00Z" : game.started_at,
+      teams: [{ ...team, rounds_won: 13 }, { ...other, rounds_won: 5 }] },
+    outcome: "win", missing: {},
+  }));
+  respond("/teams/games?team_id=ivy&source=local", { games, matching_games: 13, total_games: 13 });
+  respond("/teams/games?team_id=oak&source=local", { games: [], matching_games: 0, total_games: 0 });
+  openAddPage();
+  const user = userEvent.setup();
+  const results = within(await screen.findByRole("list", { name: "Games in your Library" }));
+  expect(results.getAllByRole("link")).toHaveLength(10);
+  expect(screen.queryByRole("navigation", { name: "Game pages" })).not.toBeInTheDocument();
+  await scrolling.reachEnd();
+  expect(results.getAllByRole("link")).toHaveLength(11);
+  expect(results.getAllByRole("link")[10]).toHaveAttribute("href", "/library/games/invented%3A10");
+  expect(screen.getByText("All 11 games shown")).toBeVisible();
+  expect(scrolling.watching()).toBe(0);
+  await user.click(screen.getByRole("button", { name: /Haven/ }));
+  expect(results.getByRole("link")).toHaveAttribute("href", "/library/games/invented%3A11");
+  await user.click(screen.getByRole("button", { name: "Choose year, 2030" }));
+  await user.click(screen.getByRole("button", { name: "2029" }));
+  expect(results.getByRole("link")).toHaveAttribute("href", "/library/games/invented%3A12");
+  await user.click(screen.getByRole("button", { name: "Sort and filter" }));
+  await user.click(screen.getByRole("button", { name: "Invented scrim" }));
+  expect(screen.getByRole("button", { name: "Practice Groups" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  await user.click(screen.getByRole("button", { name: "Choose team, Ivy" }));
+  await user.click(screen.getByRole("button", { name: "Oak" }));
+  expect(await screen.findByText("No games found for this team.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Import a file or folder" }));
+  expect(screen.getByRole("textbox", { name: "Game file or folder" })).toBeVisible();
 });

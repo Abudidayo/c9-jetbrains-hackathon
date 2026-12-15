@@ -173,7 +173,7 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
   detail: GameDetail; colours: TeamColours; playback: RoundPlayback; selectRoundNumber: (number: number) => void;
   tab: ReviewTab; showResult?: boolean;
   /** The Heatmap's Pick rounds: the round cells pick rounds for the heat, and the clock is set aside. */
-  pick?: RoundPicks;
+  pick?: RoundPicks & { pickable: number[]; setPicks: (rounds: number[]) => void };
 }) {
   const active = tab === "Replay";
   const { game, rounds } = detail;
@@ -200,6 +200,14 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
       data-picking={pick ? true : undefined} data-idle={active ? undefined : true}>
       <TeamLegend teams={game.teams} colours={colours} />
       <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber} showScore={showResult && !pick} pick={pick} />
+      {pick && (
+        <div className="heat-picks" role="group" aria-label="Round actions">
+          <span aria-live="polite"><b>{pick.picked.length}</b> of {pick.pickable.length} picked</span>
+          <button type="button" disabled={pick.picked.length === pick.pickable.length}
+            onClick={() => pick.setPicks(pick.pickable)}>All</button>
+          <button type="button" disabled={!pick.picked.length} onClick={() => pick.setPicks([])}>Clear</button>
+        </div>
+      )}
       {!!detail.rounds?.length && detail.missing.rounds && (
         <p className="review-round-problem">Problem with the saved copy: {detail.missing.rounds}</p>
       )}

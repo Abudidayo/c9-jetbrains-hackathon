@@ -140,10 +140,9 @@ it("opens at the right end of the tab row as a page over the review, and closes 
   expect(page).toHaveFocus();
   // The review stays where it was underneath: the chosen view is still Replay.
   expect(screen.getByRole("tab", { name: "Replay", selected: true })).toBeVisible();
-  // The match stands in place of the title until the coach writes one.
+  // The title starts filled in with the match, as text the coach can edit, as on the board.
   const title = await within(page).findByRole("textbox", { name: "Title" });
-  expect(title).toHaveValue("");
-  expect(title).toHaveAttribute("placeholder", "North vs South - Ascent, 1 Jan 2030");
+  expect(title).toHaveValue("North vs South - Ascent, 1 Jan 2030");
   expect(within(page).getByText("Evaluation - 0 blocks")).toBeVisible();
   expect(within(page).getByText("Nothing here yet")).toBeVisible();
 
@@ -153,6 +152,8 @@ it("opens at the right end of the tab row as a page over the review, and closes 
   expect(button).toHaveAttribute("aria-expanded", "false");
 
   await user.click(button);
+  // Close says so in words beside its X, as on the board.
+  expect(screen.getByRole("button", { name: "Close" })).toHaveTextContent("Close");
   await user.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
 
@@ -165,8 +166,8 @@ it("opens at the right end of the tab row as a page over the review, and closes 
 
 it("adds a heading and body text, saves them in place and moves the status to In progress on the first save", async () => {
   const { user, page, service } = await openEvaluation();
-  const status = await within(page).findByRole("radiogroup", { name: "Status" });
-  expect(within(status).getByRole("radio", { name: "Not started" })).toBeChecked();
+  const status = await within(page).findByRole("button", { name: /^Status:/ });
+  expect(status).toHaveAccessibleName("Status: Not started");
   expect(within(page).getByText("Saves on this machine as you write")).toBeVisible();
   // Only headings and body text can be added for now.
   const end = within(page).getAllByRole("button", { name: /Heading|Body text/ });
@@ -175,7 +176,7 @@ it("adds a heading and body text, saves them in place and moves the status to In
   await user.click(within(page).getByRole("button", { name: "Heading" }));
   const heading = within(page).getByRole("textbox", { name: "Heading" });
   expect(heading).toHaveFocus();
-  expect(within(status).getByRole("radio", { name: "In progress" })).toBeChecked();
+  expect(status).toHaveAccessibleName("Status: In progress");
   await user.type(heading, "Invented plan");
   await user.click(within(page).getAllByRole("button", { name: "Body text" }).at(-1)!);
   await user.type(within(page).getByRole("textbox", { name: "Body text" }), "Invented note");
@@ -211,17 +212,23 @@ it("adds a block between two blocks", async () => {
 it("never moves the status by itself once the coach has chosen one", async () => {
   const { user, page, service } = await openEvaluation();
   await user.click(await within(page).findByRole("button", { name: "Body text" }));
-  await user.click(within(page).getByRole("radio", { name: "Not started" }));
+  await user.click(await within(page).findByRole("button", { name: /^Status:/ }));
+  await user.click(within(page).getByRole("menuitemradio", { name: "Not started" }));
   await waitFor(() => expect(lastSave(service)?.status).toBe("Not started"));
   await user.type(within(page).getByRole("textbox", { name: "Body text" }), "Invented");
   await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "Invented" }));
   expect(lastSave(service)?.status).toBe("Not started");
 
-  // The arrow keys move the choice, and each choice is saved straight away. Only the coach sets Done.
-  within(page).getByRole("radio", { name: "Not started" }).focus();
-  await user.keyboard("{ArrowRight}{ArrowRight}");
-  expect(within(page).getByRole("radio", { name: "Done" })).toBeChecked();
-  expect(within(page).getByRole("radio", { name: "Done" })).toHaveFocus();
+  // The dropdown only saves a new choice on confirmation.
+  const trigger = within(page).getByRole("button", { name: "Status: Not started" });
+  await user.click(trigger);
+  expect(within(page).getByRole("menuitemradio", { name: "Not started" })).toHaveFocus();
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(within(page).getByRole("menuitemradio", { name: "Done" })).toHaveFocus();
+  expect(within(page).getByRole("menuitemradio", { name: "Not started" })).toBeChecked();
+  await user.keyboard("{Enter}");
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAccessibleName("Status: Done");
   await waitFor(() => expect(lastSave(service)?.status).toBe("Done"));
   await user.type(within(page).getByRole("textbox", { name: "Body text" }), " text");
   await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "Invented text" }));
@@ -357,7 +364,9 @@ it("shows snapshots and little homie's text that are saved, without offering to 
   expect(await within(page).findByRole("textbox", { name: "Title" })).toHaveValue("Invented title");
   expect(within(page).getByText("Evaluation - 4 blocks")).toBeVisible();
   const snapshot = within(page).getByRole("group", { name: "Snapshot, block 3 of 4" });
-  expect(within(snapshot).getByRole("textbox", { name: "Snapshot title" })).toHaveValue("Invented snapshot");
+  expect(within(snapshot).queryByRole("textbox", { name: "Snapshot title" })).not.toBeInTheDocument();
+  // The title stands above the picture, as on the board, and becomes a text box only on Edit title.
+  expect(within(snapshot).getByText("Invented snapshot")).toBeVisible();
   expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
   expect(within(snapshot).getByText("Written by little homie")).toBeVisible();
   const homie = within(page).getByRole("group", { name: "Little homie's text, block 4 of 4" });
@@ -366,7 +375,7 @@ it("shows snapshots and little homie's text that are saved, without offering to 
   // Snapshots come from the camera and little homie's text from little homie: neither has an add button.
   expect(within(page).queryByRole("button", { name: /^(snapshot|little homie)/i })).not.toBeInTheDocument();
   expect(within(snapshot).getByRole("button", { name: "Open in review: Invented snapshot" })).toBeVisible();
-  expect(within(page).getByRole("radio", { name: "In progress" })).toBeChecked();
+  expect(within(page).getByRole("button", { name: "Status: In progress" })).toBeVisible();
 });
 
 it("does not start an empty evaluation when the saved one can't be read", async () => {
@@ -380,7 +389,7 @@ it("does not start an empty evaluation when the saved one can't be read", async 
   expect(alert).toHaveTextContent("Your evaluation could not be opened");
   expect(alert).toHaveTextContent("The saved work could not be read. Nothing has been changed.");
   expect(within(page).queryByRole("textbox")).not.toBeInTheDocument();
-  expect(within(page).queryByRole("radiogroup")).not.toBeInTheDocument();
+  expect(within(page).queryByRole("button", { name: /^Status:/ })).not.toBeInTheDocument();
 
   fail = false;
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
@@ -414,7 +423,8 @@ it("sends saves one after another, the last change last", async () => {
   await user.click(await within(page).findByRole("button", { name: "Heading" }));
   await waitFor(() => expect(held).toHaveLength(1));
   await user.click(within(page).getAllByRole("button", { name: "Body text" }).at(-1)!);
-  await user.click(within(page).getByRole("radio", { name: "Done" }));
+  await user.click(await within(page).findByRole("button", { name: /^Status:/ }));
+  await user.click(within(page).getByRole("menuitemradio", { name: "Done" }));
   expect(within(page).getByText("Saving...")).toBeVisible();
   // Nothing else is sent while the first save is on its way.
   expect(service.saves).toHaveLength(1);
@@ -440,7 +450,7 @@ it("is the same after the review is closed and opened again", async () => {
   const again = openReview({ saved: first.service.saved });
   await again.user.click(await screen.findByRole("button", { name: "Evaluations" }));
   expect(await screen.findByRole("textbox", { name: "Body text" })).toHaveValue("Invented words");
-  expect(screen.getByRole("radio", { name: "In progress" })).toBeChecked();
+  expect(screen.getByRole("button", { name: "Status: In progress" })).toBeVisible();
 });
 
 it("keeps the evaluation in the tab on the hosted sample site and says so", async () => {
@@ -454,18 +464,22 @@ it("keeps the evaluation in the tab on the hosted sample site and says so", asyn
 
 it("keeps the match out of the saved evaluation unless the coach types it as the title", async () => {
   const { user, page, service } = await openEvaluation();
-  await user.click(await within(page).findByRole("radio", { name: "Done" }));
+  await user.click(await within(page).findByRole("button", { name: /^Status:/ }));
+  await user.click(within(page).getByRole("menuitemradio", { name: "Done" }));
   await waitFor(() => expect(lastSave(service)?.status).toBe("Done"));
   expect(lastSave(service)?.content).toEqual({ title: "", blocks: [] });
   expect(JSON.stringify(service.saves)).not.toMatch(/North|South|Ascent|2030/);
 
-  await user.type(within(page).getByRole("textbox", { name: "Title" }), "Invented review");
+  const title = within(page).getByRole("textbox", { name: "Title" });
+  await user.clear(title);
+  await user.type(title, "Invented review");
   await waitFor(() => expect(lastSave(service)?.content.title).toBe("Invented review"));
 });
 
 it("saves the coach's first choice of Not started, so a later edit keeps it", async () => {
   const first = await openEvaluation();
-  await first.user.click(await within(first.page).findByRole("radio", { name: "Not started" }));
+  await first.user.click(await within(first.page).findByRole("button", { name: /^Status:/ }));
+  await first.user.click(within(first.page).getByRole("menuitemradio", { name: "Not started" }));
   await waitFor(() => expect(lastSave(first.service)?.status).toBe("Not started"));
   cleanup();
 
@@ -473,7 +487,7 @@ it("saves the coach's first choice of Not started, so a later edit keeps it", as
   await again.user.click(await within(again.page).findByRole("button", { name: "Heading" }));
   await waitFor(() => expect(lastSave(again.service)?.content.blocks).toHaveLength(1));
   expect(lastSave(again.service)?.status).toBe("Not started");
-  expect(within(again.page).getByRole("radio", { name: "Not started" })).toBeChecked();
+  expect(within(again.page).getByRole("button", { name: "Status: Not started" })).toBeVisible();
 });
 
 it("offers changes again that could not be saved after the coach left the review", async () => {
@@ -562,7 +576,7 @@ it("stops adding blocks at the most an evaluation can hold, and says so", async 
 
 it("closes with Esc wherever the focus is while it is open, unless a control used the key", async () => {
   const { user, page } = await openEvaluation();
-  await within(page).findByRole("radiogroup", { name: "Status" });
+  await within(page).findByRole("button", { name: /^Status:/ });
   const button = screen.getByRole("button", { name: "Evaluations" });
 
   // On the Evaluations button, outside the page. (A browser gets there with Shift and Tab; this test document
@@ -620,25 +634,26 @@ it("keeps what another tab saved where this tab changed nothing", async () => {
   expect(service.saved?.status).toBe("Done");
   expect(service.saved?.content.blocks).toEqual(everyKind.slice(0, 2));
   // This tab now shows what the other one saved.
-  expect(within(page).getByRole("radio", { name: "Done" })).toBeChecked();
+  expect(within(page).getByRole("button", { name: "Status: Done" })).toBeVisible();
   expect(blockTexts()).toEqual(["Invented heading", "Invented body text."]);
   expect(await within(page).findByText("Saved on this machine")).toBeVisible();
 
   // A status this tab chooses wins over the other tab's.
   service.saveElsewhere({ ...service.saved!, status: "In progress" });
-  await user.click(within(page).getByRole("radio", { name: "Not started" }));
+  await user.click(await within(page).findByRole("button", { name: /^Status:/ }));
+  await user.click(within(page).getByRole("menuitemradio", { name: "Not started" }));
   await waitFor(() => expect(service.saved?.status).toBe("Not started"));
 });
 
 it("keeps the status another tab chose for a new evaluation when this tab starts writing", async () => {
   const { user, page, service } = await openEvaluation();
-  await within(page).findByRole("radiogroup", { name: "Status" });
+  await within(page).findByRole("button", { name: /^Status:/ });
   service.saveElsewhere({ ...savedEvaluation([], "Done"), content: { title: "", blocks: [] } });
 
   await user.click(within(page).getByRole("button", { name: "Heading" }));
   await waitFor(() => expect(service.saved?.content.blocks).toHaveLength(1));
   expect(service.saved?.status).toBe("Done");
-  expect(within(page).getByRole("radio", { name: "Done" })).toBeChecked();
+  expect(within(page).getByRole("button", { name: "Status: Done" })).toBeVisible();
 });
 
 it("opens an evaluation over the block limit and sends nothing until it fits", async () => {
@@ -737,6 +752,7 @@ it("fits each text box to its text again when the page gets narrower", async () 
 it("edits a snapshot's title where it stands", async () => {
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind) });
   const snapshot = await within(page).findByRole("group", { name: "Snapshot, block 3 of 4" });
+  await user.click(within(snapshot).getByRole("button", { name: "Edit title" }));
   const title = within(snapshot).getByRole("textbox", { name: "Snapshot title" });
   expect(title).toHaveValue("Invented snapshot");
   await user.type(title, " at B");
@@ -744,4 +760,58 @@ it("edits a snapshot's title where it stands", async () => {
     ...everyKind[2], title: "Invented snapshot at B",
   }));
   expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+});
+
+it("fills the title with the match as text to edit, and saves it only once the coach edits it", async () => {
+  const { user, page, service } = await openEvaluation();
+  const title = await within(page).findByRole("textbox", { name: "Title" });
+  expect(title).toHaveValue("North vs South - Ascent, 1 Jan 2030");
+  expect(title).toHaveAccessibleDescription("Filled in with the match. Edit it to make it your title.");
+  // Passing through the title keeps it as it is and saves nothing.
+  await user.click(title);
+  await user.tab();
+  expect(title).not.toHaveFocus();
+  expect(title).toHaveValue("North vs South - Ascent, 1 Jan 2030");
+  await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+  expect(service.saves).toHaveLength(0);
+
+  // Editing the filled-in title makes it the coach's, and it is saved as it now reads.
+  await user.type(title, " review");
+  await waitFor(() => expect(lastSave(service)?.content.title).toBe("North vs South - Ascent, 1 Jan 2030 review"));
+  expect(title).not.toHaveAccessibleDescription();
+
+  // A title the coach clears stays clear, with the match quiet in its place.
+  await user.clear(title);
+  expect(title).toHaveValue("");
+  expect(title).toHaveAttribute("placeholder", "North vs South - Ascent, 1 Jan 2030");
+  await waitFor(() => expect(lastSave(service)?.content.title).toBe(""));
+  await user.type(title, "My own title");
+  await waitFor(() => expect(lastSave(service)?.content.title).toBe("My own title"));
+  expect(title).toHaveValue("My own title");
+});
+
+it("dismisses the status menu without closing Evaluations or changing status", async () => {
+  const { user, page, service } = await openEvaluation();
+  const trigger = await within(page).findByRole("button", { name: "Status: Not started" });
+  await user.click(trigger);
+  expect(within(page).getAllByRole("menuitemradio")).toHaveLength(3);
+  await user.keyboard("{ArrowDown}{Escape}");
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(service.saves).toHaveLength(0);
+  await user.click(trigger);
+  await user.click(within(page).getByRole("textbox", { name: "Title" }));
+  expect(within(page).queryByRole("menu")).not.toBeInTheDocument();
+});
+
+it.each(["Heading", "Body text"])("puts a %s immediately after a picture with no caption field", async name => {
+  const snapshot = everyKind[2];
+  if (snapshot.kind !== "snapshot") throw new Error("Expected an invented snapshot");
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{ ...snapshot, note: "", note_by_little_homie: false }]) });
+  const block = await within(page).findByRole("group", { name: "Snapshot, block 1 of 1" });
+  expect(within(block).queryByRole("textbox")).not.toBeInTheDocument();
+  await user.click(within(page).getByRole("button", { name }));
+  expect(within(page).getByRole("textbox", { name })).toHaveFocus();
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(b => b.kind))
+    .toEqual(["snapshot", name === "Heading" ? "heading" : "text"]));
 });

@@ -222,7 +222,11 @@ it("draws each use where the player stood, with its icon or name, and never a us
   expect(found[0]).toHaveAttribute("data-team", "opponent");
   expect(found[0]).toHaveTextContent("DC");
   expect(within(found[0]).queryByRole("img")).toBeNull();
-  const key = screen.getByText(/where Cy stood when using Dark Cover, not where it landed/);
+  // Omen places his smoke from afar, so the key and the panel say the marks are only where he stood.
+  const key = screen.getByText(/where Cy stood when using Dark Cover\. It is placed from afar, so where it acted is not in the data\./);
+  expect(document.querySelector(".utility-marks")).toHaveAttribute("data-afar", "true");
+  expect(screen.getByText(/Dark Cover is placed from afar and where is not in the data\. These are the places Cy stood/))
+    .toBeVisible();
   expect(key).toBeVisible();
   // The key is in the map's own notices row above the map, so it never covers a notice.
   expect(key.closest("figcaption")).toHaveClass("map-notices");
@@ -234,7 +238,7 @@ it("shows what every count is over and what is missing from it", async () => {
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
   const where = within(screen.getByRole("list", { name: "Where" })).getAllByRole("button");
   expect(where.map((row) => row.textContent)).toEqual(["A Site2 of 2", "Place unknownno position1 of 2"]);
-  expect(where[0]).toHaveAccessibleName("A Site: used here in 2 of 2 rounds, 2 uses");
+  expect(where[0]).toHaveAccessibleName("A Site: cast from here in 2 of 2 rounds, 2 uses");
   expect(screen.getByText(/Inventory not recorded in 1 round \(13\), so an ability not used there is unknown/)).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText(/nearest named place within 15 metres/)).toBeVisible();
@@ -267,7 +271,7 @@ it("shows only one place's uses while pointing at it, and keeps it on a click wi
 
   // Back in Utility, the kept place is still kept.
   await user.click(screen.getByRole("tab", { name: "Utility" }));
-  expect(screen.getByRole("button", { name: /^A Site: used here/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /^A Site: cast from here/ })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("keeps the drawing shortcuts for the map: a key pressed in the Utility panel does not pick a drawing tool", async () => {
@@ -309,7 +313,7 @@ it("asks the service again for a side or a part, and keeps each answer", async (
   expect(await screen.findByText(/Cy used it in 1 of 1 attack round,/)).toHaveTextContent("at 0:25 (1 of 1 timed use)");
   expect(marks()).toHaveLength(1);
 
-  await user.click(within(screen.getByRole("group", { name: "Part of the round" })).getByRole("button", { name: "After plant" }));
+  await user.click(within(screen.getByRole("group", { name: "Part of the round" })).getByRole("button", { name: "After the plant" }));
   expect(utilityRequests().at(-1)).toBe(`/api${path}/stats/utility?side=attacker&part=after_plant`);
 
   await user.click(within(screen.getByRole("group", { name: "Part of the round" })).getByRole("button", { name: "Whole round" }));
@@ -335,6 +339,11 @@ it("picks the coach's team, a player and an ability", async () => {
   await user.click(within(panel()).getByRole("button", { name: "North" }));
   expect(screen.getByRole("heading", { name: "Jett Cloudburst" })).toBeVisible();
   expect(marks()[0]).toHaveAttribute("data-team", "coach");
+  // A thrown smoke is said to be where the player stood, not where it landed, with solid marks and no "from afar" note.
+  expect(screen.getByText(/where Ana stood when using Cloudburst, not where it landed/)).toBeVisible();
+  expect(document.querySelector(".utility-marks")).not.toHaveAttribute("data-afar");
+  expect(screen.queryByText(/placed from afar/)).toBeNull();
+  expect(screen.getByRole("button", { name: /^B Main: used here in 1 of 2 rounds/ })).toBeVisible();
 });
 
 it("keeps the last numbers in their own words, dimmed and labelled, while the next filter loads", async () => {
@@ -372,7 +381,7 @@ it("says one round as one round", async () => {
 it("lets go of a kept place that the next filter has no use at", async () => {
   const { user } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
-  await user.click(screen.getByRole("button", { name: /^Place unknown \(no position\): used here/ }));
+  await user.click(screen.getByRole("button", { name: /^Place unknown \(no position\): cast from here/ }));
   expect(marks()).toHaveLength(0);
 
   // On attack Cy's smoke has a position every time, so there is no "Place unknown" row to keep.
@@ -443,12 +452,12 @@ it("hides the marks of other places, so they cannot be clicked or reached by key
   const label = (mark: HTMLElement) => mark.getAttribute("aria-label")!.split(", ").at(-1);
   expect(marks().map(label)).toEqual(["A Site. Watch in the Replay", "A Site. Watch in the Replay", "B Main. Watch in the Replay"]);
 
-  await user.click(screen.getByRole("button", { name: /^A Site: used here/ }));
+  await user.click(screen.getByRole("button", { name: /^A Site: cast from here/ }));
   expect(marks().map(label)).toEqual(["A Site. Watch in the Replay", "A Site. Watch in the Replay"]);
   expect(document.querySelectorAll(".utility-mark")).toHaveLength(2);
 
   // Pointing at another place while one is kept shows only the place pointed at.
-  const b = screen.getByRole("button", { name: /^B Main: used here/ });
+  const b = screen.getByRole("button", { name: /^B Main: cast from here/ });
   fireEvent.pointerEnter(b);
   expect(marks().map(label)).toEqual(["B Main. Watch in the Replay"]);
   fireEvent.pointerLeave(b);
@@ -585,7 +594,7 @@ it("counts every number of uses only over the rounds where it is known", async (
   );
   const [aSite] = within(screen.getByRole("list", { name: "Where" })).getAllByRole("button");
   expect(aSite).toHaveTextContent("A Site1 of 1 known");
-  expect(aSite).toHaveAccessibleName("A Site: used here in 1 of 1 known round, 1 use");
+  expect(aSite).toHaveAccessibleName("A Site: cast from here in 1 of 1 known round, 1 use");
 
   // The only defense round has neither an inventory nor a cast: not known, never "0 of 1".
   await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
@@ -772,4 +781,20 @@ it("shows a team's logo on its Utility button, and the initials of a team withou
   expect(within(teams).getByRole("button", { name: "Cloud9" }).querySelector("img.team-logo"))
     .toHaveAttribute("src", "/logos/cloud9.png");
   expect(within(teams).getByRole("button", { name: "South" }).querySelector(".review-monogram")).toHaveTextContent("S");
+});
+
+it("shows Toxic Screen direction from the supplement only at casts with recorded aim", async () => {
+  const answer = stats();
+  for (const player of answer.players) if (player.player_id === "cy") player.agent = "Viper";
+  answer.abilities = answer.abilities.filter(row => row.ability_id === "dark-cover").map(row => ({
+    ...row, agent: "Viper", ability_id: "toxic-screen",
+    uses: row.uses.map((use, i) => ({
+      ...use, ability_id: "toxic-screen", agent: "Viper", cast_direction: i === 0 ? { x: 0, y: 1 } : null,
+      position_source: i === 0 ? "supplement" : use.position_source,
+    })),
+  }));
+  await openUtilityTab(() => Response.json(answer));
+  expect(await screen.findByRole("img", { name: "Toxic Screen cast direction, estimated" })).toBeVisible();
+  expect(screen.getByText(/Wall length is unknown/)).toBeVisible();
+  expect(marks()).toHaveLength(2);
 });

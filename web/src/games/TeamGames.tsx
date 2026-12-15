@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { Link } from "react-router-dom";
-import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../api/client";
+import { TEAM_PAGE_SIZE, listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
+import { ListEnd, type ListState } from "./MoreOnScroll";
 import { gameCount, labelFor, labelText, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
 type Opponent = components["schemas"]["OpponentGames"];
+type TeamGameList = components["schemas"]["TeamGames"];
 type Order = NonNullable<TeamGameQuery["order"]>;
 type Result = NonNullable<TeamGameQuery["result"]>;
 
 type EvaluationStatuses = Awaited<ReturnType<typeof listEvaluationStatuses>>;
+
+function mapLabel(name: string) {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 
 // A game with no saved evaluation is Not started. One whose saved evaluation can't be read has no status to show.
 function cardStatus({ data, error }: { data?: EvaluationStatuses | null; error?: unknown }, gameId: string) {
@@ -236,7 +242,7 @@ export function GameFilterPanel({
               const chosen = name.toLowerCase() === map?.toLowerCase();
               return (
                 <button type="button" key={name} aria-pressed={chosen}
-                  onClick={() => onMap(toggleSelected && chosen ? undefined : name)}>{name}</button>
+                  onClick={() => onMap(toggleSelected && chosen ? undefined : name)}>{mapLabel(name)}</button>
               );
             })}
           </div>
@@ -247,6 +253,56 @@ export function GameFilterPanel({
         <button type="button" onClick={reset}>Reset filters</button>
         <button type="button" onClick={close}>Done</button>
       </div>
+    </>
+  );
+}
+
+/** The cards of one choice of filters. The next page loads as the coach scrolls near the end of the list. */
+function GameCardPages({ first, loadPage, filtered, card }: {
+  first: TeamGameList;
+  loadPage: (offset: number, signal: AbortSignal) => Promise<TeamGameList>;
+  filtered: boolean;
+  card: (result: TeamGameList["games"][number]) => ReactNode;
+}) {
+  const [later, setLater] = useState<TeamGameList["games"]>([]);
+  const [state, setState] = useState<ListState>("ready");
+  // The page that is loading, so the end of the list coming into view again never asks for it twice.
+  const pending = useRef<AbortController>(null);
+  const [exhausted, setExhausted] = useState(false);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  const games = [...first.games, ...later];
+  const total = exhausted ? games.length : Math.max(first.matching_games, games.length);
+
+  async function loadMore() {
+    if (pending.current || games.length >= total) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setState("loading");
+    try {
+      const page = await loadPage(games.length, controller.signal);
+      const shown = new Set(games.map(({ game }) => game.id));
+      const added = page.games.filter(({ game }) => !shown.has(game.id));
+      setLater((previous) => [...previous, ...added]);
+      // The Library can lose games while the coach scrolls. An empty page is the end of the list.
+      if (!added.length) setExhausted(true);
+      setState("ready");
+    } catch {
+      if (!controller.signal.aborted) setState("failed");
+    } finally {
+      if (pending.current === controller) pending.current = null;
+    }
+  }
+
+  return (
+    <>
+      <ul className="my-team-game-grid" aria-label="Games" role="list">
+        {games.map((result) => <li key={result.game.id}>{card(result)}</li>)}
+      </ul>
+      <ListEnd
+        shown={games.length} total={total} pageSize={TEAM_PAGE_SIZE} state={state}
+        filtered={filtered} onMore={() => void loadMore()}
+      />
     </>
   );
 }
@@ -266,23 +322,26 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
   const teamId = overview.team.id;
   const filtered = Boolean(opponent || map || result !== "all");
   const custom = filtered || order !== "newest";
-  const loadGames = useCallback((signal: AbortSignal) => {
+  // The cards for one choice of filters, a page at a time from the newest (or oldest) game on.
+  const loadPage = useCallback((offset: number, signal: AbortSignal) => {
     const chosen = teamFromKey(opponent);
-    return custom
-      ? listTeamGames(teamId, {
-        source, opponent: chosen.id, opponent_name: chosen.name, map_name: map, result, order,
-      }, signal)
-      : Promise.resolve(overview.game_list);
-  }, [custom, teamId, source, opponent, map, result, order, overview.game_list]);
-  const matches = useApi(loadGames);
+    return listTeamGames(teamId, {
+      source, limit: TEAM_PAGE_SIZE, offset, opponent: chosen.id, opponent_name: chosen.name, map_name: map, result, order,
+    }, signal);
+  }, [teamId, source, opponent, map, result, order]);
+  // The overview already holds the first page without filters.
+  const loadFirst = useCallback((signal: AbortSignal) => (
+    custom ? loadPage(0, signal) : Promise.resolve(overview.game_list)
+  ), [custom, loadPage, overview.game_list]);
+  const matches = useApi(loadFirst);
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
-  const loading = (custom && matches.loading) || evaluations.loading;
+  const loading = custom && matches.loading;
   const opponentLabel = opponent && labels.get(opponent);
   const opponentTeam = overview.opponents.find((team) => teamKey(team) === opponent);
   const tags: (false | undefined | "" | { label: string; team?: LibraryTeam; remove: () => void })[] = [
     opponentLabel && { label: labelText(opponentLabel), team: opponentTeam, remove: () => setOpponent(undefined) },
-    map && { label: map, remove: () => setMap(undefined) },
+    map && { label: mapLabel(map), remove: () => setMap(undefined) },
     result !== "all" && { label: resultTags[result], remove: () => setResult("all") },
     order !== "newest" && { label: "Oldest first", remove: () => setOrder("newest") },
   ];
@@ -364,20 +423,23 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
         </div>
       )}
       {!loading && games && games.matching_games > 0 && (
-        <ul className="my-team-game-grid" aria-label="Games" role="list">
-          {games.games.map(({ game, outcome }) => (
-            <li key={game.id}>
-              <GameCard
-                game={game}
-                outcome={outcome}
-                status={cardStatus(evaluations, game.id)}
-                coachTeamId={coachTeamId}
-                labelOf={(team) => labelFor(labels, team)}
-                team={overview.team}
-              />
-            </li>
-          ))}
-        </ul>
+        // A new choice of filters starts the list again from its first page.
+        <GameCardPages
+          key={JSON.stringify([opponent, map, result, order])}
+          first={games}
+          loadPage={loadPage}
+          filtered={filtered}
+          card={({ game, outcome }) => (
+            <GameCard
+              game={game}
+              outcome={outcome}
+              status={evaluations.loading ? "Not started" : cardStatus(evaluations, game.id)}
+              coachTeamId={coachTeamId}
+              labelOf={(team) => labelFor(labels, team)}
+              team={overview.team}
+            />
+          )}
+        />
       )}
     </section>
   );

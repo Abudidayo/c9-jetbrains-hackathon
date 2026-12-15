@@ -6,9 +6,12 @@ import type { BoardBox, MapLayer } from "../map";
 import { AppearanceContext } from "../map/appearance";
 import type { Movement } from "../map/movement";
 import type { RoundFrame, Timeline } from "../map/frame";
+import { isPlacedFromAfar, isToxicScreen, utilityOriginKey } from "../map/abilities";
+import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
 
 type Team = components["schemas"]["Team"];
+type Cast = components["schemas"]["Cast"];
 
 interface ReplayMapProps {
   game: components["schemas"]["Game"];
@@ -44,17 +47,42 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const hasStart = Number.isFinite(start);
   const showPlayers = Boolean(hasStart && blueTeamId && data && !noPositions);
   const hasNotices = !round || loading || error || !hasStart || !blueTeamId || !map || noPositions;
+  // What the round's casts need explained: only the kinds of mark this round draws.
+  const casts = useMemo(() => {
+    const drawn = (data?.events ?? []).filter((event): event is Cast =>
+      event.kind === "cast" && event.time_recorded && Boolean(event.cast_position));
+    return {
+      any: drawn.length > 0,
+      kept: drawn.some(cast => utilityOriginKey(cast.player_id, cast.ability_id, cast.cast_position!) !== undefined),
+      aimed: drawn.some(cast => isToxicScreen(cast.ability_id) && cast.cast_direction),
+      afar: drawn.some(cast => isPlacedFromAfar(cast.ability_id)),
+    };
+  }, [data]);
   const key = `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
-    + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}. Faded: dead this round.`;
+    + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}. X marks a death.`
+    + (casts.any ? " Ability tags mark where a player cast, not where it landed." : "");
+  const explanations = [
+    casts.kept && "Small icons: utility put down where the player stood, kept for the round whether or not it is still up.",
+    casts.aimed && "Green arrows estimate the way a Toxic Screen was cast, not how far it reached.",
+    casts.afar && "Dashed tags: utility placed from afar, such as Astra's stars or Brimstone's smokes. "
+      + "Where it was placed is not in the data.",
+  ].filter((note): note is string => Boolean(note));
   return (
     <div className="review-map-content">
       {map && <MapView mapName={game.map} frame={shown} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
         notices={showPlayers && <span className="review-map-key">{key}</span>}
+        explanations={showPlayers ? explanations : undefined}
         belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (
           <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
             view={view} icons={icons} />
-        )}>{children}</MapView>}
+        )}>
+          {view => <>
+            {hasStart && blueTeamId && data &&
+              <RecentCasts timeline={data} view={view} start={start} seconds={seconds} coachTeamId={blueTeamId} />}
+            {children?.(view)}
+          </>}
+        </MapView>}
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No round is available to replay.</p>}
         {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`} />}

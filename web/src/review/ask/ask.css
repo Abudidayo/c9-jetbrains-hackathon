@@ -11,7 +11,8 @@
   font-size: 12.5px;
   transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
 }
-.ask-panel svg {
+/* The panel's icons. A highlight's picture keeps the review's own drawing. */
+.ask-panel svg:where(:not(.snapshot-picture svg)) {
   width: 20px;
   height: 20px;
   flex: none;
@@ -23,20 +24,24 @@
 }
 .ask-button svg { width: 15px; height: 15px; }
 .ask-button:hover { color: var(--color-ink); border-color: var(--color-border-hover); }
-/* Where the prototype's character rests: over the map area's right edge, above the Heatmap's key and note.
+/* Where the prototype's character rests: against the map area's right edge, well above the Heatmap's key and note.
    It also lies above the backdrop of the Heatmap's game picker, so a click on it opens Ask, which closes the picker.
    Little homie's tools sit on its left, as the camera does (C9-54). */
 .ask-dock {
   position: absolute;
   width: max-content;
-  right: 8px;
-  bottom: min(104px, 18%);
+  right: 1px;
+  bottom: min(146px, 20%);
   z-index: 31;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
+/* The tools sit 2px below little homie's top edge, as on the board. */
+.ask-dock > .snapshot-camera { margin-top: 2px; }
 .ask-dock[data-left] .snapshot-tip { right: auto; left: calc(100% + 8px); }
+/* The board keeps the camera 6px from the pencil and the pencil 8px from little homie. */
+.ask-dock .ask-pencil { margin-left: -2px; }
 /* The opener is little homie itself, 64 x 52 as on the prototype's Replay board, with no label of its own. */
 .ask-opener {
   display: block;
@@ -189,6 +194,157 @@
   text-wrap: balance;
 }
 
+/* ---- Little homie's pencil ---- */
+/* An area of the map the coach highlighted, as the board marks it: dashed, in the accent colour. */
+.ask-highlight-box {
+  fill: color-mix(in srgb, var(--color-accent) 6%, transparent);
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4.5 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+/* What was highlighted, at the top of what was asked about it: the picture beside its name, as on the board. */
+.ask-highlight {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding-bottom: 16px;
+  animation: ask-in .2s ease-out;
+}
+.ask-highlight[data-panel] { flex-wrap: wrap; gap: 10px; }
+.ask-entry + .ask-highlight { padding-top: 16px; border-top: 1px solid var(--color-border); }
+.ask-highlight + .ask-entry { border-top: 1px solid var(--color-border); }
+.ask-highlight-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 108px;
+  min-width: 84px;
+  max-width: 200px;
+  overflow: hidden;
+  border: 1px dashed var(--color-accent);
+  background: #0e1821;
+}
+.ask-highlight-thumb .snapshot-picture, .ask-highlight-thumb .snapshot-map { height: 100%; }
+/* The snapshot map sizes itself from its container's width; in the thumb it takes its width from its height instead,
+   at the highlighted box's shape. */
+.ask-highlight-thumb .snapshot-map { margin: 0; container-type: normal; }
+/* The thumb is too small for the map's key line; the picture keeps only the highlighted part of the map. */
+.ask-highlight-thumb .review-map-notices, .ask-highlight-thumb .map-notices { display: none; }
+.ask-highlight-thumb .snapshot-map-frame { width: auto !important; height: 100%; max-width: 200px; }
+.ask-highlight-thumb .snapshot-missing { margin: 0; padding: 6px; font-size: 11.5px; }
+.ask-highlight-words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ask-highlight-eyebrow {
+  color: var(--color-muted);
+  font: 600 12.5px var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.ask-highlight-words b {
+  font: 600 24px/1.05 var(--font-display);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.ask-highlight-words > span:last-child { color: var(--color-muted); font-size: 13px; }
+/* A block beside the map, under its name, as the board quotes it. Only its top shows. */
+.ask-highlight-quote {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  max-height: 172px;
+  overflow: hidden;
+  padding: 6px 10px;
+  border: 1px dashed var(--color-accent);
+  background: var(--color-canvas);
+}
+.ask-highlight-quote .snapshot-panel { padding: 0; border: 0; }
+
+@keyframes ask-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
+/* The block highlighted, while the question box beside it is open. */
+.ask-picked {
+  position: fixed;
+  z-index: 49;
+  border: 1.5px solid var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
+  pointer-events: none;
+  animation: snapshot-fade .16s ease-out;
+}
+
+/* The board's question box beside a highlight. */
+.ask-composer {
+  position: fixed;
+  z-index: 50;
+  box-sizing: border-box;
+  width: 344px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-raised);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .55);
+  animation: ask-pop .2s ease-out;
+}
+@keyframes ask-pop {
+  from { opacity: 0; transform: translateY(6px) scale(.98); }
+}
+.ask-composer svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ask-composer .little-homie-face { width: 32px; height: 26px; stroke: none; }
+.ask-composer-head { display: flex; align-items: center; gap: 9px; height: 30px; }
+.ask-composer-head b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ask-composer-head .ask-close { margin-right: -8px; }
+.ask-composer-head .ask-close svg { width: 20px; height: 20px; }
+.ask-composer-row { display: flex; gap: 6px; margin-top: 10px; }
+.ask-composer-row input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 13.5px;
+  transition: border-color .15s ease-out;
+}
+.ask-composer-row input::placeholder { color: var(--color-faint); }
+.ask-composer-row input:focus { border-color: var(--color-accent); outline: none; }
+.ask-composer .ask-send { width: 36px; height: 36px; }
+.ask-composer-pick {
+  margin: 12px 0 2px;
+  color: var(--color-muted);
+  font: 600 12.5px/1.2 var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.ask-composer-question {
+  display: block;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 7px 6px;
+  border-top: 1px solid var(--color-border);
+  color: #d5d9dc;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  transition: color .2s ease-out, background-color .2s ease-out;
+}
+.ask-composer-question:hover:not(:disabled) { color: #fff; background: var(--color-selected); }
+.ask-composer-question:focus-visible { outline: 1px solid var(--color-accent); outline-offset: -1px; }
+.ask-composer-question:disabled { opacity: .5; cursor: default; }
+
 /* The narrow layout's lower row is short, so the conversation flows with the rest of the panel as it scrolls. */
 @media (max-width: 52rem) {
   .ask-panel { grid-area: 2 / 2; }
@@ -200,5 +356,5 @@
   .ask-new { order: 1; margin-bottom: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ask-panel, .ask-button { animation: none; transition: none; }
+  .ask-panel, .ask-button, .ask-highlight, .ask-picked, .ask-composer, .ask-composer-question { animation: none; transition: none; }
 }

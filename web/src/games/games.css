@@ -55,6 +55,7 @@
 
 .library-count {
   min-width: max-content;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -91,7 +92,7 @@
 }
 
 .library-tools .my-team-button {
-  min-height: 36px;
+  min-height: 34px;
 }
 
 .library-tools .my-team-segment button {
@@ -237,6 +238,7 @@ a.game-card:hover {
   white-space: nowrap;
 }
 
+/* The board's date, with the stage line under it on a Library card. */
 .game-meta {
   inset: 10px 10px auto auto;
   display: flex;
@@ -254,23 +256,6 @@ a.game-card:hover {
   white-space: nowrap;
 }
 
-.game-stage {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding-right: 2px;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-shadow: 0 1px 2px var(--color-canvas), 0 0 6px var(--color-canvas);
-}
-
-.game-stage-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .game-monogram {
   display: grid;
   flex: none;
@@ -281,6 +266,26 @@ a.game-card:hover {
   color: var(--color-ink);
   font: 600 11px/1 var(--font-sans);
   text-transform: uppercase;
+}
+
+/* The board's stage line: the tournament's mark and the stage word, lifted off the picture by a shadow. */
+.game-stage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding-right: 2px;
+  color: #f3f0ea;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(5, 9, 13, .95), 0 0 6px rgba(5, 9, 13, .8);
+}
+
+.game-stage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .game-stage .game-monogram {
@@ -316,10 +321,13 @@ a.game-card:hover {
   background: #5bd69a;
 }
 
+/* As on the board (LibA .qline), each name keeps its whole width on one line and the score sits in the middle while
+   both names fit in half the row; a longer name takes room from the shorter one. Only when the two can't fit side
+   by side at all does GameCard mark the row crowded, and each name gets half and is cut short. */
 .game-matchup {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(auto, 1fr) auto minmax(auto, 1fr);
   align-items: center;
   gap: 10px;
   padding: 6px 16px;
@@ -332,6 +340,10 @@ a.game-card:hover {
   font: 600 18px/1.05 var(--font-display);
   letter-spacing: .04em;
   text-transform: uppercase;
+}
+
+.game-matchup[data-crowded] {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 }
 
 .game-team:last-child {
@@ -348,15 +360,19 @@ a.game-card:hover {
 }
 
 .game-team-label {
+  display: flex;
+  align-items: baseline;
   min-width: 0;
 }
 
+/* A name stays on one line, as on the board. Only a name too long for its half of the card is cut short; the label's
+   title and its text keep the full name. */
 .game-team-name {
-  display: -webkit-box;
+  display: block;
+  min-width: 0;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .game-score {
@@ -373,8 +389,16 @@ a.game-card:hover {
   font: 600 23px/1 var(--font-display);
 }
 
+/* "Rounds won" sits centred under the score and takes no width of its own, so the score column stays as narrow as the
+   board's and both names keep their room. Its ends run a little into the gaps beside the score. */
 .game-score-label {
-  font: 600 11px/1 var(--font-sans);
+  display: flex;
+  justify-content: center;
+  width: 0;
+  min-width: 100%;
+  font: 600 10.5px/1 var(--font-display);
+  letter-spacing: .02em;
+  white-space: nowrap;
 }
 
 .game-score [data-leading="true"] {
@@ -425,7 +449,7 @@ a.game-card:hover {
   -webkit-line-clamp: unset;
 }
 
-.game-versus .game-team-note {
+.game-team-note {
   flex: none;
   white-space: pre;
 }
@@ -437,7 +461,9 @@ a.game-card:hover {
 }
 
 .game-versus .game-score-label {
+  display: block;
   width: 0;
+  min-width: 0;
   direction: rtl;
   white-space: nowrap;
 }

@@ -212,9 +212,13 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
                     {/* With no line to draw, the column says it in words. */}
                     {pistol && !valued && <span className="economy-pistol">Pistol</span>}
                     {!valued && <span className="economy-gap">Not recorded</span>}
-                    {valued && entries.map((entry) => entry.buy?.loadout_value == null && (
+                    {valued && entries.map((entry) => entry.buy?.loadout_value == null ? (
                       // The other team's line runs here, so this team's missing value is marked at the foot of the column.
                       <span key={entry.team.id} className="economy-missing" data-team={entry.colour} />
+                    ) : (
+                      // Each recorded value is a point on its team's line, as on the board.
+                      <span key={entry.team.id} className="economy-point" data-team={entry.colour}
+                        style={{ "--at": share(entry.buy.loadout_value) } as CSSProperties} />
                     ))}
                   </span>
                   <span className="economy-round-number">{number}</span>
@@ -251,6 +255,29 @@ function Amount({ value, missing }: { value: number | null; missing: string | un
     : <>{formatValue(value)}</>;
 }
 
+/** The board's armor mark: a small shield before the number, so the column reads without a heading. */
+function ShieldIcon() {
+  return (
+    <svg className="economy-shield" viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M10 2.6l6 2.3v4.6c0 3.7-2.5 6.6-6 7.9-3.5-1.3-6-4.2-6-7.9V4.9z" />
+    </svg>
+  );
+}
+
+/**
+ * The armor a player had at barrier drop: the shield, then the points. None is said as none, and armor the data left
+ * out is a dash with the reason on hover, never a 0.
+ */
+function Armor({ armor, missing }: { armor: number | null; missing: string | undefined }) {
+  return (
+    <span className="economy-armor" data-none={armor ? undefined : true}
+      title={armor === null ? missing ?? "Armor not recorded" : armor ? `Armor at barrier drop: ${armor}` : "No armor at barrier drop"}>
+      <ShieldIcon />
+      {armor === null ? <span aria-label="Not recorded">-</span> : armor ? formatValue(armor) : "none"}
+    </span>
+  );
+}
+
 /** A field the data leaves out, with the reason on hover. */
 function NotRecorded({ reason }: { reason: string | undefined }) {
   return <span className="economy-unknown" title={reason ?? "Not recorded"}>not recorded</span>;
@@ -260,6 +287,9 @@ function NotRecorded({ reason }: { reason: string | undefined }) {
 function NoneRecorded({ what }: { what: string }) {
   return <span className="economy-unknown" title={what}>none</span>;
 }
+
+/** What a player's value is, said on hover, as the board has no heading row over it. */
+const valueWords = "Value: what the player took into the round at barrier drop, saved and gifted gear included, and the credits left after the buy phase";
 
 function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: string; round: number }) {
   const name = playerName(player.name);
@@ -276,10 +306,12 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
         </div>
       </th>
       <td className="economy-guns">
+        {/* The main gun in full, as the board names it, with the sidearm under it in smaller type. Never cut short. */}
         {player.guns === null ? <NotRecorded reason={player.missing.guns} />
-          : player.guns.length ? player.guns.join(" + ") : <NoneRecorded what="No recognised gun was recorded" />}
+          : player.guns.length ? <>{player.guns[0]}{player.guns.length > 1 && <small>{player.guns.slice(1).join(", ")}</small>}</>
+            : <NoneRecorded what="No recognised gun was recorded" />}
       </td>
-      <td><Amount value={player.armor} missing={player.missing.armor} /></td>
+      <td><Armor armor={player.armor} missing={player.missing.armor} /></td>
       <td>
         <div className="economy-charges">
           {abilities?.length ? abilities.map(({ info, charges }, index) => {
@@ -293,21 +325,34 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
             : <NotRecorded reason={player.missing.abilities} />}
         </div>
       </td>
-      <td><Amount value={player.loadout_value} missing={player.missing.loadout_value} /></td>
-      <td><Amount value={player.credits} missing={player.missing.credits} /></td>
+      {/* The value, with what the player had left after the buy phase under it, so a row keeps the board's five
+          columns and every ability has room. With no heading row on screen, the hover says what the number is. */}
+      <td className="economy-value" title={valueWords}>
+        <Amount value={player.loadout_value} missing={player.missing.loadout_value} />
+        <small title="Credits left after the buy phase"><Amount value={player.credits} missing={player.missing.credits} /> left</small>
+      </td>
     </tr>
   );
 }
 
-/** A team's players' loadouts in a round. A snapshot of one player's row shows the same table with that row only. */
+/**
+ * What a team's players bought in a round, a row each. As on the board there is no heading row on screen: the face, the
+ * gun, the shield before the armor and the icons say what each column is. The column names stay for screen readers.
+ * The widths are on the columns, so they hold with the heading row out of sight. A snapshot of one player's row shows
+ * the same table with that row only.
+ */
 export function Loadouts({ team, round, players }: { team: Team; round: number; players: PlayerLoadout[] }) {
   return (
-    <table className="economy-loadouts" aria-label={`${teamName(team)} loadouts at barrier drop, round ${round}`}>
-      <thead>
+    <table className="economy-loadouts" aria-label={`${teamName(team)} bought at barrier drop, round ${round}`}>
+      <colgroup>
+        <col className="economy-col-player" /><col className="economy-col-guns" /><col className="economy-col-armor" />
+        <col /><col className="economy-col-value" />
+      </colgroup>
+      <thead className="economy-loadouts-head">
         <tr>
-          <th>Player</th><th>Guns</th><th title="Armor at barrier drop">Armor</th><th>Abilities</th>
-          <th title="What the player took into the round at barrier drop, saved and gifted gear included">Value</th>
-          <th title="Credits left after the buy phase">Left</th>
+          <th><span className="sr-only">Player</span></th><th><span className="sr-only">Guns</span></th>
+          <th><span className="sr-only">Armor</span></th><th><span className="sr-only">Abilities</span></th>
+          <th><span className="sr-only">Value</span></th>
         </tr>
       </thead>
       <tbody>{players.map(player => <LoadoutRow key={player.player_id} player={player} teamId={team.id} round={round} />)}</tbody>
@@ -316,8 +361,8 @@ export function Loadouts({ team, round, players }: { team: Team; round: number; 
 }
 
 /**
- * A team's buy in the chosen round, as on the prototype: one heading line with the side, the kind of round and the
- * team's totals, then a row per player. A saved snapshot uses the same block.
+ * What a team bought in the chosen round, as on the prototype: one heading line, "<team> bought", with the side, the
+ * kind of round and the team's value, then a row per player. A saved snapshot uses the same block.
  */
 export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: TeamColours; round: number }) {
   const { team, buy } = entry;
@@ -325,12 +370,13 @@ export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: Te
   const name = teamName(team);
   const part = { part: "economy_team" as const, teamId: team.id, round, name };
   return (
-    <section className="economy-team" data-team={entry.colour} aria-label={`${name} loadouts, round ${round}`}
-      {...snapshotPart(part, `Economy: ${name} loadouts, round ${round}`)}>
+    <section className="economy-team" data-team={entry.colour} aria-label={`${name} bought, round ${round}`}
+      {...snapshotPart(part, `Economy: ${name} bought, round ${round}`)}>
       <div className="economy-team-head">
         <h4 className="economy-team-title">
-          {/* Loadouts, not buys: a row includes saved and gifted gear, and the data doesn't say who paid. */}
-          <TeamName team={team} colours={colours} /> <span>loadouts</span>
+          {/* "Bought", as on the board: Abudi's call on 2026-12-15 to match it. A row still includes saved and gifted
+              gear, and the Value hover says so, as the data doesn't say who paid. */}
+          <TeamName team={team} colours={colours} /> <span>bought</span>
         </h4>
         {buy && (
           <span className="economy-team-side" title={side ? undefined : "The side was not recorded for this round."}>
@@ -338,18 +384,21 @@ export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: Te
           </span>
         )}
         {/* The kind of round and the team's value, as the board gives them after the side. The value is explained on
-            hover and by the Value column below; what each player had left is in the Left column. */}
-        {buy && (
-          <span className="economy-team-facts">
-            <span title={buy.kind === null ? buy.missing.kind ?? "The kind could not be named." : undefined}>
-              {buy.kind ? kindNames[buy.kind] : "Kind not named"}
+            hover and by the Value column below; what each player had left is under it. In a narrow pane they move to a
+            second line together with the camera, never split. */}
+        <span className="economy-team-end">
+          {buy && (
+            <span className="economy-team-facts">
+              <span title={buy.kind === null ? buy.missing.kind ?? "The kind could not be named." : undefined}>
+                {buy.kind ? kindNames[buy.kind] : "Kind not named"}
+              </span>
+              <span title="Value: what the team took into the round at barrier drop, saved and gifted gear included">
+                <b>{buy.loadout_value === null ? "Value not recorded" : formatValue(buy.loadout_value)}</b>
+              </span>
             </span>
-            <span title="Value: what the team took into the round at barrier drop, saved and gifted gear included">
-              <b>{buy.loadout_value === null ? "Value not recorded" : formatValue(buy.loadout_value)}</b>
-            </span>
-          </span>
-        )}
-        <PartCamera target={part} label={`Economy: ${name} loadouts, round ${round}`} className="economy-team-camera" />
+          )}
+          <PartCamera target={part} label={`Economy: ${name} bought, round ${round}`} className="economy-team-camera" />
+        </span>
       </div>
       {buy && (buy.loadout_value === null || buy.credits === null) && (
         <p className="economy-players">

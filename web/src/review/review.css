@@ -162,7 +162,9 @@
 .review-side-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--color-muted); }
 .review-side-head h2 { font-size: 14px; letter-spacing: .09em; }
 
-.review-roster-heading > span { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The board sets the round's line a little lower than the panel's top edge. */
+.review-roster-heading { padding-top: 12px; }
+.review-roster-heading > span { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .review-roster-plant, .review-spike-carrier {
   display: inline-flex;
   align-items: center;
@@ -171,7 +173,6 @@
 }
 .review-roster-plant { margin-left: auto; }
 .review-roster-plant svg { width: 14px; height: 14px; }
-.review-roster-key { margin-top: 6px; color: var(--color-muted); font-size: 12px; }
 .review-roster-empty { margin-top: 10px; color: var(--color-muted); font-size: 12px; }
 
 .review-roster-team { margin-top: 14px; }
@@ -197,7 +198,7 @@
   color: var(--color-muted);
   font-size: 13px;
 }
-.review-roster-team-head > span { flex: none; margin-left: auto; }
+.review-roster-camera { margin: -4px -4px -4px auto; }
 .review-roster-team h3 {
   display: flex;
   flex-wrap: wrap;
@@ -437,6 +438,21 @@
   border-top-color: var(--color-ink);
 }
 .review-round input:focus-visible + span { outline: var(--focus-ring); outline-offset: 2px; }
+/* A round chip's tooltip, 8px above the chip (Work .y-tl .tt). It sits on the page so the scrolling bar never clips it. */
+.review-round-tip {
+  position: fixed;
+  z-index: 40;
+  padding: 4px 9px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-selected);
+  color: var(--color-ink);
+  font: 500 12.5px/1.3 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 8px));
+}
+.review-round-tip[data-align="start"] { transform: translate(0, calc(-100% - 8px)); }
+.review-round-tip[data-align="end"] { transform: translate(-100%, calc(-100% - 8px)); }
 
 .review-round-score {
   display: flex;
@@ -617,3 +633,23 @@
     grid-template-areas: "legend score" "rounds rounds" "lead lead" "clock clock" "result result";
   }
 }
+
+/* Replay cues, attached to the cast origin even after the player moves. */
+.cast-pin { color: var(--team-colour, var(--color-ink)); }
+.cast-pin[data-wall] { color: #64f974; }
+.cast-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--color-canvas);
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  height: 100%;
+  font: 600 18px/1 var(--font-display);
+}
+.cast-chip .utility-icon { width: 22px; height: 22px; }
+.cast-chip span:last-child { color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast-chip[data-compact] { border-radius: 50%; }
+/* Utility placed from afar (Astra's stars, Brimstone's and Omen's smokes): the tag is where the player stood only. */
+.cast-pin[data-afar] .cast-chip { border-style: dashed; }

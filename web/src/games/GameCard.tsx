@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
@@ -107,6 +107,50 @@ function cardMapName(name: string | null): string | null {
   return name?.trim() || null;
 }
 
+/** The width an element takes with nothing squeezing it: a team's logo and its whole name on one line. */
+function naturalWidth(element: HTMLElement) {
+  const { width } = element.style;
+  element.style.width = "max-content";
+  const natural = element.getBoundingClientRect().width;
+  element.style.width = width;
+  return natural;
+}
+
+/**
+ * Marks the row crowded when the two names, whole and on one line, can't fit beside the score. Until then the row
+ * lays them out as the board does; once crowded each name gets half the row and is cut short. It is measured again
+ * when the card changes width or a font arrives.
+ */
+function useCrowdedMatchup(row: RefObject<HTMLElement | null>, names: string) {
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    let live = true;
+
+    function fit() {
+      if (!live || !element) return;
+      const teams = [...element.querySelectorAll<HTMLElement>(":scope > .game-team")];
+      const score = element.querySelector<HTMLElement>(":scope > .game-score");
+      if (teams.length !== 2 || !score) return;
+      const style = getComputedStyle(element);
+      const room = element.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+      const gaps = 2 * (parseFloat(style.columnGap) || 0);
+      const needed = teams.reduce((sum, team) => sum + naturalWidth(team), 0) + score.getBoundingClientRect().width + gaps;
+      element.toggleAttribute("data-crowded", needed > room + .5);
+    }
+
+    fit();
+    void document.fonts?.ready.then(fit);
+    if (typeof ResizeObserver === "undefined") return () => { live = false; };
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [row, names]);
+}
+
 // Both teams, in the order the game recorded them, with the coach's team in its colour.
 function Matchup({ teams, coachTeamId, labelOf }: { teams: Team[] } & Pick<GameCardProps, "coachTeamId" | "labelOf">) {
   const [first, second] = teams;
@@ -115,8 +159,10 @@ function Matchup({ teams, coachTeamId, labelOf }: { teams: Team[] } & Pick<GameC
   const hasScore = firstScore !== null && secondScore !== null;
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
   const cardTeamId = homeTeamIn(teams, coachTeamId)?.id ?? null;
+  const row = useRef<HTMLSpanElement>(null);
+  useCrowdedMatchup(row, teams.map((team) => labelText(labelOf?.(team) ?? nameLabel(team))).join("\n"));
   return (
-    <span className="game-matchup">
+    <span className="game-matchup" ref={row}>
       <TeamLabel team={first} coachTeamId={cardTeamId} labelOf={labelOf} />
       <span className="game-score" title={scoreLabel}>
         <span className="sr-only">{scoreLabel}</span>
@@ -136,6 +182,9 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
   const date = game.started_at ? apiDate(game.started_at) : null;
   const recordedStage = game.stage?.trim() || null;
   const stage = stageLabel(recordedStage);
+  // A Library card names the stage and every evaluation status, "Not started" included, as on LibA (Abudi,
+  // 2026-12-15). A team's card on My team keeps its result and shows only a status the coach has set.
+  const library = !team;
   const mapName = cardMapName(game.map);
   const picture = mapImageUrl(mapName, "card");
   const own = team && game.teams.find((recorded) => teamKey(recorded) === teamKey(team));
@@ -155,27 +204,31 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
         {/* The map name and the evaluation status share a row when both fit; otherwise the status moves above it. */}
         <span className="game-art-foot">
           <span className="game-map-name">{mapName ?? "Unknown map"}</span>
-          <span className="game-chip game-evaluation" data-status={status ?? undefined}>
-            <span className="sr-only">Evaluation</span>
-            {status ?? "Status unavailable"}
-          </span>
+          {(library || status !== "Not started") && (
+            <span className="game-chip game-evaluation" data-status={status ?? undefined}>
+              <span className="sr-only">Evaluation</span>
+              {status ?? "Status unavailable"}
+            </span>
+          )}
         </span>
         <span className="game-meta">
           {date && Number.isFinite(date.getTime()) ? (
             <time className="game-chip" dateTime={game.started_at ?? undefined}>{formatDate.format(date)}</time>
           ) : <span className="game-chip">Date unavailable</span>}
-          <span className="game-stage" title={game.event || "Tournament unavailable"}>
-            <span className="sr-only">{game.event || "Tournament unavailable"}</span>
-            <EventMonogram name={game.event} />
-            <span
-              className="game-stage-name"
-              role="group"
-              title={recordedStage ?? stage}
-              aria-label={recordedStage ? `Stage: ${recordedStage}` : stage}
-            >
-              <span aria-hidden="true">{stage}</span>
+          {library && (
+            <span className="game-stage" title={game.event || "Tournament unavailable"}>
+              <span className="sr-only">{game.event || "Tournament unavailable"}</span>
+              <EventMonogram name={game.event} />
+              <span
+                className="game-stage-name"
+                role="group"
+                title={recordedStage ?? stage}
+                aria-label={recordedStage ? `Stage: ${recordedStage}` : stage}
+              >
+                <span aria-hidden="true">{stage}</span>
+              </span>
             </span>
-          </span>
+          )}
         </span>
       </span>
       {own

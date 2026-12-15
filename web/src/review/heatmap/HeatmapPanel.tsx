@@ -116,13 +116,6 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
           </button>
         </span>
       </div>
-      {state.picking && (
-        <div className="heat-picks">
-          <span><b>{state.picked.length}</b> {state.picked.length === 1 ? "round picked" : "rounds picked"}</span>
-          <button type="button" onClick={() => state.setPicks(state.pickable)}>All</button>
-          <button type="button" onClick={() => state.setPicks([])}>Clear</button>
-        </div>
-      )}
       <div className="heat-filter">
         <span id="heat-games-label">Games</span>
         <span className="heat-seg" role="group" aria-labelledby="heat-games-label">
@@ -158,6 +151,7 @@ export interface HeatMiniProps {
   player: HeatPlayer;
   kind: HeatKind;
   spots: DrawnSpot[];
+  /** Too few to read much into (D-035). Said in the small map's label and hover text, never over its picture. */
   thin: boolean;
   /** The numbers drawn are for other filters while the next answer is counted, so they are not named. */
   stale: boolean;
@@ -175,12 +169,14 @@ function miniWords(mini: MiniFacts, noTeamText: string | null) {
   const { layer, missing } = miniFacts(mini.player[mini.kind], mini.unsure);
   const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
   const label = `${playerName(mini.player)}, ${miniSummary(mini, noTeamText)}`;
-  const title = missing ? layer?.missing.total : mini.stale ? undefined : `Over ${rounds}`;
+  // A thin small map carries no badge over its picture, as on the board. Its hover text and label say it instead.
+  const title = missing ? layer?.missing.total : mini.stale ? undefined
+    : `Over ${rounds}${mini.thin ? " - too few to read much into" : ""}`;
   return { label, title };
 }
 
 /** A player's small map and name, as the Each player list draws it, and as a snapshot of it is drawn. */
-export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, layerKey }: HeatMiniProps) {
+export function HeatMini({ player, kind, spots, stale, unsure, art, view, layerKey }: HeatMiniProps) {
   const { missing, placeless, total, unsure: noneSure } = miniFacts(player[kind], unsure);
   return (
     <>
@@ -193,7 +189,6 @@ export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, 
         {missing && <span className="heat-mini-missing">Not recorded</span>}
         {placeless && !stale && <span className="heat-mini-missing">Place not recorded</span>}
         {noneSure && !stale && <span className="heat-mini-missing">None placed</span>}
-        {thin && !missing && !stale && <span className="heat-mini-thin">Too few</span>}
       </span>
       <span className="heat-mini-name">
         <Portrait agent={player.agent} size="small" />

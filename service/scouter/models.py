@@ -190,6 +190,7 @@ class Cast(Observation):
     ability_id: str
     charges_left: int | None
     cast_position: Position | None
+    cast_direction: Position | None = Field(default=None, description="No reliable horizontal cast direction.")
     position_source: Literal["supplement", "feed"] | None = Field(description="No caster position was recorded.")
 
 
@@ -505,6 +506,7 @@ class AbilityUse(Observation):
     side: Side | None = Field(description="The round did not record this team's side as attacker or defender.")
     part: RoundPart
     cast_position: Position | None = Field(description="No caster position was recorded for this cast.")
+    cast_direction: Position | None = Field(default=None, description="No reliable horizontal cast direction.")
     position_source: Literal["supplement", "feed"] | None = Field(
         description="No caster position was recorded for this cast."
     )

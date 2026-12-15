@@ -82,8 +82,7 @@ it("shows each team's logo on the game card, and the opponent's in the vs row", 
     <MemoryRouter><GameCard game={game} status={null} coachTeamId="tl" team={liquid} /></MemoryRouter>,
   ).container.querySelector(".game-versus")!;
   expect(versus.querySelector(".team-logo-frame.game-monogram img.team-logo")).toHaveAttribute("src", "/logos/cloud9.png");
-  // The tournament has no logo, so it keeps its initials.
-  expect(document.querySelector(".game-stage .game-monogram")).toHaveTextContent("Is");
+  expect(document.querySelector(".game-stage")).toBeNull();
 });
 
 it("shows a team's logo on My team, or its initials", () => {

@@ -19,12 +19,15 @@ function PixelCamera() {
 
 /**
  * Little homie's camera: takes a snapshot of part of the review for the evaluation. It sits beside the Ask button,
- * where the prototype puts it beside little homie's pencil.
+ * where the prototype puts it beside little homie's pencil. `off` steps it away while the pencil's question box is
+ * open, as on the board: out of sight and out of the keyboard's way.
  */
-export function SnapshotCamera({ on, toggle, ref }: { on: boolean; toggle: () => void; ref?: Ref<HTMLButtonElement> }) {
+export function SnapshotCamera({ on, off = false, toggle, ref }: {
+  on: boolean; off?: boolean; toggle: () => void; ref?: Ref<HTMLButtonElement>;
+}) {
   return (
-    <button ref={ref} type="button" className={`snapshot-camera${on ? " is-on" : ""}`} aria-pressed={on}
-      aria-label="Take a snapshot" data-snapshot-ui onClick={toggle}>
+    <button ref={ref} type="button" className={`snapshot-camera${on ? " is-on" : ""}${off ? " is-off" : ""}`} aria-pressed={on}
+      aria-label="Take a snapshot" data-snapshot-ui inert={off} onClick={toggle}>
       <PixelCamera />
       <span className="snapshot-tip" aria-hidden="true">{on ? "Stop picking" : "Take a snapshot"}</span>
     </button>

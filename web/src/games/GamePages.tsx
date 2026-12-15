@@ -27,7 +27,7 @@ function AddGameTile() {
         <span className="font-display text-[22px] font-semibold tracking-[.08em] uppercase">
           Add a game
         </span>
-        <span className="text-[13px] text-muted">From a file or folder on this computer</span>
+        <span className="text-[13px] text-muted">Pick a team, a map and a year</span>
       </Link>
     </li>
   );

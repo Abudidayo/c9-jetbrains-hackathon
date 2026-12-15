@@ -143,3 +143,103 @@
     animation: none;
   }
 }
+
+.finder-header, .finder-bar, .finder-sentence, .finder-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.finder-header, .finder-bar { justify-content: space-between; }
+.finder { margin-top: 12px; }
+.finder button { cursor: pointer; }
+.finder-hero {
+  position: relative;
+  isolation: isolate;
+  padding: 20px 0 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+.finder-background {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .55;
+  mask-image: linear-gradient(to right, transparent, rgb(0 0 0 / 12%) 42%, #000 100%);
+}
+.finder-sentence {
+  color: var(--color-muted);
+  font: 600 clamp(24px, 4vw, 44px)/1 var(--font-display);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.finder-sentence button, .finder-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 1.2em;
+  padding: 0 6px;
+  border-bottom: 3px solid var(--color-accent);
+  color: var(--color-ink);
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+.finder-sentence button:hover, .finder-sentence button[aria-expanded="true"] { background: var(--team-active); }
+.finder-logo { display: inline-grid; place-items: center; width: .88em; height: .88em; }
+.finder-options {
+  min-height: 46px;
+  max-height: 200px;
+  overflow: auto;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+.finder-options > span { margin-right: 20px; }
+.finder-options b { margin-right: 4px; font: 600 30px var(--font-display); color: var(--color-ink); }
+.finder .finder-win { color: var(--team-win); }
+.finder .finder-loss { color: var(--team-loss); }
+.finder-options button, .finder-options input {
+  height: 40px;
+  padding: 0 12px;
+  background: var(--team-panel);
+  border: 1px solid var(--color-border-strong);
+}
+.finder-options .finder-logo { width: 22px; height: 22px; }
+.finder-options button > img { width: 58px; height: 32px; object-fit: cover; }
+.finder-options button:is(:hover,[aria-pressed=true]), .finder-tiles button:is(:hover,[aria-pressed=true]) { border-color: var(--color-accent); }
+.finder h2 { font: 600 21px var(--font-display); text-transform: uppercase; letter-spacing: .09em; }
+.finder-bar { position: relative; margin-top: 12px; justify-content: flex-end; }
+.finder-bar h2 { margin-right: auto; }
+.finder-bar > span { margin-left: auto; color: var(--color-muted); font-size: 14px; }
+.finder-bar .my-team-panel { max-height: min(60vh, 440px); overflow-y: auto; }
+.finder .game-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.finder-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 162px), 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+.finder-tiles button { border: 1px solid var(--color-border-strong); background: var(--team-panel); }
+.finder-tiles strong {
+  display: flex;
+  position: relative;
+  align-items: flex-end;
+  padding: 6px 10px;
+  height: 54px;
+  font: 600 19px var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  text-shadow: 0 1px 6px black;
+}
+.finder-tiles strong span { position: relative; }
+.finder-tiles img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .5; }
+.finder-tiles button:is(:hover,[aria-pressed=true]) img { opacity: .9; }
+.finder-tiles button > span { display: flex; gap: 8px; align-items: center; padding: 7px 10px; font-size: 13px; }
+.finder-tiles b:first-child { margin-left: auto; }

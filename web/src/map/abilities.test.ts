@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder } from "./abilities";
+import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, isPlacedFromAfar, utilityOriginKey } from "./abilities";
 
 // An invented installed catalog: one agent, its abilities and one installed icon.
 vi.mock(import("./installedAssets"), () => ({
@@ -47,4 +47,20 @@ it("names the abilities with no record, only when every recorded ability is know
   expect(abilitiesWithoutRecord("Spark", ["slow-orb"])).toEqual(["Ember Wall", "Flash Step", "Wild/Fire"]);
   expect(abilitiesWithoutRecord("Spark", ["slow-orb", "mystery"])).toEqual([]);
   expect(abilitiesWithoutRecord("Nobody", ["slow-orb"])).toEqual([]);
+});
+
+it("knows utility placed from afar, where the caster's spot says nothing of where it acted", () => {
+  for (const id of ["astral-form", "Nebula", "nova_pulse", "gravity-well", "cosmic-divide", "sky-smoke", "dark-cover", "ruse"]) {
+    expect(isPlacedFromAfar(id)).toBe(true);
+  }
+  for (const id of ["cloudburst", "toxic-screen", "poison-cloud", "spycam", "trapwire"]) expect(isPlacedFromAfar(id)).toBe(false);
+});
+
+it("keeps a mark for the round only for utility put down where the player stood", () => {
+  const at = { x: 1, y: 2 };
+  expect(utilityOriginKey("ivy", "toxic-screen", at)).toBe("ivy:toxicscreen");
+  expect(utilityOriginKey("cy", "trapwire", at)).toBe("cy:trapwire:1:2");
+  for (const thrown of ["poison-cloud", "spycam", "cyber-cage", "nanoswarm", "alarmbot", "razorvine", "nebula"]) {
+    expect(utilityOriginKey("p", thrown, at)).toBeUndefined();
+  }
 });

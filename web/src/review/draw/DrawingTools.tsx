@@ -103,6 +103,7 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
             onChange={event => editor.setMarkerLabel(event.target.value)} />
         </div>}
       </fieldset>
+      {editor.enabled && <p className="draw-note">Drawings stay on every round and tab.</p>}
       {editor.loading && <LoadingPlaceholder variant="line" className="draw-message" label="Loading drawings..." />}
       {editor.error && <div className="draw-message">
         <p role="alert">Could not load drawings. {editor.error.message}</p>

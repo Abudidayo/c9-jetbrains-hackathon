@@ -1014,3 +1014,102 @@ def test_whitespace_opponent_id_is_absent_in_the_picker_and_filters(tmp_path, na
             ]
             == 0
         )
+
+
+def test_paginated_team_cards_do_not_read_replays():
+    listing = catalog(SAMPLE)
+    app = FastAPI()
+
+    def unexpected_read(entry):
+        pytest.fail("A page of cards should not read a replay")
+
+    app.include_router(teams_router(lambda refresh=False: listing, unexpected_read, nullcontext()))
+    api = TestClient(app)
+    query = {"team_id": "blue", "limit": 1, **SOURCE}
+    summary = api.get("/teams/overview", params={**query, "include_players": False}).json()
+    assert summary["players"] is None
+    assert summary["game_list"]["games"][0]["game"]["id"] == SAMPLE_ID
+    assert api.get("/teams/games", params={**query, "offset": 1}).json() == {
+        "games": [],
+        "matching_games": 1,
+        "total_games": 1,
+    }
+    assert api.get("/teams/games", params={**query, "offset": -1}).status_code == 422
+    assert api.get("/teams/games", params={**query, "limit": 101}).status_code == 422
+
+
+def test_team_lineups_require_five_unambiguous_agents(monkeypatch, player_cache_api):
+    api, listing, reads = player_cache_api
+    practice = catalog(SAMPLE).entries[SAMPLE_ID]
+    names = ["Viper", "Cypher", "Jett", "Sage", "Omen"]
+    players = {name: PlayerGame("blue", agents={name}) for name in names}
+    monkeypatch.setattr("scouter.teams.game_players", lambda *_: players)
+    listing.entries[SAMPLE_ID] = practice
+    query = {**SOURCE, "team_id": "blue", "map_name": practice.game.map}
+    assert api.get("/teams/lineups", params={**query, "map_name": "Other"}).json() == {}
+    assert not reads
+    assert api.get("/teams/lineups", params=query).json() == {SAMPLE_ID: sorted(names)}
+    players["Jett"].agents.add("Raze")
+    assert api.get("/teams/lineups", params=query).json() == {}
+    assert reads == [SAMPLE_ID]
+
+
+def test_a_slow_roster_answers_with_the_newest_games_and_reads_on_when_asked_again():
+    # Invented copies of the practice game, one a day, so the newest are read first.
+    listing = Catalog({}, [])
+    practice = catalog(SAMPLE).entries[SAMPLE_ID]
+    for day in range(1, 8):
+        game = practice.game.model_copy(
+            update={"id": f"invented-{day}", "started_at": datetime(2026, 1, day, 12, tzinfo=UTC)}
+        )
+        listing.entries[game.id] = replace(practice, game=game)
+    now = [0.0]
+    reads = []
+
+    def slow_read(entry):
+        # Each game takes one second to read.
+        now[0] += 1
+        reads.append(entry.game.id)
+        return {}, {}
+
+    app = FastAPI()
+    app.include_router(
+        teams_router(lambda refresh=False: listing, slow_read, nullcontext(), read_seconds=2.5, clock=lambda: now[0])
+    )
+    api = TestClient(app)
+    query = {"team_id": "blue", "limit": 0} | SOURCE
+
+    checked = [api.get("/teams/overview", params=query).json()["games_checked"] for _ in range(3)]
+    # Each answer checks the games read before, then reads on until its time is up.
+    assert checked == [3, 6, 7]
+    assert reads == [f"invented-{day}" for day in range(7, 0, -1)]
+    # A team whose games were all read answers at once, without reading any game again.
+    assert api.get("/teams/overview", params=query).json()["games_checked"] == 7
+    assert len(reads) == 7
+
+
+def test_a_game_slower_than_the_time_allowed_is_still_read():
+    listing = catalog(SAMPLE)
+    now = [0.0]
+
+    def slower_than_allowed(entry):
+        now[0] += 60
+        return {}, {}
+
+    app = FastAPI()
+    app.include_router(
+        teams_router(
+            lambda refresh=False: listing, slower_than_allowed, nullcontext(), read_seconds=1, clock=lambda: now[0]
+        )
+    )
+    overview = TestClient(app).get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()
+    assert (overview["games_checked"], overview["game_list"]["total_games"]) == (1, 1)
+
+
+def test_cards_without_players_check_no_games():
+    listing = catalog(SAMPLE)
+    app = FastAPI()
+    app.include_router(teams_router(lambda refresh=False: listing, lambda entry: pytest.fail("read"), nullcontext()))
+    query = {"team_id": "blue", "include_players": False} | SOURCE
+    overview = TestClient(app).get("/teams/overview", params=query).json()
+    assert (overview["players"], overview["games_checked"], overview["game_list"]["total_games"]) == (None, 0, 1)

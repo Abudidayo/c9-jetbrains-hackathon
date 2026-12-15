@@ -1,0 +1,126 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import type { components } from "../api/schema";
+import { timestampMicros } from "../api/timestamps";
+import { getMapByName } from "../map";
+import type { Timeline } from "../map/frame";
+import { mapProjection } from "../map/projection";
+import { RecentCasts } from "./RecentCasts";
+
+// Invented casts, including a simultaneous smoke and screen.
+const at = "2030-01-01T12:00:00Z";
+const start = timestampMicros(at);
+const cast: components["schemas"]["Cast"] = {
+  at, kind: "cast", time_recorded: true, player_id: "a", ability_id: "toxic-screen",
+  charges_left: 0, cast_position: { x: 1200, y: -4200 }, cast_direction: { x: 0, y: 1 },
+  position_source: "supplement", missing: {},
+};
+const timeline: Timeline = {
+  game_id: "practice", round_number: 1, missing: {}, events: [cast],
+  players: [{ at, previous_event_at: null, player_id: "a", agent: "Viper", name: "Ivory", team_id: "blue",
+    position: { x: 40, y: 80 }, alive: true, abilities: null, weapon: null, missing: {} }],
+};
+
+const map = getMapByName("Ascent")!;
+function markers(seconds: number, events = timeline.events, view = mapProjection(map, "attacker")) {
+  return <svg><RecentCasts timeline={{ ...timeline, events }} start={start} seconds={seconds} coachTeamId="blue"
+    view={view} /></svg>;
+}
+afterEach(cleanup);
+
+it("shows a brief cast at its own time and position, including after seeking backwards", () => {
+  const transient = [{ ...cast, ability_id: "snake-bite" }];
+  const { rerender } = render(markers(-.01, transient));
+  expect(screen.queryByRole("img")).toBeNull();
+  rerender(markers(0, transient));
+  const marker = screen.getByRole("img", { name: "Ivory used Snake Bite here" });
+  expect(marker).toHaveAttribute("data-team", "coach");
+  const point = mapProjection(map, "attacker").project(cast.cast_position!);
+  expect(marker.querySelector("circle")).toHaveAttribute("cx", String(point.x));
+  expect(marker.querySelector("circle")).toHaveAttribute("cy", String(point.y));
+  rerender(markers(3, transient));
+  expect(screen.queryByRole("img")).toBeNull();
+  rerender(markers(1, transient));
+  expect(screen.getByText("Snake Bite")).toBeVisible();
+});
+
+it("rotates the projected aim with the board and skips missing casts, unrecorded times and unknown aim", () => {
+  for (const side of ["attacker", "defender"] as const) {
+    const view = mapProjection(map, side);
+    const { container, unmount } = render(markers(1, [cast], view));
+    const from = view.project(cast.cast_position!);
+    const to = view.project({ ...cast.cast_position!, y: cast.cast_position!.y + 1 });
+    const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+    expect(container.querySelector(".cast-direction")).toHaveAttribute("transform",
+      `translate(${from.x} ${from.y}) rotate(${angle})`);
+    unmount();
+  }
+  const { container } = render(markers(1, [
+    { ...cast, cast_position: null }, { ...cast, time_recorded: false }, { ...cast, cast_direction: null },
+  ]));
+  expect(container.querySelector(".cast-direction")).toBeNull();
+  expect(container.querySelectorAll(".cast-chip")).toHaveLength(1);
+});
+
+it("stacks simultaneous labels and never projects a smoke landing from aim", () => {
+  const { container } = render(markers(1, [cast, { ...cast, ability_id: "poison-cloud" }]));
+  expect(screen.getByText("Poison Cloud")).toBeVisible();
+  const labels = container.querySelectorAll("foreignObject");
+  expect([...container.querySelectorAll("line")].every(line =>
+    line.compareDocumentPosition(labels[0]) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(container.querySelectorAll(".cast-direction")).toHaveLength(1);
+  const chips = container.querySelectorAll("foreignObject");
+  expect(chips[0].getAttribute("y")).not.toBe(chips[1].getAttribute("y"));
+});
+
+it("keeps the first origin of a Toxic Screen switched on again elsewhere, through seeking and round changes", () => {
+  const again = { ...cast, at: "2030-01-01T12:00:10Z", cast_position: { x: 500, y: 800 } };
+  const events = [again, cast];
+  const { container, rerender } = render(markers(80, events));
+  expect(container.querySelectorAll(".cast-chip[data-compact]")).toHaveLength(1);
+  expect(container.querySelector(".cast-direction")).toBeInTheDocument();
+  const origin = mapProjection(map, "attacker").project(cast.cast_position!);
+  expect(screen.getByRole("img", { name: "Ivory used Toxic Screen here" }).querySelector("circle"))
+    .toHaveAttribute("cx", String(origin.x));
+  rerender(markers(1, events));
+  expect(screen.getByText("Toxic Screen")).toBeVisible();
+  rerender(markers(-1, events));
+  expect(screen.queryByRole("img")).toBeNull();
+  rerender(markers(80, []));
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("retains distinct trap origins, and never leaves thrown utility at the thrower for the round", () => {
+  const trap = { ...cast, ability_id: "trapwire" };
+  const events = [trap, { ...trap, cast_position: { x: 250, y: 580 } },
+    ...["cyber-cage", "spycam", "poison-cloud", "nanoswarm", "dark-cover"].map(ability_id => ({ ...cast, ability_id }))];
+  const { container } = render(markers(60, events));
+  expect(container.querySelectorAll(".cast-chip[data-compact]")).toHaveLength(2);
+  expect(screen.getAllByRole("img", { name: /trapwire/i })).toHaveLength(2);
+  expect(screen.queryByRole("img", { name: /Spycam|Cyber Cage|Poison Cloud|Nanoswarm|Dark Cover/ })).toBeNull();
+});
+
+it("tags Astra's utility as cast from where she stood, dashed and with no ripple, never as where it acted", () => {
+  const astra = (ability_id: string, at: string) => ({ ...cast, ability_id, at, cast_direction: null });
+  const events = [astra("astral-form", at), astra("nebula", "2030-01-01T12:00:00.200Z"),
+    astra("gravity-well", "2030-01-01T12:00:00.400Z")];
+  const players = timeline.players!.map(player => ({ ...player, agent: "Astra" }));
+  const { container } = render(<svg><RecentCasts timeline={{ ...timeline, players, events }} start={start} seconds={.5}
+    coachTeamId="blue" view={mapProjection(map, "attacker")} /></svg>);
+  const nebula = screen.getByRole("img", { name: "Ivory used Nebula from here. It was placed elsewhere, and where is not in the data" });
+  const pin = nebula.querySelector(".cast-pin")!;
+  expect(pin).toHaveAttribute("data-afar", "true");
+  expect(pin.querySelectorAll("circle")).toHaveLength(1);
+  expect(pin.querySelector("line")).toHaveAttribute("stroke-dasharray", "5 4");
+  expect(container.querySelectorAll("foreignObject.cast-pin[data-afar]")).toHaveLength(3);
+  expect(container.querySelector(".cast-direction")).toBeNull();
+  // A star is not a device left where she stood: nothing stays once the tags fade.
+  const { container: later } = render(<svg><RecentCasts timeline={{ ...timeline, players, events }} start={start}
+    seconds={60} coachTeamId="blue" view={mapProjection(map, "attacker")} /></svg>);
+  expect(later.querySelector(".cast-pin")).toBeNull();
+  // A Jett smoke thrown from the same spot keeps its solid tag and ripple.
+  cleanup();
+  render(markers(.5, [{ ...cast, ability_id: "cloudburst" }]));
+  expect(screen.getByRole("img", { name: /used Cloudburst here$/ }).querySelectorAll("circle")).toHaveLength(2);
+});

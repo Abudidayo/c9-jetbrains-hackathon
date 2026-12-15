@@ -83,14 +83,28 @@ def state_team_id(state):
     return team_id if isinstance(team_id, str) and team_id.strip() else None
 
 
-def supplement_casts(entry: Entry) -> dict:
+@dataclass(frozen=True, slots=True)
+class CastSample:
+    point: Position | None = None
+    consumed: int | None = None
+    direction: Position | None = None
+
+
+def cast_sample(cast: dict) -> CastSample:
+    sample = cast.get("interpolated") or {}
+    point = position(sample.get("position"))
+    # Only a bracketed aim sample belongs with this cast. Ignore velocity and reject vertical or invalid vectors.
+    view = own_position(sample.get("view")) if point and cast.get("quality") == "ok" else None
+    if view and not 1e-8 < view.x * view.x + view.y * view.y <= 1.0001:
+        view = None
+    return CastSample(point, charge_count(cast.get("charges_consumed")), view)
+
+
+def supplement_casts(entry: Entry) -> dict[str, CastSample]:
     if not entry.supplement:
         return {}
     return {
-        cast["grid_event_id"]: (
-            position((cast.get("interpolated") or {}).get("position")),
-            charge_count(cast.get("charges_consumed")),
-        )
+        cast["grid_event_id"]: cast_sample(cast)
         for cast in records(entry.supplement)
         if cast["game_id"] == entry.grid_id and cast.get("in_grid")
     }
@@ -139,9 +153,9 @@ def reported_event(event, at, supplement, time_recorded):
     actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind == "player-used-ability":
         state = event_object(event, "actor", "state")
-        precise, _ = supplement.get(text_id(event), (None, None))
+        sample = supplement.get(text_id(event), CastSample())
         in_game = as_object(state.get("game"))
-        point = precise or own_position(state.get("position")) or own_position(in_game.get("position"))
+        point = sample.point or own_position(state.get("position")) or own_position(in_game.get("position"))
         return Cast(
             at=at,
             time_recorded=time_recorded,
@@ -149,7 +163,8 @@ def reported_event(event, at, supplement, time_recorded):
             ability_id=target["id"],
             charges_left=charge_count(event_object(event, "target", "state").get("charges")),
             cast_position=point,
-            position_source="supplement" if precise else "feed" if point else None,
+            cast_direction=sample.direction,
+            position_source="supplement" if sample.point else "feed" if point else None,
         )
     if kind in KILL_EVENTS:
         return Kill(
@@ -490,7 +505,7 @@ def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | No
 
 
 def measured_cast_change(event, supplement) -> int | None:
-    _, consumed = supplement.get(text_id(event), (None, None))
+    consumed = supplement.get(text_id(event), CastSample()).consumed
     if consumed is not None:
         return -consumed
     return charge_change(event_object(event, "target", "stateDelta").get("charges"))

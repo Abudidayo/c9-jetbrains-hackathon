@@ -18,7 +18,7 @@ import {
   shownOf, sideWords,
 } from "../heatmap/shown";
 import { ReplayMap } from "../ReplayMap";
-import { RosterKey, RosterTeam } from "../RoundRoster";
+import { RosterTeam } from "../RoundRoster";
 import { roundDuration } from "../roundClock";
 import { buildDuelsGrid } from "../stats/duelsGrid";
 import { DuelCard, DuelsView } from "../stats/DuelsView";
@@ -454,7 +454,7 @@ function EconomyChartPicture({ view, game }: { view: Extract<SnapshotView, { kin
   );
 }
 
-/** One player's loadout in a round, as the row of their team's loadouts shows it. */
+/** One player's loadout in a round, as their row in "<team> bought" shows it. */
 function EconomyPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind: "economy_player" }>; game: PictureGame }) {
   const { answer, missing } = useEconomyPicture(game);
   const team = game.detail.game.teams.find((item) => item.id === view.team_id);
@@ -586,7 +586,6 @@ function RoundTeamPicture({ view, game }: { view: Extract<SnapshotView, { kind: 
   const carrier = frame.spike.kind === "carried" ? frame.spike.playerId : null;
   return (
     <div className="review-side snapshot-panel">
-      {roster.some((player) => player.abilities?.length) && <RosterKey />}
       <RosterTeam team={team} round={round} roster={roster} colours={colours} carrier={carrier} loading={false} />
       {!roster.length && <Missing>Player details unavailable at this moment.</Missing>}
     </div>

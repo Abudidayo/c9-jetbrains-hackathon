@@ -120,6 +120,9 @@ The thresholds are in that file and in the `rule` object of every economy respon
 - **Never tied to who won:** the economy response carries no round winner and no win rate by kind of round.
 - **Like for like:** little homie finds rounds by this kind and the same definition applies in every game
   (`docs/research/assistant-harness.md`).
+- **"Bought", as on the board (Abudi, 2026-12-15):** each team's block for the chosen round is headed "<team> bought"
+  and its player rows have no heading row on screen, as on the prototype. The column names stay for screen readers. A
+  row still holds saved and gifted gear, which the value's hover says, as the data doesn't say who paid.
 
 ## D-033 Parts of a round - Accepted
 
@@ -166,7 +169,8 @@ and nothing else may repeat it.
 - **Main map:** a thin picture is drawn fainter, with a plain warning that says what it is built from and what a clear
   picture needs.
 - **Small maps:** every player's small map is drawn on one scale, so the same count is as bright on every small map. A
-  thin player's small map is marked "Too few", never drawn on a scale of its own.
+  thin player's small map is never drawn on a scale of its own. It carries no badge over its picture, as on the
+  board (Abudi, 2026-12-15): its label and hover text say it is too few to read much into.
 - **Heat only on the map picture:** heat is kept to the floor the map picture shows. With no picture (pictures turned
   off or missing) no heat is drawn on the main map or the small maps, and the screen says "Heat needs the map
   picture". The counts, the busiest places and the text summary are still shown.
@@ -298,3 +302,14 @@ Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams
   even when another team is saved. In a game without Cloud9 the saved team still applies.
 - **Undo later:** for a build for any team, drop the Cloud9 lookup from `homeTeamIn` and from My team, so the saved
   team decides everywhere, and remove this entry's override.
+
+## D-041 Home rosters and evaluation sharing - Accepted
+
+- When both Cloud9 and Cloud9 GC are available, My team offers both rosters. A switch changes the current
+  view without overwriting the coach's saved team. A game with either roster treats that roster as home.
+- Copy public link shows the coach a checklist of title, heading and body text. The selected text goes into
+  a read-only URL fragment. The reader has no connection to the local service. It neither loads a game nor
+  accepts writes. Snapshot titles, images, notes on snapshots, match references, status, team IDs and assistant
+  blocks are excluded. Coaches must exclude private or restricted text before copying.
+- The link is a fixed copy. It cannot be revoked. Deploy only the standalone reader in
+  `web/public/evaluation/` to the viewer host. Do not upload the checkout or the local data directory.

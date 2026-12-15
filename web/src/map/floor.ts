@@ -67,8 +67,8 @@ export function travelCone(origin: { x: number; y: number }, angle: number, floo
     const dx = Math.cos(ray) * step;
     const dy = Math.sin(ray) * step;
     let { x, y } = origin;
-    for (let length = step; length <= 120; length += step) {
-      if (!onFloor({ x: x + dx, y: y + dy }, floor, rotation)) break;
+    // The first gap or map boundary ends the ray, regardless of distance.
+    while (onFloor({ x: x + dx, y: y + dy }, floor, rotation)) {
       x += dx;
       y += dy;
     }

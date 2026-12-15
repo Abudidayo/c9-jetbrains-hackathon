@@ -83,11 +83,17 @@ it("shows recorded states when scrubbing forward and back, including the precise
   expect(screen.getByText("Spike exploded")).toBeInTheDocument();
   rerender(<MapView {...props} at="2030-01-01T13:00:05.123456+01:00" />);
   expect(screen.getByText("Spike planted - spot unknown")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Wren/ })).toHaveAttribute("data-dead", "true");
+  const dead = screen.getByRole("button", { name: /^Wren.*Dead/ });
+  expect(dead).toHaveAttribute("data-dead", "true");
+  expect(dead.querySelector(".map-death")).toBeInTheDocument();
+  expect(dead.querySelector("img, span")).toBeNull();
   expect(screen.queryByRole("button", { name: /carrying the spike/i })).toBeNull();
   rerender(<MapView {...props} at="2030-01-01T12:00:05.123455Z" />);
   expect(screen.getByRole("button", { name: /Moth.*carrying the spike/i })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Wren/ })).toHaveAttribute("data-dead", "false");
+  const alive = screen.getByRole("button", { name: /^Wren/ });
+  expect(alive).toHaveAttribute("data-dead", "false");
+  expect(alive.querySelector(".map-death")).toBeNull();
+  expect(alive.querySelector("img, span")).toBeInTheDocument();
   rerender(<MapView {...props} at="2030-01-01T11:59:59Z" />);
   expect(screen.queryAllByRole("button")).toHaveLength(0);
   expect(screen.getByText("No player positions yet.")).toBeInTheDocument();
@@ -374,10 +380,11 @@ it("writes each player's name under their icon with Nameplates on, and above it 
   // Invented places: in the open, at the very bottom (where some spawns are) and beside the right edge.
   const players = [
     { ...player, position: unproject({ x: 500, y: 500 }) },
-    { ...player, player_id: "moth", name: "Moth", alive: false, position: unproject({ x: 300, y: 1010 }) },
+    { ...player, player_id: "moth", name: "Moth", alive: true, position: unproject({ x: 300, y: 1010 }) },
     { ...player, player_id: "long", name: "InventedLongName", position: unproject({ x: 1000, y: 200 }) },
     { ...player, player_id: "unnamed", name: null, position: unproject({ x: 700, y: 300 }) },
     { ...player, player_id: "square", name: "山海星光風雨雷電", position: unproject({ x: 1000, y: 800 }) },
+    { ...player, player_id: "dead", name: "Elm", alive: false, position: unproject({ x: 210, y: 280 }) },
   ];
   const map = <MapView {...props} timeline={{ ...props.timeline, players }} />;
   const { container, rerender } = render(looking({}, map));
@@ -395,7 +402,7 @@ it("writes each player's name under their icon with Nameplates on, and above it 
   expect(long.x + 16 * 19 * .7 / 2).toBeCloseTo(1024);
   // Chinese characters are as wide as they are tall, with a little space between them.
   expect(square.x + 8 * 19 * 1.04 / 2).toBeCloseTo(1024);
-  expect(names.map(name => name.dataset.dead)).toEqual(["false", "true", "false", "false", "false"]);
+  expect(container.querySelector(".map-names")).not.toHaveTextContent("Elm");
   rerender(looking({ nameplates: true, icons: "large" }, map));
   expect(Number(names[0].getAttribute("y"))).toBeCloseTo(500 + 32 + 4 + 19 / 2);
   // The portraits' own labels give the names to screen readers.
@@ -486,7 +493,7 @@ it("describes missing art in plain words and sends the setup command to the cons
   info.mockRestore();
 });
 
-it("faces the way of travel from the first move, holds it at a stop, and pulses at the recorded planter until resolution", () => {
+it("omits facing arrows while moving and stopped, and pulses at the recorded planter until resolution", () => {
   const timeline = { ...props.timeline, players: [player, { ...player, at: plant, position: { x: 5100, y: -4000 } }],
     events: props.timeline.events!.map(event => event.at === plant ? { ...event, actor_position: point } : event) };
   const at = (time: string) => <MapView {...props} timeline={timeline} at={time} />;
@@ -494,13 +501,10 @@ it("faces the way of travel from the first move, holds it at a stop, and pulses 
   // Before the first move there is no way of travel to show.
   expect(container.querySelector(".map-facing")).toBeNull();
   rerender(at("2030-01-01T12:00:02Z"));
-  const facing = () => container.querySelector(".map-facing")!.getAttribute("transform");
-  const travelling = facing();
-  expect(travelling).toMatch(/rotate\(/);
+  expect(container.querySelector(".map-facing")).toBeNull();
   expect(container.querySelector(".map-plant-wave")).toBeNull();
   rerender(at(plant));
-  // Stopped, the arrow still points the way the player came.
-  expect(facing()?.match(/rotate\([^)]*\)/)?.[0]).toBe(travelling?.match(/rotate\([^)]*\)/)?.[0]);
+  expect(container.querySelector(".map-facing")).toBeNull();
   const placed = mapProjection(getMapByName("Ascent")!, "attacker").project(point);
   expect(container.querySelector(".map-plant-wave")?.parentElement)
     .toHaveAttribute("transform", `translate(${placed.x} ${placed.y})`);
@@ -518,7 +522,7 @@ it("draws each movement style's marks, and the ring in Routes grows while the la
   const { container, rerender } = render(map("smooth", "2030-01-01T12:00:01.500Z"));
   const view = screen.getByRole("figure", { name: "Ascent round map" });
   expect(view).toHaveAttribute("data-movement", "smooth");
-  expect(container.querySelector(".map-facing")).toBeInTheDocument();
+  expect(container.querySelector(".map-facing")).toBeNull();
   expect(container.querySelector(".map-trail, .map-route")).toBeNull();
   expect(view).toHaveTextContent("Movement between recorded spots is estimated");
 
@@ -583,4 +587,13 @@ it("puts only the static explanations behind Map notes, one keyboard step away",
   expect(screen.queryByRole("button", { name: "Map notes" })).toBeNull();
   expect(screen.getByText("Spike carrier unknown")).toBeVisible();
   expect(screen.getByText("Rings grow while a player's last recorded spot gets older")).toBeVisible();
+});
+
+it("keeps a caller's explanations of its own marks behind Map notes with the map's", () => {
+  const carried = { ...props.timeline, players: [player], events: [] };
+  render(<MapView {...props} timeline={carried} notices={<span>Invented key</span>}
+    explanations={["Dashed tags: invented marks placed from afar."]} />);
+  const button = screen.getByRole("button", { name: "Map notes" });
+  expect(button).toHaveAccessibleDescription("Dashed tags: invented marks placed from afar.");
+  expect(document.querySelector("figcaption")!.firstElementChild).toHaveTextContent("Invented key");
 });

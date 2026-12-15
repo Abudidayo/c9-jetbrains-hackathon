@@ -177,6 +177,19 @@ p.economy-counted { margin-top: 10px; }
 /* A pistol round with no value: the tag keeps the top, the label moves to the foot of the column. */
 .economy-pistol ~ .economy-gap { top: auto; bottom: 3px; }
 
+/* A recorded value: a point on the team's line, 7px as on the board. */
+.economy-point {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--at) * 100%);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--team-colour);
+  transform: translate(-50%, 50%);
+  pointer-events: none;
+}
+
 /* A team with no value in a round the other team has one: a dashed outline in its colour at the foot of the column. */
 .economy-missing {
   position: absolute;
@@ -224,12 +237,17 @@ p.economy-counted { margin-top: 10px; }
 }
 .economy-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 28px; }
 .economy-team { min-width: 0; margin-top: 12px; container-type: inline-size; }
-/* One heading line, as on the board: "CLOUD9 LOADOUTS  • Attack", then the kind of round, the totals and the camera. */
+/* One heading line, as on the board: "CLOUD9 BOUGHT  • Attack", then the kind of round, the totals and the camera. */
+/* When the pane is too narrow for one line, the kind, the value and the camera move together to a second line, kept
+   whole, rather than breaking "Full buy" from its value. */
 .economy-team-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
+  gap: 4px 9px;
+  box-sizing: border-box;
   min-height: 32px;
+  padding-block: 2px;
   border-bottom: 1px solid var(--color-border-strong);
 }
 .economy-team-title {
@@ -258,13 +276,11 @@ p.economy-counted { margin-top: 10px; }
   line-height: 16px;
 }
 .economy-team-side::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-border-hover); }
+.economy-team-end { display: flex; flex: 1 0 auto; align-items: center; justify-content: flex-end; gap: 9px; }
 .economy-team-facts {
   display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 0 9px;
-  min-width: 0;
+  white-space: nowrap;
   color: var(--color-muted);
   font-size: 12.5px;
   line-height: 17px;
@@ -274,7 +290,10 @@ p.economy-counted { margin-top: 10px; }
 /* The board's camera on a team block is always in view, not only on hover. */
 .economy-team .economy-team-camera { margin: 0 -4px 0 0; opacity: 1; }
 .economy-players { margin: 8px 0 0; color: var(--color-muted); font-size: 12.5px; }
-/* A row per player, 32px high as on the board. */
+/* A row per player, 32px high as on the board, with the board's columns: face and name, gun, armor, abilities and
+   value. As on the board there is no heading row on screen (Abudi, 2026-12-15): the shield marks the armor and the
+   value sits at the right end, as the team's value does in the heading line. A gun's name is never cut short, and
+   abilities that do not fit on one line take a second, so the row grows rather than hiding a charge. */
 .economy-loadouts {
   width: 100%;
   border-collapse: collapse;
@@ -283,37 +302,59 @@ p.economy-counted { margin-top: 10px; }
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
-.economy-loadouts :is(th, td) { height: 32px; padding: 0 0 0 6px; border-bottom: 1px solid var(--color-border); text-align: right; vertical-align: middle; }
-.economy-loadouts :is(th, td):first-child { padding-left: 0; }
-.economy-loadouts :is(th, td):nth-child(-n+2), .economy-loadouts :is(th, td):nth-child(4) { text-align: left; }
-.economy-loadouts thead th {
-  height: 26px;
-  color: var(--color-muted);
-  font: 600 11.5px/1 var(--font-display);
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  white-space: nowrap;
+.economy-loadouts :is(th, td) {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 1px 0 1px 8px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
 }
-/* Player, gun, armor, abilities, value, credits left. */
-.economy-loadouts th:nth-child(1) { width: 29%; }
-.economy-loadouts th:nth-child(2) { width: 18%; }
-.economy-loadouts th:nth-child(3) { width: 11%; }
-.economy-loadouts th:nth-child(4) { width: 20%; }
-.economy-loadouts th:nth-child(5) { width: 11%; }
-.economy-loadouts th:nth-child(6) { width: 11%; }
+.economy-loadouts :is(th, td):first-child { padding-left: 0; }
+.economy-loadouts :is(th, td):nth-child(5) { text-align: right; }
+/* The column names are for screen readers only: the heading row takes no room and draws no line. */
+.economy-loadouts-head th { height: 0; padding: 0; border: 0; }
+/* Player, gun, armor, abilities, value. The abilities take what is left: four to a line from a 410px pane. */
+.economy-col-player { width: 108px; }
+.economy-col-guns { width: 68px; }
+.economy-col-armor { width: 50px; }
+.economy-col-value { width: 58px; }
 .economy-loadouts tbody th { color: var(--color-ink); font-weight: 600; }
 .economy-loadouts tbody td { color: var(--color-muted); }
-.economy-guns { overflow: hidden; color: var(--color-ink) !important; text-overflow: ellipsis; white-space: nowrap; }
-.economy-unknown { color: var(--color-muted); font-size: 12px; white-space: nowrap; }
+.economy-loadouts td small { display: block; margin-top: 1px; color: var(--color-muted); font-size: 12px; font-weight: 400; }
+.economy-guns { color: var(--color-ink) !important; overflow-wrap: anywhere; }
+.economy-value { white-space: nowrap; }
+/* The armor as the board gives it: its mark, then the number in the row's muted type. */
+.economy-armor { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.economy-shield { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--color-ink); stroke-width: 1.6; stroke-linejoin: round; opacity: .85; }
+.economy-armor[data-none] { font-size: 12px; }
+.economy-armor[data-none] .economy-shield { opacity: .35; }
+.economy-unknown { color: var(--color-muted); font-size: 12px; }
 .economy-player { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .economy-player > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .economy-player img, .economy-player > i { flex: none; width: 24px; height: 24px; background: var(--color-selected); object-fit: cover; }
 .economy-player small { display: block; overflow: hidden; color: var(--color-muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; }
-.economy-charges { display: flex; flex-wrap: nowrap; gap: 6px; overflow: hidden; color: var(--color-muted); font-size: 11.5px; }
+.economy-charges { display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--color-muted); font-size: 12px; }
 .economy-charges span { display: inline-flex; flex: none; align-items: center; gap: 2px; }
-.economy-charges .utility-icon { width: 18px; height: 18px; object-fit: contain; opacity: .85; }
+.economy-charges .utility-icon { width: 20px; height: 20px; object-fit: contain; opacity: .85; }
 .economy-charges .utility-icon-letters { font-size: 11px; }
-@container (max-width: 360px) {
+/* A narrower pane, such as the review's side panel on a laptop, draws the abilities a little smaller. */
+@container (max-width: 440px) {
+  .economy-charges { gap: 2px 4px; }
+  .economy-charges .utility-icon { width: 18px; height: 18px; }
+}
+/* On a small laptop the fixed columns tighten, so three abilities still share a line. */
+@container (max-width: 400px) {
+  .economy-col-player { width: 96px; }
+  .economy-col-guns { width: 66px; }
+  .economy-col-armor { width: 48px; }
+  .economy-col-value { width: 56px; }
+  .economy-loadouts :is(th, td) { padding-left: 6px; }
+  .economy-loadouts-head th { padding: 0; }
+  .economy-player { gap: 6px; }
+}
+@container (max-width: 320px) {
   .economy-player img, .economy-player > i { display: none; }
+  .economy-col-player { width: 72px; }
   .economy-loadouts { font-size: 12px; }
 }

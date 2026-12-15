@@ -1,3 +1,4 @@
+import { EvaluationShare } from "./EvaluationShare";
 import {
   useEffect, useId, useLayoutEffect, useRef, useState,
   type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TextareaHTMLAttributes,
@@ -7,7 +8,7 @@ import { keepsWorkInTab } from "../../api/client";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
   blockLimit, characters, evaluationStatuses, textLimit, tooManyBlocks,
-  type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock, type SnapshotView,
+  type EvaluationBlock, type EvaluationEditor, type EvaluationStatus, type NewBlockKind, type RemovedBlock, type SnapshotView,
 } from "./useEvaluation";
 import "./evaluation.css";
 
@@ -123,36 +124,87 @@ function LittleHomieMark() {
   return <span className="evaluation-homie"><LittleHomieFace />Written by little homie</span>;
 }
 
+function StatusIcon({ status }: { status: EvaluationStatus }) {
+  return (
+    <svg className="evaluation-status-icon" data-status={status} width="16" height="16" viewBox="0 0 16 16"
+      aria-hidden="true" fill="none">
+      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5"
+        fill={status === "Done" ? "currentColor" : "none"} />
+      {status === "In progress" && <path d="M8 3.75a4.25 4.25 0 0 1 0 8.5z" fill="currentColor" />}
+      {status === "Done" && (
+        <path d="m5.1 8 2 2 4-4" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
+}
+
 function StatusControl({ editor }: { editor: EvaluationEditor }) {
   const { status } = editor.evaluation;
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  useLayoutEffect(() => {
+    if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+  }, [open]);
+
+  function dismiss() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
 
   function keys(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
-      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
+    const count = evaluationStatuses.length;
+    let next: number;
+    switch (event.key) {
+      case "Escape": event.preventDefault(); dismiss(); return;
+      case "ArrowUp": next = (index + count - 1) % count; break;
+      case "ArrowDown": next = (index + 1) % count; break;
+      case "Home": next = 0; break;
+      case "End": next = count - 1; break;
+      default: return;
+    }
     event.preventDefault();
-    const next = (index + step + evaluationStatuses.length) % evaluationStatuses.length;
-    editor.setStatus(evaluationStatuses[next]);
-    buttons.current[next]?.focus();
+    menu.current?.querySelectorAll("button")[next].focus();
   }
 
   return (
-    <div className="evaluation-status" role="radiogroup" aria-label="Status">
-      {evaluationStatuses.map((name, index) => (
-        <button key={name} ref={element => { buttons.current[index] = element; }} type="button" role="radio"
-          aria-checked={status === name} tabIndex={status === name ? 0 : -1}
-          onClick={() => editor.setStatus(name)} onKeyDown={event => keys(event, index)}>
-          {name}
-        </button>
-      ))}
+    <div className="evaluation-status" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
+      <span className="evaluation-status-label" aria-hidden="true">Status</span>
+      <button type="button" ref={trigger} aria-label={`Status: ${status}`} aria-haspopup="menu" aria-expanded={open}
+        aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}
+        onKeyDown={event => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}>
+        <StatusIcon status={status} />
+        {status}
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        </svg>
+      </button>
+      {open && (
+        <div id={id} className="evaluation-status-menu" ref={menu} role="menu" aria-label="Status">
+          {evaluationStatuses.map((name, index) => (
+            <button key={name} type="button" role="menuitemradio" aria-checked={status === name} tabIndex={-1}
+              onClick={() => { editor.setStatus(name); dismiss(); }} onKeyDown={event => keys(event, index)}>
+              <StatusIcon status={name} />
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 function SaveNote({ editor }: { editor: EvaluationEditor }) {
   const { state, message } = editor.save;
-  if (editor.load.state !== "ready") return <span className="evaluation-saved" />;
   if (state === "failed" || state === "refused") {
     return (
       <span className="evaluation-saved is-failed" role="alert">
@@ -182,6 +234,8 @@ interface BlockProps {
 }
 
 function Block({ block, index, count, editor, register, addAt, move, remove, grab, snapshots }: BlockProps) {
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [editingNote, setEditingNote] = useState(false);
   const first = index === 0;
   const last = index === count - 1;
 
@@ -199,6 +253,8 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
   const textBox = (
     <LimitedText className={`evaluation-text is-${block.kind}`} value={text} placeholder={placeholders[block.kind]}
       aria-label={block.kind === "snapshot" ? "Note" : name} data-block-text={block.id}
+      onFocus={block.kind === "snapshot" ? () => setEditingNote(true) : undefined}
+      onBlur={block.kind === "snapshot" ? () => setEditingNote(false) : undefined}
       onChange={event => editor.setText(block.id, event.target.value)} />
   );
 
@@ -244,8 +300,11 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
         {block.kind === "little_homie" && <p className="evaluation-homie-head"><LittleHomieMark /></p>}
         {block.kind === "snapshot" ? (
           <div className="evaluation-snapshot">
-            <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
-              aria-label="Snapshot title" onChange={event => editor.setSnapshotTitle(block.id, event.target.value)} />
+            {/* The title heads the picture, as on the board. Edit title turns it into a text box. */}
+            {!snapshots || !block.view || editingTitle || characters(block.title) > textLimit ? (
+              <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
+                aria-label="Snapshot title" onChange={event => editor.setSnapshotTitle(block.id, event.target.value)} />
+            ) : <b className="evaluation-snapshot-title">{block.title.trim() || "Snapshot"}</b>}
             {snapshots && (
               <div className="evaluation-snapshot-picture">
                 {/* Saved before the camera kept where it came from: the note is kept, the picture can't be drawn. */}
@@ -254,9 +313,15 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
                   : <p className="snapshot-missing">The picture was not kept with this snapshot.</p>}
               </div>
             )}
-            {textBox}
+            {(block.note || editingNote || !snapshots || !block.view) && textBox}
             {(block.note_by_little_homie || (snapshots && block.view)) && (
               <div className="evaluation-snapshot-foot">
+                {snapshots && block.view && (
+                  <button type="button" className="evaluation-edit-title" aria-expanded={editingTitle}
+                    onClick={() => setEditingTitle(!editingTitle)}>
+                    {editingTitle ? "Hide title" : "Edit title"}
+                  </button>
+                )}
                 {block.note_by_little_homie && <LittleHomieMark />}
                 {snapshots && block.view && (
                   <button type="button" className="evaluation-open" onClick={() => block.view && snapshots.open(block.view)}
@@ -279,7 +344,7 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
 
 interface EvaluationPageProps {
   editor: EvaluationEditor;
-  /** The match, shown in place of a title until the coach writes one. It is never saved for them. */
+  /** Fills the title until the coach writes one. It is only saved as the title once the coach edits it. */
   matchTitle: string;
   closing: boolean;
   close: () => void;
@@ -301,6 +366,11 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
   // What gets the focus once the change is on screen: a block's text box, or the button that moved it.
   const focusAfter = useRef<{ id: string; tool?: string } | (() => void) | null>(null);
   const full = blocks.length >= blockLimit;
+  // The title starts filled in with the match, as text the coach can edit, as on the board. It stays out of the saved
+  // evaluation until the coach changes it; a title they clear stays clear, with the match as its placeholder.
+  const [titleEdited, setTitleEdited] = useState(false);
+  const matchShown = !evaluation.title && !titleEdited && Boolean(matchTitle);
+  const shownTitle = matchShown ? matchTitle : evaluation.title;
   const [removed, setRemoved] = useState<RemovedBlock | null>(null);
   const [undoHeld, setUndoHeld] = useState(false);
   // Puts a block being dragged back where it was, without changing the order.
@@ -363,7 +433,7 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
       const block = elements.current.get(focus.id);
       const target = focus.tool
         ? block?.querySelector<HTMLElement>(`[aria-label="${focus.tool}"]`)
-        : block?.querySelector<HTMLTextAreaElement>("[data-block-text]");
+        : block?.querySelector<HTMLElement>("[data-block-text], .evaluation-open");
       target?.focus();
     }
   }, [blocks]);
@@ -495,14 +565,15 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
       <div className={`evaluation-scrim${closing ? " is-closing" : ""}`} onClick={close} aria-hidden="true" />
       <section ref={page} className={`evaluation-page${closing ? " is-closing" : ""}`} role="dialog"
         aria-label="Evaluations" tabIndex={-1}>
+        {/* As on the board: the status, then Copy link and Close, at the right of the bar. */}
         <div className="evaluation-top">
-          <SaveNote editor={editor} />
           {load.state === "ready" && <StatusControl editor={editor} />}
-          <button type="button" className="evaluation-button" onClick={close}>
+          {load.state === "ready" && <EvaluationShare evaluation={evaluation} />}
+          <button type="button" className="evaluation-button evaluation-close" onClick={close}>
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
               <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
             </svg>
-            <span className="sr-only">Close</span>
+            <span>Close</span>
           </button>
         </div>
         <div className="evaluation-scroll">
@@ -517,9 +588,18 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
             )}
             {load.state === "ready" && (
               <>
-                <span className="evaluation-eyebrow">Evaluation - {blockCount}</span>
-                <LimitedText className="evaluation-text is-title" value={evaluation.title} aria-label="Title"
-                  placeholder={matchTitle} onChange={event => editor.setTitle(event.target.value)} />
+                {/* Whether the document is saved, quiet beside the block count, so the bar above keeps to the board. */}
+                <div className="evaluation-meta">
+                  <span className="evaluation-eyebrow">Evaluation - {blockCount}</span>
+                  <SaveNote editor={editor} />
+                </div>
+                <LimitedText className="evaluation-text is-title" value={shownTitle} aria-label="Title"
+                  placeholder={matchTitle}
+                  aria-description={matchShown ? "Filled in with the match. Edit it to make it your title." : undefined}
+                  onChange={event => {
+                    setTitleEdited(true);
+                    editor.setTitle(event.target.value);
+                  }} />
                 {blocks.length === 0 && (
                   <div className="evaluation-empty">
                     <b>Nothing here yet</b>

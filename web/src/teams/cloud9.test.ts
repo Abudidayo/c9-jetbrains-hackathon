@@ -12,6 +12,12 @@ describe("homeTeamIn (D-040)", () => {
     expect(homeTeamIn([liquid, { id: "invented-c9-short", name: "C9" }], liquid.id)?.name).toBe("C9");
   });
 
+  it.each(["Cloud9 GC", "C9 GC", "Cloud9 Game Changers"])("recognises %s and prefers the main roster when both play", name => {
+    const gc = { id: "invented-gc", name };
+    expect(homeTeamIn([gc, liquid], liquid.id)).toBe(gc);
+    expect(homeTeamIn([gc, cloud9], null)).toBe(cloud9);
+  });
+
   it("keeps the saved team when neither team is Cloud9", () => {
     expect(homeTeamIn([liquid, sentinels], sentinels.id)).toBe(sentinels);
   });

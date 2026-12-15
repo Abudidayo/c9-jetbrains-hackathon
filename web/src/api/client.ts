@@ -291,7 +291,7 @@ function isTeamOverview(overview: unknown) {
     && isCount(recent.shown_games) && isCount(recent.dated_games) && isCount(recent.undated_games)
     && isCount(recent.total_games) && isMissingMap(recent.missing)
     && (players === null || (Array.isArray(players) && players.every(isTeamPlayer)))
-    && isCount(overview.games_with_players)
+    && isCount(overview.games_with_players) && isCount(overview.games_checked)
     && Array.isArray(opponents) && opponents.every((team: unknown) => isLibraryTeam(team) && isCount(team.games))
     && Array.isArray(maps) && maps.every((name: unknown) => typeof name === "string")
     && isTeamGames(overview.game_list) && isMissingMap(overview.missing);
@@ -305,9 +305,24 @@ export async function listLibraryTeams(source: TeamSource, signal?: AbortSignal)
   return directory;
 }
 
-export async function getTeamOverview(teamId: string, source: TeamSource, signal?: AbortSignal) {
+export async function getTeamLineups(teamId: string, source: TeamSource, mapName: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ team_id: teamId, source, map_name: mapName });
+  const lineups = await request<"getTeamLineups">(`/teams/lineups?${params}`, { signal });
+  if (!isRecord(lineups) || Object.values(lineups).some(names =>
+    !Array.isArray(names) || names.length !== 5 || !names.every(nonemptyText))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return lineups;
+}
+
+export const TEAM_PAGE_SIZE = 12;
+
+export async function getTeamOverview(teamId: string, source: TeamSource, signal?: AbortSignal,
+  options: Pick<operations["getTeamOverview"]["parameters"]["query"], "limit" | "include_players"> = {}) {
   // A team ID can hold any text, so it goes in the query, where a slash or ".." stays part of it.
   const query = new URLSearchParams({ team_id: teamId, source });
+  if (options.limit != null) query.set("limit", String(options.limit));
+  if (options.include_players === false) query.set("include_players", "false");
   const overview = await request<"getTeamOverview">(`/teams/overview?${query}`, { signal });
   if (!isTeamOverview(overview)) throw new ApiError(unreadableResponse, 200);
   return overview;
@@ -320,6 +335,8 @@ export async function listTeamGames(teamId: string, query: TeamGameQuery, signal
   if (query.map_name) parameters.set("map_name", query.map_name);
   if (query.result) parameters.set("result", query.result);
   if (query.order) parameters.set("order", query.order);
+  if (query.limit != null) parameters.set("limit", String(query.limit));
+  if (query.offset) parameters.set("offset", String(query.offset));
   const games = await request<"listTeamGames">(`/teams/games?${parameters}`, { signal });
   if (!isTeamGames(games)) throw new ApiError(unreadableResponse, 200);
   return games;

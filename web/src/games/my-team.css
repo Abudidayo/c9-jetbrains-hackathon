@@ -29,8 +29,9 @@
   align-items: center;
 }
 
+/* The board's header: 18px between items, the record set off by a rule, the switcher pushed to the right. */
 .my-team-header {
-  gap: 12px 24px;
+  gap: 12px 18px;
   padding-bottom: 12px;
 }
 
@@ -42,6 +43,13 @@
 
 .my-team-identity h1 {
   overflow-wrap: anywhere;
+}
+
+/* My team's title is 44px on the board (MyTeam .mthead h1); the Library keeps the shared 46px. */
+@media (min-width: 29.01rem) {
+  .my-team-identity .page-title {
+    font-size: 44px;
+  }
 }
 
 .my-team-initials,
@@ -80,6 +88,7 @@
 }
 
 .my-team-record {
+  margin-left: 20px;
   padding-left: 28px;
   border-left: 1px solid var(--color-border);
 }
@@ -118,26 +127,28 @@
 
 .my-team-recent {
   min-width: 0;
+  margin-left: 12px;
 }
 
+/* Each result keeps the board's 26px circle (.mvt). On a window too narrow for all ten they wrap, never squash. */
 .my-team-form {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   margin: 7px 0 4px;
 }
 
 .my-team-form li {
-  flex: 0 1 26px;
-  min-width: 0;
+  flex: none;
 }
 
 .my-team-form a {
   display: grid;
   place-items: center;
-  width: 100%;
-  aspect-ratio: 1;
+  width: 26px;
+  height: 26px;
   border: 1.5px solid color-mix(in srgb, currentColor 50%, transparent);
   border-radius: 50%;
   background: color-mix(in srgb, currentColor 12%, transparent);
@@ -345,6 +356,8 @@
    with the button's right edge, opens over the games instead of off the left of the page. */
 .my-team-games-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px 12px;
   margin-left: auto;
@@ -807,6 +820,7 @@
   }
 
   .my-team-record {
+    margin-left: 0;
     padding-left: 12px;
   }
 
@@ -837,6 +851,10 @@
 
   .my-team-identity {
     flex-basis: 100%;
+  }
+
+  .my-team-recent {
+    margin-left: 0;
   }
 
   .my-team-record {
@@ -877,31 +895,43 @@
   }
 }
 
-.my-team .game-outcome {
+:is(.my-team, .finder) .game-art {
+  container: game-art / inline-size;
+}
+
+:is(.my-team, .finder) .game-outcome {
   position: absolute;
   z-index: 1;
   top: 10px;
   left: 10px;
-  max-width: calc(100% - 140px);
   padding: 2px 8px;
   background: var(--color-header);
   color: var(--color-ink);
   font: 600 13px/1.3 var(--font-display);
   letter-spacing: .12em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
-.my-team .game-outcome[data-result="win"] {
+/* "Result unavailable" stays on one line, as the board's badge does. On a card too narrow for it and the date side by
+   side, the date moves under it instead of covering it. */
+@container game-art (max-width: 270px) {
+  :is(.my-team, .finder) .game-outcome[data-result="unknown"] ~ .game-meta {
+    top: 37px;
+  }
+}
+
+:is(.my-team, .finder) .game-outcome[data-result="win"] {
   background: var(--team-win);
   color: var(--color-canvas);
 }
 
-.my-team .game-outcome[data-result="loss"] {
+:is(.my-team, .finder) .game-outcome[data-result="loss"] {
   background: var(--team-loss);
   color: var(--color-canvas);
 }
 
-.my-team .game-meta {
+:is(.my-team, .finder) .game-meta {
   max-width: calc(100% - 110px);
 }
 
@@ -932,6 +962,9 @@
   color: var(--color-muted);
   white-space: nowrap;
   transition: color .18s ease-out, border-color .18s ease-out, background-color .18s ease-out;
+}
+.my-team-switcher .my-team-mine .my-team-button:not(:only-child) {
+  padding-inline: 10px;
 }
 .my-team-mine .my-team-button .my-team-initials { opacity: .55; transition: opacity .18s ease-out; }
 .my-team-mine .my-team-button:hover { color: var(--color-ink); }
@@ -1022,4 +1055,63 @@
   width: min(170px, 44vw);
   height: 34px;
   background: var(--color-border-strong);
+}
+
+/* The end of a list of game cards that grows as the coach scrolls. */
+.game-list-watch {
+  height: 1px;
+  margin-top: -1px;
+}
+
+.game-list-more {
+  margin-top: 16px;
+}
+
+.game-list-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px dashed var(--color-border-strong);
+  color: var(--color-muted);
+}
+
+.game-list-show {
+  display: flex;
+  margin: 16px auto 0;
+}
+
+.game-list-end {
+  margin-top: 18px;
+  padding-bottom: 8px;
+  color: var(--color-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.my-team-roster-progress {
+  border-top: 0;
+  padding-inline: 0;
+}
+
+.my-team-roster-empty,
+.my-team-roster-failed {
+  padding: 14px 12px;
+  border: 1px solid var(--color-border);
+  background: var(--team-panel);
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.my-team-roster-failed {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.my-team-roster-panel + .my-team-roster-failed {
+  border-top: 0;
 }

@@ -69,3 +69,39 @@ export function abilitiesWithoutRecord(agent: string | null, recordedIds: readon
     .sort((a, b) => keyOrder.indexOf(a.slot) - keyOrder.indexOf(b.slot))
     .map((ability) => ability.name);
 }
+
+export const isToxicScreen = (id: string) => key(id) === "toxicscreen";
+
+/**
+ * Utility a player places from afar, from a map view or Astra's Astral Form, instead of throwing it from where they
+ * stand. The feed records only where the player stood, which says nothing of where it acted: Astra's stars sit
+ * anywhere on the map and are turned into a smoke, a pulse or a pull later, often from across the map.
+ */
+const placedFromAfar = new Set([
+  "astralform", "gravitywell", "novapulse", "nebula", "dissipate", "cosmicdivide", // Astra
+  "skysmoke", "orbitalstrike", // Brimstone
+  "darkcover", "fromtheshadows", // Omen
+  "ruse", // Clove
+  "guidedsalvo", "armageddon", // Tejo
+]);
+
+/** True when where the player stood says nothing of where the ability acted (`placedFromAfar`). */
+export const isPlacedFromAfar = (id: string) => placedFromAfar.has(key(id));
+
+/**
+ * Utility that stays where the player put it, at or right beside where they stood, so the spot they cast from is a
+ * fair place for it for the rest of the round. Thrown or remotely placed utility (Viper's Poison Cloud, Cypher's
+ * Spycam and Cyber Cage, Killjoy's Nanoswarm and Alarmbot, Vyse's Razorvine, everything placed from afar) is not:
+ * a mark left at the thrower for the round would read as the utility being there.
+ */
+const stationary = new Set([
+  "toxicscreen", "trapwire", "turret", "trademark", "rendezvous", "sonicsensor", "shear", "arcrose",
+]);
+
+/** Keep one origin for a Toxic Screen switched on and off, but separate places for several traps. */
+export function utilityOriginKey(player: string, id: string, point: { x: number; y: number }) {
+  const ability = key(id);
+  if (!stationary.has(ability)) return undefined;
+  const device = `${player}:${ability}`;
+  return ability === "toxicscreen" ? device : `${device}:${point.x}:${point.y}`;
+}

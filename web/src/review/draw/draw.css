@@ -41,9 +41,10 @@
 .draw-tool svg { width: 20px; height: 20px; flex: none; }
 .draw-tool span { max-width: 100%; overflow-wrap: anywhere; }
 .draw-editor button:hover:not(:disabled) { color: var(--color-ink); background-color: rgb(236 232 225 / .06); }
-.draw-editor .draw-tool[aria-pressed="true"] {
+.draw-editor :is(.draw-tool, .draw-sizes button):hover:not(:disabled) { background-color: rgb(236 232 225 / .05); }
+.draw-editor .draw-tool[aria-pressed="true"], .draw-editor .draw-tool[aria-pressed="true"]:hover:not(:disabled) {
   color: var(--color-ink);
-  background-color: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  background-color: color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 .draw-tool[aria-pressed="true"] svg { color: var(--color-accent); }
 .draw-tool[data-tool="Spike"] svg { color: var(--color-sample); }
@@ -51,7 +52,7 @@
 .draw-settings { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 16px; }
 .draw-settings legend { margin-bottom: 4px; color: var(--color-faint); font-size: 12px; line-height: 16px; }
 .draw-sizes, .draw-colours { display: flex; align-items: center; height: 32px; }
-.draw-sizes { margin-left: -4px; }
+.draw-sizes { margin-left: -6px; }
 .draw-sizes button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; }
 .draw-sizes button[aria-pressed="true"]::after {
   content: "";
@@ -71,7 +72,7 @@
 }
 .draw-markers-heading { margin-top: 22px; padding-top: 6px; border-top: 1px solid var(--color-border); }
 
-.draw-note { margin-top: 12px; color: var(--color-faint); font-size: 12px; }
+.draw-note { margin-top: 12px; color: var(--color-faint); font-size: 12px; line-height: 1.35; text-wrap: balance; }
 .draw-entry, .draw-message { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
 .draw-entry input, .draw-entry button, .draw-message button {
   min-width: 0;

@@ -121,11 +121,19 @@ a reason in `missing.status` and is excluded when a specific evaluation status i
 | `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |
 | `GET /teams/overview?team_id={team_id}&source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
 | `GET /teams/games?team_id={team_id}&source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
+| `GET /teams/lineups?team_id={team_id}&source=local&map_name={map}` | Agent names by game ID for that exact map, only when five distinct agents are known for five players |
+
+The overview accepts `limit` (0-100) for cards and `include_players=false` to skip replay reads. In that case ignore
+the player fields. My Team requests the first 12 cards this way and fetches the roster separately with `limit=0`.
+One roster answer reads players for a few seconds at most, newest games first, and `games_checked` says how many of
+the team's newest games it covers. While that is fewer than the team's games, ask again: the games already read are
+kept, so each answer reads on. The games route accepts `offset` (zero-based) and `limit` (1-100) after sorting and filtering.
+Counts cover all matching games. Omitting these options preserves the complete listing.
 
 Use the same `source` as the Library display (`local` or `invented`). Each request reads the added games again, as
 `GET /games` does. An old saved team ID can still be requested when it has no games. The overview then returns an
 unnamed team and an empty list. A blank team ID on a game card counts as absent: it has no team picker entry, and a
-request for a blank team ID matches no games. A team ID can hold any text, such as a slash or `..`, so both routes
+request for a blank team ID matches no games. A team ID can hold any text, such as a slash or `..`, so these routes
 take it as the `team_id` query parameter. In the path, an encoded slash would be read as a slash and a dot segment
 would be dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's
 hosted team choice lives in tab memory.
@@ -238,6 +246,9 @@ hosted team choice lives in tab memory.
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position,
   or returns null when the feed has none or it can't be read. A cast whose own event ID isn't text matches no
   supplement. Only casts linked to round events are included. There is no landing field.
+  `cast_direction` is the horizontal x/y component of the supplement's interpolated aim vector at the cast. It
+  requires a matching position and a usable view with quality `ok`. Otherwise it is null. It gives an estimated
+  direction only, never a distance or a landing point. Player movement is not a substitute for aim.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
   `actor_position` is the player's position at the action, never an inferred landing spot for a dropped Spike.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
@@ -443,7 +454,7 @@ timeline, with the same round clock and the same positions.
   `seconds`. A screen that says "between 0:00 and 0:20" in the game's own time must use this field, not `seconds`.
   Both are rounded to 3 decimals for the response only: the part of the round is decided on the unrounded times.
 - **The position is where the ability was cast.** `cast_position` is where the player stood when casting, with the
-  same `position_source` as in the round timeline (`supplement` or `feed`). The feed records no landing point, so the
+  same `cast_direction` and `position_source` as in the round timeline. The feed records no landing point, so the
   response has none and no field may be read as one. A cast with no recorded position has `cast_position: null` and
   `position_source: null` with a reason in the use's `missing`. It is never `0, 0`.
 - `side` is `attacker` or `defender` for the caster's team in that round. A round that did not record it gives

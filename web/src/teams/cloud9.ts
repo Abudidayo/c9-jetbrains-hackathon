@@ -9,8 +9,11 @@ export function cloud9In<T extends Named>(teams: readonly T[]): T | undefined {
     ?? teams.find(team => team.id.trim() && normaliseTeamName(team.name ?? "") === "c9");
 }
 
-// The coach's team among these teams (D-040): Cloud9 when it is one of them, otherwise the saved team when it is one
-// of them. Pass the teams of one game to colour that game, so a game without Cloud9 still shows the saved team.
+export function cloud9GcIn<T extends Named>(teams: readonly T[]): T | undefined {
+  return teams.find(team => team.id.trim() && /^(?:cloud9|c9)(?:gc|gamechangers)$/.test(normaliseTeamName(team.name ?? "")));
+}
+
+// Prefer the main roster, then Game Changers, then the saved team for games without either roster (D-040).
 export function homeTeamIn<T extends Named>(teams: readonly T[], savedTeamId: string | null | undefined): T | undefined {
-  return cloud9In(teams) ?? teams.find(team => team.id === savedTeamId);
+  return cloud9In(teams) ?? cloud9GcIn(teams) ?? teams.find(team => team.id === savedTeamId);
 }

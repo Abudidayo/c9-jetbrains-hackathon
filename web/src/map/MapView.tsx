@@ -71,6 +71,8 @@ export type MapViewProps = {
   children?: MapLayer;
   /** A line in the notices row above the map, before the map's own notices (e.g. a key to the marks). */
   notices?: ReactNode;
+  /** How the caller's own marks are drawn, kept with the map's explanations behind the info marker. */
+  explanations?: ReactNode[];
   /** Only this part of the board, in board units, drawn at the size it has (a snapshot of a box on the map). */
   region?: BoardBox;
 } & (
@@ -104,7 +106,12 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, broken, onErr
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}
           onPointerMove={() => onHover(player.player_id)}
           onFocus={() => onFocus(player.player_id)} onBlur={() => onFocus(null)}>
-          {url && !broken
+          {player.alive === false
+            ? <svg className="map-death" viewBox="0 0 24 24" aria-hidden="true" strokeLinecap="round">
+                <path d="M6 6L18 18M18 6L6 18" stroke="var(--color-canvas)" strokeWidth="5" />
+                <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="3" />
+              </svg>
+            : url && !broken
             ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onError(url)} />
             : <span aria-hidden="true">{(agent || "?").slice(0, 2)}</span>}
           {carrier && <span className="map-carrier" aria-hidden="true"><SpikeIcon /></span>}
@@ -114,7 +121,7 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, broken, onErr
   );
 }
 
-/** Smooth: the way the player faces, and a travel cone while they move. Recorded spots: a fading trail of their last
+/** Smooth: a travel cone while they move. Recorded spots: a fading trail of their last
  *  few places. Routes: their way this round, and a ring that grows while their last recorded place gets older. */
 function PlayerMovement({ movement, motion, player, team, anchor, x, y, size, view, floor }: {
   movement: Movement; motion: PlayerMotion; player: Player; team: "coach" | "opponent";
@@ -122,18 +129,12 @@ function PlayerMovement({ movement, motion, player, team, anchor, x, y, size, vi
 }) {
   const colour = `var(--color-team-${team})`;
   if (movement === "smooth") {
-    if (motion.heading === null || player.alive !== true || !player.position) return null;
+    if (!floor || motion.uncertain || motion.heading === null || player.alive !== true || !player.position) return null;
+    const cone = CONE_OPACITY * Math.min(1, motion.speed / CONE_FULL_SPEED);
+    if (cone <= .005) return null;
     const angle = boardAngle(view.project, player.position, motion.heading);
-    // No cone where the way is unknown. Elsewhere it is as strong as the player is fast, so it never pops.
-    const cone = floor && !motion.uncertain ? CONE_OPACITY * Math.min(1, motion.speed / CONE_FULL_SPEED) : 0;
-    return (
-      <g className="map-motion" fill={colour} aria-hidden="true">
-        {floor && cone > .005 && <polygon points={travelCone(anchor, angle, floor, view.rotation)} opacity={cone} />}
-        <path className="map-facing" data-uncertain={motion.uncertain}
-          transform={`translate(${x} ${y}) rotate(${angle * 180 / Math.PI}) translate(${size / 2 + 3} 0)`}
-          d="M-1 -7L10 0L-1 7Z" stroke="var(--color-canvas)" strokeWidth="1.5" />
-      </g>
-    );
+    return <polygon className="map-motion" fill={colour} aria-hidden="true"
+      points={travelCone(anchor, angle, floor, view.rotation)} opacity={cone} />;
   }
   const trail = motion.trail.map(spot => ({ ...view.project(spot.position), age: spot.age }));
   const route = [...trail, anchor];
@@ -234,14 +235,13 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
     const since = motion.since < 1 ? "less than 1 s" : `${Math.floor(motion.since)} s`;
     return <small>Last recorded spot: {since} ago</small>;
   }
-  return <>
-    {motion.uncertain && <small>Way to the next recorded spot unknown: too far for a run, or its time is not exact.</small>}
-    {motion.heading !== null && <small>Arrow shows the way of travel. Aim unavailable.</small>}
-  </>;
+  return motion.uncertain
+    ? <small>Way to the next recorded spot unknown: too far for a run, or its time is not exact.</small>
+    : null;
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
-  glide = false, underlay, belowPlayers, children, notices, region }: MapViewProps) {
+  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region }: MapViewProps) {
   const { icons, iconBackground, nameplates, areaNames, viewFrom, travelCones, movement: chosen } =
     useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
@@ -308,6 +308,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     previousSlide.current = slid && slid.state;
   });
   const portraitMissing = markers.some(({ player }) => {
+    if (player.alive === false) return false;
     const url = agentPortraitUrl(player.agent);
     return getAgentByName(player.agent) && (!url || failedPortraits.has(url));
   });
@@ -343,6 +344,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   const explanations = present([
     showPlayers && players.length > 0 && movement !== "smooth" && movementNotices[movement],
     showPlayers && floor && "Cones show the way of travel, not aim",
+    ...drawn,
   ]);
   const ownNotes = present([
     showPlayers && players.length > 0 && movement === "smooth" && movementNotices.smooth,
@@ -385,9 +387,9 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         {/* Each portrait's button already says the name. */}
         {nameplates && <g className="map-names" aria-hidden="true" fontSize={nameSize}>
           {shown.map(({ player, x, y }) => {
+            if (player.alive === false) return null;
             const name = playerName(player.name);
-            return <text key={player.player_id} {...nameplate(name, { x, y }, size, nameSize)}
-              data-dead={player.alive === false}>{name}</text>;
+            return <text key={player.player_id} {...nameplate(name, { x, y }, size, nameSize)}>{name}</text>;
           })}
         </g>}
         {children?.(view)}

@@ -142,13 +142,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openHeatmap(answer: (url: URL) => Response | Promise<Response> = (url) => answerFor(url), game = detail) {
+function openHeatmap(answer: (url: URL) => Response | Promise<Response> = (url) => answerFor(url), game = detail, lineups: Record<string, string[]> = {}) {
   const user = userEvent.setup();
   const asked: URL[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url === `/api${path}`) return Response.json(game);
     if (url === "/api/work/my-team") return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
+    if (url.startsWith("/api/teams/lineups?")) return Response.json(lineups);
     if (url === "/api/games") return Response.json({ games: [detail.game, ...otherGames], unreadable: [] });
     if (url.startsWith(`/api${path}/rounds/`)) return Response.json({ game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
     if (url.includes("/stats/heatmap")) {
@@ -271,9 +272,9 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   await user.click(bar.getByRole("checkbox", { name: "Round 12, North" }));
   await waitFor(() => expect(asked).toHaveLength(2));
   expect(params(asked[1])).toEqual({ side: "attacker", round: "12" });
-  expect(panel.getByText("round picked")).toBeVisible();
+  expect(bar.getByText("of 1 picked")).toBeVisible();
 
-  await user.click(panel.getByRole("button", { name: "Clear" }));
+  await user.click(bar.getByRole("button", { name: "Clear" }));
   expect(await screen.findByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
   await user.click(panel.getByRole("button", { name: "All rounds" }));
   expect(screen.getByRole("region", { name: "Round selection" })).toBeVisible();
@@ -473,8 +474,50 @@ it("offers only rounds whose side is recorded in the service's words", async () 
   expect(bar.getByRole("checkbox", { name: "Round 12, North" })).toBeEnabled();
   expect(bar.getByRole("checkbox", { name: "Round 14: side not recorded" })).toBeDisabled();
   expect(bar.getByRole("checkbox", { name: "Round 15: side not recorded" })).toBeDisabled();
-  await user.click(panel.getByRole("button", { name: "All" }));
-  expect(panel.getByText("round picked")).toBeVisible();
+  await user.click(bar.getByRole("button", { name: "All" }));
+  expect(bar.getByText("of 1 picked")).toBeVisible();
+});
+
+it("matches the same five agents regardless of order and highlights the changed agent", async () => {
+  const agents = ["Cypher", "Jett", "Omen", "Sova", "Viper"];
+  const { user } = openHeatmap(undefined, detail, {
+    [gameId]: agents,
+    "invented:ascent-two": [...agents].reverse(),
+    "invented:ascent-three": ["Breach", ...agents.slice(1)],
+  });
+  const panel = await heatmapTab(user);
+  await user.click(panel.getByRole("button", { name: "Select games" }));
+  const dialog = within(await screen.findByRole("dialog", { name: /Games in the heat map/ }));
+  const same = dialog.getByRole("button", { name: "Same five agents" });
+  await waitFor(() => expect(same).toBeEnabled());
+  expect(dialog.getByRole("img", { name: "Breach" })).toHaveAttribute("data-changed");
+  expect(dialog.getAllByRole("img", { name: "Jett" })).toHaveLength(3);
+  await user.click(same);
+  expect(same).toHaveAttribute("aria-pressed", "true");
+  const [current, identical, changed] = dialog.getAllByRole("checkbox");
+  expect(current).toBeChecked();
+  expect(identical).toBeChecked();
+  expect(changed).not.toBeChecked();
+});
+
+it("selects matching games in bulk and keeps other maps read-only", async () => {
+  const { user } = openHeatmap();
+  const panel = await heatmapTab(user);
+  await user.click(panel.getByRole("button", { name: "Select games" }));
+  const dialog = within(await screen.findByRole("dialog", { name: /Games in the heat map/ }));
+  const all = await dialog.findByRole("button", { name: "All on Ascent" });
+  await waitFor(() => expect(all).toBeEnabled());
+  expect(dialog.getByRole("button", { name: "Same five agents" })).toBeDisabled();
+  await user.click(all);
+  expect(dialog.getAllByRole("checkbox", { checked: true })).toHaveLength(3);
+  expect(all).toHaveAttribute("aria-pressed", "true");
+  await user.click(dialog.getByRole("button", { name: /Other maps/ }));
+  expect(dialog.getByText(/Bind/).closest("[aria-disabled]")).toHaveAttribute("aria-disabled", "true");
+  expect(dialog.getAllByRole("checkbox")).toHaveLength(3);
+  await user.click(dialog.getByRole("button", { name: "Clear" }));
+  expect(dialog.getByRole("checkbox", { checked: true })).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: /Games in the heat map/ })).toBeNull();
 });
 
 it("asks once for a set of games, whatever order they were added in", async () => {
@@ -542,7 +585,7 @@ it("offers to go back to this game when the games cannot be combined", async () 
   expect(asked).toHaveLength(2);
 });
 
-it("marks a thin player's small map, and writes Not recorded on the map itself", async () => {
+it("says a thin player's small map is thin without a badge over it, and writes Not recorded on the map itself", async () => {
   const answer = heat({}, [1, 2, 3, 4, 5, 6]);
   const busy = layer("moments", [[0, 0, 30], [1, 1, 12]], { counted_over: scope(1, 2, 3, 4, 5, 6) });
   answer.teams[0].players = [
@@ -554,8 +597,10 @@ it("marks a thin player's small map, and writes Not recorded on the map itself",
   const panel = await heatmapTab(user);
   const ana = await panel.findByRole("button", { name: "Ana, 42 moments over 6 rounds" });
   const dee = panel.getByRole("button", { name: "Dee, 3 moments over 2 rounds, too few to read much into" });
-  expect(within(dee).getByText("Too few")).toBeVisible();
-  expect(within(ana).queryByText("Too few")).not.toBeInTheDocument();
+  // As on the board, no badge lies over a thin small map. Its label and hover text say it is thin.
+  expect(within(dee).queryByText("Too few")).not.toBeInTheDocument();
+  expect(dee).toHaveAttribute("title", "Over 2 rounds - too few to read much into");
+  expect(ana).toHaveAttribute("title", "Over 6 rounds");
 
   const ben = panel.getByRole("button", { name: "Ben, not recorded" });
   expect(within(ben).getByText("Not recorded")).toHaveClass("heat-mini-missing");

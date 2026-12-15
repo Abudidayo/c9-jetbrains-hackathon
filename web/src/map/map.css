@@ -51,7 +51,6 @@
   font-weight: 600;
   letter-spacing: .04em;
 }
-.map-names [data-dead="true"] { fill: var(--color-muted); }
 
 /* A dot on a player's true place and a thin line to their icon, when the icon is drawn away from it. */
 .map-leaders {
@@ -64,7 +63,6 @@
 .map-leaders [data-dead="true"] { opacity: .45; }
 
 .map-motion, .map-trail, .map-route, .map-spike { pointer-events: none; }
-.map-facing[data-uncertain="true"] { opacity: .4; }
 
 /* Recorded spots: a fading trail of the last few recorded places. */
 .map-trail line { stroke-width: 2; stroke-linecap: round; }
@@ -115,19 +113,25 @@
 }
 
 .map-player[data-team="coach"] { border-color: var(--color-team-coach); }
-.map-player[data-dead="true"] { opacity: .45; }
 /* Smooth: the way to the next recorded place is unknown. */
 .map-player[data-uncertain="true"] { border-style: dashed; }
-.map-player[data-dead="true"] img { filter: grayscale(1); }
 .map-player img { width: 100%; height: 100%; border-radius: 50%; }
 
 /* The coach's choice of icon background. Light is each icon's own dark one. On a solid one, an icon's letters are dark. */
 .map-view[data-icon-background="none"] :is(.map-player, .utility-mark) { background: none; }
-.map-view[data-icon-background="solid"] :is(.map-player, .utility-mark) {
+.map-view[data-icon-background="solid"] :is(.map-player:where([data-dead="false"]), .utility-mark) {
   background: var(--color-team-opponent);
   color: var(--color-canvas);
 }
-.map-view[data-icon-background="solid"] :is(.map-player, .utility-mark)[data-team="coach"] { background: var(--color-team-coach); }
+.map-view[data-icon-background="solid"] :is(.map-player:where([data-dead="false"]), .utility-mark)[data-team="coach"] { background: var(--color-team-coach); }
+
+.map-player[data-dead="true"] {
+  border: none;
+  background: transparent;
+  color: var(--color-team-opponent);
+}
+.map-player[data-dead="true"][data-team="coach"] { color: var(--color-team-coach); }
+.map-death { width: 100%; height: 100%; }
 
 .map-carrier {
   position: absolute;

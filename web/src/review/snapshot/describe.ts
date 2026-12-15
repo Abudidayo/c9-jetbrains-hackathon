@@ -1,4 +1,4 @@
-import { getMapByName } from "../../map";
+import { getMapByName, type BoardBox } from "../../map";
 import type { Side } from "../../map/orientation";
 import { mapProjection } from "../../map/projection";
 import type { Drawing } from "../draw/drawings";
@@ -116,6 +116,16 @@ export function utilityChoiceOf(state: UtilityState, firstTeamId: string | undef
   return { choice, words: `${what}${side}${part}`, choiceWords: `${name ? `${name}'s` : "the"} abilities${side}${part}` };
 }
 
+/**
+ * The name of the map or of a box on it, as the screen gives it: the whole map is "Whole map", as on the board, and a
+ * box is named by the place nearest its middle.
+ */
+export function mapPlace(map: MapNow, box: BoardBox | undefined): string {
+  if (!box) return "Whole map";
+  const info = getMapByName(map.mapName);
+  return (info && placeName(info, box, mapProjection(info, map.viewFrom))) ?? "Part of the map";
+}
+
 /** Why what was picked can't be taken, in plain words. */
 export interface NotTaken {
   why: string;
@@ -147,7 +157,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
           // The moment in the round bar, so Open in review goes back to it. The column is always the bar's round.
           moment: now.moment?.round_number === target.round ? now.moment : null,
         },
-        title: `Economy - ${target.name} loadouts, round ${target.round}`,
+        title: `Economy - ${target.name} bought, round ${target.round}`,
       };
     case "utility_choice":
       return {
@@ -209,8 +219,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
       const box = target.box;
       const region = box ? regionOf(box, projection) : null;
       const drawings = drawingsIn(map.drawings, box, projection, map.unit);
-      // The whole map is named as on the board, "Map - Whole map, round 1, 0:24"; a box by the place it covers.
-      const place = box ? placeName(info, box, projection) ?? "Part of the map" : "Whole map";
+      const place = mapPlace(map, box);
       const shows = map.shows;
       const base = { region, drawings };
       const moment = now.moment;

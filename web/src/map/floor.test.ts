@@ -43,6 +43,13 @@ it("spans 103 degrees around travel and stops at the first gap", () => {
   const angle = ([x, y]: number[]) => Math.atan2(y - 512, x - 512) * 180 / Math.PI;
   const arc = rays();
   expect(angle(arc.at(-1)!) - angle(arc[0])).toBeCloseTo(103, 1);
+  // In open space the next step would leave the map, even on a long diagonal.
+  expect(arc[20]).toEqual([1022, 512]);
+  const diagonal = travelCone({ x: 10, y: 10 }, Math.PI / 4, floor, 0).split(" ")[21].split(",").map(Number);
+  expect(diagonal[0]).toBeGreaterThan(MAP_SIZE - 2);
+  expect(diagonal[1]).toBeGreaterThan(MAP_SIZE - 2);
+  floor.alpha[256 * 512 + 460] = 0;
+  expect(rays()[20]).toEqual([918, 512]);
   floor.alpha[256 * 512 + 260] = 0;
   expect(rays()[20]).toEqual([518, 512]);
 });

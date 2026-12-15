@@ -512,12 +512,12 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   // The round bar starts on the first round, which the chart marks as chosen.
   expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
   expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("region", { name: "North loadouts, round 12" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "North bought, round 12" })).toBeVisible();
 
   await user.click(within(chart).getByRole("button", { name: /^Round 13\./ }));
   expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
   expect(within(chart).getByRole("button", { name: /^Round 13\./ })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("region", { name: "North loadouts, round 13" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "North bought, round 13" })).toBeVisible();
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toBeVisible();
 
   // Choosing on the round bar moves the chart too, and a trip to the Replay does not ask the service again.
@@ -525,7 +525,7 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   await user.click(screen.getByRole("tab", { name: "Stats" }));
-  expect(await screen.findByRole("region", { name: "North loadouts, round 12" })).toBeVisible();
+  expect(await screen.findByRole("region", { name: "North bought, round 12" })).toBeVisible();
   expect(economyRequests()).toBe(1);
 });
 
@@ -676,11 +676,15 @@ it("omits the round result from the Economy tooltip and restores it on Replay", 
   });
 
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  const roundChoice = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement;
-  expect(roundChoice()).toHaveAttribute("title", "Round 12, North");
+  const roundChoice = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
+  const tip = () => document.querySelector(".review-round-tip");
+  await user.hover(roundChoice());
+  expect(tip()).toHaveTextContent(/^Round 12: North$/);
+  await user.unhover(roundChoice());
 
   await user.click(screen.getByRole("tab", { name: "Replay" }));
-  expect(roundChoice()).toHaveAttribute("title", "Round 12, North won, spike exploded");
+  await user.hover(roundChoice());
+  expect(tip()).toHaveTextContent("Round 12: North won, spike exploded");
 });
 
 it("explains a failed Economy request", async () => {

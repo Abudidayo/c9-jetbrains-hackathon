@@ -3,10 +3,11 @@ import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import {
   addLibraryGame, ApiError, checkLibraryGame, getGame, getLibraryImport, getMyTeam, isUnreadableResponse,
-  listEvaluationStatuses, listGames,
+  listEvaluationStatuses, listGames, listLibraryTeams,
 } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
+import { GameFinder } from "./GameFinder";
 import { GameCard } from "./GameCard";
 import "./add-game.css";
 
@@ -198,7 +199,13 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
   }
 }
 
+const localTeams = (signal: AbortSignal) => listLibraryTeams("local", signal);
+
 export function AddGamePage() {
+  const directory = useApi(localTeams);
+  const [importing, setImporting] = useState(false);
+  const teams = directory.data?.teams ?? [];
+  const showImport = importing || (!directory.loading && !teams.length);
   const [path, setPath] = useState("");
   const [step, setStep] = useState<Step>({ kind: "pick" });
   const [adds, setAdds] = useState(() => new Map<string, AddState>());
@@ -405,8 +412,18 @@ export function AddGamePage() {
         </>
       ) : (
         <>
-          <h1 className="page-title">Add a game</h1>
-          {step.kind === "pick" && (
+          <div className="finder-header">
+            <h1 className="page-title">Add a game</h1>
+            {step.kind === "pick" && (teams.length > 0 || directory.loading) &&
+              <button className="my-team-button" onClick={() => setImporting(!importing)}>
+                {importing ? "Browse games" : "Import a file or folder"}
+              </button>}
+          </div>
+          {step.kind === "pick" && directory.error && <p role="alert">{directory.error.message}</p>}
+          {step.kind === "pick" && !showImport && (teams.length ?
+            <GameFinder teams={teams} coachTeamId={team.data?.team_id ?? null} statuses={evaluations.data} />
+            : <p role="status">Loading teams…</p>)}
+          {step.kind === "pick" && showImport && (
             <>
               <p className="mt-2 text-muted">Bring in a game from a file or folder on this computer. It then shows up in your Library like the others.</p>
               <form className="add-game-pick" onSubmit={findGames}>

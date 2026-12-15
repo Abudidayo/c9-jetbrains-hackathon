@@ -14,6 +14,11 @@ import type { Appearance } from "../map/appearance";
 import { MAP_SIZE } from "../map/projection";
 import { AppearanceMenu } from "./AppearanceMenu";
 import { AskPanel } from "./ask/AskPanel";
+import { AskPencil } from "./ask/AskPencil";
+import { aboutEconomy, highlightOf, type Highlight } from "./ask/highlight";
+import { HighlightBox } from "./ask/HighlightBox";
+import { HighlightComposer } from "./ask/HighlightComposer";
+import { suggestionsFor } from "./ask/suggestions";
 import { useQuestions } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
@@ -28,6 +33,7 @@ import { useHeatmapState } from "./heatmap/useHeatmapState";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
+import { clockLabel } from "./roundClock";
 import { roundResult } from "./roundResult";
 import { RoundRoster } from "./RoundRoster";
 import { heatChoiceOf, heatWords, snapshotOf, utilityChoiceOf, type MapNow } from "./snapshot/describe";
@@ -37,7 +43,7 @@ import { SnapshotPicker } from "./snapshot/SnapshotPicker";
 import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
 import { newPictureCache } from "./snapshot/pictureData";
 import { mapSquare, pickedNow, SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
-import type { PartTarget, Rect, SnapshotView, Taken } from "./snapshot/snapshotView";
+import { isMapView, type PartTarget, type Rect, type SnapshotView, type Taken } from "./snapshot/snapshotView";
 import "./snapshot/snapshot.css";
 import { shownPair } from "./stats/shownPair";
 import { StatsMap } from "./stats/StatsMap";
@@ -88,6 +94,15 @@ type SnapshotStep =
     step: "note"; taken: Taken; pick: () => Rect; prefer: "left" | "right"; from: HTMLElement | null;
     saving: boolean; failure: string | null;
   };
+
+/**
+ * Where little homie's pencil is: off, picking what to highlight, or asking about what was picked in the board's
+ * question box. Picking says why the last pick could not be highlighted, if it could not.
+ */
+type HighlightStep =
+  | { step: "idle" }
+  | { step: "picking"; problem: string | null }
+  | { step: "asking"; picked: Highlight; pick: () => Rect; prefer: "left" | "right"; panel: boolean };
 
 const characterCount = new Intl.NumberFormat("en-GB").format(textLimit);
 
@@ -163,8 +178,18 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const { round, index, seconds, duration, request, start, pause } = playback;
   const drawingSurface = useRef<SVGRectElement>(null);
   const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
-  const drawingLayer = useCallback<MapLayer>(view =>
-    <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />, [editor]);
+  // What the coach highlighted with little homie's pencil: the one in the question box, or else the one the next
+  // question is about. An area of the map stays marked on the map, as on the board.
+  const [highlightStep, setHighlightStep] = useState<HighlightStep>({ step: "idle" });
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
+  const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
+  const drawingLayer = useCallback<MapLayer>(view => (
+    <>
+      <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />
+      {markedRegion && <HighlightBox region={markedRegion} view={view} />}
+    </>
+  ), [editor, markedRegion]);
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
   // The camera's step as last drawn, so a note that is saving is never closed.
@@ -178,6 +203,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The evaluation is read as soon as the camera is used, so the snapshot can be saved to it.
   const evaluation = useEvaluation(detail.game.id, evaluationView !== "closed" || snapshot.step !== "idle");
   const camera = useRef<HTMLButtonElement>(null);
+  const pencil = useRef<HTMLButtonElement>(null);
+  const focusPencil = useRef(false);
+  useEffect(() => {
+    if (highlightStep.step !== "idle" || !focusPencil.current) return;
+    focusPencil.current = false;
+    pencil.current?.focus({ preventScroll: true });
+  }, [highlightStep.step]);
   const mapArea = useRef<HTMLElement>(null);
   const reviewBody = useRef<HTMLDivElement>(null);
   // The match data behind snapshot pictures, asked for once per visit to the review. A game read again (a re-import)
@@ -220,12 +252,19 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [askOpen, setAskOpen] = useState(false);
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
-  // The panel hides under the Evaluations page, and while the camera is used so the side panel under it can be picked.
-  // It shows again as it was once they are done, but only opening it moves the focus.
-  const showAsk = askOpen && !covered && snapshot.step === "idle";
+  // The panel hides under the Evaluations page, and while the camera or the pencil is used so the side panel under it
+  // can be picked. It shows again as it was once they are done, but only opening it moves the focus.
+  const showAsk = askOpen && !covered && snapshot.step === "idle" && highlightStep.step === "idle";
   useEffect(() => {
     if (askOpen) askField.current?.focus({ preventScroll: true });
   }, [askOpen]);
+  // A question asked from the pencil's box moves the focus to Ask, open or not before.
+  const focusAsk = useRef(false);
+  useEffect(() => {
+    if (!showAsk || !focusAsk.current) return;
+    focusAsk.current = false;
+    askField.current?.focus({ preventScroll: true });
+  }, [showAsk]);
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
   const appearanceMenu = getMapByName(detail.game.map) && <AppearanceMenu change={setAppearance} />;
@@ -306,7 +345,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     // The drawing shortcuts work from the whole page: the time slider, the rounds, the tabs, and while nothing has the
     // focus. Keys pressed in the Utility, Stats or Heatmap panel are the panel's own, and while the Evaluations page is
     // open every key is the page's.
-    if (covered || snapshot.step !== "idle"
+    if (covered || snapshot.step !== "idle" || highlightStep.step !== "idle"
       || (event.target instanceof Node && sidePanel.current?.contains(event.target))) return;
     editor.onKeyDown(event);
     if (active) onPlaybackKeyDown(event);
@@ -349,12 +388,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     return { mapName: detail.game.map, viewFrom, unit, drawings: editor.drawings, shows };
   }
 
+  function reviewNow() {
+    const moment = round ? { round_number: round.number, seconds } : null;
+    return { map: mapNow(), heatmap: heatChoiceOf(heat), utility: utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id), moment };
+  }
+
   // `at` is where the pick is on screen and `part` its element, if it has one, so the note can find it again.
   function takeSnapshot(target: PartTarget, at: Rect, part: Element | null, from: HTMLElement | null) {
-    const moment = round ? { round_number: round.number, seconds } : null;
-    const taken = snapshotOf(target, {
-      map: mapNow(), heatmap: heatChoiceOf(heat), utility: utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id), moment,
-    });
+    const taken = snapshotOf(target, reviewNow());
     // What can't be taken says why, and the coach can still pick something else.
     if ("why" in taken) {
       setSnapshot({ step: "picking", problem: taken.why });
@@ -373,7 +414,65 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     pause();
     closeEvaluation(false);
     setSavedCount(0);
+    setHighlightStep({ step: "idle" });
     setSnapshot({ step: "picking", problem: null });
+  }
+
+  // What the review shows now, in the words the Ask panel puts under a highlight: "Replay: round 4, 0:32".
+  function viewWords() {
+    if (tab === "Utility") return `Utility: ${utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id).words}`;
+    if (tab === "Heatmap") {
+      const { who } = shownOf(heat.answer.data ?? heat.answer.roster, heat, detail.game.teams);
+      return `Heatmap: ${heatWords(heatChoiceOf(heat), who)}`;
+    }
+    if (tab === "Stats") return `Stats: ${stats.view}${economy && round ? `, round ${round.number}` : ""}`;
+    return round ? `Replay: round ${round.number}, ${clockLabel(seconds)}` : "Replay";
+  }
+
+  // Little homie's pencil: the replay stops while the coach highlights, as for the camera.
+  function startHighlighting() {
+    if (snapshot.step === "note" && snapshot.saving) return;
+    pause();
+    closeEvaluation(false);
+    setSavedCount(0);
+    setSnapshot({ step: "idle" });
+    setHighlightStep({ step: "picking", problem: null });
+  }
+
+  // The pencil takes the focus back once it is on screen again: it steps away while the question box is open.
+  function stopHighlighting() {
+    setHighlightStep({ step: "idle" });
+    focusPencil.current = true;
+  }
+
+  // What can't be highlighted says why, and the coach can pick something else.
+  function takeHighlight(target: PartTarget, at: Rect, part: Element | null) {
+    const picked = highlightOf(target, reviewNow(), part?.getAttribute("data-snapshot-label") ?? "", viewWords());
+    if ("why" in picked) {
+      setHighlightStep({ step: "picking", problem: picked.why });
+      return;
+    }
+    setHighlightStep({
+      step: "asking", picked, pick: pickedNow(target, at, part, () => mapArea.current),
+      prefer: target.part === "map" ? "right" : "left", panel: target.part !== "map",
+    });
+  }
+
+  // Leaving the question box keeps the highlight for the next question while Ask is open, as on the board. Otherwise
+  // the one before it stays.
+  function cancelHighlight() {
+    if (highlightStep.step === "asking" && askOpen && !covered) setHighlight(highlightStep.picked);
+    stopHighlighting();
+  }
+
+  // A question from the box goes to Ask with what was highlighted, and Ask opens on it.
+  function askAboutHighlight(question: string) {
+    if (highlightStep.step !== "asking" || !questions.canAsk) return;
+    questions.ask(question, highlightStep.picked);
+    setHighlight(highlightStep.picked);
+    setHighlightStep({ step: "idle" });
+    setAskOpen(true);
+    focusAsk.current = true;
   }
 
   // Leaving the note or the picking puts the focus back on what started it.
@@ -471,8 +570,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const pictureGame: PictureGame = useMemo(() => ({ detail, coachTeamId: blueTeamId, colours, cache: pictureCache }),
     [detail, blueTeamId, colours, pictureCache]);
   const cameraButton = (
-    <SnapshotCamera ref={camera} on={snapshot.step === "picking"}
+    <SnapshotCamera ref={camera} on={snapshot.step === "picking"} off={highlightStep.step === "asking"}
       toggle={() => snapshot.step === "picking" ? stopSnapshot() : startPicking()} />
+  );
+  // The pencil steps away while the camera is used or the question box is open, as on the board.
+  const pencilButton = (
+    <AskPencil ref={pencil} on={highlightStep.step === "picking"} off={snapshot.step !== "idle" || highlightStep.step === "asking"}
+      toggle={() => highlightStep.step === "picking" ? stopHighlighting() : startHighlighting()} />
   );
 
   return (
@@ -512,6 +616,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           {appearanceMenu}
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}>
             {cameraButton}
+            {pencilButton}
           </AskDock>
         </section>
         {tab === "Heatmap" ? (
@@ -530,7 +635,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
           </aside>
         )}
-        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} />
+        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField}
+          highlight={highlight} clearHighlight={() => setHighlight(null)}
+          picture={(view) => <SnapshotPicture view={view} game={pictureGame} />} />
       </div>
       </SnapshotContext.Provider>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
@@ -549,6 +656,18 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       {snapshot.step === "picking" && (
         <SnapshotPicker mapArea={() => mapArea.current} review={() => reviewBody.current} cancel={() => stopSnapshot()} problem={snapshot.problem}
           take={(target, at, part) => takeSnapshot(target, at, part, camera.current)} />
+      )}
+      {highlightStep.step === "picking" && (
+        <SnapshotPicker mode="highlight" mapArea={() => mapArea.current} review={() => reviewBody.current}
+          cancel={stopHighlighting} problem={highlightStep.problem} take={takeHighlight} />
+      )}
+      {highlightStep.step === "asking" && (
+        <HighlightComposer key={JSON.stringify(highlightStep.picked)} name={highlightStep.picked.name}
+          pick={highlightStep.pick} prefer={highlightStep.prefer} outlined={highlightStep.panel}
+          bounds={() => onScreen(reviewBody.current)}
+          stopAt={() => mapArea.current?.getBoundingClientRect().right ?? window.innerWidth}
+          suggestions={suggestionsFor(economy || aboutEconomy(highlightStep.picked), questions.questions)}
+          canAsk={questions.canAsk} ask={askAboutHighlight} cancel={cancelHighlight} />
       )}
       {snapshot.step === "note" && (
         <SnapshotNote key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}

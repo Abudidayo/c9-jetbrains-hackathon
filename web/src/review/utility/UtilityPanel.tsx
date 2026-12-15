@@ -2,6 +2,7 @@ import type { CSSProperties, Ref } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
+import { isPlacedFromAfar } from "../../map/abilities";
 import { TeamLogo } from "../../teams/TeamLogo";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import { watchLeadSeconds } from "../stats/duelsGrid";
@@ -37,8 +38,8 @@ const sides: { value: Side | null; label: string }[] = [
 ];
 const parts: { value: Part | null; label: string }[] = [
   { value: null, label: "Whole round" },
-  { value: "before_plant", label: "Before plant" },
-  { value: "after_plant", label: "After plant" },
+  { value: "before_plant", label: "Before the plant" },
+  { value: "after_plant", label: "After the plant" },
 ];
 
 // A labelled row of choices, as the prototype's Heatmap filters are drawn.
@@ -61,8 +62,8 @@ function Choices<T extends string | null>({ name, label, options, value, choose 
 }
 
 /** A place and the rounds with a use there, over the rounds of the ability's count where it is known. */
-function PlaceRow({ place, count, kept, state }: {
-  place: PlaceUsage; count: Count; kept: boolean; state: UtilityState;
+function PlaceRow({ place, count, kept, afar, state }: {
+  place: PlaceUsage; count: Count; kept: boolean; afar: boolean; state: UtilityState;
 }) {
   const key = placeKey(place);
   const used = place.rounds_used.length;
@@ -73,7 +74,7 @@ function PlaceRow({ place, count, kept, state }: {
   return (
     <li>
       <button type="button" className="utility-place" aria-pressed={kept} data-pointed={state.pointedPlace === key || undefined}
-        aria-label={`${label}${detail ? ` (${detail})` : ""}: ${placeCountLabel(place, count)}`}
+        aria-label={`${label}${detail ? ` (${detail})` : ""}: ${placeCountLabel(place, count, afar)}`}
         title={`${plural(place.use_count, "use")} in ${plural(used, "round")}`}
         onClick={() => state.setKeptPlace(kept ? undefined : key)}
         onPointerEnter={() => state.setPointedPlace(key)} onPointerLeave={() => state.setPointedPlace(undefined)}
@@ -286,6 +287,8 @@ export function UtilityPlaces({ stats, view, state, watch }: {
   const { side, part } = stats.filters;
   const overall = ability?.row.overall;
   const time = overall?.usual_time;
+  // Utility placed from afar acted somewhere the feed does not record, so its places are only where the player stood.
+  const afar = ability ? isPlacedFromAfar(ability.row.ability_id) : false;
 
   if (!ability || !overall) {
     return (
@@ -307,11 +310,17 @@ export function UtilityPlaces({ stats, view, state, watch }: {
       <NotesList notes={notes} />
 
       <h4 className="utility-hd" id="utility-where">Where</h4>
+      {afar && (
+        <p className="utility-muted utility-afar">
+          {ability.info.name} is placed from afar and where is not in the data. These are the places {playerName(player)} stood
+          to cast it.
+        </p>
+      )}
       {overall.places.length ? (
         <ul className="utility-places" aria-labelledby="utility-where">
           {overall.places.map((place) => (
             <PlaceRow key={placeKey(place)} place={place} count={overall}
-              kept={view.keptPlace === placeKey(place)} state={state} />
+              kept={view.keptPlace === placeKey(place)} afar={afar} state={state} />
           ))}
         </ul>
       ) : (

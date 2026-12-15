@@ -19,6 +19,15 @@
 .snapshot-camera svg { display: block; width: 20px; height: 20px; }
 .snapshot-camera:hover { border-color: var(--color-accent); }
 .snapshot-camera.is-on { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-canvas); }
+/* As on the board, little homie's tools show while the pointer is on little homie or a tool has the keyboard, and the
+   camera stays shown while it picks. Without hover (a touch screen) it is always shown. */
+.ask-dock .snapshot-camera { opacity: 0; transition: opacity .12s steps(2), background-color .12s steps(2), border-color .12s steps(2); }
+.ask-dock:hover .snapshot-camera, .ask-dock:focus-within .snapshot-camera, .ask-dock .snapshot-camera.is-on { opacity: 1; }
+@media (hover: none) {
+  .ask-dock .snapshot-camera { opacity: 1; }
+}
+/* A tool that steps away while another is used (the pencil's question box, the camera's picking), as on the board. */
+.ask-dock .snapshot-camera.is-off { opacity: 0; pointer-events: none; }
 /* Over the dimmed screen while picking, so the camera stops picking where it started. Little homie stays with it,
    as on the prototype. */
 body.is-snapshot-picking .ask-dock { z-index: 46; }
@@ -75,7 +84,8 @@ body.is-snapshot-picking .ask-dock { z-index: 46; }
 .snapshot-part-camera:focus-visible i { outline: 2px solid var(--color-ink); outline-offset: 1px; }
 .heat-mini-wrap:hover .snapshot-part-camera, .heat-mini-wrap:focus-within .snapshot-part-camera,
 .duels-open:hover .snapshot-part-camera, .duels-open:focus-within .snapshot-part-camera,
-.economy-team:hover .snapshot-part-camera, .economy-team:focus-within .snapshot-part-camera { opacity: 1; }
+.economy-team:hover .snapshot-part-camera, .economy-team:focus-within .snapshot-part-camera,
+.review-roster-team:hover .snapshot-part-camera, .review-roster-team:focus-within .snapshot-part-camera { opacity: 1; }
 /* Without hover (a touch screen) the cameras are always shown. */
 @media (hover: none) {
   .snapshot-part-camera { opacity: 1; }
@@ -91,6 +101,25 @@ body.is-snapshot-picking .ask-dock { z-index: 46; }
 body.is-snapshot-picking, body.is-snapshot-picking * { cursor: crosshair !important; }
 body.is-snapshot-picking .snapshot-hint, body.is-snapshot-picking .snapshot-hint * { cursor: default !important; }
 body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapshot-camera { cursor: pointer !important; }
+/* Little homie's pencil picks with the board's pencil pointer, its tip on the spot. */
+body.is-highlighting, body.is-highlighting * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3.5 20.5l2.2-6.2L15.8 4.2l4 4L9.7 18.3z' fill='%2300aeef' stroke='%230c141c' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M3.5 20.5l2.2-6.2 4 4z' fill='%23ece8e1' stroke='%230c141c' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E") 3 21, crosshair !important;
+}
+body.is-highlighting .snapshot-hint, body.is-highlighting .snapshot-hint * { cursor: default !important; }
+body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camera { cursor: pointer !important; }
+/* The pencil does not dim the screen. The block under the pointer gets the board's dashed outline and its name. */
+.snapshot-dim[data-mode="highlight"] { animation: none; }
+.snapshot-dim[data-mode="highlight"] .snapshot-outline { border-radius: 0; box-shadow: none; transition-duration: .12s; }
+.snapshot-dim[data-mode="highlight"] .snapshot-outline.is-on {
+  outline: none;
+  border: 1.5px dashed var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+}
+.snapshot-dim[data-mode="highlight"] .snapshot-outline.is-on::after {
+  bottom: calc(100% + 1px);
+  padding: 2px 7px;
+}
+.snapshot-dim[data-mode="highlight"] .snapshot-outline.is-on.is-inside::after { left: 0; top: 0; bottom: auto; }
 
 .snapshot-dim {
   position: fixed;
@@ -158,6 +187,25 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 }
 .snapshot-hint button:hover { border-color: var(--color-accent); }
 .snapshot-hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The pencil's hint, as the board's bar at the top of the map: smaller, with the Esc key named. */
+.snapshot-hint[data-mode="highlight"] {
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 9px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .4);
+  color: #b7c1c8;
+  font-size: 13px;
+}
+.snapshot-hint[data-mode="highlight"] > svg { width: 15px; height: 15px; }
+.snapshot-hint[data-mode="highlight"] kbd {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-muted);
+  font: 500 12px/18px var(--font-sans);
+}
+.snapshot-hint[data-mode="highlight"] button { height: 24px; margin-left: 4px; padding: 0 10px; font-size: 12.5px; }
+.snapshot-hint[data-mode="highlight"][data-problem] { color: var(--color-ink); }
 
 /* ---- The note ---- */
 .snapshot-note {
@@ -294,10 +342,11 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 /* A picture keeps the key line and every note about missing data, as on the live map. The marker with the static
    explanations is for the live map only. */
 .snapshot-map-frame .map-notes { display: none; }
-/* The key line spans the whole picture, not only the map's width, so the key stays one line as on the board and the
-   notes after it wrap to as few lines as they can rather than hide, leaving the map its room. */
+/* The key line spans the whole picture, not only the map's width, so the key keeps to as few lines as it can, and
+   the notes after it wrap rather than hide, leaving the map its room. A long key wraps in even lines instead of being
+   cut off at the picture's edges. */
 .snapshot-map-frame .map-notices { width: calc(100cqw - 24px); margin-inline: calc((100% - 100cqw + 24px) / 2); }
-.snapshot-map-frame .review-map-key { font-size: 11.5px; white-space: nowrap; overflow-wrap: normal; }
+.snapshot-map-frame .review-map-key { font-size: 11.5px; overflow-wrap: normal; text-wrap: balance; }
 .snapshot-map-note {
   position: absolute;
   left: 50%;
@@ -337,7 +386,6 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 .snapshot-picture .economy-team { margin-top: 0; }
 /* A panel of the review drawn in a picture keeps the panel's look, without the room the review's columns give it. */
 .snapshot-panel.review-side { padding: 0; }
-.snapshot-panel .review-roster-key { margin-top: 0; }
 .snapshot-panel .heat-each-head { margin-top: 0; padding-top: 0; border-top: 0; }
 .snapshot-heat-notes .heat-key { margin: 0 0 8px; }
 .snapshot-heat-notes .heat-thin { margin: 0 auto 8px; }
@@ -409,6 +457,6 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 
 @media (prefers-reduced-motion: reduce) {
   .snapshot-dim, .snapshot-hint, .snapshot-note, .snapshot-toast { animation: none; }
-  .snapshot-outline, .snapshot-camera, .snapshot-part-camera, .snapshot-part-camera i, .snapshot-tip, .snapshot-button,
+  .snapshot-outline, .snapshot-camera, .ask-dock .snapshot-camera, .snapshot-part-camera, .snapshot-part-camera i, .snapshot-tip, .snapshot-button,
   .snapshot-note-text, .snapshot-toast button { transition: none; }
 }

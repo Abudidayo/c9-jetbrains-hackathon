@@ -187,7 +187,7 @@ describe("titles", () => {
   it("names a duel and a team's buy", () => {
     expect(take({ part: "duel", row: "ana", col: "cy", name: "Ana vs Cy" }, now).title).toBe("Duels - Ana vs Cy");
     expect(take({ part: "economy_team", teamId: "b", round: 4, name: "South" }, now).title)
-      .toBe("Economy - South loadouts, round 4");
+      .toBe("Economy - South bought, round 4");
   });
 
   it("says what a heat map was counted for: the part, the picked rounds and the games added, which are the coach's", () => {
