@@ -47,6 +47,11 @@ def _maps() -> dict[str, tuple[MapPlace, ...]]:
     }
 
 
+def known_maps() -> list[str]:
+    """The names of the maps in the map data, in lower case."""
+    return list(_maps())
+
+
 def places_for_map(map_name: str | None) -> list[MapPlace]:
     """The named places of a map, or none when the map is unknown."""
     return list(_maps().get((map_name or "").strip().lower(), ()))

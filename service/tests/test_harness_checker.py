@@ -145,6 +145,7 @@ def add_game(runner, game_id, *, opponent="Team B", players=(), played=date(2026
         "Kite got a triple kill on B.",
         "Kite got an ace.",
         "Kite cast in the seventh round.",
+        "Kite dealt 2026 damage.",
         "Kite cast " + "9" * 5000 + " times.",
     ],
 )
@@ -177,6 +178,7 @@ def test_round_numbers_in_text_can_come_from_the_result(runner, text):
         "Kite cast on Jan 1, 2026.",
         "Kite cast on 2026-01-01.",
         "Kite cast in 2026.",
+        "Kite cast in their 2026 games.",
         "Kite cast in one out of those two rounds, only a few rounds.",
         "Kite held a one-way and no one crossed.",
         "Kite set up a one way.",
@@ -253,10 +255,11 @@ def test_few_rounds_are_called_few_and_cannot_describe_a_habit(runner, text, rul
         ("They frequently held B, 6 of 12.", True),
         ("They sometimes held B, 3 of 12.", True),
         ("They sometimes held B, 12 of 12.", False),
-        ("They held B on a half buy.", True),
-        ("They were on half-buy rounds in the first half.", True),
+        ("This is how often they held B: 7 of 12 rounds.", True),
+        ("They held B on a half buy in 7 of 12 rounds.", True),
+        ("They were on half-buy rounds in the first half, 7 of 12 rounds.", True),
         ("They held B in each half.", False),
-        ("They did not hold B at all.", True),
+        ("They did not hold B at all, 0 of 12 rounds.", True),
     ],
 )
 def test_count_words_need_the_nearest_backing_pair(runner, text, passes):
@@ -290,6 +293,11 @@ def test_count_words_need_the_nearest_backing_pair(runner, text, passes):
         "The early B stack set them up to retake.",
         "Their B stack gave them an edge.",
         "Kite's cast was behind the round win.",
+        "Their B stack is why they won the round.",
+        "Stacking B won the round.",
+        "Kite's crossing won the round.",
+        "By stacking B, they won the round.",
+        "The Turret helped win the round.",
     ],
 )
 def test_claims_reject_cause_and_promises(runner, text):
@@ -314,6 +322,8 @@ def test_claims_reject_cause_and_promises(runner, text):
         "Cloudburst hides 34 percent of the approach.",
         "Cloudburst blocks the second angle from B Main.",
         "Cloudburst covers several angles.",
+        "Cloudburst lingers for a second after it opens.",
+        "Cloudburst gives you a second to cross B Main.",
     ],
 )
 def test_options_reject_promises_and_numbers(runner, text):
@@ -393,6 +403,10 @@ def test_teams_and_players_in_labels_are_treated_as_names(runner):
         ("What was the map veto?", "Tournament names, map picks and bans"),
         ("Which maps were vetoed?", "Tournament names, map picks and bans"),
         ("Who was vetoing maps?", "Tournament names, map picks and bans"),
+        ("Which map did they pick?", "Tournament names, map picks and bans"),
+        ("Which map did they veto?", "Tournament names, map picks and bans"),
+        ("What maps do they usually ban?", "Tournament names, map picks and bans"),
+        ("How do their picks and bans look?", "Tournament names, map picks and bans"),
         ("Where's the VOD?", "Video"),
     ],
 )
@@ -427,6 +441,9 @@ def test_agent_and_place_names_do_not_trigger_data_gap():
         "Which agents were in our lineup in this game?",
         "What was their agent lineup?",
         "How do we get onto B against this?",
+        "Which map did they play?",
+        "Which agent did they pick?",
+        "What map did Kite pick Jett on?",
     ],
 )
 def test_questions_about_recorded_facts_do_not_trigger_data_gap(question):
@@ -599,7 +616,7 @@ def test_generic_rows_without_sample_use_the_result_sample_and_missing_counts_do
         ("Kite cast at 35.4 seconds.", None, {1}),
         ("Kite cast at 34 seconds.", None, {1}),
         ("Kite cast at 0:34.", 35.4, {2}),
-        ("Kite held the ones on B.", None, set()),
+        ("Kite held the ones on B in 2 of 4 rounds.", None, set()),
         ("Kite cast at 0:34.", None, set()),
         ("Kite cast in the first 12 seconds.", None, set()),
     ],
@@ -948,6 +965,12 @@ def test_tied_rows_follow_the_games_the_claim_names(runner):
         # What happened, as find_rounds records it.
         ("Cloud9 won the round.", True),
         ("Team A won 5 of 12 rounds by defusing the spike.", True),
+        ("Stacking B won 5 of 12 rounds.", False),
+        ("By stacking B, they won 5 of 12 rounds.", False),
+        ("With the Turret on B, they held B in 5 of 12 rounds.", False),
+        # Words ending in -ing that say when, or which rounds were counted.
+        ("During round 4 they won the round.", True),
+        ("Counting eco rounds only, they won 5 of 12 rounds.", True),
     ],
 )
 def test_a_count_of_round_results_is_not_given_a_cause(runner, text, passes):
@@ -1068,3 +1091,94 @@ def test_a_question_the_data_can_answer_gets_no_gap_reply(runner):
     verdict = judge(Draft(not_in_data=reply), runner.results, "Which agent did Kite play?")
     assert rules(verdict) == {4}
     assert "doesn't ask about something the data doesn't have" in verdict.problems[0].reason
+
+
+def test_a_round_the_result_left_out_backs_no_claim(runner):
+    won = runner.run("find_rounds", game_set="G1", team="blue", winner="team")
+    left_out = won.excluded_rounds[0]
+    chip = RoundMention(game_id=left_out.game_id, round_number=left_out.round_number)
+    verdict = check_claim("Cloud9 won the round.", runner.results, won.name, [chip])
+    assert rules(verdict) == {2}
+    assert f"The cited result left it out: {left_out.reason}." in verdict.problems[0].reason
+    included = RoundMention(game_id=won.rounds[0].game_id, round_number=won.rounds[0].round_number)
+    assert check_claim("Cloud9 won the round.", runner.results, won.name, [included]).passed
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("They held B in 2 games.", {3}),
+        ("They hold B on defense.", {3}),
+        ("They held B in a few rounds.", {1}),
+        ("They held B in some eco rounds.", {1}),
+        ("They held B in 5 of 12 rounds across 2 games.", set()),
+        ("Cloud9 won the round.", set()),
+        ("Kite used the Turret from B Site in round 4.", set()),
+    ],
+)
+def test_a_claim_on_a_count_gives_the_count(runner, text, expected):
+    chips, games = other_games(runner)
+    over = sample((OPEN, 6), ("b", 6))
+    results = (*count_results(runner, over, count_row(over, 5)), games)
+    assert rules(check_claim(text, results, "C1", chips[:2])) == expected
+
+
+def test_a_claim_names_the_games_of_its_counts(runner):
+    chips, games = other_games(runner)
+    away, home = sample(("b", 12)), sample((OPEN, 12))
+    away_results = (*count_results(runner, away, count_row(away, 5)), games)
+    home_results = (*count_results(runner, home, count_row(home, 5)), games)
+    # A count from each game, so both dates are in the result.
+    both_results = (
+        *count_results(runner, sample((OPEN, 12), ("b", 12)), count_row(home, 5), count_row(away, 4)),
+        games,
+    )
+    for text, results, chip, passes in (
+        ("In this game they held B in 5 of 12 rounds.", away_results, chips[1], False),
+        ("In this game they held B in 5 of 12 rounds.", home_results, R1, True),
+        ("In previous rounds this game they held B in 5 of 12 rounds.", home_results, R1, True),
+        ("In their other games they held B in 5 of 12 rounds.", home_results, R1, False),
+        ("In their other games they held B in 5 of 12 rounds.", away_results, chips[1], True),
+        ("On Oct 1 they held B in 4 of 12 rounds.", both_results, chips[1], True),
+        ("On Oct 1 they held B in 5 of 12 rounds.", both_results, R1, False),
+        ("Against Team B they held B in 5 of 12 rounds.", away_results, chips[1], True),
+        ("Against Team C they held B in 5 of 12 rounds.", away_results, chips[1], False),
+    ):
+        verdict = check_claim(text, results, "C1", [chip])
+        assert rules(verdict) == (set() if passes else {15}), text
+    # One claim with a count from each.
+    both = sample((OPEN, 12), ("b", 2), ("c", 2))
+    rows = count_row(home, 5), count_row(sample(("b", 2), ("c", 2)), 1)
+    text = "In this game they held B in 5 of 12 rounds, and in their other games in 1 of 4 rounds across 2 games."
+    assert check_claim(text, (*count_results(runner, both, *rows), games), "C1", chips[:3]).passed
+
+
+@pytest.mark.parametrize(("side", "buy_level", "passes"), [("defender", "eco", True), ("attacker", "full buy", False)])
+def test_an_answer_beyond_the_open_game_keeps_one_side_and_buy_level(runner, side, buy_level, passes):
+    chips, games = other_games(runner)
+    home, away = sample((OPEN, 12)), sample(("b", 2), ("c", 2))
+    home_set, home_count = count_results(runner, home, count_row(home, 5))[-2:]
+    away_set, away_count = count_results(runner, away, count_row(away, 3), side=side, buy_level=buy_level)[-2:]
+    away_set = away_set.model_copy(update={"name": "R2", "definition": f"Team A, {side}, {buy_level}"})
+    away_count = away_count.model_copy(update={"name": "C2", "round_set": "R2"})
+    results = (*runner.results[:2], games, home_set, home_count, away_set, away_count)
+    draft = Draft(
+        claims=[
+            claim("In this game they held B in 5 of 12 rounds.", "C1"),
+            claim("In their other games they held B in 3 of 4 rounds across 2 games.", "C2", chips[1:3]),
+        ]
+    )
+    verdict = judge(draft, results)
+    assert rules(verdict) == (set() if passes else {14})
+    if not passes:
+        assert verdict.problems[0].part == "draft"
+        assert "Team A on defense in invented games / Team A, attacker, full buy" in verdict.problems[0].reason
+
+
+def test_a_map_named_with_a_pick_or_ban_is_a_map_pick(runner):
+    reply = NotInData(item="Tournament names, map picks and bans", instead="Which map was played?")
+    for question in ("Did they pick Haven?", "Which map did they veto?"):
+        assert rules(judge(Draft(claims=[claim("Kite cast from B Site.")]), runner.results, question)) == {4}
+        assert judge(Draft(not_in_data=reply), runner.results, question).passed
+    assert rules(check_claim("They picked Ascent before the match.", runner.results)) == {4}
+    assert check_claim("Kite picked Jett on Ascent.", runner.results, "G1").passed
