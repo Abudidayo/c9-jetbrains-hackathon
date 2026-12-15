@@ -15,7 +15,7 @@ from .agents import agent_name
 from .catalog import Catalog, Entry
 from .feed import RoundData
 from .library import READ_ERRORS, FileVersion, file_version
-from .models import Game, Observation
+from .models import Game, Observation, PlayerSample
 from .totals import TotalsByPlayer
 
 type Source = Literal["invented", "local"]
@@ -121,15 +121,20 @@ class PlayerGame:
     deaths: int | None = None
 
 
-def game_players(game_id: str, rounds: Iterable[RoundData], totals: TotalsByPlayer) -> dict[str, PlayerGame]:
+def read_game_players(
+    game_id: str, rounds: Iterable[RoundData], totals: TotalsByPlayer, unnamed: list[PlayerSample] | None = None
+) -> tuple[dict[str, PlayerGame], dict[str, set[str]]]:
+    """Every player recorded in the game's rounds, and every team the records report each player on. The reports
+    without a player ID are added to `unnamed`, when given."""
     players: dict[str, PlayerGame] = {}
-    # As in Duels and Utility, a player reported on two teams in the game's rounds counts for neither.
     teams_by_player: dict[str, set[str]] = defaultdict(set)
     for round_data in rounds:
         for player_id, team_ids in round_data.reported_teams.items():
             teams_by_player[player_id] |= team_ids
         for sample in round_data.timeline(game_id).players or ():
             if not sample.player_id.strip():
+                if unnamed is not None:
+                    unnamed.append(sample)
                 continue  # A blank ID can't be matched to a player.
             teams_by_player[sample.player_id].add(sample.team_id)
             player = players.setdefault(sample.player_id, PlayerGame(sample.team_id))
@@ -140,6 +145,12 @@ def game_players(game_id: str, rounds: Iterable[RoundData], totals: TotalsByPlay
         total = totals.get(player_id)
         if total is not None and total.team_id == player.team_id:
             player.kills, player.deaths = total.kills, total.deaths
+    return players, teams_by_player
+
+
+def game_players(game_id: str, rounds: Iterable[RoundData], totals: TotalsByPlayer) -> dict[str, PlayerGame]:
+    players, teams_by_player = read_game_players(game_id, rounds, totals)
+    # As in Duels and Utility, a player reported on two teams in the game's rounds counts for neither.
     return {player_id: player for player_id, player in players.items() if len(teams_by_player[player_id]) == 1}
 
 

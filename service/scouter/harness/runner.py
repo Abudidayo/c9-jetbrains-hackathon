@@ -1,0 +1,116 @@
+"""Run the permitted read-only tools with one budget per question."""
+
+from collections.abc import Callable
+from threading import Lock, Thread
+from time import monotonic
+
+from .find import FindTools
+from .reference import MapAreas, map_areas
+from .results import Coverage, GameSet, RoundSet
+from .source import GameSource
+
+MAX_TOOL_CALLS = 12
+QUESTION_SECONDS = 60
+
+type ToolResult = GameSet | RoundSet | Coverage | MapAreas
+
+
+class LimitReached(Exception):
+    def __init__(self, reason: str, results: tuple[ToolResult, ...]):
+        super().__init__(reason)
+        self.results = results
+
+
+class ToolRunner:
+    """One question's tools and evidence. Twelve calls and sixty seconds are starting values.
+
+    Each tool runs on a worker thread, and the runner stops waiting for it at the deadline, so a slow read can't hold
+    the question past its time. The tools also check the deadline between reads and rounds, so a tool still running
+    then stops at its next check and its result is dropped. A tool that finishes after the deadline keeps its result,
+    so the answer can still show what was found.
+
+    Calls that overlap, such as several asked for at once, run one at a time, so each result gets its own name. As a
+    call holds the runner only until the deadline, none waits past it.
+    """
+
+    def __init__(
+        self,
+        source: GameSource,
+        open_game_id: str,
+        coach_team_id: str,
+        *,
+        clock: Callable[[], float] = monotonic,
+        seconds: float = QUESTION_SECONDS,
+    ):
+        self.source = source
+        self.open_game_id = open_game_id
+        self.coach_team_id = coach_team_id
+        self._clock = clock
+        self._deadline = clock() + seconds
+        self._calls = 0
+        self._results: list[ToolResult] = []
+        self._sets: dict[str, GameSet | RoundSet | Coverage] = {}
+        self._next_number = {"G": 1, "R": 1, "V": 1}
+        self._lock = Lock()
+        tools = FindTools(source, open_game_id, self._check_time)
+        self._tools = {
+            "check_coverage": ("V", tools.check_coverage),
+            "find_games": ("G", tools.find_games),
+            "find_rounds": ("R", self._find_rounds),
+            "map_areas": (None, map_areas),
+        }
+        self._find = tools
+
+    @property
+    def results(self) -> tuple[ToolResult, ...]:
+        return tuple(self._results)
+
+    def _check_time(self):
+        if self._clock() >= self._deadline:
+            raise LimitReached("The question ran out of time.", self.results)
+
+    def _within_time(self, call: Callable[[], ToolResult]) -> ToolResult:
+        finished: list[ToolResult] = []
+        failed: list[BaseException] = []
+
+        def work():
+            try:
+                finished.append(call())
+            except BaseException as error:  # Raised again on the question's own thread below.
+                failed.append(error)
+
+        worker = Thread(target=work, name="little-homie-tool", daemon=True)
+        worker.start()
+        worker.join(max(0.0, self._deadline - self._clock()))
+        if worker.is_alive():
+            raise LimitReached("The question ran out of time.", self.results)
+        if failed:
+            raise failed[0]
+        return finished[0]
+
+    def _find_rounds(self, name: str, /, *, game_set: object = None, **filters) -> RoundSet:
+        games = self._sets.get(game_set) if isinstance(game_set, str) else None
+        if not isinstance(games, GameSet):
+            raise ValueError(f"Unknown game set: {game_set!r}.")
+        return self._find.find_rounds(name, games, **filters)
+
+    def run(self, tool_name: str, /, **arguments) -> ToolResult:
+        with self._lock:
+            if self._calls >= MAX_TOOL_CALLS:
+                raise LimitReached("The question reached the tool call limit.", self.results)
+            self._check_time()
+            self._calls += 1
+            if tool_name not in self._tools:
+                raise ValueError(f"Unknown tool: {tool_name!r}.")
+            prefix, tool = self._tools[tool_name]
+            if prefix is None:
+                result = self._within_time(lambda: tool(**arguments))
+            else:
+                name = f"{prefix}{self._next_number[prefix]}"
+                result = self._within_time(lambda: tool(name, **arguments))
+            if isinstance(result, (GameSet, RoundSet, Coverage)):
+                self._sets[result.name] = result
+                self._next_number[prefix] += 1
+            self._results.append(result)
+            self._check_time()
+            return result
