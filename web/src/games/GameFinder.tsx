@@ -19,6 +19,12 @@ type Filters = { event?: string; stage?: string; day?: string; order?: "oldest" 
 const pageSize = 10;
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
+/** One name per map, however a game wrote it: "ASCENT", "ascent" and " Ascent" are all Ascent. */
+function mapName(map: string | null | undefined) {
+  const words = map?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  return words.map(word => word[0].toUpperCase() + word.slice(1)).join(" ") || "Unknown map";
+}
+
 function describe(result: Result) {
   const date = result.game.started_at ? apiDate(result.game.started_at) : null;
   const dated = date && Number.isFinite(date.getTime());
@@ -26,7 +32,7 @@ function describe(result: Result) {
     ...result,
     year: dated ? String(date.getUTCFullYear()) : "Unknown year",
     day: dated ? dateFormat.format(date) : "Unknown day",
-    map: result.game.map?.trim().replace(/^./, first => first.toUpperCase()) || "Unknown map",
+    map: mapName(result.game.map),
   };
 }
 

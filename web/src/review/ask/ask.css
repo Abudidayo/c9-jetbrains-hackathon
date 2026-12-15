@@ -261,6 +261,8 @@
   background: var(--color-canvas);
 }
 .ask-highlight-quote .snapshot-panel { padding: 0; border: 0; }
+/* A quote is a small glance at what was highlighted, cut off at its edges, not a place to scroll. */
+.ask-highlight-quote .snapshot-scroll { overflow: hidden; }
 
 @keyframes ask-in {
   from { opacity: 0; transform: translateY(4px); }
@@ -281,7 +283,8 @@
   position: fixed;
   z-index: 50;
   box-sizing: border-box;
-  width: 344px;
+  /* The page sets the width too, so the box is placed at the width it has. */
+  width: min(344px, 100vw - 32px);
   padding: 10px 14px 12px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-raised);

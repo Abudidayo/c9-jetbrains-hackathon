@@ -4,22 +4,29 @@ import type { Rect } from "../snapshot/snapshotView";
 import { useFocusTrap } from "../snapshot/useFocusTrap";
 import { questionLimit } from "./useQuestions";
 
-// The board's question box: 344 pixels wide, 14 from what was highlighted.
+// The board's question box: 344 pixels wide, 14 from what was highlighted. On a screen narrower than that and its
+// gutters, it takes the screen's width less 16 pixels on each side.
 const WIDTH = 344;
 const GAP = 14;
 const EDGE = 8;
+const GUTTER = 16;
+
+const composerWidth = () => Math.min(WIDTH, window.innerWidth - 2 * GUTTER);
 
 /**
  * Where the box goes: beside what was highlighted, never over it. A box on the map prefers its right, as on the board,
  * unless that would reach over the panel beside the map (`stopAt`); a block of that panel prefers its left. It stays
- * inside the review.
+ * inside the review, and never closer than 16 pixels to the edge of the screen.
  */
-function composerPlace(pick: Rect, height: number, bounds: Rect, prefer: "left" | "right", stopAt: number) {
+function composerPlace(pick: Rect, height: number, width: number, bounds: Rect, prefer: "left" | "right", stopAt: number) {
   const right = pick.right + GAP;
-  const left = prefer === "right" && right + WIDTH <= Math.min(stopAt, bounds.right - EDGE) ? right : pick.left - GAP - WIDTH;
+  const left = prefer === "right" && right + width <= Math.min(stopAt, bounds.right - EDGE) ? right : pick.left - GAP - width;
+  const lowest = Math.max(bounds.left + EDGE, GUTTER);
+  const highest = Math.min(bounds.right - EDGE, window.innerWidth - GUTTER) - width;
   return {
-    left: Math.max(bounds.left + EDGE, Math.min(left, bounds.right - WIDTH - EDGE)),
+    left: Math.max(lowest, Math.min(left, highest)),
     top: Math.max(bounds.top + 10, Math.min(pick.top, bounds.bottom - height - 10)),
+    width,
   };
 }
 
@@ -55,7 +62,7 @@ interface ComposerProps {
  */
 export function HighlightComposer({ name, pick, prefer, bounds, stopAt, outlined, suggestions, canAsk, ask, cancel }: ComposerProps) {
   const [draft, setDraft] = useState("");
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; width: number } | null>(null);
   const [outline, setOutline] = useState<Rect | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -74,7 +81,10 @@ export function HighlightComposer({ name, pick, prefer, bounds, stopAt, outlined
       const { pick, prefer, bounds, stopAt } = latest.current;
       const picked = pick();
       setOutline(picked);
-      setPlace(composerPlace(picked, element.offsetHeight, bounds(), prefer, stopAt()));
+      const width = composerWidth();
+      // The height is read at the width the box will have, as a narrower box wraps its questions onto more lines.
+      element.style.width = `${width}px`;
+      setPlace(composerPlace(picked, element.offsetHeight, width, bounds(), prefer, stopAt()));
     };
     fit();
     window.addEventListener("resize", fit);
@@ -105,7 +115,7 @@ export function HighlightComposer({ name, pick, prefer, bounds, stopAt, outlined
     if (question && canAsk) ask(question);
   }
 
-  const style: CSSProperties = place ?? { left: -9999, top: 0, visibility: "hidden" };
+  const style: CSSProperties = place ?? { left: -9999, top: 0, width: composerWidth(), visibility: "hidden" };
   return (
     <>
       {outlined && outline && (

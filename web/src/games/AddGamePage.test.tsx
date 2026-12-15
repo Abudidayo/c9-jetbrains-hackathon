@@ -1091,3 +1091,40 @@ it("browses one team's games by map and year, shows more as the coach scrolls, a
   await user.click(screen.getByRole("button", { name: "Import a file or folder" }));
   expect(screen.getByRole("textbox", { name: "Game file or folder" })).toBeVisible();
 });
+
+it("keeps one choice per map however a game wrote its name", async () => {
+  const team = { id: "ivy", name: "Ivy", missing: {} };
+  const other = { id: "oak", name: "Oak", missing: {} };
+  respond("/teams?source=local", { teams: [team, other] });
+  const games = ["Ascent", "ASCENT", " ascent "].map((map, index) => ({
+    game: { ...game, id: `invented:${index}`, map, teams: [{ ...team, rounds_won: 13 }, { ...other, rounds_won: 5 }] },
+    outcome: "win", missing: {},
+  }));
+  respond("/teams/games?team_id=ivy&source=local", { games, matching_games: 3, total_games: 3 });
+  openAddPage();
+  const results = within(await screen.findByRole("list", { name: "Games in your Library" }));
+  expect(results.getAllByRole("link")).toHaveLength(3);
+  const tiles = screen.getAllByRole("button", { name: /Ascent/i }).filter(button => button.hasAttribute("aria-pressed"));
+  expect(tiles).toHaveLength(1);
+  expect(tiles[0]).toHaveTextContent(/^Ascent3 games/);
+});
+
+it("keeps showing more games while the end of the list stays in view", async () => {
+  const scrolling = watchScrolling();
+  const team = { id: "ivy", name: "Ivy", missing: {} };
+  const other = { id: "oak", name: "Oak", missing: {} };
+  respond("/teams?source=local", { teams: [team, other] });
+  const games = Array.from({ length: 30 }, (_, index) => ({
+    game: { ...game, id: `invented:${index}`, teams: [{ ...team, rounds_won: 13 }, { ...other, rounds_won: 5 }] },
+    outcome: "win", missing: {},
+  }));
+  respond("/teams/games?team_id=ivy&source=local", { games, matching_games: 30, total_games: 30 });
+  openAddPage();
+  const results = within(await screen.findByRole("list", { name: "Games in your Library" }));
+  expect(results.getAllByRole("link")).toHaveLength(10);
+  // The end is still in view after cards 11 to 20 appear, so cards 21 to 30 follow without another scroll.
+  await scrolling.holdEndInView();
+  expect(results.getAllByRole("link")).toHaveLength(30);
+  expect(screen.getByText("All 30 games shown")).toBeVisible();
+  expect(scrolling.watching()).toBe(0);
+});

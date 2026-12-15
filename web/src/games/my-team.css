@@ -323,16 +323,14 @@
     align-items: start;
   }
 
+  /* Players stay in view as the games scroll by, in the page's one scroll. Players taller than the window (a short
+     window, or a player's details open) scroll with the page until their end is in view and stay there, so no part
+     of them ever needs a scroll of its own (--roster-top, set by the page). */
   .my-team-roster {
     grid-row: 1;
     grid-column: 2;
     position: sticky;
-    top: 16px;
-    /* Only an open player's details on a short window can make the side taller than the window. */
-    max-height: calc(100dvh - 32px);
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-border-strong) transparent;
+    top: var(--roster-top, 16px);
   }
 }
 

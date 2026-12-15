@@ -140,9 +140,9 @@ it("opens at the right end of the tab row as a page over the review, and closes 
   expect(page).toHaveFocus();
   // The review stays where it was underneath: the chosen view is still Replay.
   expect(screen.getByRole("tab", { name: "Replay", selected: true })).toBeVisible();
-  // The title starts filled in with the match, as text the coach can edit, as on the board.
+  // The title shows the match until the coach writes one, as on the board.
   const title = await within(page).findByRole("textbox", { name: "Title" });
-  expect(title).toHaveValue("North vs South - Ascent, 1 Jan 2030");
+  expect(title).toHaveAttribute("placeholder", "North vs South - Ascent, 1 Jan 2030");
   expect(within(page).getByText("Evaluation - 0 blocks")).toBeVisible();
   expect(within(page).getByText("Nothing here yet")).toBeVisible();
 
@@ -762,32 +762,53 @@ it("edits a snapshot's title where it stands", async () => {
   expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
 });
 
-it("fills the title with the match as text to edit, and saves it only once the coach edits it", async () => {
+it("shows the match in the title's place without making it text the coach saves", async () => {
   const { user, page, service } = await openEvaluation();
   const title = await within(page).findByRole("textbox", { name: "Title" });
-  expect(title).toHaveValue("North vs South - Ascent, 1 Jan 2030");
-  expect(title).toHaveAccessibleDescription("Filled in with the match. Edit it to make it your title.");
+  expect(title).toHaveValue("");
+  expect(title).toHaveAttribute("placeholder", "North vs South - Ascent, 1 Jan 2030");
+  expect(title).toHaveAttribute("data-match-shown");
+  expect(title).toHaveAccessibleDescription("Shows the match until you type your own title.");
   // Passing through the title keeps it as it is and saves nothing.
   await user.click(title);
   await user.tab();
   expect(title).not.toHaveFocus();
-  expect(title).toHaveValue("North vs South - Ascent, 1 Jan 2030");
   await act(() => new Promise(resolve => setTimeout(resolve, 700)));
   expect(service.saves).toHaveLength(0);
 
-  // Editing the filled-in title makes it the coach's, and it is saved as it now reads.
-  await user.type(title, " review");
-  await waitFor(() => expect(lastSave(service)?.content.title).toBe("North vs South - Ascent, 1 Jan 2030 review"));
+  // Typing at the end of the match shown gives a title of the coach's words alone.
+  await user.click(title);
+  await user.keyboard("{End} review");
+  await waitFor(() => expect(lastSave(service)?.content.title).toBe(" review"));
+  expect(title).not.toHaveAttribute("data-match-shown");
   expect(title).not.toHaveAccessibleDescription();
 
   // A title the coach clears stays clear, with the match quiet in its place.
   await user.clear(title);
   expect(title).toHaveValue("");
   expect(title).toHaveAttribute("placeholder", "North vs South - Ascent, 1 Jan 2030");
+  expect(title).not.toHaveAttribute("data-match-shown");
   await waitFor(() => expect(lastSave(service)?.content.title).toBe(""));
   await user.type(title, "My own title");
   await waitFor(() => expect(lastSave(service)?.content.title).toBe("My own title"));
   expect(title).toHaveValue("My own title");
+  expect(JSON.stringify(service.saves)).not.toMatch(/North|South|Ascent|2030/);
+});
+
+it("never puts the match in a public link, even when the coach adds to the title shown", async () => {
+  const { user, page } = await openEvaluation();
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const title = await within(page).findByRole("textbox", { name: "Title" });
+  await user.click(title);
+  await user.keyboard("{End} review");
+  const dialog = page.querySelector<HTMLDialogElement>("dialog.share-evaluation")!;
+  dialog.showModal = () => { dialog.open = true; };
+  await user.click(within(page).getByRole("button", { name: "Copy public link" }));
+  await user.click(within(dialog).getByRole("button", { name: "Copy link" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  const shared = decodeURIComponent(new URL(writeText.mock.calls[0][0]).hash);
+  expect(shared).toContain("review");
+  expect(shared).not.toMatch(/North|South|Ascent|2030/);
 });
 
 it("dismisses the status menu without closing Evaluations or changing status", async () => {
@@ -814,4 +835,25 @@ it.each(["Heading", "Body text"])("puts a %s immediately after a picture with no
   expect(within(page).getByRole("textbox", { name })).toHaveFocus();
   await waitFor(() => expect(lastSave(service)?.content.blocks.map(b => b.kind))
     .toEqual(["snapshot", name === "Heading" ? "heading" : "text"]));
+});
+
+it("adds a note to a snapshot saved without one, and again after the coach clears it", async () => {
+  const snapshot = everyKind[2];
+  if (snapshot.kind !== "snapshot") throw new Error("Expected an invented snapshot");
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{ ...snapshot, note: "", note_by_little_homie: false }]) });
+  const block = await within(page).findByRole("group", { name: "Snapshot, block 1 of 1" });
+  expect(within(block).queryByRole("textbox", { name: "Note" })).not.toBeInTheDocument();
+  await user.click(within(block).getByRole("button", { name: "Add note" }));
+  const note = within(block).getByRole("textbox", { name: "Note" });
+  expect(note).toHaveFocus();
+  expect(within(block).queryByRole("button", { name: "Add note" })).not.toBeInTheDocument();
+  await user.type(note, "Invented note");
+  await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ note: "Invented note" }));
+
+  // Cleared and left, the box goes away, and Add note brings it back.
+  await user.clear(note);
+  await user.tab();
+  await waitFor(() => expect(within(block).queryByRole("textbox", { name: "Note" })).not.toBeInTheDocument());
+  await user.click(within(block).getByRole("button", { name: "Add note" }));
+  expect(within(block).getByRole("textbox", { name: "Note" })).toHaveFocus();
 });

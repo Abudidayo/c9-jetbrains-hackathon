@@ -205,6 +205,8 @@
 .evaluation-text.is-title { margin-top: 6px; font: 600 32px/1.15 var(--font-display); letter-spacing: .02em; }
 /* A title the coach cleared shows the match quietly in its place. */
 .evaluation-text.is-title::placeholder { color: var(--color-muted); }
+/* A new evaluation shows the match as its title, as on the board. It is only shown, never saved or shared as text. */
+.evaluation-text.is-title[data-match-shown]::placeholder { color: var(--color-ink); opacity: 1; }
 /* The board's text sizes (Evaluations .ev-h, .ev-p); the rest of the page keeps its smaller size. */
 .evaluation-text.is-heading { font: 600 23px/1.2 var(--font-display); letter-spacing: .03em; }
 .evaluation-text.is-text, .evaluation-text.is-little_homie { color: #d5d9dc; font: 400 15px/1.55 var(--font-sans); }

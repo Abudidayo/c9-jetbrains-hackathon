@@ -25,11 +25,18 @@ export interface PlayerMotion {
   speed: number;
   /** Smooth: the way between the two recorded places around now is unknown. */
   uncertain: boolean;
-  /** Recorded spots and Routes: seconds since the place shown was recorded. */
+  /** Recorded spots and Routes: seconds since the place shown was recorded. Null when its time is not exact. */
   since: number | null;
   /** Recorded spots: the last few places before the one shown. Routes: every place before it this round. Oldest
-   *  first, each with the seconds since the player left it. */
-  trail: { position: Point; age: number }[];
+   *  first, each with when it was first recorded and the seconds since the player left it. */
+  trail: TrailSpot[];
+}
+export interface TrailSpot {
+  position: Point;
+  /** Microseconds, when the place was first recorded. Each of a player's places has its own. */
+  time: number;
+  /** Seconds since the player left it, or null when the time they reached the next place is not exact. */
+  age: number | null;
 }
 export type RoundFrame = {
   players: Player[];
@@ -131,6 +138,8 @@ export function indexRound(timeline: Timeline) {
     const time = typeof at === "number" ? at : timestampMicros(at);
     const players: Player[] = [];
     const motion = new Map<string, PlayerMotion>();
+    // Seconds since a recorded place, only when the time it was recorded is exact.
+    const age = (spot: Spot) => spot.exact ? (time - spot.time) / 1_000_000 : null;
     for (const [id, track] of tracks) {
       const next = indexAfter(track, time);
       if (!next) continue;
@@ -152,14 +161,27 @@ export function indexRound(timeline: Timeline) {
         // Only recorded places: the player stays on the last one until the next is recorded.
         players.push(current);
         const first = movement === "recorded" ? Math.max(0, index - TRAIL_SPOTS) : 0;
-        const trail = path.spots.slice(first, index).map((earlier, offset) => ({
-          position: earlier.position, age: (time - path.spots[first + offset + 1].time) / 1_000_000,
-        })).filter(({ age }) => movement === "routes" || age < TRAIL_SECONDS);
-        motion.set(id, { heading: null, speed: 0, uncertain: false, since: (time - spot.time) / 1_000_000, trail });
+        const trail = path.spots.slice(first, index).map((earlier, offset): TrailSpot => {
+          const left = path.spots[first + offset + 1];
+          return { position: earlier.position, time: earlier.time, age: age(left) };
+        });
+        motion.set(id, { heading: null, speed: 0, uncertain: false, since: age(spot),
+          trail: movement === "recorded" ? recent(trail) : trail });
       }
     }
     return { players, movement, motion, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
   };
+}
+
+/**
+ * Recorded spots: the trail places left less than `TRAIL_SECONDS` ago. A place with no age goes with the first later
+ * one that is too old, since the player left it before that.
+ */
+function recent(trail: TrailSpot[]) {
+  const tooOld = ({ age }: TrailSpot) => age !== null && age >= TRAIL_SECONDS;
+  let start = trail.length;
+  while (start > 0 && !tooOld(trail[start - 1])) start--;
+  return trail.slice(start);
 }
 
 const samePlace = (a: Point, b: Point) => a.x === b.x && a.y === b.y;

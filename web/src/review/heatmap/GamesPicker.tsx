@@ -135,7 +135,8 @@ function GameRow({ game, teamId }: { game: Game; teamId: string | undefined }) {
   const opponent = game.teams.find(team => team.id !== teamId);
   const us = game.teams.find(team => team.id === teamId)?.rounds_won;
   const them = opponent?.rounds_won;
-  const result = us == null || them == null ? null : us > them ? "Win" : us < them ? "Loss" : "Draw";
+  // Equal or missing scores name no winner, so the result is unavailable, as everywhere else in the app.
+  const result = us == null || them == null || us === them ? null : us > them ? "Win" : "Loss";
   const name = opponent?.name?.trim() || "Team unknown";
   return (
     <>
@@ -144,7 +145,9 @@ function GameRow({ game, teamId }: { game: Game; teamId: string | undefined }) {
         <TeamLogo name={name} className="heat-game-logo" /><span title={name}>{name}</span>
       </span>
       <span className="heat-game-score">
-        <span data-result={result}>{result ?? "?"}</span>
+        <span data-result={result ?? "unknown"} title={result ? undefined : "Result unavailable"}>
+          {result ?? <><i aria-hidden="true">?</i><i className="sr-only">Result unavailable</i></>}
+        </span>
         <b data-won={result === "Win"}>{us ?? "?"}</b> - <b data-won={result === "Loss"}>{them ?? "?"}</b>
       </span>
     </>

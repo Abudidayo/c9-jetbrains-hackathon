@@ -123,6 +123,23 @@ it("draws the whole way so far in Routes, with the time since the last recorded 
   expect(place(frameAt(micros(11.5), "routes"))).toEqual({ x: 1500, y: 0 });
 });
 
+it("gives no age for a place whose time was not recorded, in Recorded spots and Routes", () => {
+  // Invented: Replay had to give the third place a time of its own, 0:10, so when Wren got there is not recorded.
+  const frameAt = round(sample(0, 0, 0), sample(5, 300, 0), sample(10, 600, 0, { previous_event_at: at(10) }),
+    sample(16, 900, 0));
+  const motion = (seconds: number, movement: "recorded" | "routes") => frameAt(micros(seconds), movement).motion!.get("wren")!;
+  for (const movement of ["recorded", "routes"] as const) {
+    expect(motion(14, movement).since).toBeNull();
+    expect(motion(16.5, movement).since).toBeCloseTo(.5);
+  }
+  // Wren left (300, 0) when she reached the place with no recorded time, so how long ago is unknown as well.
+  expect(motion(14, "routes").trail.map(spot => spot.age)).toEqual([expect.closeTo(9, 6), null]);
+  expect(motion(14, "recorded").trail).toEqual([{ position: { x: 300, y: 0 }, age: null, time: micros(5) }]);
+  expect(motion(17, "recorded").trail.map(spot => spot.age)).toEqual([null, expect.closeTo(1, 6)]);
+  // It goes once a later place on the trail is too old to show: it is older still.
+  expect(motion(16 + TRAIL_SECONDS, "recorded").trail).toEqual([]);
+});
+
 it("gives the same still frame for the same moment, however the coach got there", () => {
   const frameAt = round(sample(0, 0, 0), sample(2, 500, 0), sample(4, 500, 500), sample(6, 0, 500));
   for (const movement of ["smooth", "recorded", "routes"] as const) {

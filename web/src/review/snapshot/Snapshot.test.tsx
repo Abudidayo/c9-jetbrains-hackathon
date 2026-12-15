@@ -526,6 +526,30 @@ it("shows a saved snapshot as a block with its picture, and opens the review whe
   expect(await screen.findByText("0:30 of 1:30")).toBeVisible();
 });
 
+it("lets a panel picture wider than its room scroll sideways, from the keyboard too, and leaves a map picture as it is", async () => {
+  // A phone-width page: the Economy chart is wider than the room its snapshot has.
+  const wide = (element: Element) => element.classList.contains("snapshot-scroll");
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) { return wide(this) ? 900 : 0; });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) { return wide(this) ? 343 : 0; });
+  const { user } = openReview(savedWith(
+    snapshotBlock("s-chart", "Economy - North and South loadouts by round", { kind: "economy_chart", moment: null }),
+    snapshotBlock("s-map", "Map - Ascent, round 13, 0:30",
+      { kind: "replay_map", round_number: 13, seconds: 30, region: null, drawings: [] }),
+  ));
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  const page = screen.getByRole("dialog", { name: "Evaluations" });
+  const chart = await within(page).findByRole("group", { name: "Snapshot, block 1 of 2" });
+  const scroll = within(chart).getByRole("region", { name: "Snapshot, scroll sideways to see all of it" });
+  expect(scroll).toHaveAttribute("tabindex", "0");
+  // The picture itself still takes no click or key: only the box around it scrolls.
+  expect(scroll).not.toHaveAttribute("inert");
+  expect(scroll.querySelector(".snapshot-picture")).toHaveAttribute("inert");
+  scroll.focus();
+  expect(scroll).toHaveFocus();
+  const map = within(page).getByRole("group", { name: "Snapshot, block 2 of 2" });
+  expect(map.querySelector(".snapshot-scroll")).toBeNull();
+});
+
 it("says what a snapshot can no longer draw, never an empty picture", async () => {
   const { user } = openReview(savedWith(
     snapshotBlock("s-gone", "Duels - Ana vs Zed", { kind: "duel", row_player_id: "ana", col_player_id: "zed", moment: null }),
@@ -851,6 +875,26 @@ it("saves the Utility filters of the map on screen while the next answer is coun
   await user.click(saveButton());
   await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
   expect(savedSnapshots(service)[0].view).toMatchObject({ kind: "utility_map", utility: { side: "attacker" } });
+  release();
+});
+
+it("saves the Heatmap filters of the picture on screen while the next answer is counted", async () => {
+  const { service, user } = openReview();
+  await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
+  const foot = (await screen.findByText("Less")).closest("[data-snapshot-part]")!;
+  await screen.findByRole("button", { name: /^Ana, / });
+  // The answer for defense is held back, so the panel still shows attack.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  service.wait = (url) => url.includes("stats/heatmap") && url.includes("side=defender") ? held : undefined;
+  const filters = within(screen.getByRole("complementary", { name: "Heatmap filters" }));
+  await user.click(filters.getByRole("button", { name: "Defense" }));
+  await user.click(camera());
+  clickPart(foot);
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Heatmap - key and notes, where North were on attack")).toBeVisible();
+  const view = await saveNote(user, service, 1);
+  expect(view.view).toMatchObject({ kind: "heat_notes", heatmap: { side: "attacker" } });
   release();
 });
 

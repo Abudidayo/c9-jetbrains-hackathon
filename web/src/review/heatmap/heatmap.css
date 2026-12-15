@@ -426,6 +426,7 @@
   color: var(--color-canvas);
 }
 .heat-game-score span[data-result="Win"] { background: #5bd69a; }
+.heat-game-score i { font-style: normal; }
 .heat-game em { color: var(--color-muted); font-size: 12px; font-style: normal; text-align: right; }
 .heat-other-maps {
   display: flex;

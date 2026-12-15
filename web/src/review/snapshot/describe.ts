@@ -41,17 +41,21 @@ export interface ReviewNow {
   moment: RoundMoment | null;
 }
 
-/** The Heatmap tab's filters as a snapshot keeps them. */
-export function heatChoiceOf(state: Pick<HeatmapState,
-  "teamId" | "playerId" | "side" | "part" | "kind" | "picking" | "picked" | "otherGames">): HeatChoice {
+/**
+ * The Heatmap tab's filters as a snapshot keeps them: those of the picture on screen. While the answer for new filters
+ * is counted, the last answer is still drawn, so its side, part, rounds and games are kept, not the ones asked for.
+ * The team, player and layer are drawn at once from whichever answer is on screen.
+ */
+export function heatChoiceOf(state: Pick<HeatmapState, "teamId" | "playerId" | "kind" | "drawn">): HeatChoice {
+  const { drawn } = state;
   return {
     team_id: state.teamId ?? null,
     player_id: state.playerId,
-    side: state.side,
-    part: state.part === "whole" ? null : state.part,
+    side: drawn.side,
+    part: drawn.part === "whole" ? null : drawn.part,
     kind: state.kind,
-    rounds: state.picking ? state.picked : null,
-    other_games: state.otherGames,
+    rounds: drawn.rounds,
+    other_games: drawn.otherGames,
   };
 }
 

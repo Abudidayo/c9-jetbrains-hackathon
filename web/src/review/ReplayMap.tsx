@@ -53,7 +53,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       event.kind === "cast" && event.time_recorded && Boolean(event.cast_position));
     return {
       any: drawn.length > 0,
-      kept: drawn.some(cast => utilityOriginKey(cast.player_id, cast.ability_id, cast.cast_position!) !== undefined),
+      kept: drawn.some(cast => utilityOriginKey(cast.player_id, cast.ability_id) !== undefined),
       aimed: drawn.some(cast => isToxicScreen(cast.ability_id) && cast.cast_direction),
       afar: drawn.some(cast => isPlacedFromAfar(cast.ability_id)),
     };
@@ -62,7 +62,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}. X marks a death.`
     + (casts.any ? " Ability tags mark where a player cast, not where it landed." : "");
   const explanations = [
-    casts.kept && "Small icons: utility put down where the player stood, kept for the round whether or not it is still up.",
+    casts.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
     casts.aimed && "Green arrows estimate the way a Toxic Screen was cast, not how far it reached.",
     casts.afar && "Dashed tags: utility placed from afar, such as Astra's stars or Brimstone's smokes. "
       + "Where it was placed is not in the data.",

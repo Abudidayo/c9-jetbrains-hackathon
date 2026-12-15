@@ -91,14 +91,17 @@ it("keeps the first origin of a Toxic Screen switched on again elsewhere, throug
   expect(screen.queryByRole("img")).toBeNull();
 });
 
-it("retains distinct trap origins, and never leaves thrown utility at the thrower for the round", () => {
-  const trap = { ...cast, ability_id: "trapwire" };
-  const events = [trap, { ...trap, cast_position: { x: 250, y: 580 } },
-    ...["cyber-cage", "spycam", "poison-cloud", "nanoswarm", "dark-cover"].map(ability_id => ({ ...cast, ability_id }))];
-  const { container } = render(markers(60, events));
-  expect(container.querySelectorAll(".cast-chip[data-compact]")).toHaveLength(2);
-  expect(screen.getAllByRole("img", { name: /trapwire/i })).toHaveLength(2);
-  expect(screen.queryByRole("img", { name: /Spycam|Cyber Cage|Poison Cloud|Nanoswarm|Dark Cover/ })).toBeNull();
+it("never leaves a trap, device or thrown utility at the caster for the round", () => {
+  // Invented: Vyse puts an Arc Rose through a wall, and other utility that is placed away from where its player stood.
+  const placed = ["arc-rose", "trapwire", "turret", "trademark", "rendezvous", "sonic-sensor", "shear",
+    "cyber-cage", "spycam", "poison-cloud", "nanoswarm", "dark-cover"];
+  const events = placed.map(ability_id => ({ ...cast, ability_id, cast_direction: null }));
+  const { container, rerender } = render(markers(1, events));
+  expect(screen.getByRole("img", { name: "Ivory used Arc rose here" })).toBeInTheDocument();
+  rerender(markers(3, events));
+  expect(container.querySelector(".cast-pin")).toBeNull();
+  rerender(markers(60, events));
+  expect(container.querySelector(".cast-pin")).toBeNull();
 });
 
 it("tags Astra's utility as cast from where she stood, dashed and with no ripple, never as where it acted", () => {

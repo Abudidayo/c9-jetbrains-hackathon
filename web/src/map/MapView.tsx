@@ -34,6 +34,8 @@ const CONE_FULL_SPEED = RUN_SPEED / 2;
 // Routes: the ring around a player grows for this many seconds without a new recorded place, by one icon size.
 const RING_SECONDS = 8;
 const TRAIL_OPACITY = .55;
+// Recorded spots: a trail place whose age is not recorded is drawn steady at this share of its opacity, never fading.
+const UNTIMED_FADE = .5;
 
 function present(notes: ReactNode[]): ReactNode[] {
   return notes.filter((note) => note !== false && note !== undefined && note !== null && note !== "");
@@ -136,18 +138,20 @@ function PlayerMovement({ movement, motion, player, team, anchor, x, y, size, vi
     return <polygon className="map-motion" fill={colour} aria-hidden="true"
       points={travelCone(anchor, angle, floor, view.rotation)} opacity={cone} />;
   }
-  const trail = motion.trail.map(spot => ({ ...view.project(spot.position), age: spot.age }));
+  const trail = motion.trail.map(spot => ({ ...view.project(spot.position), age: spot.age, time: spot.time }));
   const route = [...trail, anchor];
   if (movement === "recorded") {
     return (
       <g className="map-trail" fill={colour} stroke={colour} aria-hidden="true" data-dead={player.alive === false}>
         {trail.map((spot, index) => {
           const newer = route[index + 1];
-          // Fainter the longer ago the player left it, and the more places have been recorded since.
+          // Fainter the longer ago the player left it, and the more places have been recorded since. A player can come
+          // back to a place, so its time, not where it is, tells the marks apart.
           const rank = trail.length - 1 - index;
-          const opacity = TRAIL_OPACITY * (1 - spot.age / TRAIL_SECONDS) * (TRAIL_SPOTS - rank) / TRAIL_SPOTS;
+          const fade = spot.age === null ? UNTIMED_FADE : 1 - spot.age / TRAIL_SECONDS;
+          const opacity = TRAIL_OPACITY * fade * (TRAIL_SPOTS - rank) / TRAIL_SPOTS;
           return (
-            <g key={`${spot.x},${spot.y}`} opacity={Math.max(0, opacity)}>
+            <g key={spot.time} opacity={Math.max(0, opacity)}>
               <line x1={spot.x} y1={spot.y} x2={newer.x} y2={newer.y} />
               <circle cx={spot.x} cy={spot.y} r="3.5" />
             </g>
@@ -156,6 +160,7 @@ function PlayerMovement({ movement, motion, player, team, anchor, x, y, size, vi
       </g>
     );
   }
+  // A last place whose time is not recorded has no age to grow a ring by, so it gets none.
   const grown = Math.min(1, (motion.since ?? 0) / RING_SECONDS);
   const ring = player.alive === true && motion.since !== null ? size / 2 + 4 + size * grown : null;
   return (
@@ -231,7 +236,7 @@ function Leaders({ icons, size }: { icons: PlayerIcon[]; size: number }) {
 function MotionTip({ movement, player, motion }: { movement: Movement; player: Player; motion?: PlayerMotion }) {
   if (!motion || player.alive !== true) return null;
   if (movement !== "smooth") {
-    if (motion.since === null) return null;
+    if (motion.since === null) return <small>Last recorded spot: time not recorded</small>;
     const since = motion.since < 1 ? "less than 1 s" : `${Math.floor(motion.since)} s`;
     return <small>Last recorded spot: {since} ago</small>;
   }

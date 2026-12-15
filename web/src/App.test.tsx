@@ -1093,6 +1093,11 @@ it("shows Cloud9 GC's players as they are read, and never leaves the roster wait
 
   await act(async () => next());
   expect(await within(players).findByRole("alert")).toHaveTextContent("The rest of the players could not be loaded.");
+  // What was found is counted over the games checked, never over games the failed answer did not reach.
+  expect(within(players).getByText(
+    /Players recorded in 1 of the newest 3 games; the other 2 could not be checked\./,
+  )).toBeVisible();
+  expect(within(players).queryByText(/Players recorded in 1 of 5 games/)).not.toBeInTheDocument();
   // The players already read stay while the coach tries again.
   expect(within(players).getByRole("button", { name: "Details for Practice Player" })).toBeInTheDocument();
   await user.click(within(players).getByRole("button", { name: "Try again" }));
@@ -1495,9 +1500,12 @@ it("keeps the games in the page's own scroll instead of a box of their own", asy
   expect(sheet.cssRules.length).toBeGreaterThan(50);
   const rules = (list: CSSRuleList): CSSStyleRule[] => [...list].flatMap((rule) =>
     rule instanceof CSSStyleRule ? [rule] : "cssRules" in rule ? rules((rule as CSSGroupingRule).cssRules) : []);
+  // The Players list too: a tall Players column scrolls with the page, never in a box of its own.
   const around: Element[] = [];
-  for (let element: Element | null = games; element && element.tagName !== "MAIN"; element = element.parentElement) {
-    around.push(element);
+  for (const start of [games, await screen.findByRole("list", { name: "Players" })]) {
+    for (let element: Element | null = start; element && element.tagName !== "MAIN"; element = element.parentElement) {
+      around.push(element);
+    }
   }
   const boxes = rules(sheet.cssRules).filter((rule) =>
     around.some((element) => element.matches(rule.selectorText))
@@ -1506,6 +1514,25 @@ it("keeps the games in the page's own scroll instead of a box of their own", asy
   // Players sit beside or above the games, never below a list that grows.
   const players = screen.getByRole("region", { name: "Players" });
   expect(players.compareDocumentPosition(games) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("keeps the end of a Players column taller than the window in reach of the page's scroll", async () => {
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red]);
+  respondWithTeam(teamOverview(blue, [blueGame]));
+  vi.stubGlobal("innerHeight", 720);
+  let tall = 900;
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("my-team-roster") ? tall : 0;
+  });
+  await openApp("/", true);
+  const players = await screen.findByRole("region", { name: "Players" });
+  // 720 - 900 - 16: the column stops with its end 16 pixels above the bottom of the window.
+  expect(players.style.getPropertyValue("--roster-top")).toBe("-196px");
+  tall = 500;
+  act(() => { window.dispatchEvent(new Event("resize")); });
+  expect(players.style.getPropertyValue("--roster-top")).toBe("16px");
+  height.mockRestore();
 });
 
 it("numbers players that would otherwise read the same", async () => {

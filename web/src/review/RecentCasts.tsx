@@ -41,12 +41,12 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
       const known = player ?? roster.get(cast.player_id);
       const team = !known?.team_id ? undefined : known.team_id === coachTeamId ? "coach" : "opponent";
       return [{
-        origin: utilityOriginKey(cast.player_id, cast.ability_id, cast.cast_position),
+        origin: utilityOriginKey(cast.player_id, cast.ability_id),
         index, cast, team, name: playerName(known?.name), at: timestampMicros(cast.at),
         point: view.project(cast.cast_position), info: abilityInfo(player?.agent ?? null, cast.ability_id),
       }];
     }).sort((a, b) => a.at - b.at);
-    // Later activations may be recorded at the player's new position. Only pin the first origin.
+    // A Toxic Screen switched on again may be recorded at the player's new position. Only pin the first origin.
     const seen = new Set<string>();
     return events.map(event => {
       const persistent = event.origin !== undefined && !seen.has(event.origin);

@@ -5,25 +5,40 @@ import "./share.css";
 // The standalone reader has no API. Only the reviewed text goes in the URL fragment.
 const reader = import.meta.env.VITE_EVALUATION_READER_URL || "https://team-scouter-notes.vercel.app/";
 
-function publicText(evaluation: Evaluation) {
+const comparable = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * The coach's own words that can be shared: the title they typed, headings and body text. The match shown in place of
+ * an untitled evaluation is never part of the title (D-036), so it can't reach the link. A text that still names the
+ * match, such as a title saved before that, is left out too, so the match stays on this machine.
+ */
+function publicText(evaluation: Evaluation, matchTitle: string) {
+  const match = comparable(matchTitle);
   const lines: [string, string][] = [];
-  if (evaluation.title.trim()) lines.push(["h1", evaluation.title.trim()]);
+  let namesMatch = false;
+  const add = (kind: string, text: string) => {
+    if (!text.trim()) return;
+    if (match && comparable(text).includes(match)) namesMatch = true;
+    else lines.push([kind, text.trim()]);
+  };
+  add("h1", evaluation.title);
   for (const block of evaluation.blocks) {
-    if ((block.kind === "heading" || block.kind === "text") && block.text.trim()) {
-      lines.push([block.kind === "heading" ? "h2" : "p", block.text.trim()]);
-    }
+    if (block.kind === "heading" || block.kind === "text") add(block.kind === "heading" ? "h2" : "p", block.text);
   }
-  return lines;
+  return { lines, namesMatch };
 }
 
-export function EvaluationShare({ evaluation }: { evaluation: Evaluation }) {
+export function EvaluationShare({ evaluation, matchTitle = "" }: { evaluation: Evaluation; matchTitle?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [result, setResult] = useState<"ready" | "copied" | "manual">("ready");
   const [lines, setLines] = useState<[string, string][]>([]);
+  const [leftOut, setLeftOut] = useState(false);
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
 
   function preview() {
-    setLines(publicText(evaluation));
+    const text = publicText(evaluation, matchTitle);
+    setLines(text.lines);
+    setLeftOut(text.namesMatch);
     setExcluded(new Set());
     setResult("ready");
     dialog.current?.showModal();
@@ -76,6 +91,7 @@ export function EvaluationShare({ evaluation }: { evaluation: Evaluation }) {
           </label>
         ))}
       </div> : <p>Add a title, heading or body text to share.</p>}
+      {leftOut && <p>Text that names this match is left out, so the match stays on this machine.</p>}
       <div role="status">
         {tooLong && "This link is too long. Select fewer notes."}
         {result === "copied" && "Public link copied."}

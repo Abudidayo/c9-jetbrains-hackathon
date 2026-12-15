@@ -3,6 +3,7 @@ import {
   useEffect, useId, useLayoutEffect, useRef, useState,
   type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TextareaHTMLAttributes,
 } from "react";
+import { flushSync } from "react-dom";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { keepsWorkInTab } from "../../api/client";
 import { LittleHomieFace } from "./LittleHomieFace";
@@ -236,6 +237,12 @@ interface BlockProps {
 function Block({ block, index, count, editor, register, addAt, move, remove, grab, snapshots }: BlockProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [editingNote, setEditingNote] = useState(false);
+  const snapshotBody = useRef<HTMLDivElement>(null);
+  // Add note puts the note's box on screen at once and the cursor in it.
+  function addNote() {
+    flushSync(() => setEditingNote(true));
+    snapshotBody.current?.querySelector<HTMLTextAreaElement>("textarea.is-snapshot")?.focus();
+  }
   const first = index === 0;
   const last = index === count - 1;
 
@@ -299,7 +306,7 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
         </div>
         {block.kind === "little_homie" && <p className="evaluation-homie-head"><LittleHomieMark /></p>}
         {block.kind === "snapshot" ? (
-          <div className="evaluation-snapshot">
+          <div ref={snapshotBody} className="evaluation-snapshot">
             {/* The title heads the picture, as on the board. Edit title turns it into a text box. */}
             {!snapshots || !block.view || editingTitle || characters(block.title) > textLimit ? (
               <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
@@ -313,6 +320,7 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
                   : <p className="snapshot-missing">The picture was not kept with this snapshot.</p>}
               </div>
             )}
+            {/* A picture without a note keeps the page quiet: Add note brings the box back. */}
             {(block.note || editingNote || !snapshots || !block.view) && textBox}
             {(block.note_by_little_homie || (snapshots && block.view)) && (
               <div className="evaluation-snapshot-foot">
@@ -320,6 +328,11 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
                   <button type="button" className="evaluation-edit-title" aria-expanded={editingTitle}
                     onClick={() => setEditingTitle(!editingTitle)}>
                     {editingTitle ? "Hide title" : "Edit title"}
+                  </button>
+                )}
+                {snapshots && block.view && !block.note && !editingNote && (
+                  <button type="button" className="evaluation-edit-title" onClick={addNote}>
+                    Add note
                   </button>
                 )}
                 {block.note_by_little_homie && <LittleHomieMark />}
@@ -366,11 +379,11 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
   // What gets the focus once the change is on screen: a block's text box, or the button that moved it.
   const focusAfter = useRef<{ id: string; tool?: string } | (() => void) | null>(null);
   const full = blocks.length >= blockLimit;
-  // The title starts filled in with the match, as text the coach can edit, as on the board. It stays out of the saved
-  // evaluation until the coach changes it; a title they clear stays clear, with the match as its placeholder.
+  // The title shows the match until the coach writes one, as on the board. The match is only ever shown in the box's
+  // place, never put in it as text: the box holds just what the coach types, so the saved evaluation, and the public
+  // link made from it, can never hold the match (D-036, D-041). A title the coach clears shows the match quietly.
   const [titleEdited, setTitleEdited] = useState(false);
   const matchShown = !evaluation.title && !titleEdited && Boolean(matchTitle);
-  const shownTitle = matchShown ? matchTitle : evaluation.title;
   const [removed, setRemoved] = useState<RemovedBlock | null>(null);
   const [undoHeld, setUndoHeld] = useState(false);
   // Puts a block being dragged back where it was, without changing the order.
@@ -568,7 +581,7 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
         {/* As on the board: the status, then Copy link and Close, at the right of the bar. */}
         <div className="evaluation-top">
           {load.state === "ready" && <StatusControl editor={editor} />}
-          {load.state === "ready" && <EvaluationShare evaluation={evaluation} />}
+          {load.state === "ready" && <EvaluationShare evaluation={evaluation} matchTitle={matchTitle} />}
           <button type="button" className="evaluation-button evaluation-close" onClick={close}>
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
               <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -593,9 +606,9 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
                   <span className="evaluation-eyebrow">Evaluation - {blockCount}</span>
                   <SaveNote editor={editor} />
                 </div>
-                <LimitedText className="evaluation-text is-title" value={shownTitle} aria-label="Title"
-                  placeholder={matchTitle}
-                  aria-description={matchShown ? "Filled in with the match. Edit it to make it your title." : undefined}
+                <LimitedText className="evaluation-text is-title" value={evaluation.title} aria-label="Title"
+                  placeholder={matchTitle} data-match-shown={matchShown || undefined}
+                  aria-description={matchShown ? "Shows the match until you type your own title." : undefined}
                   onChange={event => {
                     setTitleEdited(true);
                     editor.setTitle(event.target.value);

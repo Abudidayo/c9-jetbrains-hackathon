@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { cloud9GcIn, cloud9In } from "../teams/cloud9";
@@ -293,20 +293,49 @@ function useTeamRoster(teamId: string, source: Source, totalGames: number) {
   return { ...roster, retry };
 }
 
+/**
+ * Where the Players column stops as the page scrolls: 16 pixels from the top of the window while it fits, or with its
+ * end 16 pixels from the bottom when it is taller, so every player can be reached with the page's own scroll.
+ */
+function useStickyTop(section: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const element = section.current;
+    if (!element) return;
+    const fit = () => {
+      const top = Math.min(16, window.innerHeight - element.offsetHeight - 16);
+      element.style.setProperty("--roster-top", `${top}px`);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
+    watcher?.observe(element);
+    return () => {
+      window.removeEventListener("resize", fit);
+      watcher?.disconnect();
+    };
+  }, [section]);
+}
+
 function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: Source; totalGames: number }) {
   const [open, setOpen] = useState<string>();
+  const section = useRef<HTMLElement>(null);
+  useStickyTop(section);
   const { overview, error, retry } = useTeamRoster(teamId, source, totalGames);
   const names = numberedLabels(
     overview?.players ?? [], (player) => player.id, (player) => ({ name: player.name?.trim() || "Unknown player" }),
   );
   const checked = overview?.games_checked ?? 0;
   const reading = !error && totalGames > 0 && (!overview || checked < totalGames);
-  const coverage = reading
-    ? `Players recorded in ${overview?.games_with_players ?? 0} of the newest ${gameCount(checked)}; checking the other ${totalGames - checked}.`
-    : `Players recorded in ${overview?.games_with_players ?? 0} of ${gameCount(totalGames)}.`;
+  // Counted over the games actually checked. Games a failed request never reached are said to be unchecked.
+  const found = overview?.games_with_players ?? 0;
+  const coverage = checked >= totalGames
+    ? `Players recorded in ${found} of ${gameCount(totalGames)}.`
+    : reading
+      ? `Players recorded in ${found} of the newest ${gameCount(checked)}; checking the other ${totalGames - checked}.`
+      : `Players recorded in ${found} of the newest ${gameCount(checked)}; the other ${totalGames - checked} could not be checked.`;
   const players = overview?.players;
   return (
-    <section className="my-team-roster" aria-labelledby="my-team-players" aria-busy={reading}>
+    <section ref={section} className="my-team-roster" aria-labelledby="my-team-players" aria-busy={reading}>
       <div className="my-team-section-bar"><h2 id="my-team-players">Players</h2></div>
       {players ? (
         <div className="my-team-roster-panel">

@@ -89,19 +89,15 @@ const placedFromAfar = new Set([
 export const isPlacedFromAfar = (id: string) => placedFromAfar.has(key(id));
 
 /**
- * Utility that stays where the player put it, at or right beside where they stood, so the spot they cast from is a
- * fair place for it for the rest of the round. Thrown or remotely placed utility (Viper's Poison Cloud, Cypher's
- * Spycam and Cyber Cage, Killjoy's Nanoswarm and Alarmbot, Vyse's Razorvine, everything placed from afar) is not:
- * a mark left at the thrower for the round would read as the utility being there.
+ * Keeps one mark for the round only for a Toxic Screen: Viper sends its line of emitters forward from where she stands,
+ * so the spot she cast from is where the wall starts, though not how far it reaches. A switch on or off later is one
+ * screen, wherever she is then.
+ *
+ * Every other utility that stays is placed somewhere the feed does not record, so a mark at the caster for the round
+ * would read as the utility being there. Trapwire spans between surfaces, Arc Rose can be put through a wall, Turret,
+ * Trademark, Rendezvous, Sonic Sensor and Shear are placed at the spot the player aims at, and the rest is thrown or
+ * placed from afar.
  */
-const stationary = new Set([
-  "toxicscreen", "trapwire", "turret", "trademark", "rendezvous", "sonicsensor", "shear", "arcrose",
-]);
-
-/** Keep one origin for a Toxic Screen switched on and off, but separate places for several traps. */
-export function utilityOriginKey(player: string, id: string, point: { x: number; y: number }) {
-  const ability = key(id);
-  if (!stationary.has(ability)) return undefined;
-  const device = `${player}:${ability}`;
-  return ability === "toxicscreen" ? device : `${device}:${point.x}:${point.y}`;
+export function utilityOriginKey(player: string, id: string) {
+  return isToxicScreen(id) ? `${player}:toxicscreen` : undefined;
 }

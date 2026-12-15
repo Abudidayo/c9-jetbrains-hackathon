@@ -56,11 +56,12 @@ it("knows utility placed from afar, where the caster's spot says nothing of wher
   for (const id of ["cloudburst", "toxic-screen", "poison-cloud", "spycam", "trapwire"]) expect(isPlacedFromAfar(id)).toBe(false);
 });
 
-it("keeps a mark for the round only for utility put down where the player stood", () => {
-  const at = { x: 1, y: 2 };
-  expect(utilityOriginKey("ivy", "toxic-screen", at)).toBe("ivy:toxicscreen");
-  expect(utilityOriginKey("cy", "trapwire", at)).toBe("cy:trapwire:1:2");
-  for (const thrown of ["poison-cloud", "spycam", "cyber-cage", "nanoswarm", "alarmbot", "razorvine", "nebula"]) {
-    expect(utilityOriginKey("p", thrown, at)).toBeUndefined();
+it("keeps a mark for the round only for a Toxic Screen, the one utility that starts where the player stood", () => {
+  expect(utilityOriginKey("ivy", "toxic-screen")).toBe("ivy:toxicscreen");
+  // Placed at a targeted spot, between surfaces or through a wall, thrown, or placed from afar: where the player
+  // stood is not where it is.
+  for (const elsewhere of ["trapwire", "turret", "trademark", "rendezvous", "sonic-sensor", "shear", "arc-rose",
+    "poison-cloud", "spycam", "cyber-cage", "nanoswarm", "alarmbot", "razorvine", "nebula"]) {
+    expect(utilityOriginKey("p", elsewhere)).toBeUndefined();
   }
 });

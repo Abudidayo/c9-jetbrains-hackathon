@@ -1,4 +1,6 @@
-import { useCallback, useContext, useMemo, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject,
+} from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { getEconomy, getGameDuels, getGameHeatmap, getGameUtility, getHeatmap, getRound } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -38,7 +40,7 @@ import { utilityView } from "../utility/utilityView";
 import { keptAnswer, usePictureData, type PictureCache } from "./pictureData";
 import { SnapshotContext } from "./snapshotParts";
 import {
-  boxOf, readSnapshotDrawings, type HeatChoice, type MapSnapshotView, type SnapshotView, type UtilityChoice,
+  boxOf, isMapView, readSnapshotDrawings, type HeatChoice, type MapSnapshotView, type SnapshotView, type UtilityChoice,
 } from "./snapshotView";
 
 type GameDetail = components["schemas"]["GameDetail"];
@@ -613,16 +615,50 @@ function PictureOf({ view, game }: { view: SnapshotView; game: PictureGame }) {
 }
 
 /**
+ * Whether a box is narrower than what is in it and can be scrolled sideways. Checked again whenever the box or what is
+ * in it changes size, as the picture is drawn once its data arrives.
+ */
+function useScrollsSideways(box: RefObject<HTMLDivElement | null>, kind: SnapshotView["kind"]) {
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    // A box that hides what overflows (a small picture in Ask) is not a place to scroll.
+    const check = () => setScrolls(element.scrollWidth > element.clientWidth + 1
+      && getComputedStyle(element).overflowX !== "hidden");
+    check();
+    if (typeof ResizeObserver !== "function") return;
+    const watcher = new ResizeObserver(check);
+    watcher.observe(element);
+    if (element.firstElementChild) watcher.observe(element.firstElementChild);
+    return () => watcher.disconnect();
+  }, [box, kind]);
+  return scrolls;
+}
+
+/**
  * A snapshot's picture, drawn again from the match data each time it is shown: nothing counted is kept with the
  * snapshot (DECISIONS D-037). What can no longer be drawn says why, and is never shown as empty or as zero. The
- * picture is only looked at, so nothing in it takes a click or the keyboard.
+ * picture is only looked at, so nothing in it takes a click or the keyboard. A panel wider than the room it has
+ * scrolls sideways as a whole, by pointer or from the keyboard, so no part of it is cut off.
  */
 export function SnapshotPicture({ view, game }: { view: SnapshotView; game: PictureGame }) {
-  return (
+  const box = useRef<HTMLDivElement>(null);
+  const scrolls = useScrollsSideways(box, view.kind);
+  const picture = (
     <div className="snapshot-picture" data-kind={view.kind} inert>
       <SnapshotContext.Provider value={null}>
         <PictureOf view={view} game={game} />
       </SnapshotContext.Provider>
+    </div>
+  );
+  // A picture of the map fits its width. The other pictures are panels of the review, which can be wider than the
+  // room a snapshot has (an Economy chart of many rounds on a phone).
+  if (isMapView(view)) return picture;
+  return (
+    <div ref={box} className="snapshot-scroll" tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined}
+      aria-label={scrolls ? "Snapshot, scroll sideways to see all of it" : undefined}>
+      {picture}
     </div>
   );
 }

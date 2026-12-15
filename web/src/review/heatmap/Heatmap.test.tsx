@@ -297,6 +297,9 @@ it("adds other games on this map only, and turns Pick rounds off for them", asyn
   // the game on "ascent", which the service would refuse.
   expect(rows).toHaveLength(3);
   expect(rows[0]).toBeDisabled();
+  // These invented games ended 1-1. Equal scores name no winner, so the result is unavailable, never a draw.
+  expect(screen.getByRole("dialog", { name: "Games in the heat map, North on Ascent" })).not.toHaveTextContent(/Draw/);
+  expect(dialog.getAllByText("Result unavailable")).toHaveLength(3);
   await user.click(rows[1]);
   await user.click(dialog.getByRole("button", { name: "Done" }));
 

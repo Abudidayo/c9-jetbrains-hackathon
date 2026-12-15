@@ -545,6 +545,48 @@ it("draws each movement style's marks, and the ring in Routes grows while the la
   expect(view).toHaveTextContent("Rings grow while a player's last recorded spot gets older");
 });
 
+it("removes each expired trail mark when a player came back to an earlier recorded spot", () => {
+  // Invented: Wren is recorded at A, B, A again and C, a second apart.
+  const places = [5000, 5300, 5000, 5600];
+  const walk = places.map((x, step) => ({ ...player, at: `2030-01-01T12:00:0${step}Z`,
+    previous_event_at: step ? `2030-01-01T12:00:0${step - 1}Z` : null, position: { x, y: -4000 } }));
+  const timeline = { ...props.timeline, players: walk, events: [] };
+  const map = (at: string) => looking({ movement: "recorded" }, <MapView {...props} timeline={timeline} at={at} />);
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { container, rerender } = render(map("2030-01-01T12:00:03Z"));
+  expect(container.querySelectorAll(".map-trail circle")).toHaveLength(3);
+  rerender(map("2030-01-01T12:00:07Z"));
+  // A was left at 0:01, six seconds before: only B and the second A are still drawn.
+  const project = mapProjection(getMapByName("Ascent")!, "attacker").project;
+  expect([...container.querySelectorAll(".map-trail circle")].map(dot => Number(dot.getAttribute("cx"))))
+    .toEqual([5300, 5000].map(x => project({ x, y: -4000 }).x));
+  expect(errors).not.toHaveBeenCalled();
+});
+
+it("shows no age and grows no ring for a spot whose time was not recorded", async () => {
+  // Invented: Replay had to give Wren's second spot a time of its own, 0:10.
+  const walk = [{ ...player, at: "2030-01-01T12:00:00Z", previous_event_at: null },
+    { ...player, at: "2030-01-01T12:00:10Z", previous_event_at: "2030-01-01T12:00:10Z",
+      position: { x: 5300, y: -4000 } }];
+  const timeline = { ...props.timeline, players: [walk[0], walk[1], { ...player, player_id: "moth", name: "Moth",
+    team_id: "red", at: "2030-01-01T12:00:00Z" }], events: [] };
+  const map = (movement: Appearance["movement"], at: string) =>
+    looking({ movement }, <MapView {...props} timeline={timeline} at={at} />);
+  const { container, rerender } = render(map("routes", "2030-01-01T12:00:14Z"));
+  // Moth's spot is timed, so only Moth has a ring.
+  expect(container.querySelectorAll(".map-reach")).toHaveLength(1);
+  await userEvent.setup().hover(screen.getByRole("button", { name: /^Wren/ }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Last recorded spot: time not recorded");
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent(/\d s ago/);
+  rerender(map("recorded", "2030-01-01T12:00:14Z"));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Last recorded spot: time not recorded");
+  // The way from the first spot is drawn steady: it has no age to fade by.
+  const mark = () => container.querySelector(".map-trail g")!.getAttribute("opacity");
+  const steady = mark();
+  rerender(map("recorded", "2030-01-01T12:00:15Z"));
+  expect(mark()).toBe(steady);
+});
+
 it("keeps missing-data notes and the estimate note on the line after the key", () => {
   const carried = { ...props.timeline, players: [player, { ...player, player_id: "moth", name: "Moth", position: null }],
     events: [] };
