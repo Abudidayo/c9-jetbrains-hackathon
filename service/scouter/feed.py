@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from itertools import takewhile
 from pathlib import Path
+from typing import get_args
 
 import orjson
 from pydantic import ValidationError
@@ -20,6 +21,7 @@ from .models import (
     Round,
     RoundEvent,
     RoundTeam,
+    Side,
     Spike,
     Timeline,
 )
@@ -97,6 +99,8 @@ KILL_EVENTS = {
     "player-selfkilled-player": "selfkill",
 }
 RESPAWN_EVENTS = {"game-respawned-player", "player-respawned-player"}
+# The sides a round can record for a team.
+SIDES: tuple[Side, ...] = get_args(Side.__value__)
 
 
 def is_date_only(at: str) -> bool:
@@ -172,40 +176,74 @@ def team_players(teams):
             yield player["id"], (team["id"], player)
 
 
-def readable_player_reports(teams):
-    """Read what can be identified from a report that is not being played back."""
+def reported_agent(report) -> str | None:
+    """The agent a player's report names, as the replayed state reads it."""
+    character = report.get("character")
+    agent = (character.get("name") or character.get("id")) if isinstance(character, dict) else None
+    return agent if isinstance(agent, str) else None
+
+
+def player_reports(teams):
+    """Each player report in a report's teams, with its team's id. Anything that is not a team or a player is
+    skipped."""
     for team in teams if isinstance(teams, list) else []:
         players = team.get("players") if isinstance(team, dict) else None
         for player in players if isinstance(players, list) else []:
-            if isinstance(player, dict) and isinstance(player.get("id"), str):
+            if isinstance(player, dict):
                 yield team.get("id"), player
 
 
-def record_roster(roster, event, teams, delta_teams):
+def readable_player_reports(teams):
+    """Read what can be identified from a report that is not being played back."""
+    for team_id, player in player_reports(teams):
+        if isinstance(player.get("id"), str):
+            yield team_id, player
+
+
+def record_roster(roster, event, teams, delta_teams, roster_teams=None):
     """Keep each player's last known name and team, including reports outside round playback.
 
-    The roster only fills gaps in labels, so anything it can't read is skipped and never stops the replay.
+    The roster only fills gaps in labels, so anything it can't read is skipped and never stops the replay. Every team
+    reported for a player is also added to `roster_teams`, when given, as the roster keeps only the last one. As in a
+    round's own records, an event with the full state gives each player it reports only the team it reports there.
     """
+    posted = set()
+    if event.get("includesFullState", False):
+        # Reports without a player id count as one player's, whatever they give in place of the id, as in a round.
+        ids = (player.get("id") for _, player in player_reports(teams))
+        posted = {player_id if isinstance(player_id, str) else "" for player_id in ids}
 
-    def remember(player_id, name, team_id):
+    def remember(player_id, name, team_id, *, full_report=False):
         if not isinstance(player_id, str) or not player_id:
+            # A report without a player id can't be matched to a player, but it shows such a player was there, on its
+            # team if it gives one. As for a player with an id, a full report replaces the others in its event.
+            if roster_teams is not None and (full_report or "" not in posted):
+                roster_teams.setdefault("", set()).add(team_id if isinstance(team_id, str) else "")
             return
         player = roster.get(player_id)
         if player is None:
             player = roster[player_id] = ReplayPlayer(player_id=player_id, name=None, team_id=None)
         if isinstance(name, str) and name != player.name and name.strip():
             player.name = name
-        if isinstance(team_id, str) and team_id.strip() and team_id != player.team_id:
-            player.team_id = team_id
+        if isinstance(team_id, str) and team_id.strip():
+            if roster_teams is not None and (full_report or player_id not in posted):
+                roster_teams.setdefault(player_id, set()).add(team_id)
+            if team_id != player.team_id:
+                player.team_id = team_id
 
     for entity in (event.get("actor"), event.get("target")):
         if isinstance(entity, dict) and entity.get("type") == "player":
             state = entity.get("state")
             state = state if isinstance(state, dict) else {}
-            remember(entity.get("id"), state.get("name"), state.get("teamId"))
-    for reports in (delta_teams, teams):
-        for team_id, player in readable_player_reports(reports):
-            remember(player["id"], player.get("name"), team_id)
+            team_id = state.get("teamId")
+            # The team reports list the player an action names, so an action by a player without an id, blank, null or
+            # missing, adds such a player only on a team it gives.
+            if text_id(entity) or (isinstance(team_id, str) and team_id.strip()):
+                remember(entity.get("id"), state.get("name"), team_id)
+    for team_id, player in player_reports(delta_teams):
+        remember(player.get("id"), player.get("name"), team_id)
+    for team_id, player in player_reports(teams):
+        remember(player.get("id"), player.get("name"), team_id, full_report=True)
 
 
 def listed_changes(report) -> dict[str, list[int | None]]:
@@ -469,14 +507,32 @@ class RoundData:
     ended_at: datetime | None = None
     # Whether the feed reported the round's end, even when that end's time can't be read.
     ended: bool = False
+    # Whether the feed reported the round's end again after more events, which may have belonged to the round. The
+    # round keeps its first end, unless an undo of that end brings those events back.
+    ended_again: bool = False
     winner: str | None = None
     reason: str | None = None
+    # Each winner with its end reason, and each side for every team, that the final report gives the round. A result
+    # that names no winner gives (None, None). The round keeps the last winner and side given.
+    results_given: list = field(default_factory=list)
+    sides_given: dict = field(default_factory=dict)
+    # Whether the round's start replaced an earlier attempt: one the game's events started, even if an undo cancelled
+    # it, or one a report had named a winner for. Unless the round then ended at or before the final report, the result
+    # that report gives it, sides included, may be for the earlier attempt. The round keeps that result.
+    replaces_attempt: bool = False
+    # Which of the game's events ended the round, to tell whether a report came after its end.
+    end_index: int | None = None
+    # Each team's side as the round's own reports give it, in a list of changes or a report of the state. In `sides`,
+    # the final report's sides then replace these.
     sides: dict = field(default_factory=dict)
+    own_sides: dict = field(default_factory=dict)
     economy: dict = field(default_factory=dict)
     barriers_dropped_at: datetime | None = None
     times_unusable: bool = False
     pending_end: RoundEnd | None = None
     roster: list[ReplayPlayer] = field(default_factory=list)
+    # Every team the game's reports gave each roster player, in rounds or outside them. The roster keeps the last one.
+    roster_teams: dict[str, set[str]] = field(default_factory=dict)
     states: dict = field(default_factory=dict)
     frames: list[ReplayFrame] = field(default_factory=list)
     reversals: dict[tuple, list[ReplayFrame | None]] = field(default_factory=dict)
@@ -489,6 +545,8 @@ class RoundData:
     # Every team each player was reported on. A replayed state keeps one team per player, even when a single
     # observation lists the player on two teams.
     reported_teams: dict[str, set[str]] = field(default_factory=dict)
+    # Every agent each player was reported with, for the same reason.
+    reported_agents: dict[str, set[str]] = field(default_factory=dict)
 
     def resolve_cast_refund(self, frame, event, patches, listed_refund):
         """Direct per-cast evidence wins. Otherwise pair the observed spend with the returning charges."""
@@ -527,6 +585,17 @@ class RoundData:
             for recorded, update in self.history[player_id]:
                 update.apply(self.states, recorded.undone(player_id))
 
+    def record_agents(self, teams, delta_teams, full):
+        """Add the agent each report of a player with a text id gives, skipping any report it can't read. As for teams,
+        an event with the full state gives each player it reports only the agent it reports there."""
+        posted = {player["id"] for _, player in readable_player_reports(teams)} if full else set()
+        for _, player in readable_player_reports(teams):
+            if agent := reported_agent(player):
+                self.reported_agents.setdefault(player["id"], set()).add(agent)
+        for _, player in readable_player_reports(delta_teams):
+            if player["id"] not in posted and (agent := reported_agent(player)):
+                self.reported_agents.setdefault(player["id"], set()).add(agent)
+
     def observe_event(
         self, event, moment: datetime | None, teams, delta_teams, supplement, *, recorded_at: datetime | None
     ):
@@ -541,13 +610,22 @@ class RoundData:
                 self.economy = {
                     t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
                 }
+        for team in delta_teams if isinstance(delta_teams, list) else []:
+            # A list of changes can give a side too. One that is not attacker or defender can't be read, so it changes
+            # nothing. A report of the state in the same event replaces it below.
+            side = team.get("side") if isinstance(team, dict) else None
+            if side in SIDES and isinstance(team.get("id"), str):
+                self.sides[team["id"]] = self.own_sides[team["id"]] = side
         for team in teams:
             if team.get("side"):
-                self.sides[team["id"]] = team["side"]
+                self.sides[team["id"]] = self.own_sides[team["id"]] = team["side"]
         actor, target = event_object(event, "actor"), event_object(event, "target")
         # An undo pairs with the latest action of its kind by the same actor on the same target.
         key = (kind.replace("-!", "-"), text_id(actor), text_id(target))
         reverse = "-!" in kind
+        # The event's reports say which agent each player with an id played, even before the feed clock starts, as the
+        # roster lists the players they report either way.
+        self.record_agents(teams, delta_teams, full)
         if moment is None:
             # Before the feed clock starts, there is nowhere to put this event. Every report shown after it already
             # includes it, so a later undo of it applies like any report. The round is then missing an event, so Stats
@@ -916,6 +994,26 @@ def check_round_boundary(kind, target, rounds, current, ended):
         ended.add(number)
 
 
+def copy_roster(roster, roster_teams):
+    """A copy of the roster and the teams reported for each player, for a later round start to go back to."""
+    return (
+        {player_id: player.model_copy() for player_id, player in roster.items()},
+        {player_id: set(found) for player_id, found in roster_teams.items()},
+    )
+
+
+def names_winner(segments, number: int) -> bool:
+    """Whether a report's results name a winner for the round. Anything that can't be read names none."""
+    for segment in segments if isinstance(segments, list) else []:
+        if not isinstance(segment, dict) or segment.get("type") != "round":
+            continue
+        teams = segment.get("teams")
+        if round_number(segment | {"state": segment}) == number and isinstance(teams, list):
+            if any(isinstance(team, dict) and team.get("won") for team in teams):
+                return True
+    return False
+
+
 def read_game(
     entry: Entry, *, check_rounds: bool = False, observe: Callable[[dict, dict, bool], None] | None = None
 ) -> tuple[GameDetail, dict[int, RoundData]]:
@@ -924,19 +1022,28 @@ def read_game(
     rounds = {}
     current = None
     final_segments = []
+    # Which of the game's events reported those results.
+    results_index = -1
     # The rounds whose start or end was undone since those results were reported.
     undone_results = set()
     ended = set()
     latest_time = None
     clock_before_round = {}
+    # Every round number a start was recorded for, even one an undo cancelled, as a report can still give the result
+    # of that attempt.
+    attempted = set()
     closed = None
     after_end = []
     roster = {}
+    roster_teams = {}
+    # The roster and the teams reported for each player before each round's start, for a cancelled start to go back
+    # to.
+    roster_before_round = {}
     events = GameEventStream(
         (parse_event_time(at), event, game, delta)
         for at, event, game, delta in game_events(records(entry.feed), entry, observe)
     )
-    for recorded_at, event, game, delta in events:
+    for index, (recorded_at, event, game, delta) in enumerate(events):
         kind = event["type"]
         target = event.get("target") or {}
         if check_rounds:
@@ -951,9 +1058,19 @@ def read_game(
         full = event.get("includesFullState", False)
         teams = game.get("teams") or []
         delta_teams = delta.get("teams") or []
-        record_roster(roster, event, teams, delta_teams)
+        if kind == "game-started-round" and (number := round_number(target)) is not None:
+            if number in roster_before_round and next(reversed(rounds), None) == number:
+                # A new start of the latest round replaces its earlier attempt, as below, so that attempt's reports are
+                # taken back with it, as a cancelled start's are.
+                roster, roster_teams = copy_roster(*roster_before_round[number])
+            roster_before_round[number] = copy_roster(roster, roster_teams)
+        elif kind == "game-!started-round" and (number := round_number(target)) in roster_before_round:
+            # The cancelled attempt's reports are taken back with it, as its round is.
+            roster, roster_teams = roster_before_round.pop(number)
+        record_roster(roster, event, teams, delta_teams, roster_teams)
         if full and "segments" in game:
             final_segments = game["segments"] or []
+            results_index = index
             undone_results.clear()
         elif kind in ROUND_UNDOS:
             undone_results.add(round_number(target))
@@ -982,6 +1099,8 @@ def read_game(
                     current, recorded_at, next_time, after_end if current is closed else (), supplement
                 )
                 if current is closed:
+                    # The events since the round's first end are back in the round, so its later ends are not in doubt.
+                    current.ended_again = False
                     closed = None
                     after_end.clear()
                 current.pending_end = None
@@ -989,18 +1108,25 @@ def read_game(
             number = round_number(target)
             current = RoundData(number, started_at=boundary_time) if number is not None else None
             if current:
+                # The start replaces an earlier attempt when one was started, even if an undo cancelled it, or when a
+                # report already named the round's winner, as that is for an earlier attempt.
+                current.replaces_attempt = number in attempted or names_winner(final_segments, number)
+                attempted.add(number)
                 # A start makes its round the latest one, even when it reuses a round number.
                 rounds.pop(number, None)
                 rounds[number] = current
                 clock_before_round[number] = before_event
         if current is None:
             if closed is not None:
+                if kind == "game-ended-round" and after_end and round_number(target) == closed.number:
+                    # The events since the round's first end may have belonged to it.
+                    closed.ended_again = True
                 after_end.append((recorded_at, event, teams, delta_teams))
             continue
         if kind == "game-ended-round":
             # A later undo may move this end earlier. Keep its original time until its placement is settled.
             current.pending_end = RoundEnd(before_event, recorded_at, event, teams, delta_teams)
-            current.ended, current.ended_at = True, boundary_time
+            current.ended, current.ended_at, current.end_index = True, boundary_time, index
             closed = current
             after_end.clear()
             current = None
@@ -1012,6 +1138,9 @@ def read_game(
             end = record.pending_end
             end.observe(record, placed_time(end.recorded_at, end.clock_before), supplement)
             record.pending_end = None
+        if record.ended and record.end_index is not None and record.end_index <= results_index:
+            # The final report came at or after the round's end, so the result it gives is this attempt's.
+            record.replaces_attempt = False
 
     result_numbers = set()
     team_ids = {team.id for team in entry.game.teams}
@@ -1032,20 +1161,28 @@ def read_game(
                 continue
             rounds[number] = RoundData(number)
         result = rounds[number]
+        named_winner = False
         for team in segment.get("teams") or []:
             if team.get("side"):
+                if team["side"] not in (given := result.sides_given.setdefault(team["id"], [])):
+                    given.append(team["side"])
                 result.sides[team["id"]] = team["side"]
             if team.get("won") and number not in undone_results:
                 if check_rounds and (result.winner is not None or team["id"] not in team_ids):
                     raise InvalidRounds("A round result must name a single winning team from this game.")
                 result.winner = team["id"]
                 result.reason = team.get("winType") or None
+                result.results_given.append((result.winner, result.reason))
+                named_winner = True
+        if not named_winner:
+            result.results_given.append((None, None))
 
     if check_rounds and not ended.issubset(rounds):
         raise InvalidRounds("A round ends without a matching start or result.")
     players = list(roster.values())
     for record in rounds.values():
         record.roster = players
+        record.roster_teams = roster_teams
     scores = running_score(((n, r.winner) for n, r in rounds.items()), [team.id for team in entry.game.teams])
     summaries = [rounds[n].summary(entry.game, scores[n]) for n in sorted(rounds)]
     return GameDetail(game=entry.game, rounds=summaries or None), rounds

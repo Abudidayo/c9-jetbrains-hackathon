@@ -56,6 +56,12 @@ def opposing_pairs(players: Iterable[str], teams_by_player: dict[str, str]) -> I
             yield left, right
 
 
+def counts_as_fight(kill: Kill) -> bool:
+    """Whether the feed's label lets this kill count as a fight: teamkills and self-kills never do (D-031).
+    Duels also needs the two players on opposing teams."""
+    return kill.label == "kill" and kill.killer_id != kill.victim_id
+
+
 def collect_duel_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> GameEvidence:
     game = detail.game
     rosters: dict[str, dict[str, DuelPlayer]] = {team.id: {} for team in game.teams}
@@ -111,8 +117,8 @@ def collect_duel_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
 
         round_pairs = set(opposing_pairs(round_players[number] & teams_by_player.keys(), teams_by_player))
         for kill in kills:
-            if kill.label != "kill" or kill.killer_id == kill.victim_id:
-                continue  # The feed labels teamkills and self-kills itself, so no roster is needed.
+            if not counts_as_fight(kill):
+                continue
             left, right = sorted((kill.killer_id, kill.victim_id))
             left_team, right_team = teams_by_player.get(left), teams_by_player.get(right)
             fight = {
