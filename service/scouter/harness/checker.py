@@ -16,7 +16,8 @@ a row left out backs no claim about that row, even one saying it is missing. Res
 and game_ids, and a sample reports round_count, game_count and game_ids.
 
 A count row can list its names, the words that name it in prose, such as a team and a buy level ("Cloud9", "eco") or
-two players. On a result whose rows have names, a claim names one row by using all of its names, and a claim that
+two players. A name is a buy level only when the row's buy_level gives it, so a player called eco is a player. On a
+result whose rows have names, a claim names one row by using all of its names, and a claim that
 names none, or several, is turned down. Rows with the same names, such as a result's row and its rows by game, are
 one row here. Each count the claim gives is that row's count. The rounds it cites are rounds the row counted, or for a
 count of 0, rounds it was counted over, and its times are the row's. The rounds its text names are rounds the row
@@ -49,7 +50,9 @@ count about a team the result doesn't count, or about a team the claim doesn't n
 turned down, and so are words that compare with another team, such as "unlike Team Liquid". A sentence there with a
 buy level, a count or a word such as "bought" names no other team than the counted one and the round set's team,
 except at its end, after "against" or "vs", with nothing after it but round references, side words and the like:
-"Cloud9 played an eco in 1 of 2 rounds against Team Liquid on defense".
+"Cloud9 played an eco in 1 of 2 rounds against Team Liquid on defense". The round set's team is named there to say
+which rounds the claim is about, so when the result doesn't count its buys, a word such as "bought" about it, as in
+"while Cloud9 bought rifles", is turned down.
 
 A count row has integer count and out_of fields (a missing count is None), and counts rounds. Its own sample, when
 present, supplies round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies
@@ -832,9 +835,11 @@ class _CountRow:
     rounds: int
     games: frozenset[str]
     left_out: tuple[tuple[tuple[str, int], str], ...] = ()
-    # The words that name the row in prose, such as a team and a buy level, and the row's label.
+    # The words that name the row in prose, such as a team and a buy level, and the row's label. The buy levels among
+    # them are the names the row's buy_level gives, so a player called eco is a player.
     names: tuple[str, ...] = ()
     label: str = ""
+    levels: tuple[str, ...] = ()
     # For a row with names: its count (None when no round could be counted), the rounds it counted, the rounds it was
     # counted over, the times its round references give, and the thresholds among its own fields, by direction.
     count: int | None = None
@@ -855,7 +860,11 @@ class _CountRow:
         names = (
             tuple(name for name in names if isinstance(name, str) and name.strip()) if isinstance(names, list) else ()
         )
-        naming = {"names": names, "label": label if isinstance(label := row.get("label"), str) else ""}
+        naming = {
+            "names": names,
+            "label": label if isinstance(label := row.get("label"), str) else "",
+            "levels": tuple(name for name in names if name == row.get("buy_level") and name in BUY_LEVEL_WORDS),
+        }
         if names:
             if isinstance(row_sample, dict) and "rounds" in row_sample:
                 over = _round_keys(row_sample["rounds"])
@@ -1059,7 +1068,7 @@ BUY_TALK = _whole(
 # an eco in 1 of 2 rounds against Team Liquid", "against Team Liquid and Sentinels", "against their rivals Team Liquid".
 TEAM_WORDS = r"(?:(?:the|their)\s+)?(?:(?:opponents?|rivals?|opposition)\s+)?"
 LAST_TEAM = re.compile(
-    rf"(?<!\w)(?:against|vs|versus|facing)\.?\s+{TEAM_WORDS}(?:(?:,|and|or)\s+{TEAM_WORDS})*$", re.IGNORECASE
+    rf"(?<!\w)(?:against|vs|versus|facing)\.?\s+{TEAM_WORDS}(?:(?:,|&|and|or)\s+{TEAM_WORDS})*$", re.IGNORECASE
 )
 # What may come after it in the sentence, once round references, "only a few rounds", side words, "after the pistol
 # round", games, dates and the names of teams, players and maps are blanked: nothing that says what that team bought
@@ -1133,6 +1142,9 @@ class _Naming:
     compared: list[tuple[str, str | None]] = field(default_factory=list)
     # The teams the claim names where it can't: see _read_names.
     outsiders: list[_Mention] = field(default_factory=list)
+    # Words such as "bought" that say what the round set's team bought, when the rows don't count its buys, with
+    # that team.
+    talk: list[tuple[str, str]] = field(default_factory=list)
 
     def aside(self, team: re.Match[str]) -> bool:
         """Whether a team is named only beside the one the claim is about, as in "against Team Liquid"."""
@@ -1244,7 +1256,8 @@ def _read_names(
     the counted one and the round set's team, so what it says about buys can only be about them. Another team can end
     the sentence, after "against" or "vs", with nothing after it but round references, side words and the like. Any
     other mention of another team, or of a team without its name, is in the naming's outsiders, unless words that
-    compare with it name it.
+    compare with it name it. When the rows don't count the round set's team, a word such as "bought" about it is in
+    the naming's talk.
 
     A buy word says which rounds the claim is about, not what a row counted, when it comes before every team in its
     sentence with no count between it and the first team, as in "On defense eco rounds, Cloud9 had a full buy in 0 of 2
@@ -1252,8 +1265,8 @@ def _read_names(
     another team, as in "Team Liquid had a full buy in 0 of 1 rounds when Cloud9 was on an eco" or "against Cloud9's
     eco", or what the counted team faced, as in "Team Liquid had a full buy in 0 of 1 rounds against an eco". Such a
     word names no row, and rule 14 holds it to the round set."""
-    subjects = frozenset(name for row in named for name in row.names if name not in BUY_LEVEL_WORDS)
-    levels = frozenset(name for row in named for name in row.names if name in BUY_LEVEL_WORDS)
+    subjects = frozenset(name for row in named for name in row.names if name not in row.levels)
+    levels = frozenset(name for row in named for name in row.levels)
     teams = {*teams, *(name for row in named if levels & set(row.names) for name in row.names if name in subjects)}
     reader, spelled = _name_reader({*known, *subjects})
     spans = [(match, spelled.get(match[0]) or spelled.get(match[0].casefold())) for match in reader.finditer(text)]
@@ -1371,9 +1384,21 @@ def _read_names(
             ):
                 continue
             naming.outsiders.append(mention)
+        if set_team is not None and set_team not in subjects:
+            # The round set's team can be named, to say which rounds the claim is about, but "while Cloud9 bought
+            # rifles" says what it bought. A buy level about it is read above.
+            level_words = {
+                position
+                for pattern in BUY_LEVEL_WORDS.values()
+                for match in pattern.finditer(naming.rest)
+                for position in range(match.start(), match.end())
+            }
+            for word in BUY_TALK.finditer(naming.rest):
+                if word.start() not in level_words and (mention := naming.team_of(word)) and mention[1] == set_team:
+                    naming.talk.append((word[0], set_team))
     rows = defaultdict(list)
     for row in named:
-        own = [name for name in row.names if name not in BUY_LEVEL_WORDS]
+        own = [name for name in row.names if name not in row.levels]
         if all(name in present for name in own) and all(
             any(
                 word.level == level
@@ -1383,8 +1408,7 @@ def _read_names(
                 and (not own or word.team in own)
                 for word in naming.buys
             )
-            for level in row.names
-            if level in BUY_LEVEL_WORDS
+            for level in row.levels
         ):
             rows[row.names].append(row)
     naming.rows = dict(rows)
@@ -1908,8 +1932,10 @@ def _claim_sample(
         scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_year, int(phrase[0]), labels))
     for phrase in numbers.maps:
         scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_map, phrase[0], labels))
+    opponents = _opponents(text, teams)
     for phrase, team_games in teams:
-        scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_team, team_games))
+        fits = partial(_row_within, opponents[phrase]) if phrase in opponents else partial(_row_has_team, team_games)
+        scopes[_nearest_count(text, phrase, counted)].append(fits)
 
     # Resolve explicitly scoped counts first so an unscoped tie can use the remaining row.
     chosen = {}
@@ -1977,6 +2003,32 @@ def _row_has_team(team_games: set[str], row: _CountRow) -> bool:
     return bool(team_games & row.games)
 
 
+def _row_within(game_ids: Set[str], row: _CountRow) -> bool:
+    return row.games <= game_ids
+
+
+def _opponent_lists(
+    text: str, teams: list[tuple[re.Match[str], set[str]]]
+) -> list[list[tuple[re.Match[str], set[str]]]]:
+    """The teams a claim names after "against", "vs", "versus" or "facing", list by list: "against Team Liquid and
+    Sentinels" says the games were against them, so between them they played every one."""
+    lists = defaultdict(list)
+    for mention in teams:
+        match = mention[0]
+        if opening := LAST_TEAM.search(text, max(0, match.start() - 200), match.start()):
+            lists[opening.start()].append(mention)
+    return list(lists.values())
+
+
+def _opponents(text: str, teams: list[tuple[re.Match[str], set[str]]]) -> dict[re.Match[str], frozenset[str]]:
+    """The games of each team's opponent list, for the teams in one."""
+    games = {}
+    for opponents in _opponent_lists(text, teams):
+        played = frozenset().union(*(team_games for _, team_games in opponents))
+        games |= dict.fromkeys((match for match, _ in opponents), played)
+    return games
+
+
 def _definition_problems(
     text: str,
     round_set: RoundSet,
@@ -1985,7 +2037,8 @@ def _definition_problems(
 ) -> list[str]:
     """Side and buy words that say other rounds than the round set has, read from the round set's team. A buy word
     that starts at one of the counted positions says what was counted, as in "Cloud9 played an eco in 1 of 2 rounds",
-    unless it is inside a count, as in "1 of 2 eco rounds", where it says which rounds the count is out of."""
+    unless it is inside a count, as in "1 of 2 eco rounds", where it says which rounds the count is out of. "After the
+    pistol round" next to a count says the rounds after it, which a round set of pistol rounds doesn't have."""
     buy = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
     in_counts = {position for count in counts for position in range(count.start(), count.end())}
     wrong = []
@@ -1998,6 +2051,14 @@ def _definition_problems(
                 match[0]
                 for match in pattern.finditer(text)
                 if (match.start() not in counted or match.start() in in_counts) and not _says_when(text, level, match)
+            )
+        elif level == "pistol":
+            # Next to a count, "after the pistol round" says the count is over the rounds after it.
+            wrong.extend(
+                text[when.start() : match.end()]
+                for match in pattern.finditer(text)
+                if (when := WHEN_WORD.search(text, max(0, match.start() - 40), match.start()))
+                and not _says_when(text, level, match)
             )
     if round_set.pistol is not False:
         wrong.extend(match[0] for match in NON_PISTOL.finditer(text))
@@ -2031,7 +2092,9 @@ def _scope_problems(
 ):
     """The games a claim says it is about are the games of its counts, or with no counts, of its round references
     (rule 15): "in this game" is the open game alone and "in their other games" leaves it out, each for the count
-    nearest it. Each date, month, year, map or team the claim names belongs to one of those games."""
+    nearest it. Each date, month, year, map or team the claim names belongs to one of those games, and the teams it
+    names after "against", "vs", "versus" or "facing" played all of them: "2 of 2 rounds across 2 games against Team
+    Liquid" is turned down when one of the games was against another team."""
     scope = {game_id for row in chosen.values() for game_id in row.games} or cited
     if not scope:
         return
@@ -2072,6 +2135,17 @@ def _scope_problems(
         games = games_near(team)
         if not team_games & games:
             report(15, f"{team[0]} didn't play in the games this claim is about ({_describe(games, labels)}).")
+    for opponents in _opponent_lists(text, teams):
+        played = set().union(*(team_games for _, team_games in opponents))
+        games = set().union(*(games_near(team) for team, _ in opponents))
+        # Teams that played none of them are reported above.
+        if played & games and (others := games - played):
+            named = " and ".join(dict.fromkeys(team[0] for team, _ in opponents))
+            report(
+                15,
+                f"The claim is about games against {named}, but it also covers {_describe(others, labels)}. Keep to "
+                f"the games against {named}, or name every opponent.",
+            )
 
 
 def _round_exclusion(
@@ -2298,6 +2372,9 @@ def _check_claim(
                     ] = None
             for mention in naming.outsiders:
                 foreign[naming.outsider_message(mention)] = None
+            for word, team in naming.talk:
+                if reason := naming.buy_problem(word, None, team):
+                    foreign[reason] = None
         for reason in foreign:
             report_text(1, reason)
 

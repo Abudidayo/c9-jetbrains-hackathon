@@ -32,10 +32,12 @@ R2 = RoundMention(game_id=OPEN, round_number=2)
 
 
 class CountRow(BaseModel):
-    """Invented evidence in the shape a Count tool can return."""
+    """Invented evidence in the shape a Count tool can return. Like an Economy row, it gives the buy level among its
+    names in buy_level."""
 
     label: str = "Recorded on B"
     names: list[str] = Field(default_factory=list)
+    buy_level: str | None = None
     count: int | None
     out_of: int
     rounds: list[RoundMention] = Field(default_factory=list)
@@ -91,10 +93,15 @@ def sample(*games):
     )
 
 
+def buy_level_of(names):
+    return next((name for name in names if name in {"pistol", "eco", "half buy", "full buy"}), None)
+
+
 def count_row(over, count, *, rounds=(), share=None, names=()):
     return CountRow(
         label=", ".join(names) or "Recorded on B",
         names=list(names),
+        buy_level=buy_level_of(names),
         sample=over,
         count=count,
         out_of=over.round_count,
@@ -515,8 +522,12 @@ def other_games(runner):
 
 
 def test_split_spec_example_names_the_games_and_uses_the_overall_game_count(runner):
-    chips, games = other_games(runner)
-    against_b, against_c = sample((OPEN, 2), ("b", 2)), sample(("c", 3), ("d", 2))
+    against_b, against_c = sample(("b", 2), ("bb", 2)), sample(("c", 3), ("cc", 2))
+    games = runner.results[1]
+    for game_id, opponent in (("b", "Team B"), ("bb", "Team B"), ("c", "Team C"), ("cc", "Team C")):
+        extra = add_game(runner, game_id, opponent=opponent)
+        games = games.model_copy(update={"games": [*games.games, extra.games[-1]]})
+    chips = [RoundMention(game_id=game_id, round_number=1) for game_id in ("b", "bb", "c", "cc")]
     over = Sample(rounds=[*against_b.rounds, *against_c.rounds], game_ids=[])
     results = (*count_results(runner, over, count_row(against_b, 3), count_row(against_c, 1)), games)
     text = (
@@ -1029,8 +1040,9 @@ def test_a_count_follows_the_games_the_claim_names(runner, text, game_ids, expec
 def test_the_game_count_of_the_whole_result_is_only_for_counts_that_cover_it(runner, text, game_ids, passes):
     first, second = sample(("b", 2), ("c", 2)), sample(("d", 2), ("e", 2))
     games = runner.results[1]
-    for game_id in "bcde":
-        extra = add_game(runner, game_id, opponent=f"Team {game_id.upper()}")
+    # The first count is over two games against Team B, the second over two against Team D.
+    for game_id, opponent in (("b", "Team B"), ("c", "Team B"), ("d", "Team D"), ("e", "Team D")):
+        extra = add_game(runner, game_id, opponent=opponent)
         games = games.model_copy(update={"games": [*games.games, extra.games[-1]]})
     over = Sample(rounds=[*first.rounds, *second.rounds], game_ids=[])
     results = (*count_results(runner, over, count_row(first, 3), count_row(second, 1)), games)
@@ -1306,6 +1318,7 @@ def named_row(names, count, out_of, *, rounds=(), left_out=(), **fields):
     return {
         "label": ", ".join(names),
         "names": list(names),
+        "buy_level": buy_level_of(names),
         "count": count,
         "out_of": out_of,
         "rounds": mentions,
@@ -2008,7 +2021,9 @@ def test_prose_rounds_are_checked_in_the_games_the_claim_covers(runner, row_kind
         ("3 of 4 rounds across 2 games, and 3 of 4 rounds.", True),
         ("3 of 4 rounds, and in this game 3 of 4 rounds, across 3 games.", True),
         ("On Oct 1, 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", True),
-        ("Against Team B, 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", True),
+        ("Against Team B and Team C, 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", True),
+        # The other games were against Team B and Team C.
+        ("Against Team B, 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", False),
         ("In this game: 3 of 4 rounds across 2 games. In their other games: 3 of 4 rounds across 1 game.", False),
         ("Against Team D, 3 of 4 rounds across 2 games. In this game: 3 of 4 rounds.", False),
         ("In this game on Oct 1: 3 of 4 rounds. In their other games: 3 of 4 rounds across 2 games.", False),

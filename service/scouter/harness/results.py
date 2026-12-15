@@ -186,6 +186,10 @@ class CountResult(BaseModel):
     rows: list[SerializeAsAny[CountRow]]
     by_game: list[CountByGame]
     by_opponent: list[CountByOpponent]
+    games_without_opponent: list[ExcludedGame] = Field(
+        description="The games of by_game that no split in by_opponent has, each with the reason, such as an "
+        "opponent recorded with neither an ID nor a name."
+    )
     sample: Sample
     excluded_rounds: list[ExcludedRound]
     opens_in: Literal["Duels", "Economy", "Utility", "Heatmap", "Replay", "chat"]

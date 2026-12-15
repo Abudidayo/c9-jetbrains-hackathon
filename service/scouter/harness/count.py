@@ -18,6 +18,7 @@ from .results import (
     CountByOpponent,
     CountResult,
     CountRow,
+    ExcludedGame,
     ExcludedRound,
     GameLabel,
     PlayerAgent,
@@ -177,16 +178,17 @@ class CountTools:
         labels: list[GameLabel],
         team_id: str | None,
         rows_for: Callable[[list[str], Sample], list[CountRow]],
-    ) -> tuple[list[CountByGame], list[CountByOpponent]]:
+    ) -> tuple[list[CountByGame], list[CountByOpponent], list[ExcludedGame]]:
         # A round set that spans several games is split per game, each of its games, including one in which no round
-        # could be counted.
+        # could be counted, and per opponent of the counted team. A game that no opponent split has is listed with
+        # the reason.
         if len(labels) < 2:
-            return [], []
+            return [], [], []
         round_groups: dict[str, list[RoundRef]] = defaultdict(list)
         for ref in sample.rounds:
             round_groups[ref.game_id].append(ref)
 
-        by_game, by_opponent = [], []
+        by_game, by_opponent, without_opponent = [], [], []
         rows_by_game = {}
         opponents: dict[tuple[str, str], tuple[Team, list[str]]] = {}
         for label in labels:
@@ -196,15 +198,23 @@ class CountTools:
             rows = rows_for([game_id], here)
             rows_by_game[game_id] = rows
             by_game.append(CountByGame(game=label, rows=rows))
-            game = self._game(game_id)
-            if team_id is not None and game is not None and sum(t.id == team_id for t in game.teams) == 1:
-                others = [team for team in game.teams if team.id != team_id]
-                if len(others) == 1:
-                    other = others[0]
-                    if nonblank_text(other.id):
-                        opponents.setdefault(("id", other.id), (other, []))[1].append(game_id)
-                    elif name := nonblank_text(other.name):
-                        opponents.setdefault(("name", name), (other, []))[1].append(game_id)
+            if team_id is None:
+                reason = "the result counts more than one team, so it has no one opponent"
+            elif (game := self._game(game_id)) is None:
+                reason = "game details not available"
+            elif sum(team.id == team_id for team in game.teams) != 1:
+                reason = "the counted team is not recorded once in this game"
+            elif len(others := [team for team in game.teams if team.id != team_id]) != 1:
+                reason = "this game does not record one other team"
+            elif nonblank_text(others[0].id):
+                opponents.setdefault(("id", others[0].id), (others[0], []))[1].append(game_id)
+                continue
+            elif name := nonblank_text(others[0].name):
+                opponents.setdefault(("name", name), (others[0], []))[1].append(game_id)
+                continue
+            else:
+                reason = "the opponent has neither an ID nor a name"
+            without_opponent.append(ExcludedGame(label=label, reason=reason))
 
         for other, game_ids in opponents.values():
             self.find.check_time()
@@ -214,7 +224,7 @@ class CountTools:
                 over = Sample(rounds=[ref for game_id in game_ids for ref in round_groups[game_id]], game_ids=[])
                 rows = rows_for(game_ids, over)
             by_opponent.append(CountByOpponent(opponent=self.find.team_label(other), game_ids=game_ids, rows=rows))
-        return by_game, by_opponent
+        return by_game, by_opponent, without_opponent
 
     def _economy_rows(
         self,
@@ -344,7 +354,7 @@ class CountTools:
         games = self._game_labels(refs_by_game)
         # The opponents are the counted team's.
         counted_team = next(iter(team_labels)) if len(team_labels) == 1 else None
-        by_game, by_opponent = self._breakdown(sample, games, counted_team, rows_for)
+        by_game, by_opponent, games_without_opponent = self._breakdown(sample, games, counted_team, rows_for)
         return EconomyCount(
             name=name,
             tool="economy",
@@ -356,6 +366,7 @@ class CountTools:
             rows=rows_for(list(refs_by_game), sample),
             by_game=by_game,
             by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
             sample=sample,
             excluded_rounds=excluded,
             opens_in="Economy",
@@ -486,7 +497,7 @@ class CountTools:
 
         sample = Sample(rounds=kept, game_ids=[])
         games = self._game_labels(refs_by_game)
-        by_game, by_opponent = self._breakdown(sample, games, round_set.team_id, rows_for)
+        by_game, by_opponent, games_without_opponent = self._breakdown(sample, games, round_set.team_id, rows_for)
         return DuelCount(
             name=name,
             tool="duels",
@@ -497,6 +508,7 @@ class CountTools:
             rows=rows_for(list(refs_by_game), sample),
             by_game=by_game,
             by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
             sample=sample,
             excluded_rounds=excluded,
             excluded_kills=excluded_kills,
