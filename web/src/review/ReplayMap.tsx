@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
 import { getMapByName, MapView } from "../map";
 import type { BoardBox, MapLayer } from "../map";
+import { AppearanceContext } from "../map/appearance";
+import type { Movement } from "../map/movement";
 import type { RoundFrame, Timeline } from "../map/frame";
 import { KillLines } from "./KillLines";
 
@@ -12,7 +14,7 @@ interface ReplayMapProps {
   game: components["schemas"]["Game"];
   round?: components["schemas"]["Round"];
   frame: RoundFrame;
-  frameAt: ((at: string) => RoundFrame) | null;
+  frameAt: ((at: string | number, movement?: Movement) => RoundFrame) | null;
   /** The round's start in microseconds, or NaN when it isn't known. */
   start: number;
   seconds: number;
@@ -34,6 +36,10 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     [data],
   );
 
+  // A picture of a moment can bring a frame worked out for another movement style. It shows the coach's.
+  const { movement } = useContext(AppearanceContext);
+  const shown = frameAt && Number.isFinite(start) && (frame.movement ?? "smooth") !== movement
+    ? { ...frameAt(start + Math.round(seconds * 1_000_000), movement), spike: frame.spike } : frame;
   const map = getMapByName(game.map);
   const hasStart = Number.isFinite(start);
   const showPlayers = Boolean(hasStart && blueTeamId && data && !noPositions);
@@ -42,7 +48,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}. Faded: dead this round.`;
   return (
     <div className="review-map-content">
-      {map && <MapView mapName={game.map} frame={frame} hasSamples={Boolean(data?.players?.length)}
+      {map && <MapView mapName={game.map} frame={shown} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
         notices={showPlayers && <span className="review-map-key">{key}</span>}
         belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (

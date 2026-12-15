@@ -178,11 +178,14 @@ hosted team choice lives in tab memory.
   `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
   time, `previous_event_at` is the last earlier event time in the round, even if that event changed nothing. It is
-  null when there was no earlier event. The map starts interpolating after that earlier time. If Replay moves an event
-  earlier or later, or gives it a borrowed time, its samples and all subsequent samples at that instant have
-  `previous_event_at` equal to `at`. The map never moves a player towards such a sample. They jump to it at that
-  instant. Towards any other sample, a player moves only when both it and the one before show them alive with a
-  position. They still do when a later sample at that same instant shows them dead or is one they jump to.
+  null when there was no earlier event. If Replay moves an event earlier or later, or gives it a borrowed time, its
+  samples and all subsequent samples at that instant have `previous_event_at` equal to `at`, so that place's time is
+  not exact. How the map moves players between samples is the coach's choice of movement style
+  (`web/src/map/movement.ts`). Smooth moves a player in a straight line from one recorded place to the next over the
+  whole time between them, never faster than a run, and marks the way unknown when no run gets there in time, when the
+  next place's time is not exact, or when it is known only from their death. It moves a player only while every sample
+  from one place to the next shows them alive with a position, and the next one says whether they are alive. Recorded
+  spots and Routes show each player only on the last place recorded for them.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
   A kill leaves its victim dead and a respawn brings its player back, even when no report gives that player's status.
   When the player's own report with that event gives another status, the report decides. A player whom only kills,

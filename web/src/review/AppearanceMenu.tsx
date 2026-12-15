@@ -6,13 +6,14 @@ import "./appearance.css";
 const icons = { small: "Small", medium: "Medium", large: "Large" };
 const iconBackgrounds = { none: "None", light: "Light", solid: "Solid" };
 const viewFrom = { attacker: "Attacker side", defender: "Defender side" };
+const movement = { smooth: "Smooth", recorded: "Recorded spots", routes: "Routes" };
 
-function Choice<T extends string>({ label, options, value, pick }: {
-  label: string; options: Record<T, string>; value: T; pick: (value: T) => void;
+function Choice<T extends string>({ label, options, value, pick, wide = false }: {
+  label: string; options: Record<T, string>; value: T; pick: (value: T) => void; wide?: boolean;
 }) {
   const id = useId();
   return (
-    <div className="appearance-row">
+    <div className="appearance-row" data-wide={wide || undefined}>
       <span id={id}>{label}</span>
       <span className="appearance-choice" role="group" aria-labelledby={id}>
         {(Object.keys(options) as T[]).map(option =>
@@ -84,8 +85,12 @@ export function AppearanceMenu({ change }: { change: (value: Appearance) => void
           pick={iconBackground => set({ iconBackground })} />
         <Switch label="Nameplates" on={value.nameplates} turn={nameplates => set({ nameplates })} />
         <Switch label="Area names" on={value.areaNames} turn={areaNames => set({ areaNames })} />
-        <Switch label="Travel cones" on={!!value.travelCones} turn={travelCones => set({ travelCones })} />
-        <Choice label="View from" options={viewFrom} value={value.viewFrom} pick={viewFrom => set({ viewFrom })} />
+        <Choice label="Player movement" options={movement} value={value.movement} wide
+          pick={movement => set({ movement })} />
+        {/* Only Smooth estimates a way of travel to point a cone along. */}
+        {value.movement === "smooth"
+          && <Switch label="Travel cones" on={!!value.travelCones} turn={travelCones => set({ travelCones })} />}
+        <Choice label="View from" options={viewFrom} value={value.viewFrom} pick={viewFrom => set({ viewFrom })} wide />
       </div>}
     </div>
   );

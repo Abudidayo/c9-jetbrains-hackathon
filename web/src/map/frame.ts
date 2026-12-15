@@ -1,5 +1,7 @@
 import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
+import { facingTrack, placeOn, planStretches, speedAt, spotIndex, TRAIL_SECONDS, TRAIL_SPOTS } from "./movement";
+import type { Movement, Spot } from "./movement";
 
 type Player = components["schemas"]["PlayerSample"];
 type Spike = components["schemas"]["Spike"];
@@ -14,7 +16,28 @@ type Entry<T> = { time: number; value: T };
 // `arrival` is where a move up to this time ends, and the last event time before it. Null means no move ends here.
 type Arrival = { position: NonNullable<Player["position"]>; previousEventTime: number | null };
 type PlayerEntry = Entry<Player> & { arrival: Arrival | null };
-export type RoundFrame = { players: Player[]; spike: SpikeState; movingTo?: Map<string, Point> };
+
+/** How a player is moving at the frame's time, as the frame's movement style shows it. */
+export interface PlayerMotion {
+  /** Smooth: the way the player faces, in the game's radians, or null before they first move. */
+  heading: number | null;
+  /** Smooth: centimetres a second. */
+  speed: number;
+  /** Smooth: the way between the two recorded places around now is unknown. */
+  uncertain: boolean;
+  /** Recorded spots and Routes: seconds since the place shown was recorded. */
+  since: number | null;
+  /** Recorded spots: the last few places before the one shown. Routes: every place before it this round. Oldest
+   *  first, each with the seconds since the player left it. */
+  trail: { position: Point; age: number }[];
+}
+export type RoundFrame = {
+  players: Player[];
+  spike: SpikeState;
+  /** The movement style the frame was worked out for. Without one, Smooth. */
+  movement?: Movement;
+  motion?: ReadonlyMap<string, PlayerMotion>;
+};
 export const emptyFrame: RoundFrame = { players: [], spike: { kind: "unknown" } };
 
 function indexAfter<T>(entries: Entry<T>[], time: number) {
@@ -44,20 +67,6 @@ export function spikeChange(event: Spike): SpikeState | undefined {
     case "player-completed-explodebomb":
       return { kind: "exploded" };
   }
-}
-
-function interpolate(from: PlayerEntry, to: PlayerEntry | undefined, time: number): Player {
-  const current = from.value;
-  if (time === from.time || !current.position || !current.alive || !to?.arrival) return current;
-  const { position, previousEventTime } = to.arrival;
-  if (current.position.x === position.x && current.position.y === position.y) return current;
-  const start = Math.max(from.time, previousEventTime ?? from.time);
-  if (time <= start) return current;
-  const fraction = (time - start) / (to.time - start);
-  return { ...current, position: {
-    x: current.position.x + (position.x - current.position.x) * fraction,
-    y: current.position.y + (position.y - current.position.y) * fraction,
-  } };
 }
 
 /** Index one round once. The service delivers changes in chronological order. */
@@ -117,20 +126,64 @@ export function indexRound(timeline: Timeline) {
     spikes.push({ time: timestampMicros(event.at), value: spike });
   }
   for (const [id, entry] of participants) tracks.set(id, [entry, ...tracks.get(id) ?? []]);
-  return (at: string | number): RoundFrame => {
+  const paths = new Map([...tracks].map(([id, track]) => [id, pathOf(track)]));
+  return (at: string | number, movement: Movement = "smooth"): RoundFrame => {
     const time = typeof at === "number" ? at : timestampMicros(at);
     const players: Player[] = [];
-    const movingTo = new Map<string, Point>();
-    for (const track of tracks.values()) {
+    const motion = new Map<string, PlayerMotion>();
+    for (const [id, track] of tracks) {
       const next = indexAfter(track, time);
       if (!next) continue;
-      const current = track[next - 1];
-      const player = interpolate(current, track[next], time);
-      players.push(player);
-      // Only an active interpolation has a travel direction. Never carry it into a pause or death.
-      const destination = track[next]?.arrival?.position;
-      if (player !== current.value && destination) movingTo.set(player.player_id, destination);
+      const current = track[next - 1].value;
+      const path = paths.get(id)!;
+      const index = current.position ? spotIndex(path.spots, time) : -1;
+      if (index < 0) {
+        players.push(current);
+        continue;
+      }
+      const spot = path.spots[index];
+      if (movement === "smooth") {
+        const stretch = path.stretches[index];
+        const seconds = (time - spot.time) / 1_000_000;
+        players.push(stretch && seconds > 0 ? { ...current, position: placeOn(stretch, seconds) } : current);
+        motion.set(id, { heading: path.facing()(time), speed: stretch ? speedAt(stretch, seconds) : 0,
+          uncertain: Boolean(stretch?.uncertain), since: null, trail: [] });
+      } else {
+        // Only recorded places: the player stays on the last one until the next is recorded.
+        players.push(current);
+        const first = movement === "recorded" ? Math.max(0, index - TRAIL_SPOTS) : 0;
+        const trail = path.spots.slice(first, index).map((earlier, offset) => ({
+          position: earlier.position, age: (time - path.spots[first + offset + 1].time) / 1_000_000,
+        })).filter(({ age }) => movement === "routes" || age < TRAIL_SECONDS);
+        motion.set(id, { heading: null, speed: 0, uncertain: false, since: (time - spot.time) / 1_000_000, trail });
+      }
     }
-    return { players, movingTo, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
+    return { players, movement, motion, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
   };
+}
+
+const samePlace = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+
+/** The places recorded for one player, the ways between them, and (worked out when first asked) their facing. */
+function pathOf(track: PlayerEntry[]) {
+  const spots: (Spot & { entry: number })[] = [];
+  for (const [entry, { time, value, arrival }] of track.entries()) {
+    const position = value.position;
+    const last = spots.at(-1);
+    // A sample carries the last recorded place, so the same place again is not a new record of it.
+    if (!position || (last && samePlace(last.position, position))) continue;
+    spots.push({ time, position, entry, moves: false,
+      exact: Boolean(arrival && samePlace(arrival.position, position)) });
+  }
+  for (const [index, spot] of spots.entries()) {
+    const next = spots[index + 1];
+    if (!next) break;
+    // Only a player alive at every record from here to the next moves on, and only to a place where it's known
+    // whether they were alive.
+    spot.moves = track[next.entry].value.alive !== null
+      && track.slice(spot.entry, next.entry).every(({ value }) => value.alive === true && value.position);
+  }
+  const stretches = planStretches(spots);
+  let facing: ReturnType<typeof facingTrack> | undefined;
+  return { spots, stretches, facing: () => facing ??= facingTrack(spots, stretches) };
 }

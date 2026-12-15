@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { iconScale } from "./appearance";
-import { glideMarkers } from "./glide";
+import { glideMarkers, SLIDE_MS, slideMarkers } from "./glide";
 import { playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { MAP_SIZE } from "./projection";
 
-// Invented projected positions, on either side of the overlap threshold.
+// Invented projected positions: far enough apart to need no room, and close enough to need some.
 function pair(gap: number, x = 300) {
   return playerMarkers([
     { player_id: "wren", position: { x, y: 400 } },
@@ -12,8 +12,8 @@ function pair(gap: number, x = 300) {
   ], point => point);
 }
 
-const before = pair(49);
-const crowded = pair(47);
+const before = pair(60);
+const crowded = pair(20);
 
 it("eases only a small fraction of the overlap offset in 16 ms", () => {
   const { state } = glideMarkers(before, null, 0, true);
@@ -45,7 +45,7 @@ it("uses the layout positions immediately when gliding is off", () => {
 
 it("snaps to the layout positions when anchors jump a portrait size or more", () => {
   const { state } = glideMarkers(before, null, 0, true);
-  const jumped = pair(47, 300 + PORTRAIT_SIZE + 3);
+  const jumped = pair(20, 300 + PORTRAIT_SIZE + 45);
   expect(glideMarkers(jumped, state, 16, true).shown).toEqual(jumped);
 });
 
@@ -55,7 +55,7 @@ it.each([["icon size", PORTRAIT_SIZE * iconScale.large, 0], ["side of the map", 
     const changed = glideMarkers(crowded, state, 16, true, size, rotation);
     expect(changed.shown).toEqual(crowded);
     // The next moves glide again.
-    expect(glideMarkers(pair(60), changed.state, 32, true, size, rotation).shown).not.toEqual(pair(60));
+    expect(glideMarkers(pair(10), changed.state, 32, true, size, rotation).shown).not.toEqual(pair(10));
   });
 
 it("starts a player missing from the previous frame at its layout position", () => {
@@ -84,3 +84,43 @@ it.each([["bottom", "y", far], ["top", "y", near], ["right", "x", far], ["left",
       expect(marker[axis]).toBeCloseTo(edge(margin));
     }
   });
+
+// Invented: one player whose recorded place moves 200 map units to the right.
+const lone = (x: number) => playerMarkers([{ player_id: "wren", position: { x, y: 400 } }], point => point);
+
+it("slides a player to a new recorded place in a fixed time, however far, gently at both ends", () => {
+  const { state } = slideMarkers(lone(300), null, 0, true);
+  const sliding = slideMarkers(lone(500), state, 0, true).state;
+  const at = (time: number) => slideMarkers(lone(500), sliding, time, true).shown[0];
+  expect(at(0).x).toBe(300);
+  // Slow to start, half way at half time, and on the new place once the time is up.
+  expect(at(SLIDE_MS / 10).x).toBeLessThan(310);
+  expect(at(SLIDE_MS / 2).x).toBeCloseTo(400);
+  expect(at(SLIDE_MS / 2).anchor.x).toBe(at(SLIDE_MS / 2).x);
+  expect(at(SLIDE_MS).x).toBe(500);
+  expect(at(SLIDE_MS * 4).x).toBe(500);
+});
+
+it("starts a new slide from where the player is when another place is recorded during a slide", () => {
+  const first = slideMarkers(lone(300), null, 0, true);
+  const sliding = slideMarkers(lone(500), first.state, 0, true);
+  const midway = slideMarkers(lone(500), sliding.state, 100, true);
+  const turned = slideMarkers(lone(200), midway.state, 100, true);
+  expect(turned.shown[0].x).toBeCloseTo(midway.shown[0].x, 6);
+  expect(slideMarkers(lone(200), turned.state, 100 + SLIDE_MS, true).shown[0].x).toBe(200);
+});
+
+it("shows each player at their place at once when paused, and keeps a paused frame still", () => {
+  const { state } = slideMarkers(lone(300), null, 0, true);
+  const paused = slideMarkers(lone(500), state, 10, false);
+  expect(paused.shown).toEqual(lone(500));
+  expect(slideMarkers(lone(500), paused.state, 500, false).shown).toEqual(paused.shown);
+  // Playing on from a pause doesn't slide from a place shown before it.
+  expect(slideMarkers(lone(500), paused.state, 20, true).shown).toEqual(lone(500));
+});
+
+it("shows a new icon size or side of the map at once while sliding", () => {
+  const { state } = slideMarkers(lone(300), null, 0, true);
+  expect(slideMarkers(lone(500), state, 10, true, PORTRAIT_SIZE * iconScale.large).shown).toEqual(lone(500));
+  expect(slideMarkers(lone(500), state, 10, true, PORTRAIT_SIZE, 180).shown).toEqual(lone(500));
+});

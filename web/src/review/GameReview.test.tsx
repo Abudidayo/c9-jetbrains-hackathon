@@ -38,6 +38,8 @@ const detail = {
 
 afterEach(() => {
   cleanup();
+  // The coach's look is remembered in the browser. Each test starts from the default.
+  localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -1241,7 +1243,8 @@ it("names a player whose team isn't known on a kill mark without a team colour",
 });
 
 it("puts crowded portraits in place at once when the coach goes to another time while playing", async () => {
-  // Invented: Moth steps next to Wren at 0:02, so their portraits are pushed apart from then on.
+  // Invented: Moth steps next to Wren by 0:02, so their portraits are pushed apart from then on. Moving smoothly, Moth
+  // gets close enough at 0:01.
   const view = mapProjection(getMapByName("Ascent")!, "attacker");
   const sample = (name: string, second: number, x: number) => ({
     player_id: name.toLowerCase(), name, agent: "Sage", team_id: "a", alive: true, weapon: null, abilities: [], missing: {},
@@ -1256,10 +1259,12 @@ it("puts crowded portraits in place at once when the coach goes to another time 
   const place = () => screen.getByRole("button", { name: /^Wren/ }).closest("g")!.getAttribute("transform");
   const frame = mockFrames();
   const apart = place();
+  const x = (transform: string | null) => Number(transform?.slice(10).split(" ")[0]);
   fireEvent.click(playbackButton("Play"));
   await frame();
   await frame(50);
-  expect(place()).toBe(apart);
+  // Moth comes a little closer, and Wren's portrait moves a little aside with it.
+  expect(Math.abs(x(place()) - x(apart))).toBeLessThan(1);
 
   for (let step = 0; step < 2; step++) fireEvent.keyDown(document.body, { key: "ArrowRight" });
   expect(scrubber()).toHaveValue("2.2");
@@ -1273,9 +1278,9 @@ it("puts crowded portraits in place at once when the coach goes to another time 
   expect(place()).toBe(apart);
 
   // When the clock runs past the same moment by itself, the portraits ease apart instead.
-  fireEvent.change(scrubber(), { target: { value: 1.9 } });
+  fireEvent.change(scrubber(), { target: { value: .9 } });
   await frame(50);
-  expect(scrubber()).toHaveValue("2.1");
+  expect(scrubber()).toHaveValue("1.1");
   expect([apart, crowded]).not.toContain(place());
 
   // The clock runs to the end of the only round and stops. Play then starts that round again.
@@ -1586,6 +1591,43 @@ it("changes how the map looks from the Appearance panel, the same on every tab w
     await user.click(screen.getByRole("button", { name: "Appearance" }));
     expect(chosenAppearance()).toEqual(["Large", "Solid", true, false, "Defender side"]);
   }
+});
+
+it("lets the coach pick how players move, and remembers the look in this browser", async () => {
+  // Invented: Lark walks east between two recorded places.
+  const lark = (second: number, x: number) => ({
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x, y: -2000 }, alive: true,
+    at: `2030-01-01T12:00:${String(second).padStart(2, "0")}Z`, previous_event_at: null, weapon: null, abilities: null,
+    missing: {},
+  });
+  const timeline = (number: number) => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, players: [lark(0, 100), lark(10, 1100)], events: [],
+  } satisfies components["schemas"]["Timeline"]);
+  const user = openReview(Response.json(detail), undefined, timeline);
+  await screen.findByRole("button", { name: /^Lark/ });
+  const map = () => screen.getByRole("figure", { name: "Ascent round map" });
+  const movement = () => within(within(appearancePanel()!).getByRole("group", { name: "Player movement" }))
+    .getByRole("button", { pressed: true }).textContent;
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  expect(movement()).toBe("Smooth");
+  expect(within(appearancePanel()!).getByRole("switch", { name: "Travel cones" })).toBeInTheDocument();
+  expect(map()).toHaveAttribute("data-movement", "smooth");
+  for (const [name, style] of [["Recorded spots", "recorded"], ["Routes", "routes"]]) {
+    await user.click(within(appearancePanel()!).getByRole("button", { name }));
+    expect(map()).toHaveAttribute("data-movement", style);
+    // Only Smooth has a way of travel for a cone to point along.
+    expect(within(appearancePanel()!).queryByRole("switch", { name: "Travel cones" })).toBeNull();
+  }
+  await user.click(within(appearancePanel()!).getByRole("button", { name: "Defender side" }));
+
+  // Opened again in the same browser, the review keeps the look.
+  cleanup();
+  const again = openReview(Response.json(detail), undefined, timeline);
+  await screen.findByRole("button", { name: /^Lark/ });
+  expect(map()).toHaveAttribute("data-movement", "routes");
+  await again.click(screen.getByRole("button", { name: "Appearance" }));
+  expect(movement()).toBe("Routes");
+  expect(chosenAppearance().at(-1)).toBe("Defender side");
 });
 
 it("closes the Appearance panel with its button, its X, Escape, or a click or the keyboard focus elsewhere", async () => {

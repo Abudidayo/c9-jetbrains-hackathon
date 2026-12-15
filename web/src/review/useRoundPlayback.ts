@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getRound } from "../api/client";
 import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
 import { useApi } from "../api/useApi";
+import { AppearanceContext } from "../map/appearance";
 import { emptyFrame, indexRound } from "../map/frame";
 import { roundDuration } from "./roundClock";
 
@@ -37,7 +38,8 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
   const loaded = request.data !== null;
   const failed = request.error !== null;
   const frameAt = useMemo(() => request.data && indexRound(request.data), [request.data]);
-  const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
+  const { movement } = useContext(AppearanceContext);
+  const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000), movement) : emptyFrame;
   // A round that failed to load has nothing to play, so playback stops there instead of running the clock over an
   // empty map into the next round.
   if (failed && playing) setPosition(current => ({ ...current, playing: false }));
