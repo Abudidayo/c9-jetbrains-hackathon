@@ -479,8 +479,8 @@ class FindTools:
         for sample in unnamed:
             key = (nonblank_text(sample.team_id), (agent_name(sample.agent) if sample.agent else None) or None)
             reports[key] = reports.get(key) or nonblank_text(sample.name)
-        # So does one the rounds don't keep, such as one before the first round or one another report hid, with the
-        # agent missing, and the team when it gives none.
+        # So does one the rounds don't keep, such as one before the first round, one before the feed clock starts or one
+        # another report hid, with the agent missing, and the team when it gives none.
         for team_id in sorted(unnamed_teams - {team_id for team_id, _ in reports}, key=lambda team_id: team_id or ""):
             reports[(team_id, None)] = None
         rows += [

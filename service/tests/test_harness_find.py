@@ -907,31 +907,50 @@ def test_every_agent_a_report_gives_a_player_counts(monkeypatch):
         assert ([ref.round_number for ref in omen.sample.rounds], omen.unavailable_games) == ([1, 2], [])
 
 
-def with_an_omen_only_at_round_one_start_before_the_clock(feed):
+def with_an_omen_only_at_round_one_start_before_the_clock(feed, player_id="nova"):
     """The invented feed records with an invented blue Omen reported only at the start of round 1, which, like the
     events before it, has no time."""
     start = next(index for index, envelope in enumerate(feed) if envelope["events"][0]["type"] == "game-started-round")
     blue = next(team for team in feed[start]["events"][0]["seriesState"]["games"][0]["teams"] if team["id"] == "blue")
     blue["players"].append(
-        {**deepcopy(blue["players"][0]), "id": "nova", "name": "Nova", "character": {"name": "Omen"}}
+        {**deepcopy(blue["players"][0]), "id": player_id, "name": "Nova", "character": {"name": "Omen"}}
     )
     for envelope in feed[: start + 1]:
         del envelope["occurredAt"]
     return feed
 
 
-def test_a_report_before_the_feed_clock_starts_still_gives_its_agents(monkeypatch):
+@pytest.mark.parametrize(
+    ("player_id", "row", "found"),
+    [
+        ("nova", ("nova", "blue", "Omen"), True),
+        # As for a report another report hid, the rounds don't keep it, so the agent of a player without an id is
+        # missing.
+        ("", (None, "blue", None), False),
+        # The reader skips a report whose player id it can't read, and still reads the game.
+        ({"invented": "id"}, (None, "blue", None), False),
+    ],
+    ids=["an id", "a blank id", "an id that is not text"],
+)
+def test_a_report_before_the_feed_clock_starts_gives_the_agents_of_players_with_an_id(
+    monkeypatch, player_id, row, found
+):
     original = sample_source().entries[GAME_ID]
-    use_feed(monkeypatch, with_an_omen_only_at_round_one_start_before_the_clock(list(records(original.feed))))
+    feed = with_an_omen_only_at_round_one_start_before_the_clock(list(records(original.feed)), player_id)
+    use_feed(monkeypatch, feed)
     # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
-    stage = "Invented: an Omen only at round 1's start, before the clock"
+    stage = f"Invented: an Omen with {player_id!r} only at round 1's start, before the clock"
     entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
     runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
-    players = runner.run("find_games").games[0].players
-    assert ("nova", "blue", "Omen") in [(p.player_id, p.team_id, p.agent) for p in players]
+    games = runner.run("find_games")
+    assert [ref.round_number for ref in games.sample.rounds] == [1, 2]
+    assert row in [(p.player_id, p.team_id, p.agent) for p in games.games[0].players]
     for tool in ("find_games", "check_coverage"):
         omen = runner.run(tool, team="blue", agents=["Omen"])
-        assert ([ref.round_number for ref in omen.sample.rounds], omen.unavailable_games) == ([1, 2], [])
+        unavailable = [(g.label.game_id, g.reason) for g in omen.unavailable_games]
+        assert ([ref.round_number for ref in omen.sample.rounds], unavailable) == (
+            ([1, 2], []) if found else ([], [(GAME_ID, "agents not recorded")])
+        )
 
 
 def with_a_report_outside_the_rounds(feed, team_id, player, between_rounds=False):
