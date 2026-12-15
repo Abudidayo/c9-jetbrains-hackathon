@@ -19,7 +19,7 @@ import "./economy.css";
 type Team = components["schemas"]["Team"];
 type Economy = components["schemas"]["Economy"];
 type Colour = "coach" | "opponent";
-/** The game's rounds as the round bar has them: which rounds there are, and who won each one. */
+/** The game's rounds as the round bar has them: which rounds there are. */
 type GameRounds = readonly components["schemas"]["Round"][] | null | undefined;
 
 export interface Entry {
@@ -29,10 +29,10 @@ export interface Entry {
 }
 
 /**
- * `recorded`: the round has an entry. `valued`: at least one of those entries has a value to draw. `winner`: the colour
- * of the team that won the round, or null when the winner was not recorded or is neither team on the chart.
+ * `recorded`: the round has an entry. `valued`: at least one of those entries has a value to draw. The chart says
+ * nothing about who won a round (D-032).
  */
-type Round = { number: number; entries: Entry[]; recorded: boolean; valued: boolean; pistol: boolean; winner: Entry | null };
+type Round = { number: number; entries: Entry[]; recorded: boolean; valued: boolean; pistol: boolean };
 
 function describe(entry: Entry) {
   const { buy } = entry;
@@ -74,14 +74,6 @@ function Key({ teams, selectedRound, missing }: { teams: Omit<Entry, "buy">[]; s
       {selectedRound !== undefined && <li className="economy-legend-round">Round {selectedRound}</li>}
     </ul>
   );
-}
-
-/**
- * Who won the round, in words, for the column's name: the number's colour says it on screen. Only the colour and the
- * name say it; the hover card stays about what each team took in (D-032 ties no buy to a result).
- */
-function wonBy(round: Round) {
-  return round.winner ? `Won by ${teamName(round.winner.team)}.` : "Winner not recorded.";
 }
 
 /** A click leaves the button focused. Only a key press should keep the card open after the pointer leaves. */
@@ -210,11 +202,10 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
           </svg>
 
           <div className="economy-columns" role="group" aria-label="Choose a round on the chart">
-            {rounds.map(({ number, entries, recorded, valued, pistol, winner }) => {
-              const round = { number, entries, recorded, valued, pistol, winner };
+            {rounds.map(({ number, entries, recorded, valued, pistol }) => {
               const label = recorded
-                ? `Round ${number}. ${entries.map((entry) => `${teamName(entry.team)}: ${describe(entry)}`).join(". ")}. ${wonBy(round)}`
-                : `Round ${number}. Not recorded. ${wonBy(round)}`;
+                ? `Round ${number}. ${entries.map((entry) => `${teamName(entry.team)}: ${describe(entry)}`).join(". ")}.`
+                : `Round ${number}. Not recorded.`;
               const body = (
                 <>
                   <span className="economy-round-plot">
@@ -226,8 +217,7 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
                       <span key={entry.team.id} className="economy-missing" data-team={entry.colour} />
                     ))}
                   </span>
-                  {/* The round's number in the colour of the team that won it, grey when that was not recorded. */}
-                  <span className="economy-round-number" data-winner={winner?.colour ?? "unknown"}>{number}</span>
+                  <span className="economy-round-number">{number}</span>
                 </>
               );
               // The round bar owns the rounds. A round it does not list and nobody recorded has nothing to choose.
@@ -371,14 +361,12 @@ function economyRounds(buys: TeamBuy[], teams: Teams, gameRounds: GameRounds): R
       ...entry,
       buy: buys.find((buy) => buy.round_number === number && buy.team_id === entry.team.id),
     }));
-    const winnerId = gameRounds?.find((round) => round.number === number)?.winner_team_id;
     return {
       number,
       entries,
       recorded: entries.some((entry) => entry.buy),
       valued: entries.some((entry) => entry.buy?.loadout_value != null),
       pistol: entries.some((entry) => entry.buy?.kind === "pistol"),
-      winner: entries.find((entry) => winnerId != null && entry.team.id === winnerId) ?? null,
     };
   });
 }

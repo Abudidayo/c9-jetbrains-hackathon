@@ -144,7 +144,7 @@
 }
 .economy-round:focus-visible { outline-offset: -2px; z-index: 2; }
 .economy-round-plot { position: relative; flex: none; height: var(--plot-h); margin: var(--plot-top) 0 var(--axis-gap); }
-/* The round's number in the colour of the team that won it (D-027), grey when the winner was not recorded. */
+/* The round's number, grey: the chart never says who won a round (D-032). */
 .economy-round-number {
   display: grid;
   flex: none;
@@ -153,8 +153,6 @@
   color: var(--color-muted);
   font: 400 12px/1 var(--font-sans);
 }
-.economy-round-number[data-winner="coach"] { color: var(--color-team-coach); }
-.economy-round-number[data-winner="opponent"] { color: var(--color-team-opponent); }
 .economy-round[aria-pressed="true"] .economy-round-number { color: var(--color-ink); font-weight: 600; }
 
 /* A round with nothing to draw (no entries, or no value for either team): a hatched column, so the line visibly stops. */
