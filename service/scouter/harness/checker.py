@@ -55,8 +55,9 @@ except at its end, after "against" or "vs", with nothing after it but round refe
 "Cloud9 played an eco in 1 of 2 rounds against Team Liquid on defense". The round set's team is named there to say
 which rounds the claim is about, so when the result doesn't count its buys, a word such as "bought" about it, as in
 "while Cloud9 bought rifles", is turned down. Such a word is read as a buy level is, so "against Cloud9's rifles" and
-"rifles bought by Cloud9" are about Cloud9 too, and "Team Liquid faced rifles" is about the other team. "Buy level",
-"buy phase" and "buy" right after a buy level, as in "eco buy", say nothing bought.
+"rifles bought by Cloud9" are about Cloud9 too, and "Team Liquid faced rifles" is about the other team. "Buy phase"
+and "buy" right after a buy level, as in "eco buy", say nothing bought, but "buy level" can, as in "Cloud9's buy level
+was higher".
 
 A count row has integer count and out_of fields (a missing count is None), and counts rounds. Its own sample, when
 present, supplies round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies
@@ -67,9 +68,14 @@ was counted over. A game total describes the count nearest it. A single total ca
 when they cover the result's sample games. A Count result names its source RoundSet in round_set. A claim about
 other games that cites a Count result without one is turned down (rule 14). A Count result splits its rows by the
 opponent of the counted team in by_opponent, each split with the opponent's name and game_ids, the games against that
-opponent's id. On such a result, every team a claim names but the round set's team and the teams its rows count is an
-opponent with the games of its split, and between them, the opponents nearest a count played every game of that count
-(rule 15).
+opponent's id. On such a result, every team a claim names but the counted team is an opponent with the games of its
+split, and between them, the opponents that go with a count played every game of that count (rule 15). The counted
+team is the other team in each game of a split, so a name it played under in one game is its name. A name with the id
+the result adds to it, as in "Team Liquid (id red)", is that team alone, and a name the rows give a player is that
+player, except after "against", "vs", "versus" or "facing". A list of teams after those words goes with the count
+nearest its first team. A result with no split, such as one over one game, is read as a Find result is: the teams
+after those words played the games of the count they go with. A team's name that is a buy level where it is, as in
+"played an eco", names no team.
 
 Game labels carry game_id, team_one, team_two, map and date. Their team and map names, the player_name and agent
 in player records, and the agent display names are treated as names in prose. A name inside a longer name, such as
@@ -986,10 +992,11 @@ class _Evidence:
     round_set: RoundSet | None = None
     # The tool a Count result came from, such as "economy".
     tool: str | None = None
-    # On a Count result, the games of each opponent of the counted team, by its name in lowercase, from the result's
-    # split by opponent, and the teams that are no opponent, in lowercase: the round set's team and those it counts.
+    # On a Count result with a split by opponent, the games of each opponent of the counted team, the counted team's
+    # names and the rows' players, in lowercase: see _opponent_splits.
     opponents: dict[str, frozenset[str]] | None = None
     own_teams: frozenset[str] = frozenset()
+    players: frozenset[str] = frozenset()
 
     def read(self, key: str, value, sample: dict):
         if _is_number(value):
@@ -1106,9 +1113,9 @@ BUY_TALK = _whole(
     r"buy(?:s|ing)?|bought|ecos?|eco(?:ed|ing)|sav(?:e|es|ed|ing)|forc(?:e|es|ed|ing)|rifles?|loadouts?|"
     r"spen(?:d|ds|t|ding)|money|credits?|econom(?:y|ies)"
 )
-# "Buy level" and "buy phase" say nothing bought, and "buy" right after a buy level, as in "eco buy", says no more
-# than the level.
-BUY_NOUN = re.compile(r"\s+(?:levels?|phases?)(?!\w)", re.IGNORECASE)
+# "Buy phase" says when, not what was bought, and "buy" right after a buy level, as in "eco buy", says no more than
+# the level. "Buy level" can say what was bought, as in "Cloud9's buy level was higher", so it is read as a buy word.
+BUY_NOUN = re.compile(r"\s+phases?(?!\w)", re.IGNORECASE)
 BARE_BUY = re.compile(r"buys?", re.IGNORECASE)
 # A team the cited result doesn't count can end a sentence about what was bought, after one of these: "Cloud9 played
 # an eco in 1 of 2 rounds against Team Liquid", "against Team Liquid and Sentinels", "against their rivals Team Liquid".
@@ -1518,27 +1525,47 @@ def _set_team(round_set: RoundSet | None) -> str | None:
     return round_set.team_label.removesuffix(f" (id {round_set.team_id})")
 
 
-# The id a Count result adds to an opponent's name when another team in the library goes by the same name.
+# The id a Count result adds to an opponent's name when another team in the library goes by the same name, at the end
+# of the name and in a claim right after it.
 ID_SUFFIX = re.compile(r"\s+\(id [^()]*\)$")
+ID_AFTER = re.compile(r"\s*\(id [^()]*\)")
 
 
 def _team_key(name: str) -> str:
     return ID_SUFFIX.sub("", name.translate(QUOTES).strip()).casefold()
 
 
-def _opponent_splits(splits: list, facts: _Evidence) -> tuple[dict[str, frozenset[str]], frozenset[str]]:
-    """The games of each opponent of a Count result's counted team, by its name, as the result's split by opponent
-    groups them by the opponent's id, and the teams that are no opponent: the round set's team and those the rows
-    count."""
+def _id_key(name: str) -> str:
+    """A team's name with the id a Count result may add to it, as in "Team Liquid (id red)"."""
+    return " ".join(name.translate(QUOTES).split()).casefold()
+
+
+def _opponent_splits(splits: list, facts: _Evidence, labels: dict) -> None:
+    """Read a Count result's split by opponent into facts. The games of each opponent of the counted team, by its name,
+    and by its name and id when the result adds the id. The counted team's names: in each game of a split, the name
+    of the other team than that opponent, so its name in every game it played under another name too, and the round
+    set's team. The names the rows give that aren't the counted team's, such as two players, are its players."""
     opponents: dict[str, frozenset[str]] = defaultdict(frozenset)
+    own = set()
     for split in splits:
-        if isinstance(split, dict) and isinstance(name := split.get("opponent"), str):
-            game_ids = split.get("game_ids") or []
-            opponents[_team_key(name)] |= frozenset(game_id for game_id in game_ids if isinstance(game_id, str))
-    own = {_team_key(name) for row in facts.named for name in row.names}
+        if not (isinstance(split, dict) and isinstance(name := split.get("opponent"), str)):
+            continue
+        game_ids = frozenset(game_id for game_id in split.get("game_ids") or [] if isinstance(game_id, str))
+        key = _team_key(name)
+        opponents[key] |= game_ids
+        if (full := _id_key(name)) != key:
+            opponents[full] |= game_ids
+        for game_id in game_ids:
+            label = labels.get(game_id) or {}
+            for team in (label.get("team_one"), label.get("team_two")):
+                if isinstance(team, str) and team.strip() and _team_key(team) != key:
+                    own.add(_team_key(team))
     if (team := _set_team(facts.round_set)) is not None:
         own.add(_team_key(team))
-    return dict(opponents), frozenset(own)
+    facts.opponents = dict(opponents)
+    facts.own_teams = frozenset(own)
+    names = {_team_key(name) for row in facts.named for name in row.names if name not in row.levels}
+    facts.players = frozenset(names - own)
 
 
 def _read_results(results: Sequence[BaseModel]):
@@ -1548,6 +1575,7 @@ def _read_results(results: Sequence[BaseModel]):
     names = set()
     players: dict[str, list[PlayerAgent]] = defaultdict(list)
     round_sets = {result.name: result for result in results if isinstance(result, RoundSet)}
+    splits_of: dict[str, list] = {}
     for result in results:
         dump = result.model_dump()
         sample = dump.get("sample") or {}
@@ -1582,8 +1610,9 @@ def _read_results(results: Sequence[BaseModel]):
                         names.add(name)
                     if isinstance(agent := value.get("agent"), str):
                         agents.add(agent)
-        if facts is not None and isinstance(splits := dump.get("by_opponent"), list):
-            facts.opponents, facts.own_teams = _opponent_splits(splits, facts)
+        # A result with no split by opponent, such as one over a single game, is read as a Find result is.
+        if isinstance(result_name, str) and isinstance(splits := dump.get("by_opponent"), list) and splits:
+            splits_of[result_name] = splits
         if isinstance(result, GameSet):
             for game in result.games:
                 if game.label.game_id is not None and game.players is not None:
@@ -1594,6 +1623,8 @@ def _read_results(results: Sequence[BaseModel]):
         for key in ("team_one", "team_two", "map")
         if isinstance(name := label[key], str)
     )
+    for result_name, splits in splits_of.items():
+        _opponent_splits(splits, evidence[result_name], labels)
     return evidence, labels, names, agents, players
 
 
@@ -2042,14 +2073,15 @@ def _claim_sample(
     for phrase in numbers.maps:
         scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_map, phrase[0], labels))
     grouped = set()
-    for group in _opponent_groups(text, teams, facts, counted):
+    team_counts = _team_counts(text, teams, counted)
+    for group in _opponent_groups(text, teams, facts, team_counts):
         played = frozenset().union(*(games for _, games in group))
         for phrase, _ in group:
             grouped.add(phrase)
-            scopes[_nearest_count(text, phrase, counted)].append(partial(_row_within, played))
+            scopes[team_counts[phrase]].append(partial(_row_within, played))
     for phrase, team_games in teams:
         if phrase not in grouped:
-            scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_team, team_games))
+            scopes[team_counts[phrase]].append(partial(_row_has_team, team_games))
 
     # Resolve explicitly scoped counts first so an unscoped tie can use the remaining row.
     chosen = {}
@@ -2121,29 +2153,61 @@ def _row_within(game_ids: Set[str], row: _CountRow) -> bool:
     return row.games <= game_ids
 
 
+def _team_counts(
+    text: str, teams: list[tuple[re.Match[str], set[str]]], counts: Iterable[re.Match[str]]
+) -> dict[re.Match[str], re.Match[str] | None]:
+    """The count each team a claim names goes with: the count nearest it, or for a team in a list after "against",
+    "vs", "versus" or "facing", the count nearest the list's first team, so in "2 of 2 rounds against Team Liquid and
+    Sentinels, and 1 of 1 rounds against Sentinels" both teams of the list go with the first count."""
+    counts = list(counts)
+    firsts: dict[int, re.Match[str]] = {}
+    found = {}
+    for match, _ in teams:
+        opening = LAST_TEAM.search(text, max(0, match.start() - 200), match.start())
+        first = firsts.setdefault(opening.start(), match) if opening else match
+        found[match] = _nearest_count(text, first, counts)
+    return found
+
+
+def _team_words(team: re.Match[str]) -> str:
+    """A team as a claim names it, with the id after its name, as in "Team Liquid (id red)"."""
+    suffix = ID_AFTER.match(team.string, team.end())
+    return team.string[team.start() : suffix.end()] if suffix else team[0]
+
+
 def _opponent_groups(
     text: str,
     teams: list[tuple[re.Match[str], set[str]]],
     facts: _Evidence,
-    counts: Iterable[re.Match[str]],
+    team_counts: dict[re.Match[str], re.Match[str] | None],
 ) -> list[list[tuple[re.Match[str], frozenset[str]]]]:
     """The opponents a claim names, group by group, each with its games: between them, the teams of a group played
-    every game the claim says they did. On a Count result every team but the round set's and those the result counts
-    is an opponent of the counted team, with the games the result's split by opponent gives it, grouped by the count
-    nearest it, however the claim puts it: "2 of 2 rounds across 2 games against just Team Liquid" says both games were
-    against Team Liquid. On another result, the teams named after "against", "vs", "versus" or "facing", list by list,
-    with the games they played: "against Team Liquid and Sentinels"."""
+    every game the claim says they did. On a Count result with a split by opponent, every team but the counted one is
+    an opponent of it, with the games the split gives it, grouped by the count each goes with, however the claim puts
+    it: "2 of 2 rounds across 2 games against just Team Liquid" says both games were against Team Liquid. A name with
+    the id the result adds to it, as in "Team Liquid (id red)", is that team alone. A name the rows give a player is
+    that player, unless it comes after "against", "vs", "versus" or "facing". On another result, the teams named after
+    those words, list by list, with the games they played: "against Team Liquid and Sentinels"."""
     groups = defaultdict(list)
     if facts.opponents is None:
         for match, team_games in teams:
             if opening := LAST_TEAM.search(text, max(0, match.start() - 200), match.start()):
                 groups[opening.start()].append((match, frozenset(team_games)))
         return list(groups.values())
-    counts = list(counts)
     for match, team_games in teams:
-        if (key := _team_key(match[0])) not in facts.own_teams:
-            games = facts.opponents.get(key, frozenset(team_games))
-            groups[_nearest_count(text, match, counts)].append((match, games))
+        key = _team_key(match[0])
+        if key in facts.players and not LAST_TEAM.search(text, max(0, match.start() - 200), match.start()):
+            continue
+        suffix = ID_AFTER.match(text, match.end())
+        if suffix and (full := _id_key(f"{match[0]} {suffix[0]}")) in facts.opponents:
+            games = facts.opponents[full]
+        elif key in facts.opponents:
+            games = facts.opponents[key]
+        elif key in facts.own_teams:
+            continue
+        else:
+            games = frozenset(team_games)
+        groups[team_counts[match]].append((match, games))
     return list(groups.values())
 
 
@@ -2211,9 +2275,10 @@ def _scope_problems(
 ):
     """The games a claim says it is about are the games of its counts, or with no counts, of its round references
     (rule 15): "in this game" is the open game alone and "in their other games" leaves it out, each for the count
-    nearest it. Each date, month, year, map or team the claim names belongs to one of those games, and the opponents
-    it names played all of them, as _opponent_groups reads them: "2 of 2 rounds across 2 games against Team Liquid" is
-    turned down when one of the games was against another team."""
+    nearest it. Each date, month, year, map or team the claim names belongs to one of those games, each team those of
+    the count it goes with (see _team_counts), and the opponents it names played all of them, as _opponent_groups reads
+    them: "2 of 2 rounds across 2 games against Team Liquid" is turned down when one of the games was against another
+    team."""
     scope = {game_id for row in chosen.values() for game_id in row.games} or cited
     if not scope:
         return
@@ -2250,18 +2315,25 @@ def _scope_problems(
         games = games_near(match)
         if not _has_map(match[0], labels, games):
             report(15, f"{match[0]} isn't a map in the games this claim is about ({_describe(games, labels)}).")
-    groups = _opponent_groups(text, teams, facts, chosen)
+    team_counts = _team_counts(text, teams, chosen)
+
+    def games_of_count(team: re.Match[str]) -> set[str]:
+        return set(chosen[count].games) if (count := team_counts[team]) is not None else cited
+
+    groups = _opponent_groups(text, teams, facts, team_counts)
     games_of = {team: games for group in groups for team, games in group}
     for team, team_games in teams:
-        games = games_near(team)
+        games = games_of_count(team)
         if not games_of.get(team, team_games) & games:
-            report(15, f"{team[0]} didn't play in the games this claim is about ({_describe(games, labels)}).")
+            report(
+                15, f"{_team_words(team)} didn't play in the games this claim is about ({_describe(games, labels)})."
+            )
     for opponents in groups:
         played = set().union(*(team_games for _, team_games in opponents))
-        games = set().union(*(games_near(team) for team, _ in opponents))
+        games = set().union(*(games_of_count(team) for team, _ in opponents))
         # Teams that played none of them are reported above.
         if played & games and (others := games - played):
-            named = " and ".join(dict.fromkeys(team[0] for team, _ in opponents))
+            named = " and ".join(dict.fromkeys(_team_words(team) for team, _ in opponents))
             report(
                 15,
                 f"The claim is about games against {named}, but it also covers {_describe(others, labels)}. Keep to "
@@ -2705,7 +2777,10 @@ def check_draft(
         text = _blank_names(name_pattern, original)
         word_text = _blank_names(word_name_pattern, original)
         gap = next(iter(_gaps(original, map_names, gap_names)), None)
-        teams = [(match, team_spellings[match[0]]) for match in team_names.finditer(original)]
+        # A team called eco names no team in "played an eco": see _blank_names.
+        teams = [
+            (match, team_spellings[match[0]]) for match in team_names.finditer(original) if text[match.start()] == " "
+        ]
         map_starts = {context.end() for context in MAP_CONTEXT.finditer(original)}
         maps = [match for match in map_names.finditer(original) if match[0][0].isupper() or match.start() in map_starts]
         naming = _read_names(original, facts.named, names, team_games, facts.round_set) if facts.named else None

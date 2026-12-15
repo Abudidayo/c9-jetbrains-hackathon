@@ -332,10 +332,11 @@ def two_game_runner(
     no_roster=False,
     unknown_opponent=False,
     second_names=None,
+    kite_name=None,
 ):
     """The invented game and an invented copy of it, against the same team, another team, or other players. The copy
     can lack Cloud9's loadout values, the timelines of its rounds or its roster, record its opponent with neither an
-    ID nor a name, or give its two teams other names, Cloud9's first."""
+    ID nor a name, or give its two teams other names, Cloud9's first. Kite can go by another name in both games."""
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
     entry = source.entries[GAME_ID]
@@ -370,7 +371,21 @@ def two_game_runner(
     red_ids = {p.player_id for record in data.values() for p in record.timeline(GAME_ID).players if p.team_id == red.id}
     new_id = {player_id: f"{player_id}-2" if new_players else player_id for player_id in red_ids}
 
+    def named(player):
+        return player.model_copy(update={"name": kite_name}) if player.player_id == "kite" else player
+
+    def renamed(timeline):
+        if kite_name is None:
+            return timeline
+        return timeline.model_copy(
+            update={
+                "players": [named(p) for p in timeline.players or []],
+                "roster": [named(p) for p in timeline.roster],
+            }
+        )
+
     def mapped_players(timeline):
+        timeline = renamed(timeline)
         players = [
             p.model_copy(update={"team_id": opponent.id, "player_id": new_id[p.player_id]})
             if p.team_id == red.id
@@ -408,9 +423,10 @@ def two_game_runner(
         )
         for number, record in data.items()
     }
+    first_data = data if kite_name is None else {n: EditedRound(record, renamed) for n, record in data.items()}
     listing = Catalog({GAME_ID: entry, SECOND: replace(entry, game=game)}, [])
     return ToolRunner(
-        CatalogGameSource(listing, lambda e: (detail, data) if e.game.id == GAME_ID else (variant, variant_data)),
+        CatalogGameSource(listing, lambda e: (detail, first_data) if e.game.id == GAME_ID else (variant, variant_data)),
         GAME_ID,
         "blue",
     )
@@ -615,6 +631,139 @@ def test_a_team_a_claim_on_a_count_names_is_an_opponent_however_it_is_put(text, 
     assert [(ref.game_id, ref.round_number) for ref in row.rounds] == [(GAME_ID, 2), (SECOND, 2)]
     draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
     verdict = check_draft(draft, runner.results, question="Who fought?", open_game_id=GAME_ID, coach_team_id="blue")
+    if passes:
+        assert verdict.passed, verdict.problems
+    else:
+        assert [(problem.rule, problem.reason.split(", but")[0]) for problem in verdict.problems] == [
+            (15, "The claim is about games against Team Liquid")
+        ]
+
+
+@pytest.mark.parametrize(
+    ("second_names", "text", "turned_down"),
+    [
+        # A list of opponents goes with the count nearest its first team.
+        (
+            None,
+            "Fern and Kite fought in 2 of 2 rounds across 2 games against Team Liquid and Invented opponent, and in 1 "
+            "of 1 rounds against Invented opponent, only a few rounds.",
+            None,
+        ),
+        (
+            None,
+            "Fern and Kite fought in 2 of 2 rounds across 2 games against Team Liquid and Invented opponent, and in 1 "
+            "of 1 rounds against Team Liquid, only a few rounds.",
+            None,
+        ),
+        # The second game's opponent goes by Team Liquid too, under another id. The id the result adds says which.
+        (
+            ("Cloud9", "Team Liquid"),
+            "Fern and Kite fought in 2 of 2 rounds across 2 games against Team Liquid, only a few rounds.",
+            None,
+        ),
+        (
+            ("Cloud9", "Team Liquid"),
+            "Fern and Kite fought in 2 of 2 rounds across 2 games against Team Liquid (id red) and Team Liquid (id "
+            "orange), only a few rounds.",
+            None,
+        ),
+        (
+            ("Cloud9", "Team Liquid"),
+            "Fern and Kite fought in 2 of 2 rounds across 2 games against Team Liquid (id red), only a few rounds.",
+            "Team Liquid (id red)",
+        ),
+        # The second game records Cloud9 as Liquid: a name it played under is its own, not an opponent's.
+        (
+            ("Liquid", "Invented opponent"),
+            "In Cloud9's games, also listed under Liquid, Fern and Kite fought in 2 of 2 rounds across 2 games, only a "
+            "few rounds.",
+            None,
+        ),
+        (
+            ("Liquid", "Invented opponent"),
+            "Fern and Kite fought in 2 of 2 rounds across 2 games against Team Liquid and Liquid, only a few rounds.",
+            "Team Liquid",
+        ),
+    ],
+)
+def test_a_counts_opponents_are_read_by_list_by_id_and_by_the_counted_teams_names(second_names, text, turned_down):
+    # Invented: Fern and Kite fought in round 2 of both games, the first against Team Liquid and the second against
+    # another team.
+    runner = two_game_runner(new_opponent=True, second_names=second_names)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="defender", buy_level="eco")
+    result = runner.run("duels", round_set=selected.name, player="Fern", against="Kite")
+    (row,) = result.rows
+    assert [(ref.game_id, ref.round_number) for ref in row.rounds] == [(GAME_ID, 2), (SECOND, 2)]
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, runner.results, question="Who fought?", open_game_id=GAME_ID, coach_team_id="blue")
+    if turned_down is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert [(problem.rule, problem.reason.split(", but")[0]) for problem in verdict.problems] == [
+            (15, f"The claim is about games against {turned_down}")
+        ]
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("Fern and Team Liquid fought in 2 of 2 rounds across 2 games, only a few rounds.", True),
+        (
+            "Fern and Team Liquid fought in 2 of 2 rounds across 2 games against Team Liquid and Invented opponent, "
+            "only a few rounds.",
+            True,
+        ),
+        # After "against", the name is the team's.
+        (
+            "Fern and Team Liquid fought in 2 of 2 rounds across 2 games against Team Liquid, only a few rounds.",
+            False,
+        ),
+    ],
+)
+def test_a_player_called_by_an_opponents_name_is_the_opponent_after_against(text, passes):
+    # Invented: Kite is called Team Liquid, and fought Fern in round 2 of both games, the first against the team
+    # Team Liquid and the second against another team.
+    runner = two_game_runner(new_opponent=True, kite_name="Team Liquid")
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="defender", buy_level="eco")
+    result = runner.run("duels", round_set=selected.name, player="Fern", against="Team Liquid")
+    (row,) = result.rows
+    assert (row.names, [(ref.game_id, ref.round_number) for ref in row.rounds]) == (
+        ["Fern", "Team Liquid"],
+        [(GAME_ID, 2), (SECOND, 2)],
+    )
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, runner.results, question="Who fought?", open_game_id=GAME_ID, coach_team_id="blue")
+    if passes:
+        assert verdict.passed, verdict.problems
+    else:
+        assert [(problem.rule, problem.reason.split(", but")[0]) for problem in verdict.problems] == [
+            (15, "The claim is about games against Team Liquid")
+        ]
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        # "An eco" is a buy level, not the team called eco, so the second game is not against Team Liquid.
+        ("Cloud9 played an eco in 2 of 2 rounds across 2 games against Team Liquid, only a few rounds.", False),
+        ("Cloud9 played an eco in 2 of 2 rounds across 2 games against Team Liquid and eco, only a few rounds.", True),
+    ],
+)
+def test_a_team_called_by_a_buy_level_is_no_team_where_it_is_a_buy_level(text, passes):
+    # Invented: Cloud9 played an eco on defense in round 2 of both games, the first against Team Liquid and the second
+    # against a team called eco.
+    runner = two_game_runner(new_opponent=True, second_names=("Cloud9", "eco"))
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="defender", buy_level="eco")
+    result = runner.run("economy", round_set=selected.name, team="blue")
+    eco = by_buy(result)["blue", "eco"]
+    assert [(ref.game_id, ref.round_number) for ref in eco.rounds] == [(GAME_ID, 2), (SECOND, 2)]
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=eco.rounds)])
+    verdict = check_draft(
+        draft, runner.results, question="What did they buy?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
     if passes:
         assert verdict.passed, verdict.problems
     else:
@@ -836,10 +985,13 @@ def test_after_the_pistol_round_is_not_a_pistol_round(runner):
             "Team Liquid played an eco in 1 of 1 rounds when Cloud9 was on an eco, round 2, only a few rounds.",
             [],
         ),
-        # "Buy level" and "buy phase" say nothing bought, and "eco buy" no more than the eco.
-        ("eco", "Team Liquid played an eco in round 2. Cloud9's buy level was eco.", []),
+        # "Buy phase" says nothing bought, and "eco buy" no more than the eco.
         ("eco", "Team Liquid played an eco in round 2 during Cloud9's buy phase.", []),
         ("eco", "Team Liquid played an eco in round 2 against Cloud9's eco buy.", []),
+        # "Buy level" can say what Cloud9 bought, so it is turned down even where it gives the round set's own level.
+        ("eco", "Team Liquid played an eco in round 2. Cloud9's buy level was lower than Team Liquid's.", ["buy"]),
+        ("eco", "Team Liquid played an eco in round 2. Cloud9 had the higher buy level.", ["buy"]),
+        ("eco", "Team Liquid played an eco in round 2. Cloud9's buy level was eco.", ["buy"]),
     ],
 )
 def test_a_claim_on_one_teams_buys_does_not_say_what_the_round_set_team_bought(runner, buy_level, text, words):
