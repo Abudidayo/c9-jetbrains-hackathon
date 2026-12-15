@@ -96,9 +96,12 @@ function open(response: Economy | Error | "loading", options: Options = {}) {
 const chart = () => screen.getByRole("group", { name: "Choose a round on the chart" });
 const round = (number: number) => within(chart()).getByLabelText(new RegExp(`^Round ${number}\\.`));
 
-it("shows what the numbers were counted over", () => {
+it("shows what the numbers were counted over on the page, not only to a screen reader", () => {
   open(economy(buys));
-  expect(screen.getByText(/Counted over: each team's total at the end of the buy phase/)).toBeVisible();
+  const counted = screen.getByText(/Counted over: each team's total at the end of the buy phase/);
+  expect(counted).toBeVisible();
+  expect(counted.closest(".sr-only")).toBeNull();
+  expect(counted).toHaveClass("economy-counted");
 });
 
 it("names the buy levels and the rule in plain words on the Buy levels card", async () => {
@@ -358,7 +361,7 @@ it("keeps the labels outside the part of the chart that scrolls", () => {
 it("gives each team one heading line for the chosen round with its side, kind and value, and marks missing values", () => {
   open(economy(buys), { selectedRound: 3 });
   const northBlock = screen.getByRole("region", { name: "North loadouts, round 3" });
-  expect(within(northBlock).getByRole("heading", { level: 4 })).toHaveTextContent("North bought");
+  expect(within(northBlock).getByRole("heading", { level: 4 })).toHaveTextContent("North loadouts");
   expect(within(northBlock).getByText("Attack")).toBeVisible();
   expect(within(northBlock).getByText("Half buy")).toBeVisible();
   expect(within(northBlock).getByText("12,000")).toBeVisible();
@@ -377,22 +380,30 @@ it("gives each team one heading line for the chosen round with its side, kind an
   expect(within(southBlock).queryByText("0")).not.toBeInTheDocument();
 });
 
-it("keeps a row per player with what each column was counted over, and says not recorded for missing abilities", () => {
+it("keeps a row per player with what each column was counted over, and tells not recorded from none", () => {
   open(economy([
     buy(2, "a", 21000, "full buy", { players: [
       { player_id: "kite", name: "Kite", agent: "Jett", guns: ["Vandal"], armor: 50, loadout_value: 3800, credits: 900,
         missing: { abilities: "No ability report for this player." }, abilities: null },
       { player_id: "bang", name: "Bang", agent: "Omen", guns: null, armor: 50, loadout_value: null, credits: 400,
         missing: { guns: "No gun list.", loadout_value: "No value." }, abilities: [] },
+      // Recorded empty: an inventory with no recognised gun, and no abilities.
+      { player_id: "wren", name: "Wren", agent: "Sage", guns: [], armor: 0, loadout_value: 0, credits: 800,
+        missing: {}, abilities: [] },
     ] }),
   ]), { selectedRound: 2, roundNumbers: [2] });
   const table = screen.getByRole("table", { name: "North loadouts at barrier drop, round 2" });
   expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent))
     .toEqual(["Player", "Guns", "Armor", "Abilities", "Value", "Left"]);
   expect(within(table).getByRole("columnheader", { name: "Value" })).toHaveAttribute("title", expect.stringMatching(/barrier drop/));
-  expect(within(table).getAllByRole("row")).toHaveLength(3);
+  expect(within(table).getAllByRole("row")).toHaveLength(4);
   const bang = within(within(table).getByRole("row", { name: /Bang/ }));
-  expect(bang.getAllByText("not recorded")).toHaveLength(2);
+  // Bang's guns are missing; the abilities were recorded and there were none.
+  expect(bang.getByText("not recorded")).toHaveAttribute("title", "No gun list.");
+  expect(bang.getByText("none")).toBeVisible();
+  const wren = within(within(table).getByRole("row", { name: /Wren/ }));
+  expect(wren.getAllByText("none")).toHaveLength(2);
+  expect(wren.queryByText("not recorded")).not.toBeInTheDocument();
   expect(bang.getByLabelText("Not recorded")).toHaveTextContent("-");
   expect(bang.queryByText("0")).not.toBeInTheDocument();
   expect(within(within(table).getByRole("row", { name: /Kite/ })).getByTitle("No ability report for this player."))
@@ -624,8 +635,8 @@ it("runs the round axis from 1 to the highest round named anywhere", () => {
 
 it("names each team with its logo when it has one, as the prototype's Economy blocks do", () => {
   open(economy(buys), { coach: { ...north, name: "Cloud9" }, selectedRound: 2 });
-  const coach = screen.getByRole("heading", { level: 4, name: /Cloud9 bought/ });
+  const coach = screen.getByRole("heading", { level: 4, name: /Cloud9 loadouts/ });
   expect(coach.querySelector("img.team-logo")).toHaveAttribute("src", "/logos/cloud9.png");
-  expect(screen.getByRole("heading", { level: 4, name: /South bought/ }).querySelector(".review-monogram"))
+  expect(screen.getByRole("heading", { level: 4, name: /South loadouts/ }).querySelector(".review-monogram"))
     .toHaveTextContent("S");
 });

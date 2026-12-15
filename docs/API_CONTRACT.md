@@ -33,7 +33,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
-| `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team bought in each round of that game, and the kind of round |
+| `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team took into each round of that game, and the kind of round |
 | `GET /games/{game_id}/stats/utility` | `UtilityStats` | Each use of each ability in one game, and counts by side and part of the round |
 | `GET /stats/utility?game_id=…&game_id=…` | `UtilityStats` | The same, across the selected games |
 | `GET /games/{game_id}/stats/heatmap` | `HeatStats` | Where players were in that game, counted over a grid of the map |
@@ -80,7 +80,9 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
 - `players` lists each player's loadout from the same full report at barrier drop. It includes `player_id`, `name`,
   `agent`, `guns` (recognised main gun and sidearm), `armor` (points), `abilities` (ID and charges), `loadout_value`
   and `credits` remaining. This includes saved and gifted items. It does not say who paid for them.
-  Ambiguous player IDs are omitted. Missing loadouts and missing fields are null with a reason in `missing`.
+  Ambiguous player IDs are omitted. Missing loadouts and missing fields are null with a reason in `missing`. An empty
+  `guns` or `abilities` list was recorded empty: an inventory with no recognised gun, or no abilities. The app shows it
+  as none, never as not recorded.
 
 - `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
   every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a
@@ -129,7 +131,8 @@ would be dropped. Hosted mode serves these same read-only routes over the bundle
 hosted team choice lives in tab memory.
 
 - The record counts wins and losses over games with two different final scores. Equal or missing scores leave the
-  result unknown and the game out of the record. With no decided games, both counts are null.
+  result unknown and the game out of the record. `scored_games` counts the decided games. With no decided games,
+  both counts are null.
   Recent form includes up to ten dated games, oldest
   shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
   `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
@@ -182,8 +185,10 @@ hosted team choice lives in tab memory.
   samples and all subsequent samples at that instant have `previous_event_at` equal to `at`, so that place's time is
   not exact. How the map moves players between samples is the coach's choice of movement style
   (`web/src/map/movement.ts`). Smooth moves a player in a straight line from one recorded place to the next over the
-  whole time between them, never faster than a run, and marks the way unknown when no run gets there in time, when the
-  next place's time is not exact, or when it is known only from their death. It moves a player only while every sample
+  whole time between them, and marks the way unknown when no run gets there in time, when the next place's time is not
+  exact, or when it is known only from their death. A stretch with a known way is never faster than a run. A stretch
+  with an unknown way is crossed at an even pace over the whole time, which can be faster than a run, and the player's
+  icon is drawn with a dashed outline while on it. It moves a player only while every sample
   from one place to the next shows them alive with a position, and the next one says whether they are alive. Recorded
   spots and Routes show each player only on the last place recorded for them.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
@@ -711,7 +716,7 @@ again from the match data each time. Its `kind` is one of:
 | `heat_map` | `heatmap`, `region`, `drawings`, `moment` | the Heatmap tab's map |
 | `heat_player` | `heatmap`, with its `player_id`, `moment` | a player's small heat map |
 | `duel` | `row_player_id`, `col_player_id`, `moment` | a pair in Duels |
-| `economy_team` | `team_id`, `round_number`, `moment` | what one team bought in a round |
+| `economy_team` | `team_id`, `round_number`, `moment` | one team's loadouts in a round |
 | `stats_map` | `stats`, `pair`, `region`, `drawings`, `moment` | the map beside the Stats tab |
 | `utility_choice` | `utility`, `moment` | the Utility panel's team, side, part, player and ability choice |
 | `utility_places` | `utility`, `moment` | the Utility panel's ability with its places and uses |

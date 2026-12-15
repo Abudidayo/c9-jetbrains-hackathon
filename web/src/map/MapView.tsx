@@ -35,6 +35,10 @@ const CONE_FULL_SPEED = RUN_SPEED / 2;
 const RING_SECONDS = 8;
 const TRAIL_OPACITY = .55;
 
+function present(notes: ReactNode[]): ReactNode[] {
+  return notes.filter((note) => note !== false && note !== undefined && note !== null && note !== "");
+}
+
 const movementNotices: Record<Movement, string> = {
   smooth: "Movement between recorded spots is estimated",
   recorded: "Players shown at their last recorded spot",
@@ -162,11 +166,9 @@ function PlayerMovement({ movement, motion, player, team, anchor, x, y, size, vi
   );
 }
 
-/** What the map knows of a living player's movement, for the tooltip. */
 /**
- * The map's notes behind a small info marker after the key, so the key stays one line as on the board: what is
- * estimated, what is missing, what is not installed. Hover, focus or a click opens the card; Escape or leaving closes
- * it. The button is described by the notes, so a screen reader hears them without opening the card.
+ * The map's static explanations behind a small info marker at the end of the key line: how the map draws what it
+ * shows, such as what the cones or rings mean. Hover, focus or a click opens the card; Escape or leaving closes it. The button is described by the notes, so a screen reader hears them without opening the card.
  */
 function MapNotes({ children }: { children: ReactNode[] }) {
   const id = useId();
@@ -198,6 +200,33 @@ function MapNotes({ children }: { children: ReactNode[] }) {
   );
 }
 
+// An icon drawn further than this from its player's place, in map units, gets a leader back to the place.
+const LEADER_AFTER = 4;
+
+/**
+ * A small dot on each true place whose icon is drawn away from it, to keep icons apart or inside the map, and a thin
+ * line from the dot to the edge of the icon. The same in every movement style and in snapshot pictures.
+ */
+function Leaders({ icons, size }: { icons: PlayerIcon[]; size: number }) {
+  return (
+    <g className="map-leaders" aria-hidden="true">
+      {icons.map(({ player, anchor, x, y }) => {
+        const gap = Math.hypot(x - anchor.x, y - anchor.y);
+        if (gap <= LEADER_AFTER) return null;
+        // Stop at the icon's edge, or draw only the dot when the place is under the icon.
+        const reach = Math.max(0, gap - size / 2) / gap;
+        return (
+          <g key={player.player_id} data-dead={player.alive === false}>
+            <line x1={anchor.x} y1={anchor.y} x2={anchor.x + (x - anchor.x) * reach} y2={anchor.y + (y - anchor.y) * reach} />
+            <circle cx={anchor.x} cy={anchor.y} r="3" />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** What the map knows of a living player's movement, for the tooltip. */
 function MotionTip({ movement, player, motion }: { movement: Movement; player: Player; motion?: PlayerMotion }) {
   if (!motion || player.alive !== true) return null;
   if (movement !== "smooth") {
@@ -309,10 +338,14 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       break;
   }
 
-  // Every note the map keeps about itself: what is estimated, what is missing and what is not installed.
-  const ownNotes: ReactNode[] = [
-    showPlayers && players.length > 0 && movementNotices[movement],
+  // The map's notes about itself. What is estimated, missing or not installed is always on the line. Only the static
+  // explanations of how the map draws things wait behind the marker when a key shares the line.
+  const explanations = present([
+    showPlayers && players.length > 0 && movement !== "smooth" && movementNotices[movement],
     showPlayers && floor && "Cones show the way of travel, not aim",
+  ]);
+  const ownNotes = present([
+    showPlayers && players.length > 0 && movement === "smooth" && movementNotices.smooth,
     mapMissing && "Map picture not installed yet.",
     portraitMissing && "Agent portraits not installed yet.",
     showPlayers && players.length === 0 && ((hasSamples ?? Boolean(timeline?.players?.length))
@@ -321,7 +354,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
       {spike.kind === "planted" && <SpikeIcon planted />}{spikeLabel}
     </span>,
-  ].filter((note) => note !== false && note !== undefined && note !== null && note !== "");
+  ]);
 
   return (
     <figure className="map-view" aria-label={`${map.name} round map`} data-icon-background={iconBackground}
@@ -358,6 +391,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           })}
         </g>}
         {children?.(view)}
+        <Leaders icons={shown} size={size} />
         {showPlayers && spikePoint && <g className="map-spike" data-state={spike.kind}
           transform={`translate(${spikePoint.x} ${spikePoint.y})`} role="img"
           aria-label={spike.kind === "planted" ? "Planter position at plant" : "Player position at drop"}>
@@ -377,9 +411,12 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       </div>}
       <figcaption className="map-notices">
         {notices}
-        {/* With a key, the map's own notes sit behind an info marker after it, so the key stays one line. */}
-        {notices ? ownNotes.length > 0 && <MapNotes>{ownNotes}</MapNotes> : ownNotes.map((note, index) =>
-          <span key={index}>{note}</span>)}
+        {/* With a key, the notes follow it in smaller type and wrap to a second line when they don't fit; the static
+            explanations sit behind an info marker. */}
+        {notices ? <>
+          {ownNotes.map((note, index) => <span key={index} className="map-note-inline">{note}</span>)}
+          {explanations.length > 0 && <MapNotes>{explanations}</MapNotes>}
+        </> : [...ownNotes, ...explanations].map((note, index) => <span key={index}>{note}</span>)}
       </figcaption>
     </figure>
   );

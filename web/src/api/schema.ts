@@ -1610,7 +1610,7 @@ export interface components {
             credits: number | null;
             /**
              * Guns
-             * @description No recognised gun was recorded in the player's inventory.
+             * @description The player's inventory was not recorded.
              */
             guns: string[] | null;
             /**
@@ -2084,18 +2084,21 @@ export interface components {
         TeamRecord: {
             /**
              * Losses
-             * @description None of this team's Library games has a recorded final score.
+             * @description None of this team's Library games was decided: each score is level or missing.
              */
             losses: number | null;
             /** Missing */
             readonly missing: {
                 [key: string]: string;
             };
-            /** Scored Games */
+            /**
+             * Scored Games
+             * @description Decided games: games with two different final scores. A level or missing score is not counted.
+             */
             scored_games: number;
             /**
              * Wins
-             * @description None of this team's Library games has a recorded final score.
+             * @description None of this team's Library games was decided: each score is level or missing.
              */
             wins: number | null;
         };

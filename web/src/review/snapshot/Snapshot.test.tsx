@@ -198,6 +198,8 @@ function openReview(saved?: EvaluationDocument, game = detail) {
     wait: undefined as ((url: string) => Promise<void> | undefined) | undefined,
     /** North's kills on the heat map, in place of none. */
     northKills: undefined as HeatLayer | undefined,
+    /** North's players on the heat map, in place of Ana alone. */
+    northPlayers: undefined as components["schemas"]["HeatPlayer"][] | undefined,
     /** The coach's saved drawings, or none. */
     drawings: undefined as object | undefined,
     /** Rounds the heat map left out. */
@@ -236,6 +238,7 @@ function openReview(saved?: EvaluationDocument, game = detail) {
         team_id: null, player_ids: null, show: ["positions", "kills", "deaths"],
       });
       if (service.northKills) answer.teams[0].kills = service.northKills;
+      if (service.northPlayers) answer.teams[0].players = service.northPlayers;
       // Games added to this one, and picked rounds: the invented layers are counted over them.
       const games = asked.searchParams.getAll("game_id");
       if (games.length) answer.game_ids = games;
@@ -435,7 +438,9 @@ it("takes a team's column in Economy with its camera, and puts the note beside i
   const width = Number.parseFloat(dialog.style.width);
   expect(left + width).toBeLessThanOrEqual(1000);
   // The picture is drawn from the match data, as the column shows it.
-  expect(await within(dialog).findByRole("region", { name: "North loadouts, round 12" })).toBeInTheDocument();
+  const block = await within(dialog).findByRole("region", { name: "North loadouts, round 12" });
+  expect(within(block).getByRole("heading", { level: 4 })).toHaveTextContent("North loadouts");
+  expect(within(dialog).getByText(/^Counted over: each team's total at the end of the buy phase/)).toBeInTheDocument();
   await user.keyboard("{Escape}");
   expect(part).toHaveFocus();
 
@@ -1030,6 +1035,29 @@ it("goes through the map and every part with Tab while picking, and takes the on
   expect(within(await waitFor(note)).getByText("Replay - South, round 12, 0:00")).toBeVisible();
 });
 
+it("says which part is outlined to a screen reader each time Tab moves the outline, the map first", async () => {
+  const { user } = openReview();
+  await screen.findByRole("list", { name: "North players" });
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  const picker = screen.getByRole("dialog", { name: "Pick a part for a snapshot" });
+  const announcer = picker.querySelector(".snapshot-announce")!;
+  expect(announcer).toHaveAttribute("aria-live", "polite");
+  expect(announcer).toHaveAttribute("aria-atomic", "true");
+  await waitFor(() => expect(announcer).toHaveTextContent(`Outlined: ${MAP_LABEL}`));
+  await user.tab();
+  expect(announcer).toHaveTextContent("Outlined: Replay: North players");
+  await user.tab();
+  expect(announcer).toHaveTextContent("Outlined: Replay: South players");
+  // On Cancel nothing is outlined; the button says its own name.
+  await user.tab();
+  expect(announcer).toBeEmptyDOMElement();
+  await user.tab();
+  expect(announcer).toHaveTextContent(`Outlined: ${MAP_LABEL}`);
+  // Pointing with the mouse moves the outline without talking over the screen reader.
+  fireEvent.pointerMove(screen.getByRole("list", { name: "South players" }), pointer(1100, 300));
+  expect(announcer).toHaveTextContent(`Outlined: ${MAP_LABEL}`);
+});
+
 it("keeps the keyboard inside the picker and inside the note", async () => {
   const { user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
@@ -1268,6 +1296,9 @@ it("takes the whole Economy chart and one player's loadout, and opens the Econom
   expect(within(dialog).getByText("Economy - North and South loadouts by round")).toBeVisible();
   const drawn = await within(dialog).findByRole("group", { name: "Choose a round on the chart" });
   expect(within(drawn).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
+  // The picture says what the chart was counted over, on the page as the Economy view does.
+  const counted = within(dialog).getByText(/^Counted over: each team's total at the end of the buy phase/);
+  expect(counted.closest(".sr-only")).toBeNull();
   expect((await saveNote(user, service, 1)).view).toEqual({ kind: "economy_chart", moment: moment12 });
 
   await user.click(camera());
@@ -1286,6 +1317,27 @@ it("takes the whole Economy chart and one player's loadout, and opens the Econom
   await openFromEvaluation(user, "Economy - Ana's loadout, round 12");
   expect(screen.getByRole("tab", { name: "Economy" })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByRole("region", { name: "North loadouts, round 12" })).toBeInTheDocument();
+});
+
+it("says what each player was counted over when some players have no record of the layer", async () => {
+  const { service, user } = openReview();
+  // Invented: Bo's positions were not recorded.
+  const ana = heat({ side: "attacker", part: null, rounds: null, team_id: null, player_ids: null, show: ["positions"] })
+    .teams[0].players[0];
+  service.northPlayers = [ana, { ...ana, player_id: "bo", name: "Bo", agent: "Sova", positions: null,
+    missing: { positions: "Invented: no positions for this player." } }];
+  await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
+  const each = (await screen.findByRole("heading", { name: "Each player" })).closest("[data-snapshot-part]")!;
+  await user.click(camera());
+  clickPart(each.querySelector(".heat-each-head")!);
+  const dialog = await waitFor(note);
+  await within(dialog).findByRole("button", { name: /^Ana, / });
+  const counted = dialog.querySelector(".snapshot-counted-over")!;
+  expect([...counted.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+    "Each player's positions on attack, counted over each player's own rounds:",
+    "Ana: over 2 rounds of this game.",
+    "Bo: not recorded.",
+  ]);
 });
 
 it("takes the Heatmap's Each player list and its key and notes, and opens the Heatmap there again", async () => {

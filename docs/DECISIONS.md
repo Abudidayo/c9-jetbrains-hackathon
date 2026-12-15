@@ -65,6 +65,8 @@ chosen tab) stays Cloud9 blue.
 
 Changed by Abudi on 2026-12-11: the coach's team was Cloud9 blue and is now the prototype's teal.
 
+Which team is the coach's in this build: D-040.
+
 ## D-028 The Library includes original and added games - Accepted
 
 Decided by Abudi on 2026-12-08 (C9-62). Every game in the configured match collection appears automatically. A coach
@@ -282,3 +284,17 @@ Decided by Abudi on 2026-12-14. The match data has no team logos, and the protot
   Cloud9 and Team Liquid logos.
 - **Risk, accepted by Abudi:** vlr.gg's terms (https://www.vlr.gg/terms) forbid scrapers and data-gathering tools, and
   team logos are their owners' trademarks.
+
+## D-040 Cloud9 is the home team in this build - Accepted
+
+Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams").
+
+- **Why:** the hackathon build is for Cloud9's coaches, so Cloud9 is their team wherever it appears.
+- **How:** Cloud9 is found by name in one place, `cloud9In` in `web/src/teams/cloud9.ts`, matching "Cloud9" or "C9"
+  the way logos are matched (D-039). `homeTeamIn` in the same file picks the coach's team among a game's teams:
+  Cloud9 when it played, otherwise the saved team.
+- **What it overrides:** a saved team. When Cloud9 is in the Library, My team opens on Cloud9 and the coach can browse
+  other teams but not make one of them their team. In a game Cloud9 played, Cloud9 takes the coach's colour (D-027)
+  even when another team is saved. In a game without Cloud9 the saved team still applies.
+- **Undo later:** for a build for any team, drop the Cloud9 lookup from `homeTeamIn` and from My team, so the saved
+  team decides everywhere, and remove this entry's override.

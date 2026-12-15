@@ -283,7 +283,7 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 
 /* ---- The picture of a snapshot ---- */
 .snapshot-picture { position: relative; }
-.snapshot-map { margin: -10px -12px; background: #0e1821; }
+.snapshot-map { margin: -10px -12px; background: #0e1821; container-type: inline-size; }
 .snapshot-map-frame { position: relative; margin: 0 auto; aspect-ratio: var(--ratio, 1); }
 .snapshot-map-frame .review-map-content { position: absolute; inset: 0; }
 .snapshot-map-frame .map-view { background: transparent; }
@@ -291,11 +291,12 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 /* On a picture of the whole map the area names would crowd one another, so only a part of the map names them. */
 .snapshot-map[data-whole] .map-areas { display: none; }
 .snapshot-map-frame .review-map-notices, .snapshot-map-frame .map-notices { font-size: 11.5px; color: var(--color-muted); }
-/* A picture shows the map and its key line only, as on the board. The notes marker is for the live map. */
+/* A picture keeps the key line and every note about missing data, as on the live map. The marker with the static
+   explanations is for the live map only. */
 .snapshot-map-frame .map-notes { display: none; }
-/* The key stays one line, as on the board: the frame is only as wide as the map, so the line may run into the picture's
-   margin on both sides rather than wrap and shrink the map. */
-.snapshot-map-frame .map-notices { flex-wrap: nowrap; }
+/* The key line spans the whole picture, not only the map's width, so the key stays one line as on the board and the
+   notes after it wrap to as few lines as they can rather than hide, leaving the map its room. */
+.snapshot-map-frame .map-notices { width: calc(100cqw - 24px); margin-inline: calc((100% - 100cqw + 24px) / 2); }
 .snapshot-map-frame .review-map-key { font-size: 11.5px; white-space: nowrap; overflow-wrap: normal; }
 .snapshot-map-note {
   position: absolute;

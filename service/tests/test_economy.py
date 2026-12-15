@@ -103,6 +103,18 @@ def test_loadouts_keep_the_main_gun_and_sidearm_and_distinguish_zero_from_missin
     assert player_loadouts([blue, {"id": "red", "players": [player]}]) == {"blue": [jay]}
 
 
+def test_loadouts_tell_an_empty_record_from_a_missing_one():
+    # Invented: Wren's inventory and abilities were recorded and hold nothing; Moth has neither recorded.
+    wren = {"id": "wren", "inventory": {"items": [{"id": "spike"}]}, "abilities": []}
+    blue = {"id": "blue", "players": [wren, {"id": "moth"}]}
+    recorded, missing = player_loadouts([blue])["blue"]
+    assert (recorded.guns, recorded.abilities) == ([], [])
+    assert "guns" not in recorded.missing and "abilities" not in recorded.missing
+    assert missing.guns is missing.abilities is None
+    assert missing.missing["guns"] == "The player's inventory was not recorded."
+    assert missing.missing["abilities"] == "The player's ability inventory was not recorded."
+
+
 def test_second_half_pistol_round_is_round_thirteen_only(tmp_path, monkeypatch):
     client = feed_with(tmp_path, monkeypatch, round_two=13, loadout=800)
     assert rows(client.get(ECONOMY, params={"kind": "pistol"})) == [

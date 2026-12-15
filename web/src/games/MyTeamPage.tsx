@@ -122,7 +122,7 @@ function TeamHeader({ team, label, labels, coach, overview, loading, heading, ch
             ) : <p className="text-muted" title={record?.missing.wins}>Record unavailable</p>}
             {record && (
               <p className="text-muted">
-                {gameCount(record.scored_games)} with a final score
+                {countOf(record.scored_games, "decided game")}
               </p>
             )}
           </div>
@@ -333,6 +333,8 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const [saveError, setSaveError] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const teams = directory.data?.teams ?? [];
+  // Cloud9 is home in this build and the saved team only when Cloud9 isn't in the Library (D-040). The saved team is
+  // kept even when it has left the Library, so the page can say so.
   const home = cloud9In(teams);
   const coachTeamId = home?.id ?? choice ?? savedTeam.data?.team_id;
 

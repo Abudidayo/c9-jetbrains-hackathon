@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { getMyTeam, isNothingSaved, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
-import { cloud9In } from "../teams/cloud9";
 import { GameCard } from "./GameCard";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
 import { gameCount, teamFromKey, teamKey } from "./teamLabels";
@@ -62,7 +61,6 @@ function GameList({ coachTeamId, source, canAddGames }: {
   if (!waiting && data && data !== library) setLibrary(data);
   const problem = waiting ? null : error;
   const shown = problem ? null : library;
-  const homeId = cloud9In(shown?.teams ?? [])?.id ?? coachTeamId;
   const teamChosen = filters.team_id != null || filters.team_name != null;
   const activeFilters = [
     teamChosen, filters.map_name, filters.evaluation, filters.order === "oldest",
@@ -167,7 +165,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
           )}
           {problem && <li className="game-list-message" role="alert">{problem.message}</li>}
           {shown?.games.map(({ game, status }) => (
-            <li key={game.id}><GameCard game={game} status={status} coachTeamId={homeId} /></li>
+            <li key={game.id}><GameCard game={game} status={status} coachTeamId={coachTeamId} /></li>
           ))}
         </ul>
       )}

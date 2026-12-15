@@ -59,9 +59,15 @@ class TeamGames(BaseModel):
 
 
 class TeamRecord(Observation):
-    wins: int | None = Field(description="None of this team's Library games has a recorded final score.")
-    losses: int | None = Field(description="None of this team's Library games has a recorded final score.")
-    scored_games: int
+    wins: int | None = Field(
+        description="None of this team's Library games was decided: each score is level or missing."
+    )
+    losses: int | None = Field(
+        description="None of this team's Library games was decided: each score is level or missing."
+    )
+    scored_games: int = Field(
+        description="Decided games: games with two different final scores. A level or missing score is not counted."
+    )
 
 
 class RecentGame(Observation):

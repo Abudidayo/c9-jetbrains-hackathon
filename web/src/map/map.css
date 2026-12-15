@@ -53,6 +53,16 @@
 }
 .map-names [data-dead="true"] { fill: var(--color-muted); }
 
+/* A dot on a player's true place and a thin line to their icon, when the icon is drawn away from it. */
+.map-leaders {
+  pointer-events: none;
+  fill: var(--color-ink);
+  stroke: var(--color-muted);
+  stroke-width: 1.5;
+}
+.map-leaders circle { stroke: rgba(0, 0, 0, .6); stroke-width: 1; }
+.map-leaders [data-dead="true"] { opacity: .45; }
+
 .map-motion, .map-trail, .map-route, .map-spike { pointer-events: none; }
 .map-facing[data-uncertain="true"] { opacity: .4; }
 
@@ -152,7 +162,9 @@
 .map-notices { order: -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; text-align: center; }
 .map-notices:not(:empty) { padding: 8px 10px 4px; }
 .map-notices, .map-missing { color: var(--color-muted); font-size: 12px; }
-/* The map's own notes behind a marker after the key: the key stays one line, the notes one hover or Tab away. */
+/* After a key, the map's notes run on in smaller type and wrap to a second line rather than hide. */
+.map-note-inline { font-size: 11.5px; color: var(--color-muted); }
+/* The static explanations sit behind a marker after them, one hover or Tab away. */
 .map-notes { position: relative; display: inline-flex; margin-left: -10px; }
 .map-notes-button {
   display: grid;

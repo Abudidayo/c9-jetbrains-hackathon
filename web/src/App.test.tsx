@@ -1144,6 +1144,30 @@ it.each([
   });
 });
 
+// D-040: Cloud9 is home only in its own games. A game between two other teams still colours the saved team.
+it("colours the saved team on a Library card of a game without Cloud9", async () => {
+  const cloud9 = { id: "invented-c9", name: "Cloud9", missing: {} } satisfies LibraryTeam;
+  const cloud9Game: Game = { ...inventedGame, id: "invented-c9-game", teams: [
+    { ...cloud9, rounds_won: 13 }, { ...red, rounds_won: 9 },
+  ] };
+  replies.set(libraryPath, () => Response.json({
+    ...libraryResult([inventedGame, cloud9Game]),
+    teams: [{ ...cloud9, games: 1 }, { ...blue, games: 1 }, { ...red, games: 2 }],
+  }));
+  respond("/work/my-team", { team_id: blue.id });
+  respondWithTeams([blue, red, cloud9]);
+
+  await openApp("/library", true);
+  const cards = await screen.findAllByRole("link", { name: /Practice Red/ });
+  const sideOf = (card: HTMLElement, name: string) => within(card).getByText(name).closest(".game-team");
+  const [cloud9Card] = cards.filter((card) => within(card).queryByText("Cloud9"));
+  const otherCard = cards.find((card) => card !== cloud9Card)!;
+  await waitFor(() => expect(sideOf(otherCard, blue.name!)).toHaveAttribute("data-side", "coach"));
+  expect(sideOf(otherCard, red.name!)).toHaveAttribute("data-side", "opponent");
+  expect(sideOf(cloud9Card, "Cloud9")).toHaveAttribute("data-side", "coach");
+  expect(sideOf(cloud9Card, red.name!)).toHaveAttribute("data-side", "opponent");
+});
+
 it("says how many games had players when none of the team's games had readable players", async () => {
   // Invented team with one game whose players could not be read.
   respondWithTeams([blue, red]);
@@ -1464,14 +1488,14 @@ it.each(["missing", "failed"])("shows an agent name in the list when its portrai
   expect(within(chip).getByText("1")).toBeVisible();
 });
 
-it("shows zero games with a final score under Record unavailable", async () => {
+it("shows zero decided games under Record unavailable", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);
   respondWithTeam(teamOverview(blue));
 
   await openApp("/", true);
   const unavailable = await screen.findByText("Record unavailable");
-  expect(unavailable.nextElementSibling).toHaveTextContent(/^0 games with a final score$/);
+  expect(unavailable.nextElementSibling).toHaveTextContent(/^0 decided games$/);
 });
 
 it("says every game is left out of the last 10 when none has a date", async () => {
@@ -1907,7 +1931,7 @@ it("keeps tied scores out of the record and dates recent results like the cards 
   const lateCard = within(await screen.findByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
   expect(within(lateCard).getByText("Result unavailable")).toBeVisible();
-  expect(screen.getByText("Record").parentElement).toHaveTextContent(/^Record1W - 0L1 game with a final score$/);
+  expect(screen.getByText("Record").parentElement).toHaveTextContent(/^Record1W - 0L1 decided game$/);
 
   await user.click(screen.getByRole("button", { name: "Sort and filter" }));
   expect(screen.queryByRole("button", { name: "Draws" })).not.toBeInTheDocument();

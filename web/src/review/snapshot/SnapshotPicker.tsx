@@ -79,6 +79,8 @@ function partsOn(review: HTMLElement | null): Element[] {
 export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }: SnapshotPickerProps) {
   const [shown, setShown] = useState<{ rect: Rect; label: string } | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
+  // What a screen reader hears when Tab moves the outline. The pointer moves the outline without a word.
+  const [announced, setAnnounced] = useState("");
   // The hint sits in the top bar, in the middle of the screen. Nothing there can be picked, so it never hides a part,
   // the review tabs or what the map says (a thin-heat warning, its legend) while the coach picks.
   const hint: CSSProperties = { left: "50%", top: 4 };
@@ -99,6 +101,14 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }
     const hole = mapOutline(latest.current.mapArea());
     hintBox.current?.focus({ preventScroll: true });
     if (hole && hole.right > hole.left) setShown({ rect: hole, label: MAP_LABEL });
+  }, []);
+
+  // Said once the live region is on the page, so a screen reader hears it after the dialog's own name.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (stop.current === 0 && mapOutline(latest.current.mapArea())) setAnnounced(`Outlined: ${MAP_LABEL}`);
+    }, 100);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -164,17 +174,20 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }
       stop.current = ((at % count) + count) % count;
       if (stop.current === count - 1) {
         setShown(null);
+        setAnnounced("");
         cancelButton.current?.focus({ preventScroll: true });
         return;
       }
       hintBox.current?.focus({ preventScroll: true });
       if (stop.current === 0) {
         const hole = mapHole();
+        setAnnounced(hole ? `Outlined: ${MAP_LABEL}` : "");
         return setShown(hole ? { rect: hole, label: MAP_LABEL } : null);
       }
       const element = parts[stop.current - 1];
       element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       const part = partOf(element);
+      setAnnounced(part ? `Outlined: ${part.label}` : "");
       if (part) setShown({ rect: padded(element.getBoundingClientRect(), 4), label: part.label });
     }
 
@@ -234,6 +247,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }
         <CameraIcon />
         <span role="status">{problem ?? PICK_HINT}</span>
         <span id={keysId} className="sr-only">{label ? `${label}. ` : ""}{KEYS_HINT}</span>
+        <span className="snapshot-announce sr-only" aria-live="polite" aria-atomic="true">{announced}</span>
         <button ref={cancelButton} type="button" onClick={cancel}>Cancel</button>
       </div>
     </>

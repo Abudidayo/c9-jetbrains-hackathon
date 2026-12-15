@@ -423,11 +423,13 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
         character = as_object(player.get("character"))
         agent = character.get("name") or character.get("id")
         abilities = player.get("abilities")
+        items = listed_items(player)
+        # A recorded inventory with no recognised gun is an empty list, not a missing one.
         loadout = PlayerLoadout(
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
             agent=agent_name(agent) if isinstance(agent, str) else None,
-            guns=carried_guns(listed_items(player) or []) or None,
+            guns=carried_guns(items) if items is not None else None,
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),

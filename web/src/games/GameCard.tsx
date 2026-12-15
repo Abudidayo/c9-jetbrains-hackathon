@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
-import { cloud9In } from "../teams/cloud9";
+import { homeTeamIn } from "../teams/cloud9";
 import { TeamLogo } from "../teams/TeamLogo";
 import { teamInitials } from "../teams/teamLogos";
 import { labelText, nameLabel, teamKey, type TeamLabel as PageLabel } from "./teamLabels";
@@ -12,6 +12,7 @@ import "./games.css";
 interface GameCardProps {
   game: components["schemas"]["Game"];
   status: components["schemas"]["EvaluationStatus"] | null;
+  // The coach's saved team. Each card colours Cloud9 instead when Cloud9 played in that game (D-040).
   coachTeamId: string | null;
   outcome?: components["schemas"]["TeamGameResult"]["outcome"];
   // What the page calls a team. Without it, the card shows the name this game recorded.
@@ -113,7 +114,7 @@ function Matchup({ teams, coachTeamId, labelOf }: { teams: Team[] } & Pick<GameC
   const secondScore = second?.rounds_won ?? null;
   const hasScore = firstScore !== null && secondScore !== null;
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
-  const cardTeamId = cloud9In(teams)?.id ?? teams.find(({ id }) => id === coachTeamId)?.id ?? null;
+  const cardTeamId = homeTeamIn(teams, coachTeamId)?.id ?? null;
   return (
     <span className="game-matchup">
       <TeamLabel team={first} coachTeamId={cardTeamId} labelOf={labelOf} />

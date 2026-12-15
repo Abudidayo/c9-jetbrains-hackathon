@@ -77,6 +77,8 @@ def test_hosted_teams_only_read_the_invented_sample():
     assert record["wins"] is None and record["losses"] is None
     assert record["scored_games"] == 0
     assert set(record["missing"]) == {"wins", "losses"}
+    # A level game has a final score, so the reason names decided games, never a missing score.
+    assert record["missing"]["wins"] == "None of this team's Library games was decided: each score is level or missing."
     (card,) = team["game_list"]["games"]
     assert card["outcome"] is None and card["missing"]["outcome"]
     assert api.get("/teams/games", params={"team_id": "blue", "result": "draw"} | SOURCE).status_code == 422

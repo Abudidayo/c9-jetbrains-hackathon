@@ -251,6 +251,16 @@ function Amount({ value, missing }: { value: number | null; missing: string | un
     : <>{formatValue(value)}</>;
 }
 
+/** A field the data leaves out, with the reason on hover. */
+function NotRecorded({ reason }: { reason: string | undefined }) {
+  return <span className="economy-unknown" title={reason ?? "Not recorded"}>not recorded</span>;
+}
+
+/** A field the data recorded as empty: the player had none. */
+function NoneRecorded({ what }: { what: string }) {
+  return <span className="economy-unknown" title={what}>none</span>;
+}
+
 function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: string; round: number }) {
   const name = playerName(player.name);
   const part = { part: "economy_player" as const, teamId, playerId: player.player_id, round, name };
@@ -266,7 +276,8 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
         </div>
       </th>
       <td className="economy-guns">
-        {player.guns?.join(" + ") ?? <span className="economy-unknown" title={player.missing.guns}>not recorded</span>}
+        {player.guns === null ? <NotRecorded reason={player.missing.guns} />
+          : player.guns.length ? player.guns.join(" + ") : <NoneRecorded what="No recognised gun was recorded" />}
       </td>
       <td><Amount value={player.armor} missing={player.missing.armor} /></td>
       <td>
@@ -278,7 +289,8 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
                 <AbilityIcon info={info} letters />{charges ?? "?"}
               </span>
             );
-          }) : <span className="economy-unknown" title={player.missing.abilities ?? "No ability data"}>not recorded</span>}
+          }) : abilities ? <NoneRecorded what="No ability was recorded" />
+            : <NotRecorded reason={player.missing.abilities} />}
         </div>
       </td>
       <td><Amount value={player.loadout_value} missing={player.missing.loadout_value} /></td>
@@ -317,7 +329,8 @@ export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: Te
       {...snapshotPart(part, `Economy: ${name} loadouts, round ${round}`)}>
       <div className="economy-team-head">
         <h4 className="economy-team-title">
-          <TeamName team={team} colours={colours} /> <span>bought</span>
+          {/* Loadouts, not buys: a row includes saved and gifted gear, and the data doesn't say who paid. */}
+          <TeamName team={team} colours={colours} /> <span>loadouts</span>
         </h4>
         {buy && (
           <span className="economy-team-side" title={side ? undefined : "The side was not recorded for this round."}>
@@ -435,13 +448,28 @@ function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, sel
   );
 }
 
+/** The board's caption under the Economy heading, with what the numbers were counted over in smaller type. */
+export function EconomySub({ economy }: { economy: Economy }) {
+  return (
+    <p className="economy-sub">
+      What each team took into every round.
+      <span className="economy-counted">Counted over: {economy.counted_over}.</span>
+    </p>
+  );
+}
+
+/** What the numbers were counted over, under a picture of one team's block or one player's row. */
+export function EconomyCounted({ economy }: { economy: Economy }) {
+  return <p className="economy-counted">Counted over: {economy.counted_over}.</p>;
+}
+
 export function EconomyView(props: StatsViewProps) {
   const { loading, error, data } = props.state.economy;
   if (error) return <p role="alert">Could not load the economy. {error.message}</p>;
   if (loading) return <LoadingPlaceholder label="Loading economy..." variant="rows" />;
   return (
     <div className="economy-view">
-      <p className="economy-sub">What each team took into every round.<span className="sr-only"> Counted over: {data.counted_over}.</span></p>
+      <EconomySub economy={data} />
       <EconomyBody {...props} economy={data} />
     </div>
   );

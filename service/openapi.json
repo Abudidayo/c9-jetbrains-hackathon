@@ -3024,7 +3024,7 @@
                 "type": "null"
               }
             ],
-            "description": "No recognised gun was recorded in the player's inventory.",
+            "description": "The player's inventory was not recorded.",
             "title": "Guns"
           },
           "loadout_value": {
@@ -4463,7 +4463,7 @@
                 "type": "null"
               }
             ],
-            "description": "None of this team's Library games has a recorded final score.",
+            "description": "None of this team's Library games was decided: each score is level or missing.",
             "title": "Losses"
           },
           "missing": {
@@ -4475,6 +4475,7 @@
             "type": "object"
           },
           "scored_games": {
+            "description": "Decided games: games with two different final scores. A level or missing score is not counted.",
             "title": "Scored Games",
             "type": "integer"
           },
@@ -4487,7 +4488,7 @@
                 "type": "null"
               }
             ],
-            "description": "None of this team's Library games has a recorded final score.",
+            "description": "None of this team's Library games was decided: each score is level or missing.",
             "title": "Wins"
           }
         },

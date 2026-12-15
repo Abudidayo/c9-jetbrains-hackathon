@@ -151,16 +151,34 @@ it("clears the carrier at a recorded death, and ignores an incomplete defuse", (
   expect(frame(after).spike).toEqual({ kind: "dropped" });
 });
 
-it("fans coincident players out into separate pointer targets without leader lines", async () => {
+// The leader of each icon drawn away from its player's place: a thin line from the icon's edge and a dot on the place.
+function leaders(container: HTMLElement) {
+  return [...container.querySelectorAll(".map-leaders g")].map(leader => {
+    const line = leader.querySelector("line")!;
+    const dot = leader.querySelector("circle")!;
+    const number = (element: Element, name: string) => Number(element.getAttribute(name));
+    return { x1: number(line, "x1"), y1: number(line, "y1"), x2: number(line, "x2"), y2: number(line, "y2"),
+      dot: { x: number(dot, "cx"), y: number(dot, "cy") } };
+  });
+}
+
+it("fans coincident players out into separate pointer targets, each with a leader to the shared place", async () => {
   const user = userEvent.setup();
   const names = ["Alto", "Briar", "Crane", "Dove", "Elk", "Fox", "Finch", "Gull", "Hare", "Ibis"];
   const players = names.map(name => ({ ...player, player_id: name, name }));
   const { container } = render(<MapView {...props} timeline={{ ...props.timeline, players }} />);
-  expect(container.querySelector(".map-leaders")).toBeNull();
+  const drawn = leaders(container);
+  expect(drawn).toHaveLength(names.length);
   const centres = [];
-  for (const name of names) {
+  for (const [index, name] of names.entries()) {
     const portrait = screen.getByRole("button", { name: new RegExp(`^${name}`) }).closest("g")!;
     const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
+    // The dot is on the true place; the line runs from it to the edge of the icon, never across the face.
+    const leader = drawn[index];
+    expect(leader.dot.x).toBeCloseTo(795.400192, 5);
+    expect(leader.dot.y).toBeCloseTo(546.70848, 5);
+    expect([leader.x1, leader.y1]).toEqual([leader.dot.x, leader.dot.y]);
+    expect(Math.hypot(leader.x2 - x, leader.y2 - y)).toBeCloseTo(PORTRAIT_SIZE / 2, 5);
     for (const centre of centres) expect(Math.hypot(x - centre.x, y - centre.y)).toBeGreaterThan(48);
     centres.push({ x, y });
     const button = screen.getByRole("button", { name: new RegExp(`^${name}`) });
@@ -182,7 +200,8 @@ it("draws the portrait at the eased position during playback", () => {
   });
   const map = (gap: number) => <MapView mapName="Ascent" coachTeamId="blue" hasSamples glide frame={frame(gap)} />;
   const { container, rerender } = render(map(60));
-  expect(container.querySelectorAll(".map-leaders line")).toHaveLength(0);
+  // Far enough apart, each icon is on its own place, so there is no leader.
+  expect(leaders(container)).toHaveLength(0);
 
   now.mockReturnValue(116);
   // 20 units apart, each icon has to move 18 aside to keep 56 between them.
@@ -191,7 +210,29 @@ it("draws the portrait at the eased position during playback", () => {
   const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
   expect(x).toBeCloseTo(300 - 18 * (1 - Math.exp(-16 / 90)));
   expect(y).toBeCloseTo(400);
-  expect(container.querySelector(".map-leaders")).toBeNull();
+  // Under 3 units off its place so far, still over it, so no leader yet.
+  expect(leaders(container)).toHaveLength(0);
+
+  // Once the icons have eased apart, a leader runs from Wren's true place to the edge of the icon.
+  now.mockReturnValue(2000);
+  rerender(map(20));
+  const [settledX] = screen.getByRole("button", { name: /^Wren/ }).closest("g")!.getAttribute("transform")!
+    .slice(10, -1).split(" ").map(Number);
+  expect(settledX).toBeCloseTo(282);
+  const wren = leaders(container).find(leader => Math.abs(leader.dot.x - 300) < 1e-6)!;
+  expect(wren.dot.y).toBeCloseTo(400);
+  // The place is under the icon (18 units off, the icon 24 wide each way), so the line has no length.
+  expect(wren.x2).toBeCloseTo(300);
+  expect(wren.y2).toBeCloseTo(400);
+});
+
+it.each(["smooth", "recorded", "routes"] as const)("draws leaders for spread icons in the %s style", movement => {
+  const players = ["Alto", "Briar"].map(name => ({ ...player, player_id: name, name }));
+  const { container, rerender } = render(looking({ movement },
+    <MapView {...props} timeline={{ ...props.timeline, players }} />));
+  expect(leaders(container)).toHaveLength(2);
+  rerender(looking({ movement }, <MapView {...props} timeline={{ ...props.timeline, players: [player] }} />));
+  expect(leaders(container)).toHaveLength(0);
 });
 
 it("moves crowded icons a little at a time as one player walks past another, never regrouping at once", () => {
@@ -241,14 +282,18 @@ it.each([
   expect(centres.reduce((sum, p) => sum + p.y, 0)).toBeCloseTo(totalY, -1);
 });
 
-it("keeps a lone player inside the edge without a second marker", () => {
+it("keeps a lone player inside the edge, with a leader to the place at the edge", () => {
   const atSpawn = { ...player, position: { x: -6025, y: -400 } };
   const { container } = render(<MapView {...props} mapName="Sunset" timeline={{ ...props.timeline, players: [atSpawn] }} />);
   const portrait = screen.getByRole("button", { name: /^Wren/ }).closest("g")!;
   const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
   expect(x).toBeCloseTo(480.0512, 4);
   expect(y + 24).toBeLessThanOrEqual(1024);
-  expect(container.querySelector(".map-leaders")).toBeNull();
+  // Moved in from the edge more than a few map units, so the true place keeps its dot and leader.
+  const [leader] = leaders(container);
+  expect(leaders(container)).toHaveLength(1);
+  expect(leader.dot.x).toBeCloseTo(480.0512, 4);
+  expect(leader.dot.y).toBeGreaterThan(y + 4);
 });
 
 it.each(Object.entries(iconScale))("keeps %s portraits inside the board and apart at map edges", (_, scale) => {
@@ -293,7 +338,8 @@ it.each([["small", 35.2], ["medium", 48], ["large", 64]] as const)(
         expect(Math.hypot(x - otherX, y - otherY)).toBeGreaterThan(size);
       }
     }
-    expect(container.querySelector(".map-leaders")).toBeNull();
+    // Each spread icon keeps a leader to the one shared place.
+    expect(leaders(container)).toHaveLength(3);
   });
 
 it("keeps a large icon inside the map while it glides towards the edge", () => {
@@ -495,16 +541,33 @@ it("draws each movement style's marks, and the ring in Routes grows while the la
   expect(view).toHaveTextContent("Rings grow while a player's last recorded spot gets older");
 });
 
-it("keeps the key on one line and the map's honesty notes one keyboard step away behind Map notes", async () => {
+it("keeps missing-data notes and the estimate note on the line after the key", () => {
+  const carried = { ...props.timeline, players: [player, { ...player, player_id: "moth", name: "Moth", position: null }],
+    events: [] };
+  render(<MapView {...props} timeline={carried} notices={<span>Invented key</span>} />);
+  const caption = document.querySelector("figcaption")!;
+  expect(caption.firstElementChild).toHaveTextContent("Invented key");
+  // Smooth estimates the way between recorded spots, so it says so on the line. Nothing is left only for the marker.
+  for (const note of ["Movement between recorded spots is estimated", "No position for Moth", "Spike carrier unknown"]) {
+    expect(screen.getByText(note)).toBeVisible();
+    expect(screen.getByText(note).closest(".map-note-inline")).not.toBeNull();
+  }
+  expect(screen.queryByRole("button", { name: "Map notes" })).toBeNull();
+});
+
+it("puts only the static explanations behind Map notes, one keyboard step away", async () => {
   const user = userEvent.setup();
   const carried = { ...props.timeline, players: [player], events: [] };
-  const { rerender } = render(<MapView {...props} timeline={carried} notices={<span>Invented key</span>} />);
+  const { rerender } = render(looking({ movement: "routes" },
+    <MapView {...props} timeline={carried} notices={<span>Invented key</span>} />));
   const caption = document.querySelector("figcaption")!;
-  // The key and one small marker share the line; the notes are not printed beside them.
   expect(caption.firstElementChild).toHaveTextContent("Invented key");
+  // The spike note is about missing data, so it stays on the line.
+  expect(screen.getByText("Spike carrier unknown").closest(".map-note-inline")).not.toBeNull();
+  // Routes estimates nothing; its explanation of the rings waits behind the marker.
+  expect(screen.queryByText("Movement between recorded spots is estimated")).toBeNull();
   const button = screen.getByRole("button", { name: "Map notes" });
-  expect(button).toHaveAccessibleDescription(/Movement between recorded spots is estimated/);
-  expect(button).toHaveAccessibleDescription(/Spike carrier unknown/);
+  expect(button).toHaveAccessibleDescription("Rings grow while a player's last recorded spot gets older");
   expect(button).toHaveAttribute("aria-expanded", "false");
   const card = screen.getByRole("tooltip", { hidden: true });
   expect(card).not.toHaveAttribute("data-open");
@@ -515,8 +578,9 @@ it("keeps the key on one line and the map's honesty notes one keyboard step away
   await user.keyboard("{Escape}");
   expect(button).toHaveAttribute("aria-expanded", "false");
 
-  // Without a key above the map, the notes stay on the line as before.
-  rerender(<MapView {...props} timeline={carried} />);
+  // Without a key above the map, every note stays on the line as before.
+  rerender(looking({ movement: "routes" }, <MapView {...props} timeline={carried} />));
   expect(screen.queryByRole("button", { name: "Map notes" })).toBeNull();
   expect(screen.getByText("Spike carrier unknown")).toBeVisible();
+  expect(screen.getByText("Rings grow while a player's last recorded spot gets older")).toBeVisible();
 });

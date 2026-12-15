@@ -54,7 +54,11 @@ const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const direction = (stretch: { from: Spot; to: Spot }) =>
   Math.atan2(stretch.to.position.y - stretch.from.position.y, stretch.to.position.x - stretch.from.position.x);
 
-/** One stretch per spot, to the next spot, or null where the player doesn't move on from it. */
+/**
+ * One stretch per spot, to the next spot, or null where the player doesn't move on from it. A stretch with a known way
+ * never goes faster than a run. An uncertain one is crossed at an even pace over its whole time, which can be faster
+ * than a run; the map draws the player's icon dashed while on it (docs/API_CONTRACT.md).
+ */
 export function planStretches(spots: readonly Spot[]): (Stretch | null)[] {
   const plain = spots.map((from, index) => {
     const to = spots[index + 1];

@@ -13,14 +13,17 @@ import { busiestText, leftOutMayHold, noTeamNote, plural as heatPlural, thinPict
 import { HeatFoot } from "../heatmap/HeatmapMap";
 import { EachPlayerList, HeatMini, type EachPlayerState } from "../heatmap/HeatmapPanel";
 import { HeatSpots } from "../heatmap/HeatSpots";
-import { drawnSpots, heatMapWords, isThin, kindNames, miniFacts, miniPictures, miniSummary, partWords, shownOf, sideWords } from "../heatmap/shown";
+import {
+  drawnSpots, heatMapWords, isThin, kindNames, miniFacts, miniPictures, miniSummary, partWords, playerName as heatPlayerName,
+  shownOf, sideWords,
+} from "../heatmap/shown";
 import { ReplayMap } from "../ReplayMap";
 import { RosterKey, RosterTeam } from "../RoundRoster";
 import { roundDuration } from "../roundClock";
 import { buildDuelsGrid } from "../stats/duelsGrid";
 import { DuelCard, DuelsView } from "../stats/DuelsView";
 import { economyTeams } from "../stats/economy";
-import { EconomyChart, Loadouts, TeamBlock } from "../stats/EconomyView";
+import { EconomyChart, EconomyCounted, EconomySub, Loadouts, TeamBlock } from "../stats/EconomyView";
 import { shownPair, type StatsMapState } from "../stats/shownPair";
 import { StatsMap, type ReadRound } from "../stats/StatsMap";
 import type { StatsState } from "../stats/useStatsState";
@@ -363,8 +366,11 @@ function EconomyPicture({ view, game }: { view: Extract<SnapshotView, { kind: "e
   if (!answer.data.buys) return <Missing>{answer.data.missing.buys ?? "No round records were available for this game."}</Missing>;
   const buy = answer.data.buys.find((item) => item.round_number === view.round_number && item.team_id === team.id);
   return (
-    <TeamBlock entry={{ team, colour: colours.get(team.id) ?? "opponent", buy }} colours={colours}
-      round={view.round_number} />
+    <>
+      <TeamBlock entry={{ team, colour: colours.get(team.id) ?? "opponent", buy }} colours={colours}
+        round={view.round_number} />
+      <EconomyCounted economy={answer.data} />
+    </>
   );
 }
 
@@ -441,7 +447,7 @@ function EconomyChartPicture({ view, game }: { view: Extract<SnapshotView, { kin
   return (
     // In the Stats panel's look, as the chart is drawn there.
     <div className="stats-panel economy-view snapshot-panel">
-      <p className="economy-sub">What each team took into every round.</p>
+      <EconomySub economy={answer.data} />
       <EconomyChart economy={answer.data} buys={answer.data.buys} teams={teams} gameRounds={detail.rounds}
         selectedRound={view.moment?.round_number} selectRound={noop} />
     </div>
@@ -492,6 +498,24 @@ function eachPlayerCounted(players: { counted_over: { round_count: number } }[],
   return `Each player's ${kindNames[choice.kind].toLowerCase()} on ${side}${part}, ${over}.`;
 }
 
+/**
+ * What each player's count was counted over when some players have no record of the layer: a line for each player,
+ * so a missing count is said and never shown as nothing.
+ */
+function perPlayerCounted(players: components["schemas"]["HeatPlayer"][], choice: HeatChoice, several: boolean) {
+  const side = sideWords[choice.side];
+  const part = choice.part ? ` ${partWords[choice.part]}` : "";
+  const scope = choice.rounds ? "" : ` of ${several ? "these games" : "this game"}`;
+  const noun = choice.rounds ? "picked round" : "round";
+  return [
+    `Each player's ${kindNames[choice.kind].toLowerCase()} on ${side}${part}, counted over each player's own rounds:`,
+    ...players.map((player) => {
+      const layer = player[choice.kind];
+      return `${heatPlayerName(player)}: ${layer ? `over ${heatPlural(layer.counted_over.round_count, noun)}${scope}` : "not recorded"}.`;
+    }),
+  ];
+}
+
 /** The Heatmap panel's Each player list, drawn by the panel's own code. */
 function HeatPlayersPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat_players" }>; game: PictureGame }) {
   const choice = view.heatmap;
@@ -510,7 +534,9 @@ function HeatPlayersPicture({ view, game }: { view: Extract<SnapshotView, { kind
       <div className="heat-panel snapshot-panel">
         <EachPlayerList game={game.detail.game} state={state} players={players} unit={shown.layer?.unit ?? choice.kind} />
       </div>
-      <Counted lines={[layers.length === players.length && eachPlayerCounted(layers, choice, data.game_ids.length > 1)]} />
+      <Counted lines={layers.length === players.length
+        ? [eachPlayerCounted(layers, choice, data.game_ids.length > 1)]
+        : perPlayerCounted(players, choice, data.game_ids.length > 1)} />
     </>
   );
 }
