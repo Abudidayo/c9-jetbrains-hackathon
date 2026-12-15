@@ -14,7 +14,8 @@ pull request with several pushes costs one review. It runs on GitHub Actions, so
    `/junie review force` for one more round.
 
 When the verdict is posted, the request gets a 👍. A 😕 means the run failed; the "Junie review" run in the Actions tab
-says why.
+says why. "Failed to build 'issue.md.junie_standalone'" with "Failed to authenticate" means Junie rejected the key:
+renew the `JUNIE_API_KEY` secret (see Settings).
 
 Only comments from Abudidayo and Jessicacat0305 start a review. Pull requests that change only `.md` or `.txt` files get
 no Junie run, and the merge gate still checks them. Junie reviews against the pull request description, so say there
