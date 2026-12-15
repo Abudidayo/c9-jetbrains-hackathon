@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { FormEvent, RefObject } from "react";
 import { questionLimit, type useQuestions } from "./useQuestions";
 import "./ask.css";
@@ -66,7 +67,7 @@ export function AskPanel({ open, economy, close, work, field: input }: {
       </header>
       <div className="ask-body" ref={scroll}>
         {canAsk && !hasConversation && <p className="ask-intro">Pick a question below, or type your own.</p>}
-        {loading && <p className="ask-message" role="status">Loading earlier questions...</p>}
+        {loading && <LoadingPlaceholder className="ask-message" label="Loading earlier questions..." variant="rows" />}
         {error && (
           <div className="ask-message">
             <p role="alert">Earlier questions could not be loaded. {error.message}</p>

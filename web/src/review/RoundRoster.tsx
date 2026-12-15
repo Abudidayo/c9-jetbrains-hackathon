@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from "react";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
 import { abilityInfo, agentAbilities, type AbilityInfo } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
@@ -139,7 +140,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
       <div className="review-side-head review-roster-heading">
         <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
         {duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
-        {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon />Spike planted</span>}
+        {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon planted />Spike planted</span>}
       </div>
       {round && players.some(player => player.abilities?.length) && <p className="review-roster-key">
         Bright: left to use. Faded: used or not bought. Faded with ?: not recorded. 2: uses left. Underline: ultimate ready.
@@ -153,6 +154,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
               <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
               {roster.length > 0 && <span>{aliveText(roster)}</span>}
             </div>
+            {loading && <LoadingPlaceholder label={`Loading players for ${team.name?.trim() || "unknown team"}...`} variant="players" />}
             <ul aria-label={`${team.name?.trim() || "Unknown team"} players`}>
               {roster.map(({ player_id, name, agent, alive, abilities, missing }) => (
                 <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} abilities={abilities}

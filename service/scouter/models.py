@@ -85,7 +85,28 @@ class BuyRule(BaseModel):
     summary: str
 
 
+class Ability(Observation):
+    id: str
+    charges: int | None
+
+
+class PlayerLoadout(Observation):
+    """Equipment held at the end of the buy phase, including anything saved or received."""
+
+    player_id: str
+    name: str | None
+    agent: str | None
+    guns: list[str] | None = Field(description="No recognised gun was recorded in the player's inventory.")
+    armor: int | None = Field(description="The player's armor points were not recorded.")
+    abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
+    credits: int | None = Field(description="The player's remaining credits were not recorded.")
+    loadout_value: int | None = Field(description="The player's loadout value was not recorded.")
+
+
 class TeamBuy(RoundTeam):
+    players: list[PlayerLoadout] | None = Field(
+        description="Player loadouts were not recorded at the end of the buy phase."
+    )
     round_number: int
     kind: BuyKind | None = Field(description="The kind of round cannot be named without the team's loadout value.")
 
@@ -146,11 +167,6 @@ class Position(BaseModel):
     y: float
 
 
-class Ability(Observation):
-    id: str
-    charges: int | None
-
-
 class PlayerSample(Observation):
     at: datetime
     previous_event_at: datetime | None = Field(description="No feed event was recorded earlier in this round.")
@@ -190,6 +206,9 @@ class Spike(Observation):
     at: datetime
     time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     action: str
+    actor_position: Position | None = Field(
+        default=None, description="The player's position at the spike action was not recorded."
+    )
     player_id: str | None = Field(description="No player was identified for this spike event.")
 
 
@@ -388,6 +407,26 @@ class HeatUnassigned(BaseModel):
     rounds: HeatScope  # The rounds they happened in.
 
 
+class HeatDeath(Observation):
+    """One placed death, using the same last recorded position as the heat cell."""
+
+    game_id: str
+    round_number: int
+    seconds_from_drop: int | None = Field(description="The barrier drop was not recorded.")
+    side: str | None
+    part: RoundPart
+    team_id: str
+    victim_id: str
+    victim: str | None
+    victim_agent: str | None
+    killer: str | None
+    killer_agent: str | None
+    label: Literal["kill", "teamkill", "selfkill"]
+    cell_x: int
+    cell_y: int
+    position: Position
+
+
 class HeatStats(BaseModel):
     game_ids: list[str]
     map: str
@@ -399,6 +438,7 @@ class HeatStats(BaseModel):
     unassigned: int
     unassigned_by_kind: list[HeatUnassigned]
     teams: list[HeatTeam]
+    death_details: list[HeatDeath] = Field(default_factory=list)
 
 
 class RoundRef(BaseModel):

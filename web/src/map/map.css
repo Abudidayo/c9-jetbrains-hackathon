@@ -50,11 +50,22 @@
 }
 .map-names [data-dead="true"] { fill: var(--color-muted); }
 
-.map-leaders {
-  pointer-events: none;
-  fill: var(--color-ink);
-  stroke: var(--color-muted);
+.map-motion, .map-spike { pointer-events: none; }
+.map-spike {
+  color: var(--color-sample);
+}
+.map-plant-wave {
+  fill: none;
+  stroke: var(--color-sample);
   stroke-width: 2;
+  transform-origin: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-plant-wave { animation: spike-wave 1.6s ease-out infinite; }
+  @keyframes spike-wave {
+    from { transform: scale(.75); opacity: 1; }
+    to { transform: scale(2.4); opacity: 0; }
+  }
 }
 
 .map-player {
@@ -92,10 +103,8 @@
   bottom: -6px;
   width: 23px;
   height: 23px;
-  padding: 3px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  background: var(--color-canvas);
+  padding: 1px;
+  filter: drop-shadow(0 1px 2px var(--color-canvas)) drop-shadow(0 0 1px var(--color-canvas));
   color: var(--color-sample);
 }
 

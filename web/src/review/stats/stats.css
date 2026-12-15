@@ -139,13 +139,15 @@
 }
 
 .duels-sub, .duels-scope, .duels-notes { color: var(--color-muted); font-size: 13px; }
-.duels-sub { margin: 2px 0 12px; }
+.duels-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 10px; }
+.duels-sub span:last-child { margin-left: auto; }
+#stats-view[aria-labelledby="stats-tab-Duels"] { padding-top: 12px; }
 
 .stats-panel [data-team="coach"] { color: var(--color-team-coach); }
 .stats-panel [data-team="opponent"] { color: var(--color-team-opponent); }
 .duels-grid th[data-team] { color: var(--color-ink); }
-/* The line under the heading names the teams in its own grey, as on the prototype. */
-.duels-sub [data-team] { color: inherit; }
+.duels-grid th[data-active][data-team="coach"] b { color: var(--color-team-coach); }
+.duels-grid th[data-active][data-team="opponent"] b { color: var(--color-team-opponent); }
 
 /* The grid scrolls sideways in this box when the pane is too narrow. The fight list sits outside it. */
 .duels-scroll { max-width: 1100px; overflow-x: auto; container-type: inline-size; }
@@ -192,14 +194,15 @@ thead .duels-player > span { max-width: 100%; }
   gap: 2px;
   width: 100%;
   height: 36px;
-  border: 1px solid var(--color-border);
+  border: 1px solid transparent;
   background: var(--color-raised);
   color: var(--color-muted);
   cursor: pointer;
-  font: 600 17px/1 var(--font-display);
-  transition: border-color .15s ease-out, background-color .15s ease-out;
+  font: 600 16px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
 }
-.duels-cell:hover { border-color: var(--color-border-hover); background: var(--color-selected); }
+.duels-cell[data-active] { background: var(--color-selected); border-color: var(--color-accent); }
+.duels-cell:focus-visible { outline-offset: -2px; }
 .duels-cell[data-lead="coach"] { color: var(--color-team-coach); }
 .duels-cell[data-lead="opponent"] { color: var(--color-team-opponent); }
 .duels-cell[data-lead="even"] { color: var(--color-ink); }
@@ -207,7 +210,7 @@ thead .duels-player > span { max-width: 100%; }
 .duels-cell > * { line-height: 1; }
 /* What this pair was counted over, only when it is not the whole game's scope. */
 .duels-of { color: var(--color-muted); font: 400 12px/1 var(--font-sans); }
-.duels-cell[aria-expanded="true"] { border-color: var(--color-ink); background: var(--color-selected); }
+.duels-cell[aria-expanded="true"]:not([data-active]) { background: var(--color-selected); }
 
 /* In the side panel of a 1280 to 1530 pixel window, a narrower name column and cells fit five opponents without
    scrolling, as on the prototype. "No fights" and a pair's own round count wrap onto a second line. */
@@ -220,7 +223,7 @@ thead .duels-player > span { max-width: 100%; }
   .duels-cell[data-lead="missing"], .duels-of { font-size: 11px; }
 }
 
-.duels-open { max-width: 1100px; margin-top: 20px; container-type: inline-size; }
+.duels-open { max-width: 1100px; margin-top: 10px; container-type: inline-size; }
 .duels-open-head { display: flex; align-items: center; gap: 8px; }
 .duels-open h3 { flex: 1; min-width: 0; margin: 0; font: 600 18px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
 .duels-scope { margin: 2px 0 8px; }

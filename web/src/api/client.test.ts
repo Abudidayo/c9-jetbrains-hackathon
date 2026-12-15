@@ -25,7 +25,7 @@ const fetchMock = vi.fn<typeof fetch>();
 const noTeamGames = { games: [], matching_games: 0, total_games: 0 } satisfies components["schemas"]["TeamGames"];
 const emptyOverview = {
   team: { id: "invented-blue", name: "Invented Blue", missing: {} },
-  record: { wins: null, losses: null, draws: null, scored_games: 0, missing: {} },
+  record: { wins: null, losses: null, scored_games: 0, missing: {} },
   recent: { games: null, shown_games: 0, dated_games: 0, undated_games: 0, total_games: 0, missing: {} },
   players: null,
   games_with_players: 0,

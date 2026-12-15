@@ -110,3 +110,6 @@
 @container (max-width: 240px) {
   .draw-markers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+.draw-surface:focus { outline: none; }
+.draw-surface:focus-visible { outline: 1px dashed var(--color-muted); outline-offset: -3px; }

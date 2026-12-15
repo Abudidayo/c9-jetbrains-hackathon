@@ -1,8 +1,8 @@
 // Where the map's floor is, read from the map picture, so the screen answers a pointer only where heat is drawn. The
 // heat is masked by the picture's opaque pixels, so the same pixels say where the floor is.
 
-import { rotateNormalized, type Rotation } from "../../map/orientation";
-import { MAP_SIZE } from "../../map/projection";
+import { rotateNormalized, type Rotation } from "./orientation";
+import { MAP_SIZE } from "./projection";
 
 /** The opacity of each pixel of the map picture, before the map is turned, `size` pixels a side. */
 export interface Floor {
@@ -17,6 +17,7 @@ const read = new WeakMap<HTMLImageElement, Floor | null>();
 
 /** The floor of a loaded map picture, or null when the browser cannot read its pixels. Read once per picture. */
 export function readFloor(image: HTMLImageElement): Floor | null {
+  if (typeof CanvasRenderingContext2D === "undefined") return null;
   if (read.has(image)) return read.get(image)!;
   let floor: Floor | null = null;
   try {
@@ -52,4 +53,26 @@ export function onFloor(point: { x: number; y: number }, floor: Floor | null, ro
   const column = Math.min(floor.size - 1, Math.max(0, Math.floor(nx * floor.size)));
   const row = Math.min(floor.size - 1, Math.max(0, Math.floor(ny * floor.size)));
   return floor.alpha[row * floor.size + column] >= FLOOR_ALPHA;
+}
+
+// VALORANT's unzoomed 16:9 horizontal angle. The feed has travel, not camera yaw.
+// Stop rays at holes in the minimap. Its silhouette cannot resolve height, smoke or doors.
+export function travelCone(origin: { x: number; y: number }, angle: number, floor: Floor, rotation: Rotation) {
+  const points = [`${origin.x},${origin.y}`];
+  const angleWidth = 103;
+  const steps = 40;
+  const step = MAP_SIZE / floor.size;
+  for (let i = 0; i <= steps; i++) {
+    const ray = angle + (i / steps - .5) * angleWidth * Math.PI / 180;
+    const dx = Math.cos(ray) * step;
+    const dy = Math.sin(ray) * step;
+    let { x, y } = origin;
+    for (let length = step; length <= 120; length += step) {
+      if (!onFloor({ x: x + dx, y: y + dy }, floor, rotation)) break;
+      x += dx;
+      y += dy;
+    }
+    points.push(`${x.toFixed(2)},${y.toFixed(2)}`);
+  }
+  return points.join(" ");
 }

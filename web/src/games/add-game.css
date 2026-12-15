@@ -111,9 +111,6 @@
 
 .add-game-path-progress {
   width: min(100%, 320px);
-}
-
-.add-game-path-progress:not(:empty) {
   margin-top: 20px;
 }
 

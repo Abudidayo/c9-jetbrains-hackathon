@@ -1,4 +1,5 @@
 import { useContext, useId, useMemo, useState } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { agentPortraitUrl, getMapByName, mapImageUrl } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
@@ -224,6 +225,7 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
   }, [view, players, state.kind, cellSize]);
 
   if (waitingForPicks) return <p className="heat-each-none">Pick rounds in the round bar below.</p>;
+  if (!data && state.answer.loading) return <LoadingPlaceholder label="Loading player heatmaps..." variant="cards" />;
   if (!players.length) {
     return <p className="heat-each-none">{data ? "No players recorded for this team." : " "}</p>;
   }

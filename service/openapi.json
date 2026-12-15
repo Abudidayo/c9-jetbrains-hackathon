@@ -1417,6 +1417,150 @@
         "title": "HeatChoice",
         "type": "object"
       },
+      "HeatDeath": {
+        "description": "One placed death, using the same last recorded position as the heat cell.",
+        "properties": {
+          "cell_x": {
+            "title": "Cell X",
+            "type": "integer"
+          },
+          "cell_y": {
+            "title": "Cell Y",
+            "type": "integer"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "killer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Killer"
+          },
+          "killer_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Killer Agent"
+          },
+          "label": {
+            "enum": [
+              "kill",
+              "teamkill",
+              "selfkill"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "part": {
+            "enum": [
+              "before_plant",
+              "after_plant"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "seconds_from_drop": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The barrier drop was not recorded.",
+            "title": "Seconds From Drop"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          },
+          "victim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Victim"
+          },
+          "victim_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Victim Agent"
+          },
+          "victim_id": {
+            "title": "Victim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "seconds_from_drop",
+          "side",
+          "part",
+          "team_id",
+          "victim_id",
+          "victim",
+          "victim_agent",
+          "killer",
+          "killer_agent",
+          "label",
+          "cell_x",
+          "cell_y",
+          "position",
+          "missing"
+        ],
+        "title": "HeatDeath",
+        "type": "object"
+      },
       "HeatExcludedRound": {
         "properties": {
           "game_id": {
@@ -1903,6 +2047,13 @@
         "properties": {
           "counted_over": {
             "$ref": "#/components/schemas/HeatScope"
+          },
+          "death_details": {
+            "items": {
+              "$ref": "#/components/schemas/HeatDeath"
+            },
+            "title": "Death Details",
+            "type": "array"
           },
           "excluded_rounds": {
             "items": {
@@ -2506,8 +2657,7 @@
       "Outcome": {
         "enum": [
           "win",
-          "loss",
-          "draw"
+          "loss"
         ],
         "type": "string"
       },
@@ -2647,6 +2797,124 @@
           "rounds_used"
         ],
         "title": "PlaceUsage",
+        "type": "object"
+      },
+      "PlayerLoadout": {
+        "description": "Equipment held at the end of the buy phase, including anything saved or received.",
+        "properties": {
+          "abilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Ability"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's ability inventory was not recorded.",
+            "title": "Abilities"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "armor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's armor points were not recorded.",
+            "title": "Armor"
+          },
+          "credits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's remaining credits were not recorded.",
+            "title": "Credits"
+          },
+          "guns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No recognised gun was recorded in the player's inventory.",
+            "title": "Guns"
+          },
+          "loadout_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's loadout value was not recorded.",
+            "title": "Loadout Value"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player_id",
+          "name",
+          "agent",
+          "guns",
+          "armor",
+          "abilities",
+          "credits",
+          "loadout_value",
+          "missing"
+        ],
+        "title": "PlayerLoadout",
         "type": "object"
       },
       "PlayerRatio": {
@@ -3397,6 +3665,17 @@
             "title": "Action",
             "type": "string"
           },
+          "actor_position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's position at the spike action was not recorded."
+          },
           "at": {
             "format": "date-time",
             "title": "At",
@@ -3621,6 +3900,21 @@
             "title": "Missing",
             "type": "object"
           },
+          "players": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlayerLoadout"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Player loadouts were not recorded at the end of the buy phase.",
+            "title": "Players"
+          },
           "round_number": {
             "title": "Round Number",
             "type": "integer"
@@ -3646,6 +3940,7 @@
           "side",
           "credits",
           "loadout_value",
+          "players",
           "round_number",
           "kind",
           "missing"
@@ -3938,18 +4233,6 @@
       },
       "TeamRecord": {
         "properties": {
-          "draws": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "None of this team's Library games has a recorded final score.",
-            "title": "Draws"
-          },
           "losses": {
             "anyOf": [
               {
@@ -3990,7 +4273,6 @@
         "required": [
           "wins",
           "losses",
-          "draws",
           "scored_games",
           "missing"
         ],
@@ -6832,8 +7114,7 @@
               "enum": [
                 "all",
                 "win",
-                "loss",
-                "draw"
+                "loss"
               ],
               "title": "Result",
               "type": "string"

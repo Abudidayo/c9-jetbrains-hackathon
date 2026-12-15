@@ -7,11 +7,12 @@ export interface Appearance {
   iconBackground: "none" | "light" | "solid";
   nameplates: boolean;
   areaNames: boolean;
+  travelCones?: boolean;
   viewFrom: Side;
 }
 
 export const defaultAppearance: Appearance = {
-  icons: "medium", iconBackground: "light", nameplates: false, areaNames: true, viewFrom: "attacker",
+  icons: "medium", iconBackground: "light", nameplates: false, areaNames: true, travelCones: true, viewFrom: "attacker",
 };
 
 export const AppearanceContext = createContext(defaultAppearance);

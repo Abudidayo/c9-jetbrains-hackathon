@@ -71,9 +71,18 @@ def test_hosted_teams_only_read_the_invented_sample():
     assert api.get("/work/my-team").status_code == 404
 
     team = api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()
-    assert team["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
+    # The invented practice game ends level. Keep it in the Library without inventing a result.
+    record = team["record"]
+    assert "draws" not in record
+    assert record["wins"] is None and record["losses"] is None
+    assert record["scored_games"] == 0
+    assert set(record["missing"]) == {"wins", "losses"}
+    (card,) = team["game_list"]["games"]
+    assert card["outcome"] is None and card["missing"]["outcome"]
+    assert api.get("/teams/games", params={"team_id": "blue", "result": "draw"} | SOURCE).status_code == 422
     (recent,) = team["recent"]["games"]
-    assert (recent["game_id"], recent["outcome"]) == (SAMPLE_ID, "draw")
+    assert (recent["game_id"], recent["outcome"]) == (SAMPLE_ID, None)
+    assert recent["missing"]["outcome"]
     assert team["games_with_players"] == 1
     (player,) = team["players"]
     assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
@@ -185,7 +194,7 @@ def test_empty_team_reports_no_matches_or_observations():
     assert empty["team"]["name"] is None
     assert empty["team"]["missing"]["name"]
     assert empty["game_list"] == {"games": [], "matching_games": 0, "total_games": 0}
-    for field in ("wins", "losses", "draws"):
+    for field in ("wins", "losses"):
         assert empty["record"][field] is None
         assert empty["record"]["missing"][field]
     assert empty["recent"]["games"] is None
@@ -233,7 +242,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
 
     overview = summarize_team(LibraryTeam(id="blue", name="Invented Blue"), matches, read_players)
     record = overview.record
-    assert (record.wins, record.losses, record.draws, record.scored_games) == (6, 6, 0, 12)
+    assert (record.wins, record.losses, record.scored_games) == (6, 6, 12)
     assert overview.recent.shown_games == 10
     assert overview.recent.dated_games == 12
     assert (overview.recent.undated_games, overview.recent.total_games) == (1, 13)
@@ -250,7 +259,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
     assert overview.opponents[0].games == 13
 
 
-def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_filtered():
+def test_a_decisive_score_counts_without_an_opponent_id_but_a_level_score_does_not():
     sample = catalog(SAMPLE).entries[SAMPLE_ID]
     blue, red = sample.game.teams
 
@@ -261,21 +270,23 @@ def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_fil
         ]
         return replace(sample, game=sample.game.model_copy(update={"id": game_id, "teams": teams}))
 
-    matches = team_games([game("example-win", 13, 8, ""), game("example-draw", 12, 12, red.id)], blue.id)
+    matches = team_games([game("example-win", 13, 8, ""), game("example-level", 12, 12, red.id)], blue.id)
     assert [(match.opponent, match.outcome) for match in matches] == [
         (LibraryTeam(id="", name=red.name), "win"),
-        (LibraryTeam(id=red.id, name=red.name), "draw"),
+        (LibraryTeam(id=red.id, name=red.name), None),
     ]
     overview = summarize_team(LibraryTeam(id=blue.id, name=blue.name), matches, lambda entry: {})
     record = overview.record
-    assert (record.wins, record.losses, record.draws, record.scored_games) == (1, 0, 1, 2)
+    assert (record.wins, record.losses, record.scored_games) == (1, 0, 1)
     assert [(team.id, team.name, team.games) for team in overview.opponents] == [
         ("", red.name, 1),
         (red.id, red.name, 1),
     ]
-    draws = filter_games(matches, None, None, "draw", "newest")
-    assert [item.game.id for item in draws.games] == ["example-draw"]
-    assert (draws.matching_games, draws.total_games) == (1, 2)
+    assert overview.game_list.matching_games == 2
+    wins = filter_games(matches, None, None, "win", "newest")
+    assert [item.game.id for item in wins.games] == ["example-win"]
+    assert (wins.matching_games, wins.total_games) == (1, 2)
+    assert not filter_games(matches, None, None, "loss", "newest").games
 
 
 def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
@@ -853,6 +864,8 @@ def test_agent_names_match_the_web_app():
 def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp_path):
     games = tmp_path / "games"
     local_copy(games)
+    index = games / "meta/games.csv"
+    index.write_text(index.read_text().replace(",Cloud9,1,", ",Cloud9,2,"))
     feed = games / "val/practice.json"
     feed.write_text(feed.read_text().replace('"x": 20', '"x": "not a number"', 1))
 
@@ -861,7 +874,7 @@ def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp
     )
     assert team.status_code == 200
     overview = team.json()
-    assert overview["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
+    assert overview["record"] == {"wins": 1, "losses": 0, "scored_games": 1, "missing": {}}
     assert [item["game"]["id"] for item in overview["game_list"]["games"]] == [PRACTICE_ID]
     assert (overview["players"], overview["games_with_players"]) == (None, 0)
 
@@ -895,7 +908,7 @@ def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_pat
         assert response.status_code == 200
         result = response.json()
         assert result["game_list"]["total_games"] == 1
-        assert result["record"]["draws"] == 1
+        assert result["record"]["scored_games"] == 0
         return result
 
     for _ in range(2):
@@ -978,7 +991,8 @@ def test_whitespace_opponent_id_is_absent_in_the_picker_and_filters(tmp_path, na
     )
     expected = {"id": "", "name": name, "missing": {}} if name else None
     assert all(item["opponent"] == expected for item in overview["recent"]["games"])
-    assert overview["record"]["draws"] == (2 if name else 1)
+    assert overview["game_list"]["total_games"] == (2 if name else 1)
+    assert overview["record"]["scored_games"] == 0
     ascent = next(item["game"] for item in overview["game_list"]["games"] if item["game"]["id"] == PRACTICE_ID)
     assert ascent["teams"][1]["id"] == "  "
 

@@ -240,7 +240,7 @@ function nullableCount(value: unknown) {
   return value === null || isCount(value);
 }
 
-const outcomes = new Set<unknown>(["win", "loss", "draw"]);
+const outcomes = new Set<unknown>(["win", "loss"]);
 
 function nullableOutcome(value: unknown) {
   return value === null || outcomes.has(value);
@@ -285,7 +285,7 @@ function isTeamOverview(overview: unknown) {
   if (!isRecord(overview)) return false;
   const { record, recent, players, opponents, maps } = overview;
   return isLibraryTeam(overview.team)
-    && isRecord(record) && nullableCount(record.wins) && nullableCount(record.losses) && nullableCount(record.draws)
+    && isRecord(record) && nullableCount(record.wins) && nullableCount(record.losses)
     && isCount(record.scored_games) && isMissingMap(record.missing)
     && isRecord(recent) && (recent.games === null || (Array.isArray(recent.games) && recent.games.every(isRecentGame)))
     && isCount(recent.shown_games) && isCount(recent.dated_games) && isCount(recent.undated_games)

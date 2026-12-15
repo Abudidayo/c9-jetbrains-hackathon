@@ -67,6 +67,7 @@ def test_round_replay_reports_cast_charges_spike_and_player_state(client):
     assert cast["player_id"] == "kite" and cast["charges_left"] == 1
     assert (cast["cast_position"], cast["position_source"]) == ({"x": 25, "y": 46}, "supplement")
     assert [e["action"] for e in (plant, explosion)] == ["player-completed-plantBomb", "player-completed-explodeBomb"]
+    assert plant["actor_position"] == {"x": 24, "y": 45}
     kite = [p for p in first["players"] if p["player_id"] == "kite"]
     assert [(p["abilities"][0]["charges"], p["position"]["x"], p["alive"]) for p in kite] == [
         (2, 20, True),

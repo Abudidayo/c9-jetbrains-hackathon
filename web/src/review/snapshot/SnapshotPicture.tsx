@@ -1,4 +1,5 @@
 import { useCallback, useContext, useMemo, type CSSProperties, type ReactNode } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { getEconomy, getGameDuels, getGameHeatmap, getGameUtility, getHeatmap, getRound } from "../../api/client";
 import type { components } from "../../api/schema";
 import { timestampMicros } from "../../api/timestamps";
@@ -59,7 +60,7 @@ function Missing({ children }: { children: ReactNode }) {
 function Waiting({ error, what }: { error: Error | null; what: string }) {
   return error
     ? <Missing>Could not load {what}. {error.message}</Missing>
-    : <Missing><span role="status">Loading {what}...</span></Missing>;
+    : <LoadingPlaceholder label={`Loading ${what}...`} variant="rows" />;
 }
 
 /** The map turned the way the coach's review shows it, as every map picture is drawn. */

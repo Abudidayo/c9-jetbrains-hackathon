@@ -73,19 +73,12 @@ body {
   background: var(--color-header);
 }
 
-/* On a game review the match takes the room the account side does not need, so its details stay readable. The nav
-   moves right of centre to make that room, less so on a wide window. This is set by the page, not by where the match
-   is shown, so the room the match is measured against does not change when it moves. */
-@media (width > 42rem) {
-  .app-header-review {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, max-content);
-  }
-}
+/* Keep the two sides equal so the navigation stays centred as the match and account change. */
+.app-header-review .app-header-start,
+.app-header-review .app-header-context { gap: 12px; }
 
-@media (width >= 1500px) {
-  .app-header-review {
-    grid-template-columns: minmax(0, 2fr) auto minmax(max-content, 1fr);
-  }
+.app-header-review .app-header-context::before {
+  display: none;
 }
 
 .app-header-start {
@@ -332,12 +325,15 @@ body {
 
 @media (max-width: 42rem) {
   .app-header {
-    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 51px;
   }
 
   .app-nav-link {
-    padding-inline: 12px;
+    padding-inline: clamp(4px, 3vw, 12px);
+  }
+
+  .app-header-context {
+    display: none;
   }
 
   .app-account {
@@ -354,8 +350,10 @@ body {
     --shell-gutter: 16px;
   }
 
-  .app-header-context {
-    display: none;
+  .app-nav-link {
+    gap: 6px;
+    padding-inline: 7px;
+    font-size: 15px;
   }
 
   .page-title {

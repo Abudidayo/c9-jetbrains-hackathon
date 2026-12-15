@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
+import { cloud9In } from "../teams/cloud9";
 import { TeamLogo } from "../teams/TeamLogo";
 import { teamInitials } from "../teams/teamLogos";
 import { labelText, nameLabel, teamKey, type TeamLabel as PageLabel } from "./teamLabels";
@@ -99,7 +100,7 @@ function Versus({ own, opponent, scored, labelOf }: {
   );
 }
 
-const outcomeLabels = { win: "Win", loss: "Loss", draw: "Draw" };
+const outcomeLabels = { win: "Win", loss: "Loss" };
 
 function cardMapName(name: string | null): string | null {
   return name?.trim() || null;
@@ -112,7 +113,7 @@ function Matchup({ teams, coachTeamId, labelOf }: { teams: Team[] } & Pick<GameC
   const secondScore = second?.rounds_won ?? null;
   const hasScore = firstScore !== null && secondScore !== null;
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
-  const cardTeamId = teams.some(({ id }) => id === coachTeamId) ? coachTeamId : null;
+  const cardTeamId = cloud9In(teams)?.id ?? teams.find(({ id }) => id === coachTeamId)?.id ?? null;
   return (
     <span className="game-matchup">
       <TeamLabel team={first} coachTeamId={cardTeamId} labelOf={labelOf} />

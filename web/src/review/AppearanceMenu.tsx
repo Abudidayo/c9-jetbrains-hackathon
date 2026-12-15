@@ -84,6 +84,7 @@ export function AppearanceMenu({ change }: { change: (value: Appearance) => void
           pick={iconBackground => set({ iconBackground })} />
         <Switch label="Nameplates" on={value.nameplates} turn={nameplates => set({ nameplates })} />
         <Switch label="Area names" on={value.areaNames} turn={areaNames => set({ areaNames })} />
+        <Switch label="Travel cones" on={!!value.travelCones} turn={travelCones => set({ travelCones })} />
         <Choice label="View from" options={viewFrom} value={value.viewFrom} pick={viewFrom => set({ viewFrom })} />
       </div>}
     </div>

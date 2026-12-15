@@ -11,7 +11,7 @@ import { LITTLE_HOMIE_LATER } from "./SnapshotNote";
 
 // The map picture is loaded. jsdom loads no pictures, so the hook is replaced.
 vi.mock(import("../../map/useMapImage"), () => ({ useMapImage: vi.fn() }));
-vi.mock(import("../heatmap/floor"), async (importOriginal) => ({ ...await importOriginal(), readFloor: () => null }));
+vi.mock(import("../../map/floor"), async (importOriginal) => ({ ...await importOriginal(), readFloor: () => null }));
 
 type EvaluationDocument = components["schemas"]["EvaluationDocument"];
 type SnapshotBlock = components["schemas"]["SnapshotBlock"];
@@ -68,7 +68,7 @@ const duels: components["schemas"]["DuelStats"] = {
   excluded_kills: [],
 };
 const buy = (round: number, team: string, loadout: number) =>
-  ({ round_number: round, team_id: team, side: team === "a" ? "attack" : "defense", credits: 900, loadout_value: loadout, kind: "eco" as const, missing: {} });
+  ({ round_number: round, team_id: team, side: team === "a" ? "attack" : "defense", credits: 900, loadout_value: loadout, players: null, kind: "eco" as const, missing: {} });
 const economy: components["schemas"]["Economy"] = {
   game_id: gameId,
   counted_over: "each team's total at the end of the buy phase, one entry per team per round",
@@ -381,17 +381,17 @@ it("takes a team's column in Economy with its camera, and puts the note beside i
   const { service, user } = openReview();
   await user.click(await screen.findByRole("tab", { name: "Stats" }));
   await user.click(await screen.findByRole("tab", { name: "Economy" }));
-  const part = await screen.findByRole("button", { name: "Snapshot: Economy: North bought, round 12" });
+  const part = await screen.findByRole("button", { name: "Snapshot: Economy: North loadouts, round 12" });
   expect(part.querySelector("i svg")).not.toBeNull();
   await user.click(part);
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText("Economy - North bought, round 12")).toBeVisible();
+  expect(within(dialog).getByText("Economy - North loadouts, round 12")).toBeVisible();
   // The column is 1000 to 1400 across. The note sits on its left and does not reach it.
   const left = Number.parseFloat(dialog.style.left);
   const width = Number.parseFloat(dialog.style.width);
   expect(left + width).toBeLessThanOrEqual(1000);
   // The picture is drawn from the match data, as the column shows it.
-  expect(await within(dialog).findByRole("region", { name: "North bought, round 12" })).toBeInTheDocument();
+  expect(await within(dialog).findByRole("region", { name: "North loadouts, round 12" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   expect(part).toHaveFocus();
 
@@ -400,7 +400,7 @@ it("takes a team's column in Economy with its camera, and puts the note beside i
   await user.click(within(note()).getByRole("button", { name: "Save to Evaluations" }));
   await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
   expect(savedSnapshots(service)[0]).toMatchObject({
-    title: "Economy - North bought, round 12", view: { kind: "economy_team", team_id: "a", round_number: 12 },
+    title: "Economy - North loadouts, round 12", view: { kind: "economy_team", team_id: "a", round_number: 12 },
   });
 });
 
@@ -451,21 +451,21 @@ const snapshotBlock = (id: string, title: string, view: SnapshotBlock["view"]): 
 
 it("shows a saved snapshot as a block with its picture, and opens the review where it came from", async () => {
   const { user } = openReview(savedWith(
-    snapshotBlock("s-eco", "Economy - South bought, round 13", { kind: "economy_team", team_id: "b", round_number: 13, moment: null }),
+    snapshotBlock("s-eco", "Economy - South loadouts, round 13", { kind: "economy_team", team_id: "b", round_number: 13, moment: null }),
     snapshotBlock("s-map", "Map - Ascent, round 13, 0:30",
       { kind: "replay_map", round_number: 13, seconds: 30, region: null, drawings: [] }),
   ));
   await user.click(await screen.findByRole("button", { name: "Evaluations" }));
   const page = screen.getByRole("dialog", { name: "Evaluations" });
   const block = await within(page).findByRole("group", { name: "Snapshot, block 1 of 2" });
-  expect(within(block).getByText("Economy - South bought, round 13")).toBeVisible();
-  expect(await within(block).findByRole("region", { name: "South bought, round 13" })).toBeInTheDocument();
+  expect(within(block).getByText("Economy - South loadouts, round 13")).toBeVisible();
+  expect(await within(block).findByRole("region", { name: "South loadouts, round 13" })).toBeInTheDocument();
   expect(within(block).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
 
-  await user.click(within(block).getByRole("button", { name: "Open in review: Economy - South bought, round 13" }));
+  await user.click(within(block).getByRole("button", { name: "Open in review: Economy - South loadouts, round 13" }));
   expect(screen.getByRole("tab", { name: "Stats" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("tab", { name: "Economy" })).toHaveAttribute("aria-selected", "true");
-  expect(await screen.findByRole("region", { name: "South bought, round 13", hidden: false })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "South loadouts, round 13", hidden: false })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
   expect(screen.getByRole("tab", { name: "Stats" })).toHaveFocus();
 
@@ -570,7 +570,7 @@ it("leaves a snapshot the service refuses out of the evaluation, so later saves 
   // The next snapshot saves, without the refused one.
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   await user.click(await screen.findByRole("tab", { name: "Economy" }));
-  await user.click(await screen.findByRole("button", { name: "Snapshot: Economy: North bought, round 12" }));
+  await user.click(await screen.findByRole("button", { name: "Snapshot: Economy: North loadouts, round 12" }));
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
   await user.click(saveButton());
   expect(await screen.findByText("Saved to Evaluations")).toBeVisible();
@@ -811,7 +811,7 @@ it("opens an Economy snapshot at the moment it was taken", async () => {
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 30 } });
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   await user.click(await screen.findByRole("tab", { name: "Economy" }));
-  await user.click(await screen.findByRole("button", { name: "Snapshot: Economy: North bought, round 13" }));
+  await user.click(await screen.findByRole("button", { name: "Snapshot: Economy: North loadouts, round 13" }));
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
   await user.click(saveButton());
   await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));

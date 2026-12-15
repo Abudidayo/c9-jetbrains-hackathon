@@ -62,7 +62,7 @@ const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) 
   const paintOrder = [...marks.filter(mark => mark.kind !== "kill"), ...marks.filter(mark => mark.kind === "kill")];
   return paintOrder.map(({ kind, percent, label, team }, index) => (
     <span key={index} className="review-mark" data-kind={kind} data-team={team} style={{ left: `${percent}%` }} title={label}>
-      {kind === "planted" && <SpikeIcon />}
+      {kind === "planted" && <SpikeIcon planted />}
       {kind === "defused" && <svg viewBox="0 0 16 16" fill="none">
         <path d="m4 8 3 3 5-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>}

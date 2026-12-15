@@ -73,9 +73,14 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 ## Economy
 
 `GET /games/{game_id}/stats/economy` returns one entry in `buys` for each team in each round, in round order. An
-entry has `round_number`, `team_id`, `side`, `credits`, `loadout_value` and `kind`. `credits` and `loadout_value` are
+entry has `round_number`, `team_id`, `side`, `credits`, `loadout_value`, `players` and `kind`. `credits` and `loadout_value` are
 the team's totals at the end of that round's buy phase, which is what `counted_over` says. They are team totals, not
 per-player buys. A total that was not recorded is `null` with a reason in the entry's `missing` map. It is never zero.
+
+- `players` lists each player's loadout from the same full report at barrier drop. It includes `player_id`, `name`,
+  `agent`, `guns` (recognised main gun and sidearm), `armor` (points), `abilities` (ID and charges), `loadout_value`
+  and `credits` remaining. This includes saved and gifted items. It does not say who paid for them.
+  Ambiguous player IDs are omitted. Missing loadouts and missing fields are null with a reason in `missing`.
 
 - `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
   every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a
@@ -123,8 +128,9 @@ take it as the `team_id` query parameter. In the path, an encoded slash would be
 would be dropped. Hosted mode serves these same read-only routes over the bundled, invented game. The browser's
 hosted team choice lives in tab memory.
 
-- The record counts wins, losses and draws over cards with both final scores. A tie has outcome `draw` and counts
-  only as a draw. With no scored games, all three values are null. Recent form includes up to ten dated games, oldest
+- The record counts wins and losses over games with two different final scores. Equal or missing scores leave the
+  result unknown and the game out of the record. With no decided games, both counts are null.
+  Recent form includes up to ten dated games, oldest
   shown first, including games with unknown results. Undated games are excluded from form. `shown_games`,
   `dated_games`, `undated_games` and `total_games` say what the form covers out of all of the team's games.
 - Players, their names and their agents come from the rounds as Replay reads them. A blank name or agent counts as
@@ -155,7 +161,7 @@ hosted team choice lives in tab memory.
   latest recorded name in recent form and the opponent counts, as in the team picker, even in a game that recorded
   another name for it or none.
 - Filter with `opponent` (team ID) or `opponent_name` (the recorded name of an opponent without an ID), `map_name`,
-  and `result` (`all`, `win`, `loss`, or `draw`). `order` is `newest` by default or `oldest`. Games without a date
+  and `result` (`all`, `win`, or `loss`). `order` is `newest` by default or `oldest`. Games without a date
   appear after the dated games in both orders. Each entry wraps the same `Game` used in the Library with the
   selected team's outcome. My team matches map names in any letter case and without the spaces around them, as the
   map pictures do, and treats a blank name as absent. `maps` lists each map once, spelled as in its newest game.
@@ -225,6 +231,7 @@ hosted team choice lives in tab memory.
   or returns null when the feed has none or it can't be read. A cast whose own event ID isn't text matches no
   supplement. Only casts linked to round events are included. There is no landing field.
 - A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
+  `actor_position` is the player's position at the action, never an inferred landing spot for a dropped Spike.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
   that isn't a kill, respawn, cast or spike action can change the status and charges of its actor and target. What it
@@ -589,6 +596,9 @@ An unreadable feed returns 503.
 - A layer has `unit` (`moments`, `kills` or `deaths`), `total`, `unplaced` and `cells`, each cell being
   `{cell_x, cell_y, count}`. `total` is the sum of `cells` and does not include `unplaced`. Each layer also has its
   own `counted_over`: the rounds that layer was counted over.
+- `death_details` contains only placed deaths admitted by the query. Each identifies the game, round, team,
+  victim, killer, agents, kill label, side and round part, with elapsed whole seconds from barrier drop when known.
+  Its `position` is the last recorded point used for `cell_x` and `cell_y`, which can predate the death.
 - **Thin results:** `round_count` on `counted_over` is how many rounds the result is built from, for the whole result,
   each team, each player and each layer. Rounds that counted nothing, because the player was not in them, are not in
   it. A team's or player's `counted_over` is every round any of its layers was counted over. A layer's can be fewer:

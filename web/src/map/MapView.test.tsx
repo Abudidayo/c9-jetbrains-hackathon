@@ -151,20 +151,16 @@ it("clears the carrier at a recorded death, and ignores an incomplete defuse", (
   expect(frame(after).spike).toEqual({ kind: "dropped" });
 });
 
-it("fans coincident players out into separate pointer targets connected to the recorded spot", async () => {
+it("fans coincident players out into separate pointer targets without leader lines", async () => {
   const user = userEvent.setup();
   const names = ["Alto", "Briar", "Crane", "Dove", "Elk", "Fox", "Finch", "Gull", "Hare", "Ibis"];
   const players = names.map(name => ({ ...player, player_id: name, name }));
   const { container } = render(<MapView {...props} timeline={{ ...props.timeline, players }} />);
-  const anchors = container.querySelectorAll(".map-leaders line");
-  expect(anchors).toHaveLength(names.length);
+  expect(container.querySelector(".map-leaders")).toBeNull();
   const centres = [];
-  for (const [index, name] of names.entries()) {
-    const line = anchors[index];
-    expect(Number(line.getAttribute("x1"))).toBeCloseTo(795.400192, 5);
-    expect(Number(line.getAttribute("y1"))).toBeCloseTo(546.70848, 5);
-    const x = Number(line.getAttribute("x2"));
-    const y = Number(line.getAttribute("y2"));
+  for (const name of names) {
+    const portrait = screen.getByRole("button", { name: new RegExp(`^${name}`) }).closest("g")!;
+    const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
     for (const centre of centres) expect(Math.hypot(x - centre.x, y - centre.y)).toBeGreaterThan(48);
     centres.push({ x, y });
     const button = screen.getByRole("button", { name: new RegExp(`^${name}`) });
@@ -174,7 +170,7 @@ it("fans coincident players out into separate pointer targets connected to the r
   }
 });
 
-it("draws the portrait and its leader at the eased position during playback", () => {
+it("draws the portrait at the eased position during playback", () => {
   const now = vi.spyOn(performance, "now").mockReturnValue(100);
   const view = mapProjection(getMapByName("Ascent")!, "attacker");
   const frame = (gap: number) => ({
@@ -194,12 +190,7 @@ it("draws the portrait and its leader at the eased position during playback", ()
   const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
   expect(x).toBeCloseTo(300 - 29 * (1 - Math.exp(-16 / 90)));
   expect(y).toBeCloseTo(400);
-  const line = container.querySelector(".map-leaders line")!;
-  expect(Number(line.getAttribute("x1"))).toBeCloseTo(300);
-  expect(Number(line.getAttribute("y1"))).toBeCloseTo(400);
-  expect(Number(line.getAttribute("x2"))).toBe(x);
-  expect(Number(line.getAttribute("y2"))).toBe(y);
-  expect(line).toHaveAttribute("stroke-dasharray", "0 48");
+  expect(container.querySelector(".map-leaders")).toBeNull();
 });
 
 // Invented Ascent positions. Adjacent chain links are 650 cm = 46.592 SVG units.
@@ -210,68 +201,34 @@ it.each([
   { scenario: "a neighbouring portrait reached by a fanned pair", xs: [5000, 5000, 5725] },
 ])("separates $scenario around their centre, keeping each true position", ({ xs }) => {
   const players = xs.map((x, i) => ({ ...player, player_id: String(i), position: { x, y: -4000 } }));
-  const { container } = render(<MapView {...props} timeline={{ ...props.timeline, players }} />);
-  const lines = [...container.querySelectorAll(".map-leaders line")];
-  expect(lines).toHaveLength(players.length);
+  const view = mapProjection(getMapByName("Ascent")!, "attacker");
+  const markers = playerMarkers(players, view.project);
+  expect(markers).toHaveLength(players.length);
   const centres: { x: number; y: number }[] = [];
   let totalX = 0;
   let totalY = 0;
-  for (const [i, line] of lines.entries()) {
+  for (const [i, { anchor, x, y }] of markers.entries()) {
     const anchorX = 795.400192 + (xs[i] - 5000) * 0.00007 * 1024;
     const anchorY = 546.70848;
-    expect(Number(line.getAttribute("x1"))).toBeCloseTo(anchorX, 5);
-    expect(Number(line.getAttribute("y1"))).toBeCloseTo(anchorY, 5);
+    expect(anchor.x).toBeCloseTo(anchorX, 5);
+    expect(anchor.y).toBeCloseTo(anchorY, 5);
     totalX += anchorX;
     totalY += anchorY;
-    const x = Number(line.getAttribute("x2"));
-    const y = Number(line.getAttribute("y2"));
-    expect(screen.getAllByRole("button")[i].closest("g")).toHaveAttribute("transform", `translate(${x} ${y})`);
     for (const other of centres) expect(Math.hypot(x - other.x, y - other.y)).toBeGreaterThanOrEqual(48);
     centres.push({ x, y });
-  }
-  const dots = [...container.querySelectorAll(".map-leaders circle")];
-  expect(dots).toHaveLength(xs.length);
-  for (const [i, dot] of dots.entries()) {
-    const x = Number(dot.getAttribute("cx"));
-    const y = Number(dot.getAttribute("cy"));
-    expect(x).toBe(Number(lines[i].getAttribute("x1")));
-    expect(y).toBe(Number(lines[i].getAttribute("y1")));
-    for (const centre of centres) {
-      expect(Math.hypot(centre.x - x, centre.y - y)).toBeGreaterThan(24 + Number(dot.getAttribute("r")));
-    }
-  }
-  if (xs.length === 2) {
-    expect(centres[0].x).toBeLessThan(Number(dots[0].getAttribute("cx")));
-    expect(centres[1].x).toBeGreaterThan(Number(dots[1].getAttribute("cx")));
-  }
-  const leaders = container.querySelector(".map-leaders")!;
-  for (const portrait of screen.getAllByRole("button")) {
-    expect(portrait.compareDocumentPosition(leaders) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
   expect(centres.reduce((sum, p) => sum + p.x, 0)).toBeCloseTo(totalX, 5);
   expect(centres.reduce((sum, p) => sum + p.y, 0)).toBeCloseTo(totalY, 5);
 });
 
-it("keeps a lone player at Sunset attacker spawn fully on the board with a line to the recorded spot", () => {
-  // Invented observation at the spawn from the public Sunset map catalog.
+it("keeps a lone player inside the edge without a second marker", () => {
   const atSpawn = { ...player, position: { x: -6025, y: -400 } };
   const { container } = render(<MapView {...props} mapName="Sunset" timeline={{ ...props.timeline, players: [atSpawn] }} />);
-  const line = container.querySelector(".map-leaders line");
-  expect(line).not.toBeNull();
-  const dot = container.querySelector(".map-leaders circle")!;
-  const trueX = Number(dot.getAttribute("cx"));
-  const trueY = Number(dot.getAttribute("cy"));
-  expect(trueX).toBeCloseTo(480.0512, 4);
-  expect(trueY).toBeCloseTo(1009.2288, 4);
-  expect(Number(line!.getAttribute("x1"))).toBe(trueX);
-  expect(Number(line!.getAttribute("y1"))).toBe(trueY);
-  const x = Number(line!.getAttribute("x2"));
-  const y = Number(line!.getAttribute("y2"));
-  expect(x).toBe(trueX);
-  expect(y - 24).toBeGreaterThanOrEqual(0);
+  const portrait = screen.getByRole("button", { name: /^Wren/ }).closest("g")!;
+  const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
+  expect(x).toBeCloseTo(480.0512, 4);
   expect(y + 24).toBeLessThanOrEqual(1024);
-  expect(trueY - y).toBeGreaterThan(24 + Number(dot.getAttribute("r")));
-  expect(screen.getByRole("button", { name: /^Wren/ }).closest("g")).toHaveAttribute("transform", `translate(${x} ${y})`);
+  expect(container.querySelector(".map-leaders")).toBeNull();
 });
 
 it.each(Object.entries(iconScale))("keeps %s portraits inside the board and clear of all recorded points at map edges", (_, scale) => {
@@ -317,11 +274,7 @@ it.each([["small", 35.2], ["medium", 48], ["large", 64]] as const)(
         expect(Math.hypot(x - otherX, y - otherY)).toBeGreaterThan(size);
       }
     }
-    // The line from the recorded spot stops where the icon begins.
-    for (const line of container.querySelectorAll(".map-leaders line")) {
-      const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map(name => Number(line.getAttribute(name)));
-      expect(parseFloat(line.getAttribute("stroke-dasharray")!)).toBeCloseTo(Math.hypot(x2 - x1, y2 - y1) - size / 2);
-    }
+    expect(container.querySelector(".map-leaders")).toBeNull();
   });
 
 it("keeps a large icon inside the map while it glides towards the edge", () => {
@@ -462,7 +415,23 @@ it("describes missing art in plain words and sends the setup command to the cons
   expect(screen.getByText("Agent portraits not installed yet.")).toBeVisible();
   expect(container).not.toHaveTextContent(/npm|fetch:assets/);
   expect(info).toHaveBeenCalledWith(expect.stringContaining("npm run fetch:assets"));
-  expect(container.querySelector("img, image")).toBeNull();
+  expect(container.querySelector("img, image.map-art")).toBeNull();
   expect(screen.getByRole("button", { name: /^Wren/ })).toHaveTextContent("KA");
   info.mockRestore();
+});
+
+it("shows movement only while travelling, and pulses at the recorded planter until resolution", () => {
+  const timeline = { ...props.timeline, players: [player, { ...player, at: plant, position: { x: 5100, y: -4000 } }],
+    events: props.timeline.events!.map(event => event.at === plant ? { ...event, actor_position: point } : event) };
+  const at = (time: string) => <MapView {...props} timeline={timeline} at={time} />;
+  const { container, rerender } = render(at("2030-01-01T12:00:02Z"));
+  expect(container.querySelector(".map-motion")).toBeInTheDocument();
+  expect(container.querySelector(".map-plant-wave")).toBeNull();
+  rerender(at(plant));
+  expect(container.querySelector(".map-motion")).toBeNull();
+  const placed = mapProjection(getMapByName("Ascent")!, "attacker").project(point);
+  expect(container.querySelector(".map-plant-wave")?.parentElement)
+    .toHaveAttribute("transform", `translate(${placed.x} ${placed.y})`);
+  rerender(at(after));
+  expect(container.querySelector(".map-spike")).toBeNull();
 });

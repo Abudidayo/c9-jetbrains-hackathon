@@ -28,6 +28,7 @@
    Little homie's tools sit on its left, as the camera does (C9-54). */
 .ask-dock {
   position: absolute;
+  width: max-content;
   right: 8px;
   bottom: min(104px, 18%);
   z-index: 31;
@@ -35,6 +36,7 @@
   align-items: center;
   gap: 8px;
 }
+.ask-dock[data-left] .snapshot-tip { right: auto; left: calc(100% + 8px); }
 /* The opener is little homie itself, 64 x 52 as on the prototype's Replay board, with no label of its own. */
 .ask-opener {
   display: block;
@@ -44,8 +46,11 @@
   padding: 0;
   border: 0;
   background: none;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
+.ask-opener:active { cursor: grabbing; }
 .ask-opener .little-homie-face { display: block; width: 100%; height: 100%; }
 .ask-opener:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 

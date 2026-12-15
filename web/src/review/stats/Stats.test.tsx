@@ -74,7 +74,7 @@ const duels: components["schemas"]["DuelStats"] = {
 
 // Invented buys for the two rounds above. The rounds before them were not recorded.
 const buy = (round: number, team: string, loadout: number, kind: components["schemas"]["TeamBuy"]["kind"]) => (
-  { round_number: round, team_id: team, side: team === "a" ? "attack" : "defense" as const, credits: 3000, loadout_value: loadout, kind, missing: {} }
+  { round_number: round, team_id: team, side: team === "a" ? "attack" : "defense" as const, credits: 3000, loadout_value: loadout, players: null, kind, missing: {} }
 );
 const economy: components["schemas"]["Economy"] = {
   game_id: gameId,
@@ -141,10 +141,24 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(cellTexts(rows[1])).toEqual(["2 - 1", "No fights of 1 round"]);
   expect(cellTexts(rows[2])).toEqual(["No data no shared round counted", "0 - 1 of 1 round"]);
   expect(screen.getByText(/North down the side, South across the top/)).toBeVisible();
-  expect(screen.getByText(/counted over 2 rounds of this game/)).toBeVisible();
+  expect(screen.getByText("Won - lost · 2 rounds")).toBeVisible();
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
+});
+
+it("highlights just the pair shown on the map and restores the selection after previewing", async () => {
+  const { user } = await openStatsTab();
+  const grid = await screen.findByRole("table");
+  const [selected, preview] = within(grid).getAllByRole("button");
+  await user.click(selected);
+  await user.hover(preview);
+  expect(within(grid).getAllByRole("button").filter(cell => cell.hasAttribute("data-active"))).toEqual([preview]);
+  expect(within(grid).getAllByRole("columnheader")[1]).toHaveAttribute("data-active");
+  expect(within(grid).getAllByRole("rowheader")[0]).toHaveAttribute("data-active");
+  await user.unhover(preview);
+  expect(selected).toHaveAttribute("data-active");
+  expect(preview).not.toHaveAttribute("data-active");
 });
 
 it("explains rounds left out of Duels because some event times were missing or out of order", async () => {
@@ -230,7 +244,7 @@ it("shows a pair's own counted-over under its count only when it differs from th
   const scopeLines = within(grid).getAllByRole("button").map((cell) => cell.querySelector(".duels-of")?.textContent ?? null);
   // Ana and Cy were counted over both rounds, like the game: nothing repeated. The other pairs say how many.
   expect(scopeLines).toEqual([null, "of 1 round", "no shared round counted", "of 1 round"]);
-  expect(screen.getByText(/counted over 2 rounds of this game/)).toBeVisible();
+  expect(screen.getByText("Won - lost · 2 rounds")).toBeVisible();
   expect(screen.getByRole("button", { name: /^0 - 1, of 1 round, Ben against Unknown player: 0 won, 1 lost, counted over the 1 round they both played/ })).toBeVisible();
 });
 
@@ -362,7 +376,7 @@ it("says which rounds the left-out kills come from, even when they are outside t
     },
   });
   await screen.findByRole("table");
-  expect(screen.getByText(/counted over 1 round of this game/)).toBeVisible();
+  expect(screen.getByText("Won - lost · 1 round")).toBeVisible();
   expect(screen.getByText("1 kill in round 13 left out because a player's team could not be confirmed.")).toBeVisible();
 });
 
@@ -491,12 +505,12 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   // The round bar starts on the first round, which the chart marks as chosen.
   expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
   expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("region", { name: "North bought, round 12" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "North loadouts, round 12" })).toBeVisible();
 
   await user.click(within(chart).getByRole("button", { name: /^Round 13\./ }));
   expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
   expect(within(chart).getByRole("button", { name: /^Round 13\./ })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("region", { name: "North bought, round 13" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "North loadouts, round 13" })).toBeVisible();
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toBeVisible();
 
   // Choosing on the round bar moves the chart too, and a trip to the Replay does not ask the service again.
@@ -504,7 +518,7 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   await user.click(screen.getByRole("tab", { name: "Stats" }));
-  expect(await screen.findByRole("region", { name: "North bought, round 12" })).toBeVisible();
+  expect(await screen.findByRole("region", { name: "North loadouts, round 12" })).toBeVisible();
   expect(economyRequests()).toBe(1);
 });
 

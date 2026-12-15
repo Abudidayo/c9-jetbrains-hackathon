@@ -1,4 +1,5 @@
 import type { CSSProperties, Ref } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { TeamLogo } from "../../teams/TeamLogo";
@@ -135,7 +136,7 @@ export function UtilityPanel({ ref, coachTeam, opponentTeam, watch, state, inert
   );
   let body;
   if (result.error) body = <p role="alert">{result.error.message}</p>;
-  else if (!stats || !view) body = <p role="status">Loading ability uses...</p>;
+  else if (!stats || !view) body = <LoadingPlaceholder label="Loading ability uses..." variant="rows" />;
   else {
     // While the next answer loads, the last one stays, dimmed, and says which filters its numbers are for.
     const { side: shownSide, part: shownPart } = stats.filters;

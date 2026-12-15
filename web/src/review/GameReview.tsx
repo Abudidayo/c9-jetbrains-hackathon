@@ -1,10 +1,10 @@
 import { memo, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { getGame } from "../api/client";
 import type { components } from "../api/schema";
-import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
 import { getMapByName } from "../map";
@@ -13,13 +13,13 @@ import { AppearanceContext, defaultAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
 import { MAP_SIZE } from "../map/projection";
 import { AppearanceMenu } from "./AppearanceMenu";
-import { AskPanel, askPanelId } from "./ask/AskPanel";
+import { AskPanel } from "./ask/AskPanel";
 import { useQuestions } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
-import { LittleHomieFace } from "./evaluation/LittleHomieFace";
+import { AskDock } from "./ask/AskDock";
 import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
@@ -119,16 +119,12 @@ function onScreen(element: HTMLElement | null): Rect {
   };
 }
 
-const recorded = (count: number) => `${count} round${count === 1 ? "" : "s"} recorded`;
-
-// The match sits in the app's top bar, after the logo, like the prototype: the teams, the score, the map and date and
-// the rounds recorded. When it does not fit there, or without the app shell (in a test), it heads the review instead,
-// so its details are never squeezed against the navigation.
+// Keep the scoreline above the tabs when it would crowd the centred navigation.
 const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamColours }) {
   const headerSlot = useContext(HeaderSlot);
   const element = useRef<HTMLDivElement>(null);
   const placement = useMatchPlacement(headerSlot, element);
-  const { game, rounds } = detail;
+  const { game } = detail;
   const [first, second] = game.teams;
   const event = game.event?.trim();
   const stage = game.stage?.trim();
@@ -148,16 +144,6 @@ const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: Gam
         <TeamName team={second} colours={colours} logoAfter />
       </h1>
       {game.source === "invented" && <span className="review-sample">Invented game</span>}
-      <p className="review-metadata">
-        <span>
-          <span title={game.missing.map}>{game.map ?? "Map unknown"}</span>,{" "}
-          {game.started_at
-            ? <time dateTime={game.started_at}>{matchDate.format(apiDate(game.started_at))}</time>
-            : <span title={game.missing.started_at}>Date unknown</span>}
-        </span>
-        {/* The service gives no match total. Saying "recorded" keeps a missing round summary from passing as a shorter game. */}
-        {rounds ? <span title={recorded(rounds.length)}>{recorded(rounds.length)}</span> : <span title={detail.missing.rounds}>Rounds unknown</span>}
-      </p>
     </div>
   );
   return headerSlot && placement === "header"
@@ -248,7 +234,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
   const sidePanel = useRef<HTMLElement>(null);
   const economy = tab === "Stats" && stats.view === "Economy";
-  // The Economy view shows what each team bought. The winner of the same round would read as the buy's result.
+  // The Economy view shows each team’s loadout. The winner of the same round would read as the buy's result.
   const showWinner = !economy;
 
   function closeAsk() {
@@ -503,14 +489,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </ReplayMap>
           )}
           {appearanceMenu}
-          {/* Little homie's place on the map: the camera sits beside it, as the prototype puts it beside the pencil. */}
-          <div className="ask-dock">
+          <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}>
             {cameraButton}
-            <button ref={askOpener} type="button" className="ask-opener" aria-label="Ask little homie"
-              aria-controls={askPanelId} aria-expanded={showAsk} onClick={showAsk ? closeAsk : () => setAskOpen(true)}>
-              <LittleHomieFace />
-            </button>
-          </div>
+          </AskDock>
         </section>
         {tab === "Heatmap" ? (
           <aside ref={sidePanel} className="review-heat-side" aria-label="Heatmap filters" inert={showAsk}>
@@ -592,7 +573,7 @@ export function GameReview() {
   return (
     <>
       <title>Game review | Team Scouter</title>
-      {!error && (loading || team.loading) && <p role="status">Loading game...</p>}
+      {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && <p role="alert">{error.message}</p>}
       {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
     </>

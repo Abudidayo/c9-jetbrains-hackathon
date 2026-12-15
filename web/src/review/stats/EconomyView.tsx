@@ -1,5 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent, type Ref } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
+import { abilityInfo, abilityKeyOrder } from "../../map/abilities";
+import { agentDisplayName } from "../../map/catalog";
+import { agentPortraitUrl } from "../../map/mapImages";
+import { playerName } from "../../map/playerDisplay";
+import { AbilityIcon } from "../utility/AbilityIcon";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import { TeamName } from "../TeamName";
@@ -241,20 +247,55 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   );
 }
 
-/** What one team bought in a round. A snapshot of the team's column shows it the same way. */
+function LoadoutRow({ player }: { player: components["schemas"]["PlayerLoadout"] }) {
+  const portrait = agentPortraitUrl(player.agent);
+  const abilities = player.abilities?.map(({ id, charges }) => ({ info: abilityInfo(player.agent, id), charges }))
+    .sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
+  const number = (field: "armor" | "credits" | "loadout_value") => player[field] === null
+    ? <span aria-label="Not recorded" title={player.missing[field]}>-</span>
+    : formatValue(player[field]);
+  return (
+    <tr>
+      <th scope="row">
+        <div className="economy-player">
+          {portrait && <img src={portrait} alt="" />}
+          <div>{playerName(player.name)}<small>{agentDisplayName(player.agent) || "Agent unknown"}</small></div>
+        </div>
+      </th>
+      <td>
+        {player.guns?.join(" + ") ?? <span title={player.missing.guns}>Gun unknown</span>}
+        <div className="economy-charges">
+          {abilities?.length ? abilities.map(({ info, charges }, index) => {
+            const label = `${info.name}: ${charges ?? "charges unknown"}`;
+            return (
+              <span key={index} title={label} role="img" aria-label={label}>
+                <AbilityIcon info={info} letters />{charges ?? "?"}
+              </span>
+            );
+          }) : <span title={player.missing.abilities}>No ability data</span>}
+        </div>
+      </td>
+      <td>{number("armor")}</td>
+      <td>{number("loadout_value")}</td>
+      <td>{number("credits")}</td>
+    </tr>
+  );
+}
+
+/** A saved snapshot uses the same team column. */
 export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: TeamColours; round: number }) {
   const { team, buy } = entry;
   const side = sideName(buy?.side ?? null);
   const name = teamName(team);
   const part = { part: "economy_team" as const, teamId: team.id, round, name };
   return (
-    <section className="economy-team" data-team={entry.colour} aria-label={`${name} bought, round ${round}`}
-      {...snapshotPart(part, `Economy: ${name} bought, round ${round}`)}>
+    <section className="economy-team" data-team={entry.colour} aria-label={`${name} loadouts, round ${round}`}
+      {...snapshotPart(part, `Economy: ${name} loadouts, round ${round}`)}>
       <div className="economy-team-head">
         <h4 className="economy-team-title">
-          <TeamName team={team} colours={colours} /> <span>bought</span>
+          <TeamName team={team} colours={colours} /> <span>loadouts</span>
         </h4>
-        <PartCamera target={part} label={`Economy: ${name} bought, round ${round}`} className="economy-team-camera" />
+        <PartCamera target={part} label={`Economy: ${name} loadouts, round ${round}`} className="economy-team-camera" />
       </div>
       {buy ? (
         <dl className="economy-facts">
@@ -265,7 +306,7 @@ export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: Te
             {buy.kind ? kindNames[buy.kind] : "Not named"}
             {buy.kind === null && <small>{buy.missing.kind ?? "The kind could not be named."}</small>}
           </dd>
-          <dt>Value bought</dt>
+          <dt>Loadout</dt>
           <dd title={buy.loadout_value === null ? buy.missing.loadout_value : undefined}>
             {buy.loadout_value === null ? "Not recorded" : formatValue(buy.loadout_value)}
             {buy.loadout_value === null && <small>{buy.missing.loadout_value ?? "No value was recorded."}</small>}
@@ -277,10 +318,14 @@ export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: Te
           </dd>
         </dl>
       ) : <p>Nothing was recorded for this team in round {round}.</p>}
-      <p className="economy-players">
-        <b>Player buys not recorded.</b> The match data has team totals only, so each player's weapon, armor and
-        abilities are not shown.
-      </p>
+      {buy && (buy.players?.length ? (
+        <table className="economy-loadouts" aria-label={`${name} loadouts at barrier drop, round ${round}`}>
+          <thead>
+            <tr><th>Player</th><th>Guns &amp; abilities</th><th>Armor</th><th>Value</th><th>Left</th></tr>
+          </thead>
+          <tbody>{buy.players.map(player => <LoadoutRow key={player.player_id} player={player} />)}</tbody>
+        </table>
+      ) : <p className="economy-players">Player loadouts not recorded.</p>)}
     </section>
   );
 }
@@ -325,7 +370,7 @@ function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, sel
         known={known} />
       <Key teams={teams} selectedRound={selected ? selectedRound : undefined} missing={missing} />
       {selectedRound === undefined ? (
-        <p className="economy-hint">Choose a round on the chart to see what each team bought.</p>
+        <p className="economy-hint">Choose a round on the chart to see each team’s loadout.</p>
       ) : selected?.recorded ? (
         <>
           <h4 className="economy-round-title sr-only">Round {selectedRound}</h4>
@@ -348,10 +393,10 @@ function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, sel
 export function EconomyView(props: StatsViewProps) {
   const { loading, error, data } = props.state.economy;
   if (error) return <p role="alert">Could not load the economy. {error.message}</p>;
-  if (loading) return <p role="status">Loading economy...</p>;
+  if (loading) return <LoadingPlaceholder label="Loading economy..." variant="rows" />;
   return (
     <div className="economy-view">
-      <p className="economy-sub">What each team took into every round. Counted over: {data.counted_over}.</p>
+      <p className="economy-sub">Loadouts at barrier drop include saved and gifted gear.<span className="sr-only"> Counted over: {data.counted_over}.</span></p>
       <EconomyBody {...props} economy={data} />
     </div>
   );

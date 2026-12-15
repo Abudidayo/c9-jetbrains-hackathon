@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { Link } from "react-router-dom";
 import { listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
@@ -123,8 +124,8 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
   );
 }
 
-const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ["draw", "Draws"]] as const;
-const resultTags = { win: "Wins only", loss: "Losses only", draw: "Draws only" } as const;
+const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"]] as const;
+const resultTags = { win: "Wins only", loss: "Losses only" } as const;
 const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
 
 export function GameOrderChoices({ selected, onSelect }: { selected: Order; onSelect: (order: Order) => void }) {
@@ -282,8 +283,6 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
     result !== "all" && { label: resultTags[result], remove: () => setResult("all") },
     order !== "newest" && { label: "Oldest first", remove: () => setOrder("newest") },
   ];
-  // Draws are rare, so the choice only appears for a team that has drawn a game.
-  const resultChoices = results.filter(([value]) => value !== "draw" || overview.record.draws || result === "draw");
 
   function reset() {
     setOpponent(undefined);
@@ -346,7 +345,7 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
                 close={close}
                 toggleSelected
               >
-                <FilterChoices label="Result" choices={resultChoices} selected={result} onSelect={setResult} />
+                <FilterChoices label="Result" choices={results} selected={result} onSelect={setResult} />
                 <GameOrderChoices selected={order} onSelect={setOrder} />
               </GameFilterPanel>
             )}
@@ -354,7 +353,8 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
         </div>
       </div>
       {custom && matches.error && <p role="alert">{matches.error.message}</p>}
-      {games?.matching_games === 0 && (
+      {loading && <LoadingPlaceholder variant="cards" label="Loading game cards…" />}
+      {!loading && games?.matching_games === 0 && (
         <div className="my-team-empty">
           <p>No games match these filters</p>
           <button type="button" className="my-team-button" onClick={() => removeWith(reset)}>Reset filters</button>

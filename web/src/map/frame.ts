@@ -4,15 +4,17 @@ import { timestampMicros } from "../api/timestamps";
 type Player = components["schemas"]["PlayerSample"];
 type Spike = components["schemas"]["Spike"];
 export type Timeline = components["schemas"]["Timeline"];
+type Point = NonNullable<Player["position"]>;
 type SpikeState =
-  | { kind: "unknown" | "dropped" | "planted" | "defused" | "exploded" }
+  | { kind: "unknown" | "defused" | "exploded" }
+  | { kind: "planted" | "dropped"; actorPosition?: Point }
   | { kind: "carried"; playerId: string | null };
 
 type Entry<T> = { time: number; value: T };
 // `arrival` is where a move up to this time ends, and the last event time before it. Null means no move ends here.
 type Arrival = { position: NonNullable<Player["position"]>; previousEventTime: number | null };
 type PlayerEntry = Entry<Player> & { arrival: Arrival | null };
-export type RoundFrame = { players: Player[]; spike: SpikeState };
+export type RoundFrame = { players: Player[]; spike: SpikeState; movingTo?: Map<string, Point> };
 export const emptyFrame: RoundFrame = { players: [], spike: { kind: "unknown" } };
 
 function indexAfter<T>(entries: Entry<T>[], time: number) {
@@ -34,9 +36,9 @@ export function spikeChange(event: Spike): SpikeState | undefined {
       return { kind: "carried", playerId: event.player_id };
     case "player-completed-dropbomb":
     case "player-dropped-bomb":
-      return { kind: "dropped" };
+      return event.actor_position ? { kind: "dropped", actorPosition: event.actor_position } : { kind: "dropped" };
     case "player-completed-plantbomb":
-      return { kind: "planted" };
+      return event.actor_position ? { kind: "planted", actorPosition: event.actor_position } : { kind: "planted" };
     case "player-completed-defusebomb":
       return { kind: "defused" };
     case "player-completed-explodebomb":
@@ -118,10 +120,17 @@ export function indexRound(timeline: Timeline) {
   return (at: string | number): RoundFrame => {
     const time = typeof at === "number" ? at : timestampMicros(at);
     const players: Player[] = [];
+    const movingTo = new Map<string, Point>();
     for (const track of tracks.values()) {
       const next = indexAfter(track, time);
-      if (next) players.push(interpolate(track[next - 1], track[next], time));
+      if (!next) continue;
+      const current = track[next - 1];
+      const player = interpolate(current, track[next], time);
+      players.push(player);
+      // Only an active interpolation has a travel direction. Never carry it into a pause or death.
+      const destination = track[next]?.arrival?.position;
+      if (player !== current.value && destination) movingTo.set(player.player_id, destination);
     }
-    return { players, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
+    return { players, movingTo, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
   };
 }

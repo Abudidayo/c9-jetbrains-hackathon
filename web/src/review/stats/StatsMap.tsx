@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { getRound } from "../../api/client";
 import type { components } from "../../api/schema";
 import { timestampMicros } from "../../api/timestamps";
@@ -355,7 +356,7 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
   const notices = (
     <>
       {!noKills && !killsUnavailable && <span className="review-map-key">{hint}</span>}
-      {loading.length > 0 && <span role="status">Loading {roundList(loading)}...</span>}
+      {loading.length > 0 && <LoadingPlaceholder variant="line" label={`Loading ${roundList(loading)}...`} />}
       {failed.length > 0 && <span role="alert">Could not load {roundList(failed)}.</span>}
       {killsUnavailable && <span>The kills of round {round?.number} are unavailable.</span>}
       {noKills && <span>No kill was recorded in round {round?.number}.</span>}

@@ -5,6 +5,26 @@
   margin-top: 20px;
 }
 
+.game-grid:has(.library-loading) {
+  container-type: inline-size;
+}
+
+.library-loading {
+  grid-column: 1 / -1;
+}
+
+/* When two 284px cards and the gap fit, leave the first column for Add a game. */
+@container (min-width: 584px) {
+  .library-loading:not(:first-child) {
+    grid-column-start: 2;
+  }
+}
+
+.library-loading .loading-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 284px), 1fr));
+  padding-block: 0;
+}
+
 .game-grid .add-game-link {
   width: 100%;
 }
@@ -119,8 +139,7 @@
   }
 }
 
-.game-card,
-.game-skeleton {
+.game-card {
   display: flex;
   flex-direction: column;
   min-height: 196px;
@@ -147,6 +166,34 @@ a.game-card:hover {
   height: 100%;
   object-fit: cover;
   opacity: .7;
+}
+
+@keyframes game-enter {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.game-grid, .my-team-game-grid) > li:has(.game-card) {
+    animation: game-enter .26s ease-out backwards;
+    animation-delay: min(385ms, (sibling-index() - 1) * 35ms);
+  }
+
+  .game-card {
+    transition: transform .18s ease-out, border-color .18s ease-out, box-shadow .18s ease-out;
+  }
+
+  .game-card:is(:hover, :focus-visible) {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 26px rgb(0 0 0 / 40%);
+  }
+
+  .game-art-image {
+    transition: transform .4s ease-out;
+  }
+
+  .game-card:is(:hover, :focus-visible) .game-art-image {
+    transform: scale(1.04);
+  }
 }
 
 .game-art-empty {
@@ -397,21 +444,6 @@ a.game-card:hover {
 
 .game-versus .game-score-value {
   font-size: 21px;
-}
-
-.game-skeleton::before {
-  height: 136px;
-  background: var(--color-border);
-  content: "";
-}
-
-.game-skeleton::after {
-  align-self: center;
-  width: 68%;
-  height: 12px;
-  margin-block: auto;
-  background: var(--color-border);
-  content: "";
 }
 
 @media (min-width: 84rem) {

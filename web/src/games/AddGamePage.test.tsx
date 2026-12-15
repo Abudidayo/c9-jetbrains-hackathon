@@ -171,9 +171,11 @@ it("shows the path check and a single game card, then returns to the focused pat
   replies.set("/api/library/check", () => new Promise((resolve) => { finishCheck = resolve; }));
   const user = await findGames();
   expect(screen.getByRole("status")).toHaveTextContent("Looking for games in this folder...");
+  expect(screen.queryByRole("button", { name: "Add to Library" })).toBeNull();
   finishCheck(Response.json({ game, readable: true, already_in_library: false, message: "" }));
 
   expect(await screen.findByRole("heading", { name: "1 game found" })).toBeVisible();
+  expect(screen.queryByText("Looking for games in this folder...")).toBeNull();
   expect(screen.getByText("Ascent")).toBeVisible();
   expect(screen.getByText("1 Jan 2030")).toBeVisible();
   expect(screen.getByRole("group", { name: "Stage: Practice Groups" })).toHaveTextContent("Groups");

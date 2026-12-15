@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAP_SIZE } from "../../map/projection";
-import { onFloor, type Floor } from "./floor";
+import { MAP_SIZE } from "./projection";
+import { onFloor, travelCone, type Floor } from "./floor";
 
 // An invented 4 by 4 picture whose floor is only its top-left square, before the map is turned.
 const size = 4;
@@ -34,4 +34,15 @@ describe("onFloor", () => {
     expect(onFloor({ x: -1, y: 10 }, null, 0)).toBe(false);
     expect(onFloor({ x: 10, y: MAP_SIZE + 1 }, null, 0)).toBe(false);
   });
+});
+
+it("spans 103 degrees around travel and stops at the first gap", () => {
+  const floor = { size: 512, alpha: new Uint8ClampedArray(512 * 512).fill(255) };
+  const rays = () => travelCone({ x: 512, y: 512 }, 0, floor, 0).split(" ").slice(1)
+    .map(point => point.split(",").map(Number));
+  const angle = ([x, y]: number[]) => Math.atan2(y - 512, x - 512) * 180 / Math.PI;
+  const arc = rays();
+  expect(angle(arc.at(-1)!) - angle(arc[0])).toBeCloseTo(103, 1);
+  floor.alpha[256 * 512 + 260] = 0;
+  expect(rays()[20]).toEqual([518, 512]);
 });

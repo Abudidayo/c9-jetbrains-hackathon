@@ -12,27 +12,22 @@
   align-items: center;
 }
 
-/* The match: in the app header after the logo, or above the tabs when it does not fit there. In the header it keeps
-   its natural width, so the review can measure what it needs and keep it out of the navigation. */
 .review-match {
   display: flex;
   align-items: center;
-  gap: 2px 8px;
+  gap: 4px 10px;
   min-width: 0;
-  color: var(--color-muted);
   font: 400 14px/1.35 var(--font-sans);
   letter-spacing: normal;
   text-transform: none;
   white-space: nowrap;
 }
-.app-header-context .review-match { flex: none; width: max-content; }
-.review-match-bar { padding: 14px 24px; border-bottom: 1px solid var(--color-border); }
-/* In its own bar the details wrap onto more lines rather than run off the edge, and long names shorten. */
 .review-match-bar .review-match { flex-wrap: wrap; }
+.app-header-context .review-match { flex: none; width: max-content; }
+.review-match-bar { padding: 8px var(--shell-gutter); border-bottom: 1px solid var(--color-border); }
 
 .review-scoreline {
   display: flex;
-  flex: none;
   max-width: 100%;
   align-items: center;
   gap: 6px;
@@ -49,11 +44,16 @@
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* Room for a logo's team-colour ring, which sits outside it, taken back from the margin. */
-  padding: 4px;
-  margin: -4px;
 }
-.review-scoreline .review-monogram { margin-right: 6px; vertical-align: top; }
+.review-scoreline .review-monogram {
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  vertical-align: top;
+  outline: none;
+  border: 0;
+  background: transparent;
+}
 /* The second team's logo follows its name, and stays in view when a long name is cut short. */
 .review-scoreline .review-team[data-logo="after"] .review-monogram { float: right; margin: 0 0 0 6px; }
 .review-score {
@@ -62,21 +62,7 @@
   font: 600 17px/1 var(--font-display);
   letter-spacing: .04em;
 }
-.review-match > .review-sample { flex: none; color: var(--color-sample); font-size: 12px; }
-
-/* The map and date, then the rounds recorded, each after a divider as in the prototype. */
-.review-metadata {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
-  margin: 0;
-}
-.review-metadata > span {
-  margin-left: 2px;
-  padding-left: 10px;
-  border-left: 1px solid var(--color-border-strong);
-}
+.review-match > .review-sample { color: var(--color-sample); font-size: 12px; }
 
 /* Team names: the coach's team teal, the opponent red, after the team's logo, or its initials when it has none. */
 .review-team { gap: 7px; }
@@ -189,6 +175,19 @@
 .review-roster-empty { margin-top: 10px; color: var(--color-muted); font-size: 12px; }
 
 .review-roster-team { margin-top: 14px; }
+/* Keep the team headings in place while the round's player rows arrive. */
+.review-roster-team .loading-players { grid-template-columns: 1fr; gap: 0; padding: 0; }
+.review-roster-team .loading-players > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.review-roster-team .loading-players > span::before { width: 34px; height: 34px; }
+.review-roster-team .loading-players > span::after { width: 52%; margin: 0; }
 .review-roster-team-head {
   display: flex;
   align-items: center;
@@ -546,15 +545,22 @@
   transform: translate(-50%, -50%);
 }
 .review-mark[data-kind="end"] { height: 20px; }
-.review-mark[data-kind="planted"], .review-mark[data-kind="defused"] {
+.review-mark[data-kind="planted"] {
   width: 18px;
   height: 18px;
-  border-radius: 50%;
-  border: 1px solid currentColor;
   background: var(--color-canvas);
   color: var(--color-sample);
+  box-shadow: none;
 }
-.review-mark[data-kind="defused"] { border-radius: 3px; color: var(--color-ink); }
+.review-mark[data-kind="planted"] svg { width: 100%; height: 100%; }
+.review-mark[data-kind="defused"] {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
 .review-mark svg { width: 14px; height: 14px; }
 .review-mark-tip {
   position: absolute;

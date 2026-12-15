@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { getMyTeam, isNothingSaved, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
+import { cloud9In } from "../teams/cloud9";
 import { GameCard } from "./GameCard";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
 import { gameCount, teamFromKey, teamKey } from "./teamLabels";
@@ -60,6 +62,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
   if (!waiting && data && data !== library) setLibrary(data);
   const problem = waiting ? null : error;
   const shown = problem ? null : library;
+  const homeId = cloud9In(shown?.teams ?? [])?.id ?? coachTeamId;
   const teamChosen = filters.team_id != null || filters.team_name != null;
   const activeFilters = [
     teamChosen, filters.map_name, filters.evaluation, filters.order === "oldest",
@@ -158,15 +161,13 @@ function GameList({ coachTeamId, source, canAddGames }: {
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
           {canAddGames && <AddGameTile />}
           {waiting && !library && (
-            <>
-              <li className="game-skeleton"><span className="sr-only" role="status">Loading games</span></li>
-              <li className="game-skeleton" aria-hidden="true" />
-              <li className="game-skeleton" aria-hidden="true" />
-            </>
+            <li className="library-loading">
+              <LoadingPlaceholder variant="cards" label="Loading games" />
+            </li>
           )}
           {problem && <li className="game-list-message" role="alert">{problem.message}</li>}
           {shown?.games.map(({ game, status }) => (
-            <li key={game.id}><GameCard game={game} status={status} coachTeamId={coachTeamId} /></li>
+            <li key={game.id}><GameCard game={game} status={status} coachTeamId={homeId} /></li>
           ))}
         </ul>
       )}

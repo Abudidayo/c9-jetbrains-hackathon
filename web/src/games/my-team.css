@@ -109,10 +109,6 @@
   color: var(--team-loss);
 }
 
-.my-team-draws {
-  color: var(--color-ink);
-}
-
 .my-team-label {
   color: var(--color-muted);
   font: 600 12.5px/1.2 var(--font-display);
@@ -125,6 +121,7 @@
 }
 
 .my-team-form {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -151,6 +148,36 @@
 .my-team-form a:hover,
 .my-team-form a:focus-visible {
   background: color-mix(in srgb, currentColor 26%, transparent);
+}
+
+/* Anchor the details to the whole strip so even the last result fits on a phone. */
+.my-team-result-tip {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 9px);
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--team-active);
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  pointer-events: none;
+}
+
+@media (min-width: 78rem) {
+  .my-team-result-tip {
+    max-width: 22rem;
+  }
+}
+
+.my-team-form a:is(:hover, :focus-visible) .my-team-result-tip {
+  display: block;
 }
 
 .my-team-form a[data-result="win"] {
@@ -262,6 +289,19 @@
 
 .my-team-games .my-team-game-grid {
   margin-top: 8px;
+}
+
+/* Keep Players in reach below a long list. On smaller screens the whole page scrolls together. */
+@media (min-width: 78rem) and (min-height: 46rem) {
+  .my-team-games .my-team-game-grid {
+    max-height: max(230px, 100dvh - 490px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
+    margin: 0 -12px -12px -6px;
+    padding: 8px 12px 12px 6px;
+    scroll-padding-block: 8px 12px;
+  }
 }
 
 .my-team-games-bar {
@@ -712,4 +752,20 @@
   font: 600 17px/1.15 var(--font-display);
   letter-spacing: .06em;
   text-transform: uppercase;
+}
+
+.my-team-header .loading-line > span { height: 30px; }
+.my-team-record .loading-line { width: 126px; }
+.my-team-identity > .loading-placeholder { width: 56px; }
+.my-team-identity .loading-line > span { height: 56px; border-radius: 50%; }
+
+@media (min-width: 78rem) {
+  .my-team .loading-cards, .my-team .loading-players {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+.my-team-pending-name {
+  width: min(170px, 44vw);
+  height: 34px;
+  background: var(--color-border-strong);
 }

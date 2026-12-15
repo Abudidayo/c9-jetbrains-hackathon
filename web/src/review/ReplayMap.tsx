@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
 import { getMapByName, MapView } from "../map";
 import type { BoardBox, MapLayer } from "../map";
@@ -50,7 +51,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
         )}>{children}</MapView>}
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No round is available to replay.</p>}
-        {round && loading && <p role="status">Loading round {number}...</p>}
+        {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`} />}
         {error && <p role="alert">Could not load round {number}. {error.message}</p>}
         {round && !loading && !hasStart && <p>The start time for this round is unavailable.</p>}
         {round && !loading && !blueTeamId && <p>The teams for this round are unknown.</p>}

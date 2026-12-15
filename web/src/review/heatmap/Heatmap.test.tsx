@@ -12,7 +12,7 @@ import { GameReview } from "../GameReview";
 // The map picture, loaded unless a test says otherwise. jsdom loads no pictures, so the hook is replaced.
 vi.mock(import("../../map/useMapImage"), () => ({ useMapImage: vi.fn() }));
 // jsdom cannot read a picture's pixels, so the floor is not known, as when the browser cannot read them.
-vi.mock(import("./floor"), async (importOriginal) => ({ ...await importOriginal(), readFloor: () => null }));
+vi.mock(import("../../map/floor"), async (importOriginal) => ({ ...await importOriginal(), readFloor: () => null }));
 // A real team's logo, installed. The other tests' teams are invented and keep their initials.
 vi.mock(import("../../teams/installedLogos"), () => ({ installedTeamLogos: { "188": "/logos/cloud9.png" } }));
 const picture = (): HTMLImageElement => Object.assign(document.createElement("img"), { src: "/invented/ascent.png" });
@@ -755,4 +755,36 @@ it("shows a team's logo in the round bar's key and on Heatmap's team and whole-t
   expect(within(key).getByText("South").querySelector(".review-monogram")).toHaveTextContent("S");
   expect(logo(panel.getByRole("button", { name: "Cloud9" }))).toBe("/logos/cloud9.png");
   expect(logo(await panel.findByRole("button", { name: "Whole team" }))).toBe("/logos/cloud9.png");
+});
+
+it("shows the victim, killer, round and last recorded point for deaths in the hovered team's square", async () => {
+  vi.stubGlobal("DOMPoint", class {
+    x: number;
+    y: number;
+    constructor(x: number, y: number) { this.x = x; this.y = y; }
+    matrixTransform() { return this; }
+  });
+  const death: components["schemas"]["HeatDeath"] = {
+    team_id: "a", game_id: gameId, round_number: 12, seconds_from_drop: 38, side: "attacker", part: "after_plant",
+    victim_id: "ana", victim: "Ana", victim_agent: "Jett", killer: "Cy", killer_agent: "Omen", label: "kill",
+    cell_x: 0, cell_y: 0, position: { x: 180, y: 260 }, missing: {},
+  };
+  const { teams } = heat();
+  teams[0].deaths = { ...layer("deaths", [[0, 0, 1]]), counted_over: scope(12, 13) };
+  const { user } = openHeatmap(url => answerFor(url, { teams,
+    death_details: [death, { ...death, team_id: "b", victim: "Other team" }, { ...death, cell_x: 1, victim: "Other cell" }],
+  }));
+  const panel = await heatmapTab(user);
+  await user.click(panel.getByRole("button", { name: "Deaths" }));
+  const main = screen.getByRole("region", { name: "Heat map" });
+  const board = Object.assign(main.querySelector(".map-board")!, { getScreenCTM: () => ({ inverse: () => null }) });
+  const spot = main.querySelector(".heat-slot[data-on=true] circle")!;
+  fireEvent.pointerMove(board, { clientX: Number(spot.getAttribute("cx")), clientY: Number(spot.getAttribute("cy")) });
+  const tip = main.querySelector(".heat-tip");
+  expect(tip).toHaveTextContent("Ana (Jett) · Killed by Cy (Omen)");
+  expect(tip).toHaveTextContent("Round 12 · 38s after drop · after the plant");
+  expect(tip).not.toHaveTextContent(/Other team|Other cell/);
+  expect(main.querySelectorAll(".heat-death-point")).toHaveLength(1);
+  fireEvent.pointerLeave(main.querySelector(".heat-board")!);
+  expect(main.querySelector(".heat-tip")).toBeNull();
 });

@@ -136,7 +136,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
           // The moment in the round bar, so Open in review goes back to it. The column is always the bar's round.
           moment: now.moment?.round_number === target.round ? now.moment : null,
         },
-        title: `Economy - ${target.name} bought, round ${target.round}`,
+        title: `Economy - ${target.name} loadouts, round ${target.round}`,
       };
     case "map": {
       const map = now.map;

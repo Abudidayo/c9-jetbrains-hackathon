@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { cloud9In } from "../teams/cloud9";
 import { getMyTeam, getTeamOverview, isNothingSaved, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
@@ -18,7 +20,6 @@ type Source = TeamGameQuery["source"];
 const formMarks = {
   win: { label: "Won", mark: "✓" },
   loss: { label: "Lost", mark: "×" },
-  draw: { label: "Draw", mark: "–" },
   unknown: { label: "Result unavailable", mark: "?" },
 };
 
@@ -37,12 +38,43 @@ async function readTeamChoice(signal: AbortSignal) {
 
 type HeadingRef = RefObject<HTMLHeadingElement | null>;
 
-function TeamHeader({ team, label, labels, coach, overview, heading, children }: {
+function PendingRecord() {
+  return (
+    <>
+      <div className="my-team-record">
+        <p className="my-team-label">Record</p>
+        <LoadingPlaceholder variant="line" label="Loading record…" />
+      </div>
+      <div className="my-team-recent">
+        <p className="my-team-label">Last 10 games, newest on the right</p>
+        <LoadingPlaceholder variant="line" label="Loading recent results…" />
+      </div>
+    </>
+  );
+}
+
+function PendingTeam() {
+  return (
+    <>
+      <section className="my-team-games">
+        <h2>Games</h2>
+        <LoadingPlaceholder variant="cards" label="Loading team games…" />
+      </section>
+      <section className="my-team-roster">
+        <h2 className="my-team-label">Players</h2>
+        <LoadingPlaceholder variant="players" label="Loading players…" />
+      </section>
+    </>
+  );
+}
+
+function TeamHeader({ team, label, labels, coach, overview, loading, heading, children }: {
   team: LibraryTeam;
   label: TeamLabel;
   labels: Map<string, TeamLabel>;
   coach: boolean;
   overview: TeamOverview | null;
+  loading: boolean;
   heading: HeadingRef;
   children: ReactNode;
 }) {
@@ -51,7 +83,7 @@ function TeamHeader({ team, label, labels, coach, overview, heading, children }:
   const maps = new Map(overview?.game_list.games.map(({ game }) => [game.id, game.map]));
 
   return (
-    <header className="my-team-header">
+    <div className="my-team-header">
       <div className="my-team-identity" data-side={coach ? "coach" : "opponent"}>
         <TeamBadge team={team} />
         <div>
@@ -63,6 +95,7 @@ function TeamHeader({ team, label, labels, coach, overview, heading, children }:
           </p>
         </div>
       </div>
+      {loading && <PendingRecord />}
       {overview && (
         <>
           <div className="my-team-record">
@@ -72,12 +105,6 @@ function TeamHeader({ team, label, labels, coach, overview, heading, children }:
                 <span className="my-team-wins">{record.wins}<small aria-label="wins">W</small></span>
                 <span aria-hidden="true"> - </span>
                 <span className="my-team-losses">{record.losses}<small aria-label="losses">L</small></span>
-                {Boolean(record.draws) && (
-                  <>
-                    <span aria-hidden="true"> - </span>
-                    <span className="my-team-draws">{record.draws}<small aria-label="draws">D</small></span>
-                  </>
-                )}
               </div>
             ) : <p className="text-muted" title={record?.missing.wins}>Record unavailable</p>}
             {record && (
@@ -103,9 +130,9 @@ function TeamHeader({ team, label, labels, coach, overview, heading, children }:
                           to={`/library/games/${encodeURIComponent(game_id)}`}
                           data-result={outcome ?? "unknown"}
                           aria-label={description}
-                          title={description}
                         >
                           <span aria-hidden="true">{mark}</span>
+                          <span className="my-team-result-tip" aria-hidden="true">{description}</span>
                         </Link>
                       </li>
                     );
@@ -132,7 +159,7 @@ function TeamHeader({ team, label, labels, coach, overview, heading, children }:
         </>
       )}
       {children}
-    </header>
+    </div>
   );
 }
 
@@ -213,11 +240,11 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
     <>
       <TeamHeader
         team={data?.team ?? current} label={label} labels={labels} coach={current.id === coachTeamId}
-        overview={data} heading={heading}
+        overview={data} loading={loading} heading={heading}
       >
         {controls}
       </TeamHeader>
-      {loading && <p className="text-muted" role="status">Loading team games and players…</p>}
+      {loading && <PendingTeam />}
       {error && <p className="text-muted" role="alert">{error.message}</p>}
       {data && (
         <>
@@ -264,8 +291,9 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const coachTeamId = choice ?? savedTeam.data?.team_id;
   const teams = directory.data?.teams ?? [];
+  const home = cloud9In(teams);
+  const coachTeamId = home?.id ?? choice ?? savedTeam.data?.team_id;
 
   // Saving a choice removes the button that made it, so the keyboard carries on from the team's name.
   useEffect(() => {
@@ -299,18 +327,28 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const labels = teamLabels(teams);
   // Only a saved team that has left the Library isn't on the list.
   const labelOf = (team: LibraryTeam) => labels.get(teamKey(team)) ?? { name: "My team" };
-  const isLoading = directory.loading || savedTeam.loading;
-  const loadError = directory.error ?? savedTeam.error;
+  const isLoading = directory.loading || (!home && savedTeam.loading);
+  const loadError = directory.error ?? (home ? null : savedTeam.error);
 
   return (
     <div className="my-team">
       <title>My team | Team Scouter</title>
       {saveError && <p role="alert" className="my-team-error">Your team choice could not be saved. Try again.</p>}
-      {isLoading || loadError || !current || !coachTeamId ? (
+      {isLoading ? (
+        <>
+          <div className="my-team-header">
+            <div className="my-team-identity">
+              <LoadingPlaceholder variant="line" label="Loading your team…" />
+              <div className="my-team-pending-name" aria-hidden="true" />
+            </div>
+            <PendingRecord />
+          </div>
+          <PendingTeam />
+        </>
+      ) : loadError || !current || !coachTeamId ? (
         <>
           <h1 className="page-title">My team</h1>
-          {isLoading ? <p role="status" className="mt-2 text-muted">Loading your team…</p>
-            : loadError ? <p role="alert" className="mt-2 text-muted">{loadError.message}</p>
+          {loadError ? <p role="alert" className="mt-2 text-muted">{loadError.message}</p>
             : teams.length > 0 ? (
               <section className="my-team-picker" aria-labelledby="choose-team">
                 <h2 id="choose-team">Choose your team</h2>
@@ -373,7 +411,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
                   )}
                 </TeamDisclosure>
               )}
-              {preview && (
+              {preview && !home && (
                 <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(preview)}>
                   {saving ? "Saving…" : "Make this my team"}
                 </button>

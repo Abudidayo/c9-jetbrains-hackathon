@@ -9,11 +9,14 @@ from pathlib import Path
 import orjson
 from pydantic import ValidationError
 
+from .agents import agent_name
 from .catalog import Entry
 from .models import (
+    Ability,
     Cast,
     GameDetail,
     Kill,
+    PlayerLoadout,
     PlayerSample,
     Position,
     ReplayPlayer,
@@ -25,7 +28,7 @@ from .models import (
 )
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .score import running_score
-from .weapons import SIDEARMS, carried_gun
+from .weapons import SIDEARMS, carried_gun, carried_guns
 
 
 def records(path: Path):
@@ -148,8 +151,11 @@ def reported_event(event, at, supplement, time_recorded):
         return Kill(
             at=at, time_recorded=time_recorded, killer_id=actor["id"], victim_id=target["id"], label=KILL_EVENTS[kind]
         )
-    if "Bomb" in kind:
+    if "bomb" in kind.lower():
+        state = event_object(event, "actor", "state") if actor.get("type") == "player" else {}
+        point = own_position(state.get("position")) or own_position(as_object(state.get("game")).get("position"))
         return Spike(
+            actor_position=point,
             at=at,
             time_recorded=time_recorded,
             action=kind,
@@ -363,6 +369,42 @@ def listed_items(record) -> list | None:
     return items if isinstance(items, list) else None
 
 
+def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
+    """What each player held at barrier drop. Neither later pickups nor earlier purchases count."""
+    players = {}
+    ambiguous = set()
+    for player_id, (team_id, player) in team_players(teams):
+        if player_id in players:
+            ambiguous.add(player_id)
+        players[player_id] = (team_id, player)
+
+    result = {}
+    for player_id, (team_id, player) in players.items():
+        if player_id in ambiguous:
+            continue
+        character = as_object(player.get("character"))
+        agent = character.get("name") or character.get("id")
+        abilities = player.get("abilities")
+        loadout = PlayerLoadout(
+            player_id=player_id,
+            name=player["name"] if isinstance(player.get("name"), str) else None,
+            agent=agent_name(agent) if isinstance(agent, str) else None,
+            guns=carried_guns(listed_items(player) or []) or None,
+            armor=charge_count(player.get("currentArmor")),
+            credits=charge_count(player.get("money")),
+            loadout_value=charge_count(player.get("loadoutValue")),
+            abilities=[
+                Ability(id=item["id"], charges=charge_count(item.get("charges")))
+                for item in abilities
+                if isinstance(item, dict) and text_id(item)
+            ]
+            if isinstance(abilities, list)
+            else None,
+        )
+        result.setdefault(team_id, []).append(loadout)
+    return result
+
+
 def reported_guns(event, full_reports) -> dict[str, str | None]:
     """The gun each player carries after an event that lists everything they carry.
 
@@ -538,8 +580,14 @@ class RoundData:
         elif kind == "round-ended-freezetime":
             self.barriers_dropped_at = moment if recorded_at is not None else None
             if full:
+                loadouts = player_loadouts(teams)
                 self.economy = {
-                    t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
+                    t["id"]: {
+                        "money": t.get("money"),
+                        "loadoutValue": t.get("loadoutValue"),
+                        "players": loadouts.get(t["id"]),
+                    }
+                    for t in teams
                 }
         for team in teams:
             if team.get("side"):

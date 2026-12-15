@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import {
   addLibraryGame, ApiError, checkLibraryGame, getGame, getLibraryImport, getMyTeam, isUnreadableResponse,
   listEvaluationStatuses, listGames,
@@ -25,6 +26,7 @@ type Step =
   | { kind: "checking" }
   | { kind: "results"; path: string; choices: Choice[]; multiple: boolean };
 
+const checkingMessage = "Looking for games in this folder...";
 const noGames = "No games found here. Check the path and try again.";
 
 function waitForPoll(signal: AbortSignal) {
@@ -434,9 +436,14 @@ export function AddGamePage() {
               </form>
             </>
           )}
-          <div role="status" className="add-game-path-progress">
-            {step.kind === "checking" && <Progress message="Looking for games in this folder..." />}
-          </div>
+          {step.kind === "checking" && (
+            <>
+              <div className="add-game-path-progress" aria-hidden="true">
+                <Progress message={checkingMessage} />
+              </div>
+              <LoadingPlaceholder variant="cards" className="mt-5" label={checkingMessage} />
+            </>
+          )}
         </>
       )}
     </>

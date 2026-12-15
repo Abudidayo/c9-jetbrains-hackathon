@@ -2,6 +2,7 @@
 
 from typing import get_args
 
+from .feed import RoundData
 from .models import BuyKind, BuyRule, Economy, GameDetail, TeamBuy
 
 PISTOL_ROUNDS = (1, 13)  # The first round of each half. Overtime rounds are never pistol rounds.
@@ -35,7 +36,9 @@ def buy_kind(round_number: int, loadout_value: int | None) -> BuyKind | None:
     return "eco"
 
 
-def economy(detail: GameDetail, kinds: set[BuyKind] | None = None, team_id: str | None = None) -> Economy:
+def economy(
+    detail: GameDetail, rounds: dict[int, RoundData], kinds: set[BuyKind] | None = None, team_id: str | None = None
+) -> Economy:
     """Each team's buy in each round, optionally only the given kinds of round and one team."""
     buys = None
     if detail.rounds is not None:
@@ -46,6 +49,7 @@ def economy(detail: GameDetail, kinds: set[BuyKind] | None = None, team_id: str 
                 side=team.side,
                 credits=team.credits,
                 loadout_value=team.loadout_value,
+                players=rounds[round_.number].economy.get(team.team_id, {}).get("players"),
                 kind=buy_kind(round_.number, team.loadout_value),
             )
             for round_ in detail.rounds

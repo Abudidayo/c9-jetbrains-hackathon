@@ -78,14 +78,11 @@ function openReview(
   return userEvent.setup();
 }
 
-it("shows the teams in game order around their labelled score, with the map and date", async () => {
+it("shows the teams in game order around their labelled score", async () => {
   openReview(Response.json(detail));
   const heading = await screen.findByRole("heading", { level: 1 });
   expect(heading).toHaveAccessibleName("North Rounds won 13 - 4 South");
   expect(within(heading).getByText("Rounds won")).toBeVisible();
-  const header = within(screen.getByRole("banner"));
-  expect(header.getByText("Ascent")).toBeVisible();
-  expect(header.getByText("1 Jan 2030")).toHaveAttribute("datetime", detail.game.started_at);
 });
 
 it("shows the missing-records reason alongside selectable rounds", async () => {
@@ -127,24 +124,12 @@ it.each([
   expect(screen.queryByRole("region", { name: "Round selection" })).toBeNull();
 });
 
-it("says the round count is what was recorded, not the length of the match", async () => {
-  // A game that ended 13 - 11 has 24 rounds. One round summary is missing, so 23 are recorded.
-  const rounds = Array.from({ length: 23 }, (_, index) => ({ ...detail.rounds[0], number: index + 1 }));
-  openReview(Response.json({
-    ...detail,
-    game: { ...detail.game, teams: [{ ...detail.game.teams[0], rounds_won: 13 }, { ...detail.game.teams[1], rounds_won: 11 }] },
-    rounds,
-  }));
-
-  const header = within(await screen.findByRole("banner"));
-  expect(header.getByText("23 rounds recorded")).toBeVisible();
-  expect(header.queryByText("23 rounds")).not.toBeInTheDocument();
-});
-
-it("says one round was recorded in the singular", async () => {
-  openReview(Response.json({ ...detail, rounds: [detail.rounds[0]] }));
-
-  expect(within(await screen.findByRole("banner")).getByText("1 round recorded")).toBeVisible();
+it("keeps map, date and round count out of the scoreline", async () => {
+  openReview(Response.json({ ...detail, game: { ...detail.game, map: "Ascent", started_at: "2030-01-02T00:00:00Z" } }));
+  const header = await screen.findByRole("banner");
+  expect(within(header).getByRole("heading")).toHaveTextContent("Rounds won");
+  expect(header).not.toHaveTextContent(/Ascent|2030|rounds? recorded/i);
+  expect(header.querySelector("time")).toBeNull();
 });
 
 it("shows the full team names in the review header, with the tournament and stage one hover away", async () => {
@@ -169,7 +154,7 @@ it("shows the full team names in the review header, with the tournament and stag
   // The bar shortens long names to fit, so each one is given in full on hover.
   expect(within(heading).getByText(first)).toHaveAttribute("title", first);
   expect(within(heading).getByText(second)).toHaveAttribute("title", second);
-  // The header shows the teams, score, map, date and rounds, like the prototype. The tournament and stage are a hover.
+  // The tournament and stage remain available on hover.
   const header = within(screen.getByRole("banner"));
   expect(header.queryByText(event)).not.toBeInTheDocument();
   expect(header.queryByText(stage)).not.toBeInTheDocument();
@@ -230,8 +215,13 @@ it("explains loading, a failed round request and a round without positions", asy
   const pending = new Promise<Response>((resolve) => { finishRequest = resolve; });
   const user = openReview(Response.json(detail), undefined, (number) => number === 12 ? pending : emptyTimeline(number));
   expect(await screen.findByText("Loading round 12...")).toBeVisible();
+  const roster = within(screen.getByRole("complementary", { name: "Round details" }));
+  expect(roster.getByText("Loading players for North...")).toBeInTheDocument();
+  expect(roster.getByText("Loading players for South...")).toBeInTheDocument();
   finishRequest(Response.json({ detail: "Round not found." }, { status: 404 }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load round 12. Round not found.");
+  expect(screen.queryByText("Loading round 12...")).not.toBeInTheDocument();
+  expect(roster.queryByRole("status")).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
   expect(await screen.findByText("No player positions for this round.")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -754,6 +744,7 @@ it("leaves typing to the text fields, and the arrow keys to the round buttons an
   const star = tools.getByRole("button", { name: "Star" });
   await waitFor(() => expect(star).toBeEnabled());
   await user.click(star);
+  await user.click(screen.getByRole("button", { name: "Edit marker label" }));
   const input = tools.getByRole("textbox", { name: "Marker label" });
   await user.clear(input);
   await user.type(input, "Watch [[here] ");
@@ -2507,6 +2498,7 @@ it("erases a line beside a narrow label, using the label as the browser drew it"
   await choose("Arrow");
   drag(surface, [275, 150], [275, 270]);
   await choose("Star");
+  await user.click(screen.getByRole("button", { name: "Edit marker label" }));
   const label = screen.getByRole("textbox", { name: "Marker label" });
   await user.clear(label);
   await user.type(label, "i".repeat(24));
@@ -2573,6 +2565,7 @@ it("drops all six marker types and leaves a readable label clear of its marker a
   const markers = ["Spike", "Vision", "Danger", "Unsure", "Star", "Flag"];
   for (const [index, marker] of markers.entries()) {
     await choose(marker);
+    await user.click(screen.getByRole("button", { name: "Edit marker label" }));
     const label = screen.getByRole("textbox", { name: "Marker label" });
     if (index === 0) {
       await user.clear(label);

@@ -19,8 +19,8 @@ from .models import Game, Observation
 from .totals import TotalsByPlayer
 
 type Source = Literal["invented", "local"]
-type Outcome = Literal["win", "loss", "draw"]
-type ResultFilter = Literal["all", "win", "loss", "draw"]
+type Outcome = Literal["win", "loss"]
+type ResultFilter = Literal["all", "win", "loss"]
 type GameOrder = Literal["newest", "oldest"]
 
 
@@ -61,7 +61,6 @@ class TeamGames(BaseModel):
 class TeamRecord(Observation):
     wins: int | None = Field(description="None of this team's Library games has a recorded final score.")
     losses: int | None = Field(description="None of this team's Library games has a recorded final score.")
-    draws: int | None = Field(description="None of this team's Library games has a recorded final score.")
     scored_games: int
 
 
@@ -219,9 +218,8 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
         other = next((other for other in game.teams if other is not team and other.id != team_id), None)
         outcome: Outcome | None = None
         if other and team.rounds_won is not None and other.rounds_won is not None:
-            if team.rounds_won == other.rounds_won:
-                outcome = "draw"
-            else:
+            # An equal score does not establish a winner. Keep the game, but leave it out of the record.
+            if team.rounds_won != other.rounds_won:
                 outcome = "win" if team.rounds_won > other.rounds_won else "loss"
         other_id = nonblank_text(other.id) if other else None
         if other_id is not None:
@@ -331,7 +329,6 @@ def summarize_team(
         record=TeamRecord(
             wins=outcomes["win"] if scored else None,
             losses=outcomes["loss"] if scored else None,
-            draws=outcomes["draw"] if scored else None,
             scored_games=scored,
         ),
         recent=TeamForm(

@@ -1,18 +1,40 @@
 import { useContext, useMemo, useRef, useState, type PointerEvent } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
 import { getMapByName, mapImageUrl, MapView, type MapLayer } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
-import { onFloor, readFloor } from "./floor";
+import { onFloor, readFloor } from "../../map/floor";
 import { busiestPlaces, heatAt, heatStyle, plural, thinPicture, unitWord } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
-import { drawnSpots, heatMapWords, pictureKey, shownOf } from "./shown";
+import { drawnSpots, heatMapWords, partWords, pictureKey, shownOf } from "./shown";
 import type { HeatmapState } from "./useHeatmapState";
 import "./heatmap.css";
 
 type Game = components["schemas"]["Game"];
+
+type Death = components["schemas"]["HeatDeath"];
+
+function DeathRow({ death, games }: { death: Death; games: string[] }) {
+  const seconds = death.seconds_from_drop;
+  const time = seconds === null ? "Time unknown"
+    : seconds < 0 ? `${-seconds}s before drop` : `${seconds}s after drop`;
+  const player = (name: string | null, agent: string | null) =>
+    name && agent ? `${name} (${agent})` : name || agent || "Unknown player";
+  return (
+    <div className="heat-death">
+      <b>{player(death.victim, death.victim_agent)}</b>
+      {death.label === "selfkill" ? " · Self-kill"
+        : ` · ${death.label === "teamkill" ? "Teamkill by" : "Killed by"} ${player(death.killer, death.killer_agent)}`}
+      <span>
+        {games.length > 1 && `Game ${games.indexOf(death.game_id) + 1} · `}
+        Round {death.round_number} · {time} · {partWords[death.part]}
+      </span>
+    </div>
+  );
+}
 
 const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {} };
 const emptyTime = "1970-01-01T00:00:00Z";
@@ -47,7 +69,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   // Where the floor is, from the same picture that keeps the heat to the floor.
   const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
   const board = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number; view: MapProjection } | null>(null);
+  const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number; below: boolean; x: number; y: number; view: MapProjection } | null>(null);
 
   const { teamId, playerId, kind } = state;
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
@@ -73,6 +95,17 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   // The square pointed at, looked up again in the layer drawn now, so a square of an earlier picture is never named.
   // Turning the map moves every square away from the pointer.
   const hovered = hover && hover.view === view && counts.get(`${hover.cell_x},${hover.cell_y}`);
+  const deaths = useMemo(() => {
+    if (!hover || !view || !hovered || kind !== "deaths") return [];
+    return (data?.death_details ?? [])
+      .filter(d => d.team_id === teamId && (playerId === null || d.victim_id === playerId)
+        && d.cell_x === hover.cell_x && d.cell_y === hover.cell_y)
+      .map(death => {
+        const { x, y } = view.project(death.position);
+        return { death, x, y, distance: Math.hypot(x - hover.x, y - hover.y) };
+      })
+      .sort((a, b) => a.distance - b.distance);
+  }, [data, hover, hovered, kind, playerId, teamId, view]);
   const hoveredName = hover && map
     ? busiestPlaces([{ ...hover, count: 0 }], cellSize, map.callouts, 1)[0]?.name
     : null;
@@ -89,12 +122,13 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
     if (!cell) return setHover(null);
     setHover((previous) => {
-      if (previous?.view === view && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
+      if (kind !== "deaths" && previous?.view === view && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
       const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
-      const top = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: cell.cell_y * cellSize });
-      const at = new DOMPoint(centre.x, Math.min(centre.y, top.y, 2 * centre.y - top.y)).matrixTransform(screen);
       const box = board.current!.getBoundingClientRect();
-      return { cell_x: cell.cell_x, cell_y: cell.cell_y, left: at.x - box.left, top: at.y - box.top, view };
+      const below = event.clientY < box.top + box.height / 2;
+      const at = new DOMPoint(centre.x, centre.y + (below ? 1 : -1) * cellSide / 2).matrixTransform(screen);
+      return { cell_x: cell.cell_x, cell_y: cell.cell_y, left: at.x - box.left, top: at.y - box.top,
+        below, x: local.x, y: local.y, view };
     });
   }
 
@@ -105,8 +139,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const total = layer?.total;
   const message = error ? null
     : state.answer.waitingForPicks ? "Pick rounds in the round bar below."
-      : !data ? loading ? "Counting where players were..." : null
-        : words.empty;
+      : data ? words.empty : null;
   const showHeat = Boolean(layer?.total);
   const drawHeat = showHeat && Boolean(art.image);
 
@@ -140,11 +173,15 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
               <>
                 {heat}
                 {hover && hovered && <polygon className="heat-square" points={square(hover) ?? ""} />}
+                {deaths.map(({ x, y }, i) => (
+                  <circle key={i} className="heat-death-point" cx={x} cy={y} r={i === 0 ? 5 : 3} />
+                ))}
               </>
             )}>
             {children}
           </MapView>
         ) : <p className="heat-missing">{game.map ? `Map unavailable for ${game.map}.` : "Map name unavailable."}</p>}
+        {!data && loading && <LoadingPlaceholder variant="line" className="heat-empty heat-counting" label="Counting where players were..." />}
         {message && <p className="heat-empty">{message}</p>}
         {!message && !error && showHeat && pictureMissing && <p className="heat-empty">Heat needs the map picture.</p>}
         {error && (
@@ -158,9 +195,13 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
           </div>
         )}
         {hover && hovered && layer && (
-          <div className="heat-tip" style={{ left: hover.left, top: hover.top }} aria-hidden="true">
+          <div className="heat-tip" data-below={hover.below || undefined}
+            style={{ left: `clamp(min(160px, 50%), ${hover.left}px, max(50%, 100% - 160px))`, top: hover.top }}
+            aria-hidden="true">
             {hoveredName && <b>Near {hoveredName}</b>}
             <span>{unitWord(hovered, layer.unit)}{part} in this square, over {builtFrom}</span>
+            {data && deaths.slice(0, 3).map(({ death }, i) => <DeathRow key={i} death={death} games={data.game_ids} />)}
+            {deaths.length > 3 && <span>Showing the 3 nearest to the pointer</span>}
           </div>
         )}
       </div>

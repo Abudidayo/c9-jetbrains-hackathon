@@ -21,7 +21,7 @@ const south = { id: "b", name: "South", rounds_won: 4, missing: {} };
 function buy(round: number, team: "a" | "b", loadout: number | null, kind: TeamBuy["kind"], extra: Partial<TeamBuy> = {}) {
   return {
     round_number: round, team_id: team, side: team === "a" ? "attack" : "defense",
-    credits: 3200, loadout_value: loadout, kind,
+    credits: 3200, loadout_value: loadout, players: null, kind,
     missing: loadout === null ? { loadout_value: "No loadout value was recorded for this round." } : {},
     ...extra,
   } satisfies TeamBuy;
@@ -367,33 +367,52 @@ it("keeps the labels outside the part of the chart that scrolls", () => {
   expect(document.querySelector(".economy-scroll")).toContainElement(chart());
 });
 
-it("gives each team a block for the chosen round with team totals and says player buys are not recorded", () => {
+it("gives each team a block for the chosen round with team totals and marks missing loadouts", () => {
   open(economy(buys), { selectedRound: 3 });
-  const northBlock = screen.getByRole("region", { name: "North bought, round 3" });
+  const northBlock = screen.getByRole("region", { name: "North loadouts, round 3" });
   expect(within(northBlock).getByText("Half buy")).toBeVisible();
   expect(within(northBlock).getByText("12,000")).toBeVisible();
   expect(within(northBlock).getByText("3,200")).toBeVisible();
   expect(within(northBlock).getByText("Attack")).toBeVisible();
-  expect(within(northBlock).getByText("Player buys not recorded.")).toBeVisible();
+  expect(within(northBlock).getByText("Player loadouts not recorded.")).toBeVisible();
 
-  const southBlock = screen.getByRole("region", { name: "South bought, round 3" });
+  const southBlock = screen.getByRole("region", { name: "South loadouts, round 3" });
   expect(within(southBlock).getByText("Not named")).toBeVisible();
   expect(within(southBlock).getAllByText("Not recorded")[0]).toBeVisible();
   expect(within(southBlock).getByText("No loadout value was recorded for this round.")).toBeVisible();
   expect(within(southBlock).queryByText("0")).not.toBeInTheDocument();
 });
 
+it("shows the selected round's equipment by player and distinguishes zero from unknown", () => {
+  const { choose } = open(economy([
+    buy(1, "a", 3900, "pistol"),
+    buy(2, "a", 21000, "full buy", { players: [{
+      player_id: "kite", name: "Kite", agent: "Jett", guns: ["Vandal", "Classic"],
+      armor: null, loadout_value: 3800, credits: 0, missing: { armor: "Armor unknown" },
+      abilities: [{ id: "cloudburst", charges: 2, missing: {} }],
+    }] }),
+  ]), { selectedRound: 2 });
+  const row = within(screen.getByRole("row", { name: /Kite/ }));
+  expect(row.getByText("Vandal + Classic")).toBeVisible();
+  expect(row.getByRole("img", { name: "Cloudburst: 2" })).toBeVisible();
+  expect(row.getByText("3,800")).toBeVisible();
+  expect(row.getByText("0")).toBeVisible();
+  expect(row.getByTitle("Armor unknown")).toHaveTextContent("-");
+  choose(1);
+  expect(screen.queryByText("Kite")).not.toBeInTheDocument();
+});
+
 it("asks the coach to choose a round only when no round is chosen", () => {
   open(economy(buys));
-  expect(screen.getByText("Choose a round on the chart to see what each team bought.")).toBeVisible();
-  expect(screen.queryByRole("region", { name: /bought/ })).not.toBeInTheDocument();
+  expect(screen.getByText("Choose a round on the chart to see each team’s loadout.")).toBeVisible();
+  expect(screen.queryByRole("region", { name: /loadouts/ })).not.toBeInTheDocument();
 });
 
 it("says nothing was recorded when the chosen round has no entries", () => {
   open(economy([buy(1, "a", 3900, "pistol"), buy(1, "b", 4000, "pistol"), buy(3, "a", 12000, "half buy")]), { selectedRound: 2, roundNumbers: [1, 2, 3] });
   expect(screen.getByText("Nothing was recorded for round 2.")).toBeVisible();
   expect(screen.queryByText(/Choose a round on the chart/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: /bought/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /loadouts/ })).not.toBeInTheDocument();
   expect(within(chart()).getByRole("button", { name: "Round 2. Not recorded." })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -587,8 +606,8 @@ it("runs the round axis from 1 to the highest round named anywhere", () => {
 
 it("names each team with its logo when it has one, as the prototype's Economy blocks do", () => {
   open(economy(buys), { coach: { ...north, name: "Cloud9" }, selectedRound: 2 });
-  const coach = screen.getByRole("heading", { level: 4, name: /Cloud9 bought/ });
+  const coach = screen.getByRole("heading", { level: 4, name: /Cloud9 loadouts/ });
   expect(coach.querySelector("img.team-logo")).toHaveAttribute("src", "/logos/cloud9.png");
-  expect(screen.getByRole("heading", { level: 4, name: /South bought/ }).querySelector(".review-monogram"))
+  expect(screen.getByRole("heading", { level: 4, name: /South loadouts/ }).querySelector(".review-monogram"))
     .toHaveTextContent("S");
 });

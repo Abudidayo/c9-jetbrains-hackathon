@@ -1,5 +1,5 @@
 .economy-view {
-  --plot-h: 160px;
+  --plot-h: 128px;
   --axis-h: 24px;
   --edge: 58px;
   --round-w: 16px; /* A regulation game plus overtime fits the desktop pane without scrolling. */
@@ -226,7 +226,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 8px 28px;
 }
-.economy-team { min-width: 0; margin-top: 10px; }
+.economy-team { min-width: 0; margin-top: 10px; container-type: inline-size; }
 /* The heading row: the team's name, and the camera at its end. */
 .economy-team-head {
   display: flex;
@@ -254,12 +254,38 @@
 .economy-team-title .review-team[data-team] { color: inherit; }
 .economy-facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  margin: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px 6px;
+  margin: 8px 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
-.economy-facts dt, .economy-facts dd { padding: 7px 0; border-bottom: 1px solid var(--color-border); font-size: 13.5px; }
-.economy-facts dt { color: var(--color-muted); }
-.economy-facts dd { margin: 0; padding-left: 20px; color: var(--color-ink); text-align: right; }
-.economy-facts small { display: block; color: var(--color-muted); font-size: 12px; }
+.economy-facts dt { grid-row: 1; color: var(--color-muted); }
+.economy-facts dd { margin: 0; color: var(--color-ink); font-weight: 600; font-size: 13px; }
+.economy-facts small { display: block; color: var(--color-muted); font-size: 12px; font-weight: 400; }
 .economy-players { margin: 10px 0 0; color: var(--color-muted); font-size: 12.5px; }
-.economy-players b { color: var(--color-ink); font-weight: 600; }
+.economy-loadouts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.economy-loadouts :is(th, td) { padding: 5px 2px; text-align: right; border-top: 1px solid var(--color-border); }
+.economy-loadouts :is(th, td):nth-child(-n+2) { text-align: left; overflow-wrap: anywhere; }
+.economy-loadouts thead th, .economy-player small {
+  color: var(--color-muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.economy-player { display: flex; align-items: center; gap: 6px; }
+.economy-player img { width: 28px; height: 28px; }
+.economy-player small { display: block; }
+.economy-charges { display: flex; flex-wrap: wrap; gap: 2px 6px; margin-top: 2px; color: var(--color-muted); font-size: 12px; }
+.economy-charges span { display: inline-flex; align-items: center; gap: 2px; }
+.economy-charges .utility-icon { width: 14px; height: 14px; object-fit: contain; }
+.economy-charges .utility-icon-letters { font-size: 11px; }
+@container (max-width: 360px) {
+  .economy-player img { display: none; }
+  .economy-loadouts { font-size: 12px; }
+}

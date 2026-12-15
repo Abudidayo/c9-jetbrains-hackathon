@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import type { CSSProperties, ReactNode } from "react";
 import { AppearanceContext, iconScale } from "./appearance";
 import { areaLabels, nameplate, playerMarkers, PORTRAIT_SIZE } from "./layout";
+import { readFloor, travelCone } from "./floor";
 import { glideMarkers } from "./glide";
 import type { GlideState } from "./glide";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
@@ -11,7 +12,7 @@ import type { RoundFrame, Timeline } from "./frame";
 import { playerName, weaponName } from "./playerDisplay";
 import { MAP_SIZE, mapProjection } from "./projection";
 import type { MapProjection } from "./projection";
-import { SpikeIcon } from "./SpikeIcon";
+import { SpikeIcon, SpikeGlyph } from "./SpikeIcon";
 import { useMapImage } from "./useMapImage";
 import { useScreenUnit } from "./useScreenUnit";
 import "./map.css";
@@ -86,12 +87,26 @@ function Portrait({ player, coach, carrier, x, y, size, broken, onError, onHover
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
   glide = false, underlay, belowPlayers, children, notices, region }: MapViewProps) {
-  const { icons, iconBackground, nameplates, areaNames, viewFrom } = useContext(AppearanceContext);
+  const { icons, iconBackground, nameplates, areaNames, viewFrom, travelCones } = useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
   const art = useMapImage(mapImageUrl(mapName));
+  const floor = useMemo(() => showPlayers && travelCones && art.image ? readFloor(art.image) : null,
+    [showPlayers, travelCones, art.image]);
   const board = useRef<SVGSVGElement>(null);
+  const rotation = view?.rotation;
+  const previousRotation = useRef(rotation);
+  useLayoutEffect(() => {
+    const from = previousRotation.current;
+    previousRotation.current = rotation;
+    if (from === undefined || rotation === undefined || from === rotation || region
+      || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+    // The new projection has already turned all layers together. Animate from the old orientation.
+    const animation = board.current?.animate?.([{ transform: "rotate(-180deg)" }, { transform: "rotate(0)" }],
+      { duration: 340, easing: "cubic-bezier(.2,.75,.25,1)" });
+    return () => animation?.cancel();
+  }, [rotation, region]);
   const unit = useScreenUnit(board);
   const labels = useMemo(() => map && view && <g className="map-areas"
     style={{ "--map-label-size": `${Math.max(LABEL_SIZE, TEXT_MIN_PIXELS * unit)}px` } as CSSProperties}>
@@ -100,7 +115,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   </g>, [map, view, unit]);
   const nameSize = Math.max(NAME_SIZE, TEXT_MIN_PIXELS * unit);
   const frameAt = useMemo(() => timeline && indexRound(timeline), [timeline]);
-  const { players, spike } = frame ?? (at && frameAt ? frameAt(at) : emptyFrame);
+  const { players, spike, movingTo } = frame ?? (at && frameAt ? frameAt(at) : emptyFrame);
   const [interaction, setInteraction] = useState<{ hover: string | null; focus: string | null; last: "hover" | "focus" }>(
     { hover: null, focus: null, last: "hover" },
   );
@@ -140,10 +155,12 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   const carrier = spike.kind === "carried"
     ? players.find(player => player.player_id === spike.playerId && player.alive !== false)
     : undefined;
+  const spikePoint = (spike.kind === "planted" || spike.kind === "dropped") && spike.actorPosition
+    ? view.project(spike.actorPosition) : null;
   let spikeLabel: string | undefined;
   switch (spike.kind) {
-    case "planted": spikeLabel = "Spike planted - spot unknown"; break;
-    case "dropped": spikeLabel = "Spike dropped - spot unknown"; break;
+    case "planted": spikeLabel = spikePoint ? "Spike planted" : "Spike planted - spot unknown"; break;
+    case "dropped": spikeLabel = spikePoint ? "Spike dropped at player" : "Spike dropped - spot unknown"; break;
     case "defused": spikeLabel = "Spike defused"; break;
     case "exploded": spikeLabel = "Spike exploded"; break;
     case "unknown": spikeLabel = "Spike carrier unknown"; break;
@@ -163,6 +180,19 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         {art.image && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}
+        {shown.map(({ player, anchor, x, y }) => {
+          const destination = movingTo?.get(player.player_id);
+          if (!destination || !player.alive) return null;
+          const target = view.project(destination);
+          const angle = Math.atan2(target.y - anchor.y, target.x - anchor.x);
+          const team = player.team_id === coachTeamId ? "coach" : "opponent";
+          return <g className="map-motion" key={player.player_id} fill={`var(--color-team-${team})`}
+            aria-hidden="true">
+            {floor && <polygon points={travelCone(anchor, angle, floor, view.rotation)} opacity=".19" />}
+            <path transform={`translate(${x} ${y}) rotate(${angle * 180 / Math.PI}) translate(${size / 2 + 3} 0)`}
+              d="M-1 -7L10 0L-1 7Z" stroke="var(--color-canvas)" strokeWidth="1.5" />
+          </g>;
+        })}
         {areaNames && labels}
         {belowPlayers?.(view, shown)}
         {shown.map(({ player, x, y }) =>
@@ -180,31 +210,33 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           })}
         </g>}
         {children?.(view)}
-        <g className="map-leaders" aria-hidden="true">
-          {shown.map(({ player, anchor, x, y }) => (anchor.x !== x || anchor.y !== y) &&
-            <g key={player.player_id}>
-              <line x1={anchor.x} y1={anchor.y} x2={x} y2={y}
-                strokeDasharray={`${Math.max(0, Math.hypot(x - anchor.x, y - anchor.y) - size / 2)} ${size}`} />
-              <circle cx={anchor.x} cy={anchor.y} r="3" />
-            </g>)}
-        </g>
+        {showPlayers && spikePoint && <g className="map-spike" data-state={spike.kind}
+          transform={`translate(${spikePoint.x} ${spikePoint.y})`} role="img"
+          aria-label={spike.kind === "planted" ? "Planter position at plant" : "Player position at drop"}>
+          {spike.kind === "planted" && <circle className="map-plant-wave" r="23" />}
+          <g transform="scale(1.6) translate(-12 -12)">
+            <SpikeGlyph planted={spike.kind === "planted"} />
+          </g>
+        </g>}
       </svg>
       {showPlayers && selected && <div className="map-tip" role="tooltip">
         <strong>{playerName(selected.name)}</strong><span>{agentDisplayName(selected.agent) ?? "Unknown agent"}</span>
         <small>{weaponName(selected.weapon)}</small>
+        {movingTo?.has(selected.player_id) && <small>Arrow shows movement. Aim unavailable.</small>}
         {selected.alive === false && <small>Dead</small>}
         {selected.alive === null && <small>Unknown whether this player was alive</small>}
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">
         {notices}
+        {showPlayers && floor && movingTo && <span>Travel estimate · Aim unknown</span>}
         {mapMissing && <span>Map picture not installed yet.</span>}
         {portraitMissing && <span>Agent portraits not installed yet.</span>}
         {showPlayers && players.length === 0 && <span>{(hasSamples ?? Boolean(timeline?.players?.length))
           ? "No player positions yet." : "No player positions for this round."}</span>}
         {showPlayers && missing.length > 0 && <span>No position for {missing.join(", ")}</span>}
         {showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
-          {spike.kind === "planted" && <SpikeIcon />}{spikeLabel}
+          {spike.kind === "planted" && <SpikeIcon planted />}{spikeLabel}
         </span>}
       </figcaption>
     </figure>

@@ -7,6 +7,7 @@ from auth_helpers import signed_in_client
 
 from scouter.catalog import SAMPLE
 from scouter.economy import buy_kind, economy
+from scouter.feed import player_loadouts
 from scouter.models import GameDetail
 
 ECONOMY = "/games/practice.1.ascent/stats/economy"
@@ -68,6 +69,10 @@ def test_pistol_round_is_named_by_its_number(client):
         (1, "red", "pistol"),
     ]
     first = body["buys"][0]
+    player = first.pop("players")[0]
+    assert (player["name"], player["agent"], player["guns"]) == ("Kite", "Jett", ["Classic"])
+    assert player["abilities"] == [{"id": "cloudburst", "charges": 2, "missing": {}}]
+    assert set(player["missing"]) == {"armor", "loadout_value", "credits"}
     assert first == {
         "round_number": 1,
         "team_id": "blue",
@@ -77,6 +82,25 @@ def test_pistol_round_is_named_by_its_number(client):
         "kind": "pistol",
         "missing": {},
     }
+
+
+def test_loadouts_keep_the_main_gun_and_sidearm_and_distinguish_zero_from_missing():
+    player = {
+        "id": "quill",
+        "inventory": {"items": [{"id": "ghost"}, {"id": "operator", "quantity": 0}, {"name": "Vandal"}]},
+        "currentArmor": 30,
+        "money": 0,
+        "loadoutValue": 4250,
+        "abilities": [{"id": "flash", "charges": 0}],
+    }
+    blue = {"id": "blue", "players": [player, {"id": "jay", "money": False}]}
+    quill, jay = player_loadouts([blue])["blue"]
+    assert quill.guns == ["Vandal", "Ghost"]
+    assert (quill.armor, quill.credits, quill.loadout_value) == (30, 0, 4250)
+    assert quill.abilities[0].charges == 0
+    assert jay.guns is jay.credits is jay.armor is jay.abilities is None
+    # A duplicate player cannot safely be credited to either team.
+    assert player_loadouts([blue, {"id": "red", "players": [player]}]) == {"blue": [jay]}
 
 
 def test_second_half_pistol_round_is_round_thirteen_only(tmp_path, monkeypatch):
@@ -160,7 +184,7 @@ def test_game_without_round_records_has_missing_buys_not_an_empty_list(client):
     detail = GameDetail.model_validate(client.get("/games/practice.1.ascent").json()).model_copy(
         update={"rounds": None}
     )
-    body = economy(detail, {"eco"})
+    body = economy(detail, {}, {"eco"})
     assert body.buys is None
     assert set(body.missing) == {"buys"}
 

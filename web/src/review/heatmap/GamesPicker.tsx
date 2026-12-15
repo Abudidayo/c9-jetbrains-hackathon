@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { listGames } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useApi } from "../../api/useApi";
@@ -60,7 +61,7 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
               {item.source === "invented" ? <em>Invented game</em> : <em />}
             </label>
           ))}
-          {loading && <p role="status">Loading the games...</p>}
+          {loading && <LoadingPlaceholder label="Loading the games..." variant="rows" />}
           {error && <p role="alert">Could not load the games. {error.message}</p>}
           {data && !offered.length && <p>No other games of {teamName} on {map} in the library.</p>}
         </div>

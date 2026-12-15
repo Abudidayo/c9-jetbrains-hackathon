@@ -1033,6 +1033,54 @@ export interface components {
             side: components["schemas"]["Side"];
             team_id: components["schemas"]["ViewId"] | null;
         };
+        /**
+         * HeatDeath
+         * @description One placed death, using the same last recorded position as the heat cell.
+         */
+        HeatDeath: {
+            /** Cell X */
+            cell_x: number;
+            /** Cell Y */
+            cell_y: number;
+            /** Game Id */
+            game_id: string;
+            /** Killer */
+            killer: string | null;
+            /** Killer Agent */
+            killer_agent: string | null;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "kill" | "teamkill" | "selfkill";
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "before_plant" | "after_plant";
+            position: components["schemas"]["Position"];
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds From Drop
+             * @description The barrier drop was not recorded.
+             */
+            seconds_from_drop: number | null;
+            /** Side */
+            side: string | null;
+            /** Team Id */
+            team_id: string;
+            /** Victim */
+            victim: string | null;
+            /** Victim Agent */
+            victim_agent: string | null;
+            /** Victim Id */
+            victim_id: string;
+        };
         /** HeatExcludedRound */
         HeatExcludedRound: {
             /** Game Id */
@@ -1194,6 +1242,8 @@ export interface components {
         /** HeatStats */
         HeatStats: {
             counted_over: components["schemas"]["HeatScope"];
+            /** Death Details */
+            death_details?: components["schemas"]["HeatDeath"][];
             /** Excluded Rounds */
             excluded_rounds: components["schemas"]["HeatExcludedRound"][];
             filters: components["schemas"]["HeatFilters"];
@@ -1405,7 +1455,7 @@ export interface components {
             name: string | null;
         };
         /** @enum {string} */
-        Outcome: "win" | "loss" | "draw";
+        Outcome: "win" | "loss";
         /**
          * PartRule
          * @description The one rule that names the part of a round (DECISIONS D-033).
@@ -1465,6 +1515,47 @@ export interface components {
             status: components["schemas"]["PlaceStatus"];
             /** Use Count */
             use_count: number;
+        };
+        /**
+         * PlayerLoadout
+         * @description Equipment held at the end of the buy phase, including anything saved or received.
+         */
+        PlayerLoadout: {
+            /**
+             * Abilities
+             * @description The player's ability inventory was not recorded.
+             */
+            abilities: components["schemas"]["Ability"][] | null;
+            /** Agent */
+            agent: string | null;
+            /**
+             * Armor
+             * @description The player's armor points were not recorded.
+             */
+            armor: number | null;
+            /**
+             * Credits
+             * @description The player's remaining credits were not recorded.
+             */
+            credits: number | null;
+            /**
+             * Guns
+             * @description No recognised gun was recorded in the player's inventory.
+             */
+            guns: string[] | null;
+            /**
+             * Loadout Value
+             * @description The player's loadout value was not recorded.
+             */
+            loadout_value: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
         };
         /** PlayerRatio */
         PlayerRatio: {
@@ -1705,6 +1796,8 @@ export interface components {
         Spike: {
             /** Action */
             action: string;
+            /** @description The player's position at the spike action was not recorded. */
+            actor_position?: components["schemas"]["Position"] | null;
             /**
              * At
              * Format: date-time
@@ -1797,6 +1890,11 @@ export interface components {
             readonly missing: {
                 [key: string]: string;
             };
+            /**
+             * Players
+             * @description Player loadouts were not recorded at the end of the buy phase.
+             */
+            players: components["schemas"]["PlayerLoadout"][] | null;
             /** Round Number */
             round_number: number;
             /** Side */
@@ -1899,11 +1997,6 @@ export interface components {
         };
         /** TeamRecord */
         TeamRecord: {
-            /**
-             * Draws
-             * @description None of this team's Library games has a recorded final score.
-             */
-            draws: number | null;
             /**
              * Losses
              * @description None of this team's Library games has a recorded final score.
@@ -3462,7 +3555,7 @@ export interface operations {
                 opponent?: string | null;
                 opponent_name?: string | null;
                 map_name?: string | null;
-                result?: "all" | "win" | "loss" | "draw";
+                result?: "all" | "win" | "loss";
                 order?: "newest" | "oldest";
             };
             header?: never;

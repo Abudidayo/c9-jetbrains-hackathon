@@ -2,6 +2,7 @@ import {
   useEffect, useId, useLayoutEffect, useRef, useState,
   type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TextareaHTMLAttributes,
 } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { keepsWorkInTab } from "../../api/client";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
@@ -138,7 +139,6 @@ function StatusControl({ editor }: { editor: EvaluationEditor }) {
 
   return (
     <div className="evaluation-status" role="radiogroup" aria-label="Status">
-      <span className="evaluation-status-label" aria-hidden="true">Status</span>
       {evaluationStatuses.map((name, index) => (
         <button key={name} ref={element => { buttons.current[index] = element; }} type="button" role="radio"
           aria-checked={status === name} tabIndex={status === name ? 0 : -1}
@@ -502,12 +502,12 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
               <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
             </svg>
-            <span>Close</span>
+            <span className="sr-only">Close</span>
           </button>
         </div>
         <div className="evaluation-scroll">
           <div className="evaluation-column">
-            {load.state === "loading" && <p className="evaluation-message" role="status">Loading your evaluation...</p>}
+            {load.state === "loading" && <LoadingPlaceholder label="Loading your evaluation..." variant="document" />}
             {load.state === "failed" && (
               <div className="evaluation-message" role="alert">
                 <b>Your evaluation could not be opened</b>
