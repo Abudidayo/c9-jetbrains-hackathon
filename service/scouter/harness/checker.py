@@ -16,10 +16,16 @@ a row left out backs no claim about that row, even one saying it is missing. Res
 and game_ids, and a sample reports round_count, game_count and game_ids.
 
 A count row can list its names, the words that name it in prose, such as a team and a buy level ("Cloud9", "eco") or
-two players. A claim that uses all of a row's names is about that row: each count it gives must be the count of a row
-it names, and the rounds that only other rows left out can back it. A claim that names no row could be about any row,
-so a round that any row left out backs none of it. A buy level among a named row's names says what was counted, not
-which rounds the round set holds (rule 14), unless it is inside a count, as in "1 of 2 eco rounds".
+two players. On a result whose rows have names, a claim names one row by using all of its names, and a claim that
+names none, or several, is turned down. Rows with the same names, such as a result's row and its rows by game, are
+one row here. Each count the claim gives is that row's count. The rounds it cites or names are rounds the row counted,
+or for a count of 0, rounds it was counted over, and its times are the row's. A round that the row or the whole result
+left out backs none of it. A buy level says what the team named last before it in its sentence bought, or else the
+team named first after it. It says which rounds the claim is about instead, and rule 14 holds it to the round set,
+when it is inside a count, as in "1 of 2 eco rounds", when it comes before every team in its sentence with no count
+between, as in "On defense eco rounds, ...", or when it gives the round set team's own buy level while the rows count
+another team. On a result that counts buys, a buy level that says what a team it doesn't count bought, or a count
+about such a team, is turned down.
 
 A count row has integer count and out_of fields (a missing count is None), and counts rounds. Its own sample, when
 present, supplies round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies
@@ -38,7 +44,7 @@ recorded in each game.
 import math
 import re
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -765,6 +771,21 @@ def _game_ids(sample: dict) -> frozenset[str]:
     return frozenset(item for item in ids if isinstance(item, str)) if isinstance(ids, list) else frozenset()
 
 
+def _round_keys(refs) -> frozenset[tuple[str, int]]:
+    if not isinstance(refs, list):
+        return frozenset()
+    return frozenset(key for ref in refs if isinstance(ref, dict) and (key := _round_key(ref)))
+
+
+def _row_times(row: dict) -> Iterator[tuple[tuple[str, int], Number | None]]:
+    """The times a row's round references give, by round, with None for a reference without a time. A left-out round
+    gives none."""
+    for key, value in _walk(row):
+        if key != "left_out" and isinstance(value, dict) and (round_key := _round_key(value)) is not None:
+            for time in set(_item_times(value)) or {None}:
+                yield round_key, time
+
+
 @dataclass(frozen=True)
 class _CountRow:
     rounds: int
@@ -773,6 +794,12 @@ class _CountRow:
     # The words that name the row in prose, such as a team and a buy level, and the row's label.
     names: tuple[str, ...] = ()
     label: str = ""
+    # For a row with names: its count (None when no round could be counted), the rounds it counted, the rounds it was
+    # counted over, and the times its round references give.
+    count: int | None = None
+    counted: frozenset[tuple[str, int]] = frozenset()
+    over: frozenset[tuple[str, int]] = frozenset()
+    times: frozenset[tuple[tuple[str, int], Number | None]] = frozenset()
 
     @classmethod
     def read(cls, row: dict, sample: dict):
@@ -780,18 +807,27 @@ class _CountRow:
         excluded = tuple(
             (key, str(ref.get("reason") or "no reason given")) for ref in left_out or [] if (key := _round_key(ref))
         )
-        names = row.get("names")
-        naming = {
-            "names": tuple(name for name in names if isinstance(name, str) and name.strip())
-            if isinstance(names, list)
-            else (),
-            "label": label if isinstance(label := row.get("label"), str) else "",
-        }
+        excluded_keys = dict(excluded)
         row_sample = row.get("sample")
+        names = row.get("names")
+        names = (
+            tuple(name for name in names if isinstance(name, str) and name.strip()) if isinstance(names, list) else ()
+        )
+        naming = {"names": names, "label": label if isinstance(label := row.get("label"), str) else ""}
+        if names:
+            if isinstance(row_sample, dict) and "rounds" in row_sample:
+                over = _round_keys(row_sample["rounds"])
+            else:
+                over = _round_keys(sample.get("rounds")) - frozenset(excluded_keys)
+            naming |= {
+                "count": row["count"] if _is_int(row.get("count")) else None,
+                "counted": _round_keys(row.get("rounds")),
+                "over": over,
+                "times": frozenset(_row_times(row)),
+            }
         if isinstance(row_sample, dict) and _is_int(row_sample.get("round_count")):
             return cls(row_sample["round_count"], _game_ids(row_sample), excluded, **naming)
         if isinstance(left_out, list):
-            excluded_keys = dict(excluded)
             games = {
                 key[0] for ref in sample.get("rounds", []) if (key := _round_key(ref)) and key not in excluded_keys
             }
@@ -828,16 +864,6 @@ def _shares(value, frame: _CountRow | None, sample: dict, key: str = "") -> Iter
             yield number, frame
 
 
-@cache
-def _row_name(name: str) -> re.Pattern[str]:
-    """A row's name in prose. A buy level reads as it does in a round set's definition, so "force buy" names a half
-    buy. Another name in lowercase can start a sentence. Other names are written as the results write them."""
-    if name in BUY_LEVEL_WORDS:
-        return BUY_LEVEL_WORDS[name]
-    words = r"[\s-]+".join(re.escape(word) for word in name.translate(QUOTES).split())
-    return re.compile(rf"(?<!\w){words}s?(?!\w)", re.IGNORECASE if name.islower() else 0)
-
-
 @dataclass
 class _Evidence:
     sample_games: frozenset[str]
@@ -861,6 +887,8 @@ class _Evidence:
     game_ids: set[str] = field(default_factory=set)
     game_counts: set[int] = field(default_factory=set)
     rows: dict[tuple[int, int], list[_CountRow]] = field(default_factory=lambda: defaultdict(list))
+    # The count rows with names, including those with no count, which a claim names to give their count.
+    named: list[_CountRow] = field(default_factory=list)
     round_set: RoundSet | None = None
 
     def read(self, key: str, value, sample: dict):
@@ -892,20 +920,174 @@ class _Evidence:
                 # A time inside a round reference is that round's, so it can't back a claim about another round.
                 self.rounds.setdefault(round_key, set()).update(set(_item_times(value)) or {None})
             count, out_of = value.get("count"), value.get("out_of")
-            if _is_int(count) and _is_int(out_of):
+            if _is_int(out_of) and (_is_int(count) or (count is None and "count" in value)):
                 row = _CountRow.read(value, sample)
-                self.rows[count, out_of].append(row)
-                self.game_counts.add(len(row.games))
+                if row.names:
+                    self.named.append(row)
+                if _is_int(count):
+                    self.rows[count, out_of].append(row)
+                    self.game_counts.add(len(row.games))
 
 
-def _named_rows(text: str, facts: _Evidence) -> frozenset[_CountRow]:
-    """The count rows a claim names, using every one of a row's names, such as "Cloud9" and "eco"."""
-    return frozenset(
-        row
-        for rows in facts.rows.values()
-        for row in rows
-        if row.names and all(_row_name(name).search(text) for name in row.names)
+def _name_reader(names: Iterable[str]) -> tuple[re.Pattern[str], dict[str, str]]:
+    """Names in prose as the results write them, and each name by the form it is read in. The longest name is read
+    first, so "Cloud9" inside "Cloud9 Blue" is not read. A name in lowercase can start a sentence."""
+    spelled: dict[str, str] = {}
+    for name in names:
+        form = name.translate(QUOTES).strip()
+        if form:
+            spelled.setdefault(form.casefold() if form.islower() else form, name)
+    if not spelled:
+        return re.compile(r"(?!)"), spelled
+    forms = sorted(spelled, key=lambda form: (-len(form), form))
+    alternation = "|".join(f"(?i:{re.escape(form)})" if form.islower() else re.escape(form) for form in forms)
+    return re.compile(rf"(?<!\w)(?:{alternation})(?!\w)"), spelled
+
+
+# A team named right after one of these words is the opponent of the team a count is about.
+OPPONENT_WORD = re.compile(r"(?<!\w)(?:against|vs|versus|facing)\.?\s+$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class _BuyWord:
+    match: re.Match[str]
+    level: str
+    # The team whose buy the word says, or None when the claim names no team near it.
+    team: str | None
+    # The word says which rounds the claim is about, not what a row counted: see _read_names.
+    describes_round_set: bool = False
+
+
+@dataclass
+class _Naming:
+    """How a claim names the rows of a result whose rows have names."""
+
+    # The rows the claim names, by their names.
+    rows: dict[tuple[str, ...], list[_CountRow]]
+    buys: list[_BuyWord]
+    # The names of what the rows count, such as a team or two players, and the buy levels among their names.
+    subjects: frozenset[str]
+    levels: frozenset[str]
+    examples: str
+    # The claim with its names blanked, and the teams it names.
+    rest: str
+    teams: list[tuple[re.Match[str], str]]
+
+    def teams_around(
+        self, phrase: re.Match[str], *, opponents: bool = True
+    ) -> tuple[list[tuple[re.Match[str], str]], list[tuple[re.Match[str], str]]]:
+        """The teams named before a phrase in its sentence, and those named after it, each in the order of the text.
+        Without opponents, a team named as the opponent, as in "against Team Liquid", is passed over."""
+        start = max((match.end() for match in SENTENCE_BREAK.finditer(self.rest, 0, phrase.start())), default=0)
+        stop = next((match.start() for match in SENTENCE_BREAK.finditer(self.rest, phrase.end())), len(self.rest))
+        teams = sorted(
+            (
+                (match, name)
+                for match, name in self.teams
+                if start <= match.start()
+                and match.end() <= stop
+                and (opponents or not OPPONENT_WORD.search(self.rest, max(0, match.start() - 12), match.start()))
+            ),
+            key=lambda team: team[0].start(),
+        )
+        before = [team for team in teams if team[0].end() <= phrase.start()]
+        after = [team for team in teams if team[0].start() >= phrase.end()]
+        return before, after
+
+    def team_of(self, phrase: re.Match[str], *, opponents: bool = True) -> str | None:
+        """The team a phrase is about: the team named last before it in its sentence, or else first after it."""
+        before, after = self.teams_around(phrase, opponents=opponents)
+        if before:
+            return before[-1][1]
+        return after[0][1] if after else None
+
+
+def _read_names(
+    text: str,
+    named: Sequence[_CountRow],
+    known: Iterable[str],
+    teams: Iterable[str],
+    round_set: RoundSet | None = None,
+) -> _Naming:
+    """The rows a claim names: those whose names it uses, every one. A buy level among a row's names reads as it does
+    in a round set's definition, and says what the team named before it in the sentence bought, so "Cloud9 played an
+    eco against Team Liquid" names Cloud9's eco, not Team Liquid's.
+
+    A buy word says which rounds the claim is about, not what a row counted, when it comes before every team in its
+    sentence with no count between it and the first team, as in "On defense eco rounds, Cloud9 had a full buy in 0 of 2
+    rounds". So does one that says the round set's own buy level for the round set's team while the rows count
+    another team, as in "Team Liquid had a full buy in 0 of 1 rounds when Cloud9 was on an eco". Such a word names no
+    row, and rule 14 holds it to the round set."""
+    subjects = frozenset(name for row in named for name in row.names if name not in BUY_LEVEL_WORDS)
+    levels = frozenset(name for row in named for name in row.names if name in BUY_LEVEL_WORDS)
+    teams = {*teams, *(name for row in named if levels & set(row.names) for name in row.names if name in subjects)}
+    reader, spelled = _name_reader({*known, *subjects})
+    spans = [(match, spelled.get(match[0]) or spelled.get(match[0].casefold())) for match in reader.finditer(text)]
+    present = {name for _, name in spans}
+    naming = _Naming(
+        {},
+        [],
+        subjects,
+        levels,
+        " or ".join(
+            " and ".join(f"'{name}'" for name in names) for names in list(dict.fromkeys(row.names for row in named))[:2]
+        ),
+        _blank(reader, text),
+        [(match, name) for match, name in spans if name in teams],
     )
+    set_level = set_team = None
+    if round_set is not None:
+        set_level = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
+        if round_set.team_label:
+            # The label adds the team's id when another team in the library goes by the same name.
+            set_team = round_set.team_label.removesuffix(f" (id {round_set.team_id})")
+    counts = list(PAIR.finditer(naming.rest))
+    # Inside a count, as in "1 of 2 eco rounds", a buy word says which rounds the count is out of, not what was bought.
+    in_counts = {position for count in counts for position in range(count.start(), count.end())}
+    for level, pattern in BUY_LEVEL_WORDS.items():
+        for match in pattern.finditer(naming.rest):
+            if match.start() in in_counts:
+                continue
+            before, after = naming.teams_around(match)
+            team = before[-1][1] if before else after[0][1] if after else None
+            opens = not before and not any(
+                match.end() <= count.start() and (not after or count.start() < after[0][0].start()) for count in counts
+            )
+            describes = opens or (level == set_level and team is not None and team == set_team and team not in subjects)
+            naming.buys.append(_BuyWord(match, level, team, describes))
+    rows = defaultdict(list)
+    for row in named:
+        own = [name for name in row.names if name not in BUY_LEVEL_WORDS]
+        if all(name in present for name in own) and all(
+            any(
+                word.level == level and not word.describes_round_set and (not own or word.team in own)
+                for word in naming.buys
+            )
+            for level in row.names
+            if level in BUY_LEVEL_WORDS
+        ):
+            rows[row.names].append(row)
+    naming.rows = dict(rows)
+    return naming
+
+
+@dataclass(frozen=True)
+class _Named:
+    """The count rows a claim names, which share their names: a result's row and its rows by game and by opponent."""
+
+    label: str
+    rows: frozenset[_CountRow]
+
+    def round_times(self, chosen: Iterable[_CountRow]) -> dict[tuple[str, int], set[Number | None]]:
+        """The rounds the claim can name, with the times the rows give for them: the rounds the rows counted, and the
+        rounds that a count of 0 the claim gives was counted over."""
+        keys = set().union(*(row.counted for row in self.rows), *(row.over for row in chosen if row.count == 0))
+        times: dict[tuple[str, int], set[Number | None]] = {key: set() for key in keys}
+        for row in self.rows:
+            for key, time in row.times:
+                if key in times:
+                    times[key].add(time)
+        return {key: found or {None} for key, found in times.items()}
 
 
 def _read_results(results: Sequence[BaseModel]):
@@ -1159,7 +1341,7 @@ class _ClaimNumbers:
         facts: _Evidence,
         dates: set[date],
         report: Report,
-        named_rows: frozenset[_CountRow] = frozenset(),
+        named: _Named | None = None,
     ):
         found = cls()
         years = {game_date.year for game_date in dates}
@@ -1214,17 +1396,20 @@ class _ClaimNumbers:
                 found.pairs.append(match)
                 rows = facts.rows.get((_number(match[1]), _number(match[2])), [])
                 # A claim that names a row, such as Cloud9's eco rounds, gives that row's count, not another row's.
-                own = [row for row in rows if row in named_rows] if named_rows else rows
-                if rows and not own:
-                    row_labels = " / ".join(sorted(row.label or " and ".join(row.names) for row in named_rows))
-                    report(1, f"Replace '{match[0]}' with the count of {row_labels} in the cited result.")
-                    continue
+                own = rows if named is None else [row for row in rows if row in named.rows]
                 shown = bool(own)
                 if shown:
                     found.pair_rows.append((match, own))
                 unit = match["unit"]
-                if shown and unit is not None and not unit.lower().startswith("round"):
+                if rows and unit is not None and not unit.lower().startswith("round"):
                     report(1, f"Say rounds, not {unit}, in '{match[0]}'. The count is over rounds.")
+                if not shown and named is not None:
+                    report(
+                        1,
+                        f"'{match[0]}' isn't the count of {named.label}, which this claim names. Give the count of "
+                        "the row the claim is about, and name that row as the cited result does.",
+                    )
+                    continue
             elif kind == "games":
                 number = _number(match[1])
                 shown = number in facts.game_counts
@@ -1408,14 +1593,13 @@ def _row_has_team(team_games: set[str], row: _CountRow) -> bool:
 def _definition_problems(
     text: str,
     round_set: RoundSet,
-    named_rows: frozenset[_CountRow] = frozenset(),
+    counted: Set[int] = frozenset(),
     counts: Sequence[re.Match[str]] = (),
 ) -> list[str]:
-    """Side and buy words that say other rounds than the round set has, read from the round set's team. A buy level
-    that names a counted row, as in "Cloud9 played an eco in 1 of 2 rounds", says what was counted. Inside a count, as
-    in "1 of 2 eco rounds", it says which rounds the count is out of."""
+    """Side and buy words that say other rounds than the round set has, read from the round set's team. A buy word
+    that starts at one of the counted positions says what was counted, as in "Cloud9 played an eco in 1 of 2 rounds",
+    unless it is inside a count, as in "1 of 2 eco rounds", where it says which rounds the count is out of."""
     buy = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
-    row_names = {name.lower() for row in named_rows for name in row.names}
     in_counts = {position for count in counts for position in range(count.start(), count.end())}
     wrong = []
     for side, pattern in SIDE_WORDS.items():
@@ -1424,7 +1608,9 @@ def _definition_problems(
     for level, pattern in BUY_LEVEL_WORDS.items():
         if level != buy:
             wrong.extend(
-                match[0] for match in pattern.finditer(text) if level not in row_names or match.start() in in_counts
+                match[0]
+                for match in pattern.finditer(text)
+                if match.start() not in counted or match.start() in in_counts
             )
     if round_set.pistol is not False:
         wrong.extend(match[0] for match in NON_PISTOL.finditer(text))
@@ -1502,13 +1688,15 @@ def _scope_problems(
 
 
 def _round_exclusion(
-    key: tuple[str, int], facts: _Evidence, rows: Iterable[_CountRow], named_rows: frozenset[_CountRow] = frozenset()
+    key: tuple[str, int], facts: _Evidence, rows: Iterable[_CountRow], named: _Named | None = None
 ) -> str | None:
     if reason := facts.excluded_rounds.get(key):
         return reason
-    # A claim that names its rows is about their rounds alone. One that names none could be about any row.
-    otherwise = None if named_rows else facts.row_exclusions.get(key)
-    return next((why for row in chain(rows, named_rows) for ref, why in row.left_out if ref == key), otherwise)
+    if named is not None:
+        # A claim that names its rows is about their rounds alone.
+        return next((why for row in named.rows for ref, why in row.left_out if ref == key), None)
+    # A claim about rows without names could be about any row.
+    return next((why for row in rows for ref, why in row.left_out if ref == key), facts.row_exclusions.get(key))
 
 
 def _excluded_reason(key: tuple[str, int], facts: _Evidence, reason: str) -> str:
@@ -1529,8 +1717,11 @@ def _check_rounds(
     labels: dict,
     report: Report,
     report_text: Report,
-    named_rows: frozenset[_CountRow],
+    named: _Named | None,
 ):
+    # A claim that names its rows names only rounds they counted, with the times they give.
+    round_times = facts.rounds if named is None else named.round_times(chosen.values())
+    elsewhere = "" if named is None else f" that the count of {named.label} counted"
     by_number = defaultdict(list)
     if numbers.round_words:
         available = facts.rounds.keys() | facts.excluded_rounds.keys() | facts.row_exclusions.keys()
@@ -1545,15 +1736,15 @@ def _check_rounds(
         games = row.games if row is not None else cited
         rows = (row,) if nearest is not None and _clause_distance(text, match, nearest)[:2] == (0, 0) else ()
         first, last = _round_ends(match)
-        named = _round_numbers(match)
+        numbers_named = _round_numbers(match)
         if last_round is not None and ROUND_RANGE.fullmatch(text[last_round[0] : match.start()]):
-            named = chain(named, _between(last_round[1], first))
+            numbers_named = chain(numbers_named, _between(last_round[1], first))
         last_round = (match.end(), last)
         named_keys[match] = set()
-        for number in named:
+        for number in numbers_named:
             keys = [key for key in by_number.get(number, ()) if key[0] in games]
-            excluded = {key: reason for key in keys if (reason := _round_exclusion(key, facts, rows, named_rows))}
-            kept = {key for key in keys if key in facts.rounds and key not in excluded}
+            excluded = {key: reason for key in keys if (reason := _round_exclusion(key, facts, rows, named))}
+            kept = {key for key in keys if key in round_times and key not in excluded}
             if kept:
                 if numbers.times:
                     named_keys[match].update(kept)
@@ -1562,6 +1753,8 @@ def _check_rounds(
             if excluded:
                 key, reason = next(iter(excluded.items()))
                 message += f" {_excluded_reason(key, facts, reason)}"
+            elif elsewhere and any(key in facts.rounds for key in keys):
+                message = f"Replace '{match[0]}' with a round{elsewhere}."
             report_text(1, message)
             break
 
@@ -1569,18 +1762,19 @@ def _check_rounds(
         report(2, "Add a round reference from the cited result.")
     for ref in claim.rounds:
         key = (ref.game_id, ref.round_number)
-        times = facts.rounds.get(key)
+        times = round_times.get(key)
         round_name = f"round {ref.round_number} in {_game_description(ref.game_id, labels)}"
-        if reason := _round_exclusion(key, facts, chosen.values(), named_rows):
+        if reason := _round_exclusion(key, facts, chosen.values(), named):
             report(2, f"Replace the reference to {round_name}. {_excluded_reason(key, facts, reason)}")
         elif times is None:
-            report(2, f"Replace the reference to {round_name} with a round from the cited result.")
+            where = elsewhere if elsewhere and key in facts.rounds else " from the cited result"
+            report(2, f"Replace the reference to {round_name} with a round{where}.")
         elif ref.seconds is not None and not _close(ref.seconds, _decimals(ref.seconds), times, clock=True):
             report(2, f"Use a time from the cited result for {round_name}.")
     for match in UNNUMBERED_ROUND.finditer(text):
         report_text(1, f"Give the round number instead of '{match[0]}'.")
     if numbers.times:
-        _check_text_times(claim, numbers.times, facts, text, named_keys, report_text, named_rows)
+        _check_text_times(claim, numbers.times, facts, text, named_keys, report_text, named, round_times)
 
 
 def _check_text_times(
@@ -1590,7 +1784,8 @@ def _check_text_times(
     text: str,
     named_keys: dict[re.Match[str], set[tuple[str, int]]],
     report: Report,
-    named_rows: frozenset[_CountRow],
+    named: _Named | None,
+    round_times: dict[tuple[str, int], set[Number | None]],
 ):
     # A result can report a time outside any round, such as a median. Keep that fallback for prose without a round in
     # the clause. A round's own times are only that round's.
@@ -1599,8 +1794,8 @@ def _check_text_times(
         ref_times = set(facts.free_seconds)
         for ref in claim.rounds:
             key = (ref.game_id, ref.round_number)
-            if not _round_exclusion(key, facts, (), named_rows):
-                ref_times.update(facts.rounds.get(key, ()))
+            if not _round_exclusion(key, facts, (), named):
+                ref_times.update(round_times.get(key, ()))
     for match in times:
         value, decimals = _text_time(match)
         clock = match["minutes"] is not None
@@ -1613,7 +1808,7 @@ def _check_text_times(
             continue
         nearest = _nearest_count(text, match, named_keys)
         if nearest is not None and _clause_distance(text, match, nearest)[:2] == (0, 0):
-            values = chain.from_iterable(facts.rounds[key] for key in named_keys[nearest])
+            values = chain.from_iterable(round_times[key] for key in named_keys[nearest])
         else:
             values = ref_times
         if not _close(value, decimals, values, clock=clock):
@@ -1634,10 +1829,10 @@ def _check_claim(
     maps: list[re.Match[str]],
     report: Report,
     notes: dict[str, None],
-    named_rows: frozenset[_CountRow] = frozenset(),
+    naming: _Naming | None = None,
 ) -> set[str]:
-    """Report the claim's problems, and return the games it is counted over. Named rows are the count rows the claim
-    names, which its counts and rounds come from."""
+    """Report the claim's problems, and return the games it is counted over. On a result whose rows have names, the
+    naming says which rows the claim names: it names one, and its counts and rounds come from that row."""
     if gap:
         report(4, f"Remove the claim about '{gap}'. The data doesn't have that.")
     if causes := _cause_words(text):
@@ -1649,14 +1844,60 @@ def _check_claim(
     def report_text(rule: int, reason: str):
         text_problems.append((rule, reason))
 
+    named = None
+    # The buy words that don't say which rounds the round set holds: those that say what a named row counted, and
+    # those turned down here. While the claim names no row, or several, a buy level is a name the repair can use.
+    counted: set[int] = set()
+    if naming is not None:
+        levels = {name for names in naming.rows for name in names} or naming.levels
+        if len(naming.rows) == 1:
+            ((names, rows),) = naming.rows.items()
+            named = _Named(rows[0].label or " and ".join(names), frozenset(rows))
+        elif naming.rows:
+            row_labels = " / ".join(
+                dict.fromkeys(rows[0].label or " and ".join(names) for names, rows in naming.rows.items())
+            )
+            report_text(1, f"Give one count per claim. This claim names {row_labels}: split it into a claim for each.")
+        else:
+            hint = " A buy level names a row when the team it is about comes before it in the sentence."
+            report_text(
+                1,
+                f"Say which count this claim gives, with all of its names from the cited result, such as "
+                f"{naming.examples}.{hint if naming.levels else ''}",
+            )
+        foreign: dict[str, None] = {}
+        for word in naming.buys:
+            if word.describes_round_set:
+                continue
+            if naming.levels and word.team is not None and word.team not in naming.subjects:
+                counted.add(word.match.start())
+                foreign[
+                    f"Remove '{word.match[0]}', which says what {word.team} bought: the cited result doesn't count "
+                    f"{word.team}'s buys."
+                ] = None
+            elif word.level in levels:
+                counted.add(word.match.start())
+        for reason in foreign:
+            report_text(1, reason)
+
     vague = list(dict.fromkeys(match[0] for match in VAGUE_AMOUNTS.finditer(text)))
     for word in vague:
         report_text(1, f"Replace '{word}' with a count from the cited result, such as 5 of 12 rounds.")
-    numbers = _ClaimNumbers.check(text, facts, _dates(facts.game_ids, labels), report_text, named_rows)
+    numbers = _ClaimNumbers.check(text, facts, _dates(facts.game_ids, labels), report_text, named)
+    if naming is not None and naming.levels:
+        # A count says how often the team named before it did something: "Team Liquid forced in 1 of 2 rounds".
+        for pair in numbers.pairs:
+            team = naming.team_of(pair, opponents=False)
+            if team is not None and team not in naming.subjects:
+                report_text(
+                    1,
+                    f"'{pair[0]}' is about {team}, and the cited result doesn't count {team}'s buys. Cite one "
+                    "that does.",
+                )
     numbers.maps = maps
     cited = {ref.game_id for ref in claim.rounds}
     games, chosen = _claim_sample(numbers, facts, text, cited, open_game_id, labels, teams, report_text, notes)
-    _check_rounds(claim, facts, text, numbers, chosen, cited, labels, report, report_text, named_rows)
+    _check_rounds(claim, facts, text, numbers, chosen, cited, labels, report, report_text, named)
     for rule, reason in text_problems:
         report(rule, reason)
     if chosen:
@@ -1687,7 +1928,7 @@ def _check_claim(
     _scope_problems(text, numbers, chosen, cited, open_game_id, labels, teams, report)
     if facts.round_set is not None:
         counts = [*numbers.pairs, *(match for match, _ in numbers.percentage_frames)]
-        for problem in _definition_problems(text, facts.round_set, named_rows, counts):
+        for problem in _definition_problems(text, facts.round_set, counted, counts):
             report(14, problem)
     if games - {open_game_id}:
         missing = games - cited
@@ -1812,9 +2053,9 @@ def check_draft(
         ]
         map_starts = {context.end() for context in MAP_CONTEXT.finditer(original)}
         maps = [match for match in map_names.finditer(original) if match[0][0].isupper() or match.start() in map_starts]
-        named_rows = _named_rows(original, facts)
+        naming = _read_names(original, facts.named, names, team_games, facts.round_set) if facts.named else None
         games = _check_claim(
-            claim, facts, text, gap, open_game_id, labels, teams, maps, partial(add, part), notes, named_rows
+            claim, facts, text, gap, open_game_id, labels, teams, maps, partial(add, part), notes, naming
         )
         claim_games.append((games, facts))
     # Like for like (rule 14): an answer that looks beyond the open game counts every claim over one side and one buy

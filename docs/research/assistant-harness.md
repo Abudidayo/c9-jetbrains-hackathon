@@ -148,7 +148,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 | `duels` | Who wins which fights, player against player or by area. A fight is one kill between opposing players, as on the Duels panel. | kills | Duels |
 | `weapon_use` | What a player or team buys and gets kills with, by buy level and side. | kills, loadouts, items | Economy |
 | `ability_use` | Where an ability is used from, which way the player faced, and when in the round. Never where it landed. | abilities, casts | Utility |
-| `economy` | Buy level each round for both teams, by the same rule as the Economy panel. | loadouts, rounds | Economy |
+| `economy` | Buy level each round for one team, the round set's team unless another is asked for, by the same rule as the Economy panel. A second call counts the other team. | loadouts, rounds | Economy |
 | `position_heat` | Share of recorded moments per map cell, for a team or one player, by side and time window. | positions, loadouts | Heatmap |
 | `spike` | Plant spots, plant timing, who carries, defuses. | bomb | Replay |
 | `ability_order` | Which abilities a team uses together, and in what order, inside a time window. | abilities, casts | Chat |

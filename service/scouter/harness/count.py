@@ -12,7 +12,7 @@ from ..economy import RULE, economy
 from ..models import BuyKind, DuelFight, Game, RoundRef, Team, TeamBuy
 from ..teams import nonblank_text
 from ..utility import seconds_since, shown
-from .find import FindTools, exclude, game_label, round_ref
+from .find import FindTools, exclude, game_label, round_ref, team_name
 from .results import (
     CountByGame,
     CountByOpponent,
@@ -205,6 +205,7 @@ class CountTools:
         games: Iterable[dict[str, TeamBuys]],
         sample: Sample,
         team_labels: dict[str, str],
+        team_names: dict[str, str],
     ) -> list[CountRow]:
         combined: dict[str, TeamBuys] = {}
         sample_refs = set(sample.rounds)
@@ -233,7 +234,8 @@ class CountTools:
                 rows.append(
                     EconomyRow(
                         label=f"{team_labels[team_id]}, {kind}",
-                        names=[team_labels[team_id], kind],
+                        # A team named like another team in the library is still called by its name in prose.
+                        names=[team_names[team_id], kind],
                         team_id=team_id,
                         buy_level=kind,
                         count=len(rounds) if over.round_count else None,
@@ -248,10 +250,15 @@ class CountTools:
 
     @validate_call
     def economy(self, name: str, round_set: RoundSet, /, *, team: str | None = None) -> EconomyCount:
+        # One team per result, the round set's team unless another is asked for, so a claim that names the other team
+        # for context, as in "Cloud9 played an eco against Team Liquid", names one row of the result.
+        if team is None:
+            team = round_set.team_id
         matches_team = self.find.team_matcher(team)
         refs_by_game = self._rounds_by_game(round_set)
         evidence: dict[str, dict[str, TeamBuys]] = {}
         team_labels: dict[str, str] = {}
+        team_names: dict[str, str] = {}
         kept, excluded = [], []
 
         for game_id, refs in refs_by_game.items():
@@ -276,6 +283,7 @@ class CountTools:
             for selected in teams:
                 if selected.id not in team_labels:
                     team_labels[selected.id] = self.find.team_label(selected)
+                    team_names[selected.id] = team_name(selected)
             replay, problem = self.find.read(game_id)
             if replay is None:
                 excluded.extend(exclude(ref, problem or "round records not available") for ref in refs)
@@ -310,17 +318,20 @@ class CountTools:
 
         def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:
             return self._economy_rows(
-                (evidence[game_id] for game_id in game_ids if game_id in evidence), sample, team_labels
+                (evidence[game_id] for game_id in game_ids if game_id in evidence), sample, team_labels, team_names
             )
 
         sample = Sample(rounds=kept, game_ids=[])
         games = self._game_labels(refs_by_game)
-        by_game, by_opponent = self._breakdown(sample, games, round_set.team_id, rows_for)
+        # The opponents are the counted team's.
+        counted_team = next(iter(team_labels)) if len(team_labels) == 1 else None
+        by_game, by_opponent = self._breakdown(sample, games, counted_team, rows_for)
         return EconomyCount(
             name=name,
             tool="economy",
             round_set=round_set.name,
-            definition=f"Rounds by team buy level in {round_set.name} ({round_set.definition}).",
+            definition=f"Rounds by the buy level of {' and '.join(team_labels.values()) or team or 'each team'} in "
+            f"{round_set.name} ({round_set.definition}).",
             filters={"team": team},
             games=games,
             rows=rows_for(list(refs_by_game), sample),

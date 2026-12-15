@@ -1294,27 +1294,78 @@ ECO = ("Cloud9", "eco")
 FULL_BUY = ("Cloud9", "full buy")
 
 
+def buy_rows(over):
+    """Invented: Cloud9 played an eco in round 2 and no full buy."""
+    return count_row(over, 1, rounds=(R2,), names=ECO), count_row(over, 0, names=FULL_BUY)
+
+
+def named_row(names, count, out_of, *, rounds=(), left_out=(), **fields):
+    """An invented count row with names, written as a dict the way any Count tool's row reads."""
+    mentions = [{"game_id": OPEN, "round_number": number, **fields} for number in rounds]
+    return {
+        "label": ", ".join(names),
+        "names": list(names),
+        "count": count,
+        "out_of": out_of,
+        "rounds": mentions,
+        "left_out": [
+            {"game_id": OPEN, "round_number": number, "reason": "team loadout value not recorded"}
+            for number in left_out
+        ],
+    }
+
+
 @pytest.mark.parametrize(
-    ("text", "named"),
+    ("text", "expected"),
     [
-        ("Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
-        ("Cloud9 was on a save in 1 of 2 rounds, round 2, only a few rounds.", None),
-        ("Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.", None),
+        ("Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", set()),
+        ("Cloud9 was on a save in 1 of 2 rounds, round 2, only a few rounds.", set()),
+        # A count of 0 can cite a round its row was counted over.
+        ("Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.", set()),
         # Each count is in the result, but in the other row.
-        ("Cloud9 played an eco in 0 of 2 rounds, round 2, only a few rounds.", "Cloud9, eco"),
-        ("Cloud9 was on a save in 0 of 2 rounds, round 2, only a few rounds.", "Cloud9, eco"),
-        ("Cloud9 had a full buy in 1 of 2 rounds, round 2, only a few rounds.", "Cloud9, full buy"),
+        ("Cloud9 played an eco in 0 of 2 rounds, round 2, only a few rounds.", {1}),
+        ("Cloud9 was on a save in 0 of 2 rounds, round 2, only a few rounds.", {1}),
+        # The full buy row counted no round, so round 2 doesn't back a claim about it either.
+        ("Cloud9 had a full buy in 1 of 2 rounds, round 2, only a few rounds.", {1, 2}),
     ],
 )
-def test_a_claim_that_names_a_row_gives_that_rows_count(runner, text, named):
+def test_a_claim_that_names_a_row_gives_that_rows_count(runner, text, expected):
     over = sample((OPEN, 2))
-    rows = (count_row(over, 1, rounds=(R2,), names=ECO), count_row(over, 0, names=FULL_BUY))
-    verdict = check_claim(text, count_results(runner, over, *rows, buy_level=None), "C1", (R2,))
-    if named is None:
-        assert verdict.passed, verdict.problems
-    else:
-        assert rules(verdict) == {1}
-        assert verdict.problems[0].reason.endswith(f"with the count of {named} in the cited result.")
+    verdict = check_claim(text, count_results(runner, over, *buy_rows(over), buy_level=None), "C1", (R2,))
+    assert rules(verdict) == expected
+    if expected:
+        named = "eco" if "eco" in text or "save" in text else "full buy"
+        assert any(f"isn't the count of Cloud9, {named}, which" in problem.reason for problem in verdict.problems)
+
+
+def test_a_claim_that_names_a_row_names_rounds_the_row_counted(runner):
+    over = sample((OPEN, 2))
+    results = count_results(runner, over, *buy_rows(over), buy_level=None)
+    # Round 1 is in the result, as a round the rows were counted over, but Cloud9's eco was round 2.
+    verdict = check_claim("Cloud9 played an eco in 1 of 2 rounds, round 1, only a few rounds.", results, "C1", (R1,))
+    assert rules(verdict) == {1, 2}
+    assert all("a round that the count of Cloud9, eco counted" in problem.reason for problem in verdict.problems)
+    assert rules(check_claim("Cloud9 played an eco in round 1.", results, "C1", (R1,))) == {1, 2}
+    assert check_claim("Cloud9 played an eco in round 2.", results, "C1", (R2,)).passed
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (
+            "Cloud9 played an eco in 1 of 2 rounds and a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            "Give one count per claim. This claim names Cloud9, eco / Cloud9, full buy",
+        ),
+        # A claim that names no row, or only some of a row's names, doesn't say which count it gives.
+        ("They played an eco in 1 of 2 rounds, round 2, only a few rounds.", "Say which count this claim gives"),
+        ("Cloud9 played in 1 of 2 rounds, round 2, only a few rounds.", "Say which count this claim gives"),
+    ],
+)
+def test_a_claim_names_one_row(runner, text, reason):
+    over = sample((OPEN, 2))
+    verdict = check_claim(text, count_results(runner, over, *buy_rows(over), buy_level=None), "C1", (R2,))
+    assert rules(verdict) == {1}
+    assert verdict.problems[0].reason.startswith(reason)
 
 
 @pytest.mark.parametrize(
@@ -1323,8 +1374,8 @@ def test_a_claim_that_names_a_row_gives_that_rows_count(runner, text, named):
         ("Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", set()),
         # Inside the count, "eco rounds" says the 2 rounds were eco rounds. The round set holds every buy level.
         ("Cloud9 played an eco in 1 of 2 eco rounds, round 2, only a few rounds.", {14}),
-        # A claim that names no row says which rounds the round set holds.
-        ("They played an eco in 1 of 2 rounds, round 2, only a few rounds.", {14}),
+        # A buy level that names no row is left for the repair, which names the row.
+        ("They played an eco in 1 of 2 rounds, round 2, only a few rounds.", {1}),
     ],
 )
 def test_a_buy_level_that_names_a_row_says_what_was_counted(runner, text, expected):
@@ -1333,26 +1384,163 @@ def test_a_buy_level_that_names_a_row_says_what_was_counted(runner, text, expect
     assert rules(check_claim(text, results, "C1", (R2,))) == expected
 
 
-def test_a_round_another_row_left_out_backs_a_claim_that_names_its_own_row(runner):
+def test_a_buy_level_inside_a_count_names_no_row(runner):
     over = sample((OPEN, 2))
-    liquid = {
-        "label": "Team Liquid, eco",
-        "names": ["Team Liquid", "eco"],
-        "count": 0,
-        "out_of": 1,
-        "rounds": [],
-        "left_out": [{"game_id": OPEN, "round_number": 2, "reason": "team loadout value not recorded"}],
-    }
-    eco = count_row(over, 1, rounds=(R2,), names=ECO)
-    results = count_results(runner, over, eco, buy_level=None, detail={"rows": [liquid]})
+    results = count_results(runner, over, *buy_rows(over), buy_level="eco")
+    assert check_claim(
+        "Cloud9 had a full buy in 0 of 2 eco rounds, round 2, only a few rounds.", results, "C1", (R2,)
+    ).passed
+
+
+@pytest.mark.parametrize(
+    ("team", "text", "rule", "reason"),
+    [
+        (
+            "Cloud9",
+            "On defense eco rounds, Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            None,
+            "",
+        ),
+        (
+            "Team Liquid",
+            "Team Liquid played an eco in 1 of 2 rounds when Cloud9 was on a defense eco, round 2, only a few rounds.",
+            None,
+            "",
+        ),
+        (
+            "Team Liquid",
+            "In Cloud9's defense ecos, Team Liquid had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            None,
+            "",
+        ),
+        (
+            "Team Liquid",
+            "On defense eco rounds, Team Liquid had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            None,
+            "",
+        ),
+        # Words before every team say which rounds the claim is about, and these say other rounds.
+        (
+            "Cloud9",
+            "On full buy rounds, Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            14,
+            "Say the rounds as the round set does",
+        ),
+        # With a count before the team, the buy word says what the team bought.
+        (
+            "Cloud9",
+            "Ecos: 0 of 2 rounds for Cloud9, and Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            1,
+            "Give one count per claim",
+        ),
+        # Cloud9's eco is true of every round in the round set, but the result doesn't count it.
+        (
+            "Team Liquid",
+            "In 0 of 2 rounds, Cloud9 played an eco, and Team Liquid had a full buy in 0 of 2 rounds, round 2, only a "
+            "few rounds.",
+            1,
+            "'0 of 2 rounds' is about Cloud9",
+        ),
+        (
+            "Team Liquid",
+            "Cloud9 had a full buy in round 2, and Team Liquid played an eco in 1 of 2 rounds, only a few rounds.",
+            1,
+            "Remove 'full buy', which says what Cloud9 bought",
+        ),
+    ],
+)
+def test_a_buy_word_can_say_which_rounds_the_claim_is_about(runner, team, text, rule, reason):
+    over = sample((OPEN, 2))
+    # Invented: the round set holds Cloud9's defense ecos, rounds 1 and 2. Team Liquid was on an eco in round 2.
+    if team == "Cloud9":
+        rows = count_row(over, 2, rounds=(R1, R2), names=ECO), count_row(over, 0, names=FULL_BUY)
+    else:
+        rows = count_row(over, 1, rounds=(R2,), names=(team, "eco")), count_row(over, 0, names=(team, "full buy"))
+    coverage, games, round_set, count = count_results(runner, over, *rows, buy_level="eco")
+    round_set = round_set.model_copy(update={"team_id": "blue", "team_label": "Cloud9"})
+    verdict = check_claim(text, (coverage, games, round_set, count), "C1", (R2,))
+    if rule is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert [problem.rule for problem in verdict.problems] == [rule]
+        assert verdict.problems[0].reason.startswith(reason)
+
+
+@pytest.mark.parametrize(
+    ("text", "reasons"),
+    [
+        ("Cloud9 played an eco in 1 of 2 rounds against Team Liquid, round 2, only a few rounds.", []),
+        ("Against Team Liquid, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", []),
+        ("Cloud9 played an eco against Team Liquid in 1 of 2 rounds, round 2, only a few rounds.", []),
+        ("In 1 of 2 rounds against Team Liquid, Cloud9 played an eco (round 2), only a few rounds.", []),
+        # The result counts Cloud9's buys only.
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, while Team Liquid was on a save, only a few rounds.",
+            ["Remove 'on a save', which says what Team Liquid bought"],
+        ),
+        (
+            "Cloud9 and Team Liquid both played an eco in round 2.",
+            ["Say which count this claim gives", "Remove 'eco', which says what Team Liquid bought"],
+        ),
+        (
+            "Team Liquid forced in 1 of 2 rounds, round 2, while Cloud9 played an eco, only a few rounds.",
+            ["'1 of 2 rounds' is about Team Liquid, and the cited result doesn't count Team Liquid's buys."],
+        ),
+    ],
+)
+def test_a_buy_word_and_a_count_are_about_the_team_named_before_them(runner, text, reasons):
+    over = sample((OPEN, 2))
+    verdict = check_claim(text, count_results(runner, over, *buy_rows(over), buy_level=None), "C1", (R2,))
+    assert [problem.rule for problem in verdict.problems] == [1] * len(reasons)
+    for problem, reason in zip(verdict.problems, reasons, strict=True):
+        assert problem.reason.startswith(reason)
+
+
+def test_a_name_inside_a_longer_name_is_not_read(runner):
+    over = sample((OPEN, 2))
+    coverage, _, round_set, count = count_results(runner, over, *buy_rows(over), buy_level=None)
+    games = add_game(runner, "practice.2.ascent", opponent="Cloud9 Blue")
+    verdict = check_claim(
+        "Cloud9 Blue played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+        (coverage, games, round_set, count),
+        "C1",
+        (R2,),
+    )
+    assert not verdict.passed
+    assert verdict.problems[0].reason.startswith("Say which count this claim gives")
+
+
+def test_a_round_a_named_row_left_out_backs_none_of_its_claims(runner):
+    over = sample((OPEN, 2))
+    # Invented: Team Liquid's loadout was not recorded in round 2, so its rows have no count.
+    liquid = named_row(("Team Liquid", "eco"), None, 0, left_out=(2,))
+    results = count_results(runner, over, *buy_rows(over), buy_level=None, detail={"rows": [liquid]})
     assert check_claim(
         "Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", results, "C1", (R2,)
     ).passed
     # A claim about the row that left round 2 out, or about no row, can't use it.
-    for text in ("Team Liquid played an eco in 0 of 1 rounds, round 2, only a few rounds.", "Cloud9 won round 2."):
+    for text in (
+        "Team Liquid played an eco in round 2.",
+        "Cloud9 and Team Liquid both played an eco in round 2.",
+        "Cloud9 won round 2.",
+    ):
         verdict = check_claim(text, results, "C1", (R2,))
         assert 2 in rules(verdict)
         assert any("team loadout value not recorded" in problem.reason for problem in verdict.problems)
+
+
+def test_a_time_from_another_rows_round_does_not_back_a_claim(runner):
+    over = sample((OPEN, 2))
+    # Invented: Fern killed Kite 34 seconds into round 2 and Sky 70 seconds in.
+    rows = [
+        named_row(("Fern", "Kite"), 1, 2, rounds=(2,), seconds=34.0),
+        named_row(("Fern", "Sky"), 1, 2, rounds=(2,), seconds=70.0),
+    ]
+    results = count_results(runner, over, detail={"rows": rows})
+    assert check_claim("Fern killed Kite at 0:34 in round 2.", results, "C1", (R2,)).passed
+    verdict = check_claim("Fern killed Kite at 1:10 in round 2.", results, "C1", (R2,))
+    assert rules(verdict) == {1}
+    assert "'1:10'" in verdict.problems[0].reason
 
 
 @pytest.mark.parametrize(

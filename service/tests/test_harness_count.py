@@ -64,26 +64,47 @@ def test_count_results_have_their_own_names_and_require_a_round_set(runner):
         assert all(row.sample.round_count == row.out_of for row in result.rows)
 
 
-def test_economy_agrees_with_panel_round_by_round_for_both_teams(runner):
+def test_economy_counts_one_team_and_agrees_with_panel_round_by_round(runner):
     selected = find_rounds(runner)
     detail, _ = sample_source().read_game(GAME_ID)
     panel = economy(detail)
-    result = runner.run("economy", round_set=selected.name)
-    assert set(by_buy(result)) == {(team, kind) for team in panel.team_ids for kind in panel.kinds}
-    for row in result.rows:
-        known = [buy for buy in panel.buys if buy.team_id == row.team_id and buy.kind is not None]
-        expected = [buy for buy in known if buy.kind == row.buy_level]
-        assert row.label.startswith("Cloud9" if row.team_id == "blue" else "Team Liquid")
-        assert (row.count, row.out_of) == (len(expected), len(known))
-        assert row.left_out == []
-        assert [buy.model_dump(exclude={"game_id"}) for buy in row.buys] == [buy.model_dump() for buy in expected]
-        assert [(ref.game_id, ref.round_number) for ref in row.rounds] == [
-            (GAME_ID, buy.round_number) for buy in expected
-        ]
+    # The round set's team unless another is asked for.
+    for team, team_id, name in ((None, "blue", "Cloud9"), ("Team Liquid", "red", "Team Liquid")):
+        result = runner.run("economy", round_set=selected.name, team=team)
+        assert result.filters == {"team": team or "blue"}
+        assert name in result.definition
+        assert set(by_buy(result)) == {(team_id, kind) for kind in panel.kinds}
+        known = [buy for buy in panel.buys if buy.team_id == team_id and buy.kind is not None]
+        for row in result.rows:
+            expected = [buy for buy in known if buy.kind == row.buy_level]
+            assert (row.label, row.names) == (f"{name}, {row.buy_level}", [name, row.buy_level])
+            assert (row.count, row.out_of) == (len(expected), len(known))
+            assert row.left_out == []
+            assert [buy.model_dump(exclude={"game_id"}) for buy in row.buys] == [buy.model_dump() for buy in expected]
+            assert [(ref.game_id, ref.round_number) for ref in row.rounds] == [
+                (GAME_ID, buy.round_number) for buy in expected
+            ]
     dump = result.model_dump()
     assert {"team_id", "buy_level", "buys"} <= dump["rows"][0].keys()
     assert dump["rule"]["min_half_buy_loadout"] == RULE.half_buy_from
     assert dump["rule"]["min_full_buy_loadout"] == RULE.full_buy_from
+
+
+def test_economy_names_a_team_by_its_name_when_another_team_shares_it():
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    entry = source.entries[GAME_ID]
+    blue, red = entry.game.teams
+    # Invented: another game in the library has a different team also called Cloud9.
+    other = entry.game.model_copy(update={"id": "invented.c9", "teams": [blue.model_copy(update={"id": "c9b"}), red]})
+    listing = Catalog({GAME_ID: entry, "invented.c9": replace(entry, game=other)}, [])
+    runner = ToolRunner(CatalogGameSource(listing, lambda _: (detail, data)), GAME_ID, "blue")
+    runner.run("check_coverage", team="blue")
+    result = runner.run("economy", round_set=find_rounds(runner).name)
+    eco = by_buy(result)["blue", "eco"]
+    assert (eco.label, eco.names) == ("Cloud9 (id blue), eco", ["Cloud9", "eco"])
+    text = f"Cloud9 played an eco in {eco.count} of {eco.out_of} rounds, round 2, only a few rounds."
+    assert judge(runner, result, text, eco.rounds) == set()
 
 
 def test_economy_filters_team_and_counts_only_selected_rounds(runner):
@@ -109,22 +130,22 @@ def test_missing_loadout_leaves_out_the_team_but_keeps_the_pistol():
     runner.run("check_coverage", team="blue")
     rounds = find_rounds(runner)
     result = runner.run("economy", round_set=rounds.name)
-    assert result.sample == rounds.sample and result.excluded_rounds == []
-    blue = [row for row in result.rows if row.team_id == "blue"]
-    assert all(row.out_of == 1 for row in blue)
-    assert all(
-        [(loss.round_number, loss.reason) for loss in row.left_out] == [(2, "team loadout value not recorded")]
-        for row in blue
-    )
+    # Cloud9 has no buy level in round 2, so the result leaves it out.
+    assert [ref.round_number for ref in result.sample.rounds] == [1]
+    assert [(loss.round_number, loss.reason) for loss in result.excluded_rounds] == [
+        (2, "loadout value not recorded for the selected teams")
+    ]
+    assert all(row.out_of == 1 and row.left_out == [] for row in result.rows)
     pistol = by_buy(result)["blue", "pistol"]
     assert pistol.count == 1
     (buy,) = pistol.buys
     assert buy.round_number == 1 and buy.loadout_value is None and buy.missing["loadout_value"]
-    red_eco = by_buy(result)["red", "eco"]
+    liquid = runner.run("economy", round_set=rounds.name, team="red")
+    red_eco = by_buy(liquid)["red", "eco"]
     assert (red_eco.count, red_eco.out_of, [ref.round_number for ref in red_eco.rounds]) == (1, 2, [2])
-    # Round 2 is left out of Cloud9's rows only. A claim about Team Liquid can use it, and one about Cloud9 can't.
+    # Team Liquid's result keeps round 2, and Cloud9's doesn't.
     text = "Team Liquid played an eco in 1 of 2 rounds, round 2, only a few rounds."
-    assert judge(runner, result, text, red_eco.rounds) == set()
+    assert judge(runner, liquid, text, red_eco.rounds) == set()
     assert 2 in judge(runner, result, "Cloud9 played an eco in round 2.", red_eco.rounds)
 
     selected = runner.run("find_rounds", game_set=rounds.game_set, team="blue", pistol=False)
@@ -411,6 +432,14 @@ def test_count_splits_per_game_and_opponent_and_preserves_game_on_references(new
             (split,) = result.by_opponent
             assert (split.opponent, split.game_ids) == ("Team Liquid", [GAME_ID, SECOND])
             assert split.rows == result.rows
+
+
+def test_economy_splits_by_the_counted_teams_opponents():
+    runner = two_game_runner(new_opponent=False)
+    result = runner.run("economy", round_set=find_rounds(runner).name, team="Team Liquid")
+    assert {row.team_id for row in result.rows} == {"red"}
+    (split,) = result.by_opponent
+    assert (split.opponent, split.game_ids) == ("Cloud9", [GAME_ID, SECOND])
 
 
 def test_duels_leaves_out_no_round_of_a_game_the_pair_did_not_play():
