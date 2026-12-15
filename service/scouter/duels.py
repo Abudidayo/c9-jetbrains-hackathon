@@ -1,5 +1,5 @@
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Set
 from dataclasses import dataclass, field
 from itertools import combinations
 
@@ -62,21 +62,31 @@ def counts_as_fight(kill: Kill) -> bool:
     return kill.label == "kill" and kill.killer_id != kill.victim_id
 
 
-def collect_duel_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> GameEvidence:
+def collect_duel_evidence(
+    detail: GameDetail,
+    rounds: dict[int, RoundData],
+    *,
+    round_numbers: Set[int] | None = None,
+    check_time: Callable[[], None] | None = None,
+) -> GameEvidence:
+    """Count over selected rounds using rosters and team membership from the whole game."""
     game = detail.game
     rosters: dict[str, dict[str, DuelPlayer]] = {team.id: {} for team in game.teams}
     memberships: dict[str, set[str]] = defaultdict(set)
     round_players: dict[int, set[str]] = {}
     round_kills: dict[int, list[Kill] | None] = {}
     for number in sorted(rounds):
+        if check_time is not None:
+            check_time()
         timeline = rounds[number].timeline(game.id)
         players = round_players[number] = set()
         # One observation can list a player on both teams. The replayed state keeps only one, so read every report.
         for player_id, found in rounds[number].reported_teams.items():
             memberships[player_id] |= found
-        round_kills[number] = (
-            [event for event in timeline.events if isinstance(event, Kill)] if timeline.events is not None else None
-        )
+        if round_numbers is None or number in round_numbers:
+            round_kills[number] = (
+                [event for event in timeline.events if isinstance(event, Kill)] if timeline.events is not None else None
+            )
         for sample in timeline.players or []:
             player_id, team_id = sample.player_id, sample.team_id
             if team_id:
@@ -105,6 +115,8 @@ def collect_duel_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
     )
 
     for number, kills in round_kills.items():
+        if check_time is not None:
+            check_time()
         if kills is None or rounds[number].times_unusable:
             game_evidence.excluded_rounds.append(
                 DuelExcludedRound(

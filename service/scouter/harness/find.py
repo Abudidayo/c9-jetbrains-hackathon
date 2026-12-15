@@ -640,7 +640,7 @@ class FindTools:
         ]
         # Games the game set could not check may hold such rounds too.
         refs, excluded, problems = [], [], list(game_set.unavailable_games)
-        display_team = None
+        display_team = team_id = None
         for row in game_set.games:
             self.check_time()
             game_id = row.label.game_id
@@ -661,7 +661,9 @@ class FindTools:
                     problems.append(ExcludedGame(label=row.label, reason=reason))
                 continue
             selected = teams[0]
-            display_team = display_team or self.team_label(selected)
+            if team_id is None:
+                team_id = selected.id
+                display_team = self.team_label(selected)
             opponents = {other.id for other in game.teams if other is not selected and nonblank_text(other.id)}
             replay, problem = self.read(game_id)
             if problem:
@@ -693,6 +695,8 @@ class FindTools:
             name=name,
             game_set=game_set.name,
             definition=definition,
+            team_id=team_id,
+            team_label=display_team,
             side=chosen_side,
             buy_level=buy_level,
             pistol=pistol,

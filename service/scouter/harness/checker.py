@@ -461,7 +461,9 @@ ORDINAL_WORDS = {
 }
 NUMBER_WORD = "|".join(word + CONTEXT_NUMBERS.get(word, (None, ""))[1] for word in NUMBER_WORDS)
 ORDINAL_WORD = "|".join(ORDINAL_WORDS)
-DECIMAL = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+# Digits grouped by commas, such as 17,500, are one number. "Rounds 1,2" lists two rounds, as a group has 3 digits.
+GROUPED = r"\d{1,3}(?:,\d{3})+"
+DECIMAL = rf"[+-]?(?:(?:{GROUPED}|\d+)(?:\.\d+)?|\.\d+)"
 # Longest groups first, so "two thousand and five" is one number. "And" belongs inside a scaled number only.
 UNITS = r"(?:one|two|three|four|five|six|seven|eight|nine)"
 TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
@@ -478,7 +480,7 @@ SCALED_WORD = (
 )
 CARDINAL = rf"(?:{SCALED_WORD}|{SMALL_CARDINAL}|{NUMBER_WORD})"
 SHORT_THOUSANDS = rf"{DECIMAL}[kK](?!\w)"
-NUM = rf"(?:{SHORT_THOUSANDS}|\d+|{CARDINAL})"
+NUM = rf"(?:{SHORT_THOUSANDS}|{GROUPED}|\d+|{CARDINAL})"
 MONTH_NAMES = "january february march april may june july august september october november december".split()
 MONTHS = {spelling: index for index, month in enumerate(MONTH_NAMES, 1) for spelling in (month, month[:3])} | {
     "sept": 9
@@ -653,6 +655,8 @@ def _number(text: str) -> Number | None:
         value = _number(text[:-1])
         return value * 1000 if value is not None else None
     value = re.sub(r"(?:st|nd|rd|th)$", "", text)
+    if re.fullmatch(rf"[+-]?{GROUPED}(?:\.\d+)?", value):
+        value = value.replace(",", "")
     try:
         if "." in value:
             decimal = float(value)
@@ -955,9 +959,14 @@ def _tokenize(text: str, facts: _Evidence | None = None) -> Iterator[tuple[str, 
             # An option or a suggested question may say "first" for an order of steps. A claim states what happened.
             if kind == "ordinal" and facts is None and match[0].lower() == "first":
                 continue
-            # The digits after a decimal point belong to the number before it: ".5 of 12" is not "5 of 12". A bare
-            # number reads the whole decimal.
-            if kind != "bare" and match.start() > 0 and text[match.start() - 1] == "." and match[0][:1].isdigit():
+            # The digits after a decimal point or a thousands comma belong to the number before them: ".5 of 12" is not
+            # "5 of 12", and "1,500 seconds" is not "500 seconds". A bare number reads the whole number.
+            before = text[max(0, match.start() - 2) : match.start()]
+            if (
+                kind != "bare"
+                and match[0][:1].isdigit()
+                and (before[-1:] == "." or (re.fullmatch(r"\d,", before) and re.match(r"\d{3}(?!\d)", match[0])))
+            ):
                 continue
             if kind == "sample" and facts is not None:
                 # "12 rounds" can only be the whole sample of a result that has no counts of its own, such as a round

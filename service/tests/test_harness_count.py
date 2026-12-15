@@ -1,0 +1,518 @@
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from test_harness_find import GAME_ID, EditedRound, variant_runner
+from test_harness_runner import Clock
+
+from scouter import economy as panel_economy
+from scouter.catalog import Catalog
+from scouter.duels import collect_duel_evidence, count_duels
+from scouter.economy import RULE, economy
+from scouter.harness.checker import check_draft
+from scouter.harness.draft import Claim, Draft
+from scouter.harness.results import CountResult, CountRow
+from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolRunner
+from scouter.harness.source import CatalogGameSource, sample_source
+from scouter.models import Kill, RoundRef
+from scouter.utility import seconds_since, shown
+
+SECOND = "invented.2.ascent"
+
+
+@pytest.fixture
+def runner():
+    return ToolRunner(sample_source(), GAME_ID, "blue")
+
+
+def find_rounds(runner, **filters):
+    games = runner.run("find_games")
+    return runner.run("find_rounds", game_set=games.name, team="blue", **filters)
+
+
+def by_buy(result):
+    return {(row.team_id, row.buy_level): row for row in result.rows}
+
+
+def test_count_results_have_their_own_names_and_require_a_round_set(runner):
+    selected = find_rounds(runner)
+    assert (selected.team_id, selected.team_label) == ("blue", "Cloud9")
+    for name in ("R99", selected.game_set, []):
+        with pytest.raises(ValueError, match="Unknown round set"):
+            runner.run("economy", round_set=name)
+    economy_count = runner.run("economy", round_set=selected.name, team="blue")
+    duels_count = runner.run("duels", round_set=selected.name, player="Kite")
+    with pytest.raises(ValueError, match="Unknown round set"):
+        runner.run("duels", round_set=economy_count.name)
+    for result, name, tool, panel, filters in [
+        (economy_count, "C1", "economy", "Economy", {"team": "blue"}),
+        (duels_count, "C2", "duels", "Duels", {"player": "Kite", "against": None}),
+    ]:
+        assert isinstance(result, CountResult)
+        assert (result.name, result.tool, result.opens_in, result.filters) == (name, tool, panel, filters)
+        assert result.round_set == selected.name and selected.definition in result.definition
+        assert result.sample == selected.sample
+        assert [game.game_id for game in result.games] == [GAME_ID]
+        assert result.by_game == result.by_opponent == result.excluded_rounds == []
+        assert result.rows and all(isinstance(row, CountRow) for row in result.rows)
+        assert all(row.sample.round_count == row.out_of for row in result.rows)
+
+
+def test_economy_agrees_with_panel_round_by_round_for_both_teams(runner):
+    selected = find_rounds(runner)
+    detail, _ = sample_source().read_game(GAME_ID)
+    panel = economy(detail)
+    result = runner.run("economy", round_set=selected.name)
+    assert set(by_buy(result)) == {(team, kind) for team in panel.team_ids for kind in panel.kinds}
+    for row in result.rows:
+        known = [buy for buy in panel.buys if buy.team_id == row.team_id and buy.kind is not None]
+        expected = [buy for buy in known if buy.kind == row.buy_level]
+        assert row.label.startswith("Cloud9" if row.team_id == "blue" else "Team Liquid")
+        assert (row.count, row.out_of) == (len(expected), len(known))
+        assert row.left_out == []
+        assert [buy.model_dump(exclude={"game_id"}) for buy in row.buys] == [buy.model_dump() for buy in expected]
+        assert [(ref.game_id, ref.round_number) for ref in row.rounds] == [
+            (GAME_ID, buy.round_number) for buy in expected
+        ]
+    dump = result.model_dump()
+    assert {"team_id", "buy_level", "buys"} <= dump["rows"][0].keys()
+    assert dump["rule"]["min_half_buy_loadout"] == RULE.half_buy_from
+    assert dump["rule"]["min_full_buy_loadout"] == RULE.full_buy_from
+
+
+def test_economy_filters_team_and_counts_only_selected_rounds(runner):
+    rounds = find_rounds(runner, buy_level="eco")
+    result = runner.run("economy", round_set=rounds.name, team="  CLOUD9 ")
+    assert result.sample == rounds.sample
+    assert {row.team_id for row in result.rows} == {"blue"}
+    assert [(row.buy_level, row.count, row.out_of) for row in result.rows] == [
+        ("pistol", 0, 1),
+        ("eco", 1, 1),
+        ("half buy", 0, 1),
+        ("full buy", 0, 1),
+    ]
+    assert [buy.round_number for row in result.rows for buy in row.buys] == [2]
+
+
+def test_missing_loadout_leaves_out_the_team_but_keeps_the_pistol():
+    detail, data = sample_source().read_game(GAME_ID)
+    variant = detail.model_copy(deep=True)
+    for record in variant.rounds:
+        next(team for team in record.teams if team.team_id == "blue").loadout_value = None
+    runner = variant_runner(variant, data)
+    rounds = find_rounds(runner)
+    result = runner.run("economy", round_set=rounds.name)
+    assert result.sample == rounds.sample and result.excluded_rounds == []
+    blue = [row for row in result.rows if row.team_id == "blue"]
+    assert all(row.out_of == 1 for row in blue)
+    assert all(
+        [(loss.round_number, loss.reason) for loss in row.left_out] == [(2, "team loadout value not recorded")]
+        for row in blue
+    )
+    pistol = by_buy(result)["blue", "pistol"]
+    assert pistol.count == 1
+    (buy,) = pistol.buys
+    assert buy.round_number == 1 and buy.loadout_value is None and buy.missing["loadout_value"]
+    assert by_buy(result)["red", "eco"].out_of == 2
+
+    selected = runner.run("find_rounds", game_set=rounds.game_set, team="blue", pistol=False)
+    result = runner.run("economy", round_set=selected.name, team="blue")
+    assert result.sample.round_count == 0
+    assert (
+        result.excluded_rounds[0].round_number == 2 and "loadout value not recorded" in result.excluded_rounds[0].reason
+    )
+    assert all(row.count is None and row.out_of == 0 and row.missing["count"] for row in result.rows)
+
+
+def test_duels_agrees_with_panel_fights_wins_rosters_and_rounds(runner):
+    selected = find_rounds(runner)
+    detail, data = sample_source().read_game(GAME_ID)
+    expected = count_duels([collect_duel_evidence(detail, data)])
+    result = runner.run("duels", round_set=selected.name)
+    assert [row.player_ids for row in result.rows] == [pair.player_ids for pair in expected.pairs]
+    for row, pair in zip(result.rows, expected.pairs, strict=True):
+        scope = [
+            RoundRef(game_id=game.game_id, round_number=n)
+            for game in pair.counted_over.games
+            for n in game.round_numbers
+        ]
+        assert row.sample.rounds == scope
+        assert (row.fight_count, row.wins_by_player) == (pair.fight_count, pair.wins_by_player)
+        assert {(ref.game_id, ref.round_number) for ref in row.rounds} == {
+            (fight.game_id, fight.round_number) for fight in pair.fights
+        }
+        assert row.count == len(row.rounds) and row.out_of == len(scope)
+        roster = [player for team in expected.rosters for player in team.players if player.player_id in pair.player_ids]
+        assert {(p.game_id, p.player_id, p.player_name, p.agent) for p in row.players} == {
+            (GAME_ID, p.player_id, p.name, p.agent) for p in roster
+        }
+        for actual, fight in zip(row.fights, pair.fights, strict=True):
+            assert (actual.game_id, actual.round_number, actual.killer_id, actual.victim_id) == (
+                fight.game_id,
+                fight.round_number,
+                fight.killer_id,
+                fight.victim_id,
+            )
+            assert actual.seconds == shown(seconds_since(data[fight.round_number].started_at, fight.at))
+    assert result.model_dump()["rows"][0]["fights"]
+
+
+def test_duels_counts_the_subset_and_returns_zero_for_a_pair_with_no_fights(runner):
+    pistol = find_rounds(runner, pistol=True)
+    (row,) = runner.run("duels", round_set=pistol.name, player="KITE", against=" fErN ").rows
+    assert row.player_ids == ("fern", "kite")
+    assert (row.count, row.out_of, row.fight_count, row.wins_by_player) == (0, 1, 0, {"fern": 0, "kite": 0})
+    assert row.missing == {} and row.rounds == row.fights == row.left_out == []
+
+    eco = runner.run("find_rounds", game_set=pistol.game_set, team="blue", buy_level="eco")
+    (row,) = runner.run("duels", round_set=eco.name, against="Fern").rows
+    assert (row.count, row.out_of, row.fight_count) == (1, 1, 1)
+    assert [fight.round_number for fight in row.fights] == [2]
+
+
+def test_duels_counts_fights_and_rounds_separately_and_ignores_teamkills_and_selfkills():
+    detail, data = sample_source().read_game(GAME_ID)
+
+    def extra_events(timeline):
+        kill = next(event for event in timeline.events if isinstance(event, Kill))
+        second = kill.model_copy(
+            update={"at": kill.at + timedelta(seconds=1), "killer_id": kill.victim_id, "victim_id": kill.killer_id}
+        )
+        teamkill = kill.model_copy(update={"label": "teamkill"})
+        selfkill = kill.model_copy(update={"label": "selfkill"})
+        same_player = kill.model_copy(update={"victim_id": kill.killer_id})
+        return timeline.model_copy(update={"events": [*timeline.events, second, teamkill, selfkill, same_player]})
+
+    runner = variant_runner(detail, {**data, 2: EditedRound(data[2], extra_events)})
+    selected = find_rounds(runner)
+    result = runner.run("duels", round_set=selected.name)
+    (row,) = result.rows
+    assert (row.count, row.out_of, row.fight_count, row.wins_by_player) == (1, 2, 2, {"fern": 1, "kite": 1})
+    assert [ref.round_number for ref in row.rounds] == [2]
+    assert result.excluded_kills == []
+
+
+@pytest.mark.parametrize(
+    ("edit", "reason"),
+    [
+        (lambda data: replace(data, times_unusable=True), "round times could not be used"),
+        (lambda data: replace(data, started_at=None), "round timeline not recorded"),
+        (
+            lambda data: EditedRound(data, lambda timeline: timeline.model_copy(update={"events": [], "players": []})),
+            "no opposing players were recorded in this round",
+        ),
+    ],
+)
+def test_duels_reports_rounds_its_panel_leaves_out(edit, reason):
+    detail, data = sample_source().read_game(GAME_ID)
+    runner = variant_runner(detail, {**data, 2: edit(data[2])})
+    selected = find_rounds(runner)
+    result = runner.run("duels", round_set=selected.name, player="kite", against="fern")
+    assert [ref.round_number for ref in result.sample.rounds] == [1]
+    assert [(loss.round_number, loss.reason) for loss in result.excluded_rounds] == [(2, reason)]
+    (row,) = result.rows
+    assert (row.count, row.out_of) == (0, 1)
+
+
+def test_duels_keeps_rounds_the_panel_can_count_and_names_the_pair_specific_loss():
+    detail, data = sample_source().read_game(GAME_ID)
+
+    def other_opponent(timeline):
+        players = [
+            sample.model_copy(update={"player_id": "robin", "name": "Robin"}) if sample.player_id == "fern" else sample
+            for sample in timeline.players
+        ]
+        return timeline.model_copy(update={"players": players})
+
+    runner = variant_runner(detail, {**data, 1: EditedRound(data[1], other_opponent)})
+    selected = find_rounds(runner)
+    result = runner.run("duels", round_set=selected.name, player="Kite", against="Fern")
+    assert result.sample == selected.sample
+    (row,) = result.rows
+    assert (row.count, row.out_of) == (1, 1)
+    assert [(r.round_number, r.reason) for r in row.left_out] == [
+        (1, "the records do not put both players on opposing teams in this round")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("unknown", "reason"),
+    [(True, "a player's team was not recorded"), (False, "the records put a player on more than one team")],
+)
+def test_duels_reports_unassigned_kills_using_game_wide_membership(unknown, reason):
+    detail, data = sample_source().read_game(GAME_ID)
+    if unknown:
+
+        def edit(timeline):
+            return timeline.model_copy(
+                update={
+                    "events": [
+                        event.model_copy(update={"killer_id": "unrecorded"}) if isinstance(event, Kill) else event
+                        for event in timeline.events
+                    ]
+                }
+            )
+
+        data = {**data, 2: EditedRound(data[2], edit)}
+    else:
+        reported = {**data[1].reported_teams, "fern": {"blue", "red"}}
+        data = {**data, 1: replace(data[1], reported_teams=reported)}
+    runner = variant_runner(detail, data)
+    selected = find_rounds(runner, buy_level="eco")
+    result = runner.run("duels", round_set=selected.name)
+    (kill,) = result.excluded_kills
+    assert (kill.game_id, kill.round_number, kill.killer_id, kill.victim_id, kill.reason) == (
+        GAME_ID,
+        2,
+        "unrecorded" if unknown else "fern",
+        "kite",
+        reason,
+    )
+    assert all(row.fight_count != 1 for row in result.rows)
+
+
+def test_duels_refuses_unknown_ambiguous_and_duplicate_player_filters(runner):
+    selected = find_rounds(runner)
+    with pytest.raises(ValueError, match="No player matches 'unknown'"):
+        runner.run("duels", round_set=selected.name, against="unknown")
+    with pytest.raises(ValueError, match="two different players"):
+        runner.run("duels", round_set=selected.name, player="Kite", against="KITE")
+
+    detail, data = sample_source().read_game(GAME_ID)
+
+    def same_names(timeline):
+        players = [sample.model_copy(update={"name": "Same"}) for sample in timeline.players]
+        return timeline.model_copy(update={"players": players})
+
+    variant = variant_runner(detail, {number: EditedRound(record, same_names) for number, record in data.items()})
+    selected = find_rounds(variant)
+    with pytest.raises(ValueError, match="More than one player matches"):
+        variant.run("duels", round_set=selected.name, player="SAME")
+
+
+def two_game_runner(*, new_opponent, new_players=False):
+    """The invented game and an invented copy of it, against the same team, another team, or other players."""
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    entry = source.entries[GAME_ID]
+    blue, red = detail.game.teams
+    opponent = red.model_copy(update={"id": "orange", "name": "Invented opponent"}) if new_opponent else red
+    game = detail.game.model_copy(
+        update={"id": SECOND, "started_at": datetime(2026, 10, 30, tzinfo=UTC), "teams": [blue, opponent]}
+    )
+    variant = detail.model_copy(
+        update={
+            "game": game,
+            "rounds": [
+                record.model_copy(
+                    update={
+                        "teams": [
+                            team.model_copy(update={"team_id": opponent.id}) if team.team_id == red.id else team
+                            for team in record.teams
+                        ]
+                    }
+                )
+                for record in detail.rounds
+            ],
+        }
+    )
+
+    red_ids = {p.player_id for record in data.values() for p in record.timeline(GAME_ID).players if p.team_id == red.id}
+    new_id = {player_id: f"{player_id}-2" if new_players else player_id for player_id in red_ids}
+
+    def mapped_players(timeline):
+        players = [
+            p.model_copy(update={"team_id": opponent.id, "player_id": new_id[p.player_id]})
+            if p.team_id == red.id
+            else p
+            for p in timeline.players
+        ]
+        events = timeline.events
+        if events is not None:
+            events = [
+                event.model_copy(
+                    update={
+                        "killer_id": new_id.get(event.killer_id, event.killer_id),
+                        "victim_id": new_id.get(event.victim_id, event.victim_id),
+                    }
+                )
+                if isinstance(event, Kill)
+                else event
+                for event in events
+            ]
+        return timeline.model_copy(update={"players": players, "events": events})
+
+    variant_data = {
+        number: EditedRound(
+            replace(
+                record,
+                reported_teams={
+                    new_id.get(id_, id_): {opponent.id if team == red.id else team for team in ids}
+                    for id_, ids in record.reported_teams.items()
+                },
+            ),
+            mapped_players,
+        )
+        for number, record in data.items()
+    }
+    listing = Catalog({GAME_ID: entry, SECOND: replace(entry, game=game)}, [])
+    return ToolRunner(
+        CatalogGameSource(listing, lambda e: (detail, data) if e.game.id == GAME_ID else (variant, variant_data)),
+        GAME_ID,
+        "blue",
+    )
+
+
+@pytest.mark.parametrize("new_opponent", [False, True], ids=["same_opponent", "two_opponents"])
+def test_count_splits_per_game_and_opponent_and_preserves_game_on_references(new_opponent):
+    runner = two_game_runner(new_opponent=new_opponent)
+    selected = find_rounds(runner)
+
+    for tool, filters, pick in [
+        ("economy", {"team": "CLOUD9"}, lambda r: r.buy_level == "eco"),
+        ("duels", {"player": "Fern", "against": "Kite"}, lambda r: True),
+    ]:
+        result = runner.run(tool, round_set=selected.name, **filters)
+        (overall,) = [row for row in result.rows if pick(row)]
+        assert (overall.count, overall.out_of) == (2, 4)
+        assert overall.sample.game_ids == [GAME_ID, SECOND]
+        assert [(ref.game_id, ref.round_number) for ref in overall.rounds] == [(GAME_ID, 2), (SECOND, 2)]
+        assert result.sample == selected.sample
+        assert [split.game.game_id for split in result.by_game] == [GAME_ID, SECOND]
+        for split in result.by_game:
+            (row,) = [row for row in split.rows if pick(row)]
+            assert (row.count, row.out_of) == (1, 2)
+            assert row.sample.game_ids == [split.game.game_id]
+            assert [ref.game_id for ref in row.rounds] == [split.game.game_id]
+        dumped = result.model_dump()
+        evidence_field = "buys" if tool == "economy" else "fights"
+        assert evidence_field in dumped["by_game"][0]["rows"][0]
+        if new_opponent:
+            assert [(split.opponent, split.game_ids) for split in result.by_opponent] == [
+                ("Team Liquid", [GAME_ID]),
+                ("Invented opponent", [SECOND]),
+            ]
+            for split in result.by_opponent:
+                (row,) = [row for row in split.rows if pick(row)]
+                assert (row.count, row.out_of, row.sample.game_ids) == (1, 2, split.game_ids)
+        else:
+            (split,) = result.by_opponent
+            assert (split.opponent, split.game_ids) == ("Team Liquid", [GAME_ID, SECOND])
+            assert split.rows == result.rows
+
+
+def test_duels_leaves_out_no_round_of_a_game_the_pair_did_not_play():
+    runner = two_game_runner(new_opponent=True, new_players=True)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner)
+    result = runner.run("duels", round_set=selected.name)
+    assert {game_id for row in result.rows for game_id in row.sample.game_ids} == {GAME_ID, SECOND}
+    for row in result.rows:
+        assert len(row.sample.game_ids) == 1
+        assert row.left_out == []
+    row = next(row for row in result.rows if row.count and row.sample.game_ids == [GAME_ID])
+    text = f"In this game, {row.label} fought in {row.count} of {row.out_of} rounds, only a few rounds."
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(
+        draft, runner.results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    assert verdict.passed, verdict.problems
+
+
+def test_checker_accepts_a_count_from_the_real_result_and_refuses_an_invented_count(runner):
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, buy_level="eco")
+    result = runner.run("economy", round_set=selected.name)
+    row = by_buy(result)["blue", "eco"]
+
+    def judge(text):
+        draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+        return check_draft(
+            draft,
+            runner.results,
+            question="How many eco rounds did Cloud9 play?",
+            open_game_id=GAME_ID,
+            coach_team_id="blue",
+        )
+
+    assert judge("Cloud9 played an eco in 1 of 1 eco rounds, round 2, only a few rounds.").passed
+    rejected = judge("Cloud9 played an eco in 91 of 1 eco rounds, round 2, only a few rounds.")
+    assert {problem.rule for problem in rejected.problems} == {1}
+
+
+@pytest.mark.parametrize("value", ["17500", "17,500", "17.5k"])
+def test_checker_reads_the_economy_rule_as_a_threshold(value):
+    detail, data = sample_source().read_game(GAME_ID)
+    variant = detail.model_copy(deep=True)
+    next(team for team in variant.rounds[1].teams if team.team_id == "blue").loadout_value = RULE.full_buy_from
+    runner = variant_runner(variant, data)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, buy_level="full buy")
+    result = runner.run("economy", round_set=selected.name, team="Cloud9")
+    row = by_buy(result)["blue", "full buy"]
+    text = (
+        f"Cloud9 had a full buy, with a loadout value of {value} or more, "
+        "in 1 of 1 full buy rounds, round 2, only a few rounds."
+    )
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(
+        draft, runner.results, question="What was their buy?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    assert verdict.passed, verdict.problems
+
+
+def test_count_tool_spends_a_call_from_the_question_budget():
+    runner = ToolRunner(sample_source(), GAME_ID, "blue", clock=Clock())
+    selected = find_rounds(runner)
+    result = runner.run("economy", round_set=selected.name)
+    for _ in range(MAX_TOOL_CALLS - 3):
+        runner.run("map_areas", map="Ascent")
+    with pytest.raises(LimitReached, match="tool call limit") as error:
+        runner.run("duels", round_set=selected.name)
+    assert error.value.results == runner.results and result in runner.results
+
+
+def test_duels_stops_at_the_deadline_between_round_reads():
+    clock = Clock()
+    source = sample_source()
+    detail, data = source.read_game(GAME_ID)
+    visited = []
+    counting = False
+
+    def slow_round(timeline):
+        if counting:
+            visited.append(timeline.round_number)
+            clock.now += QUESTION_SECONDS
+        return timeline
+
+    edited = {number: EditedRound(round_, slow_round) for number, round_ in data.items()}
+    runner = ToolRunner(
+        CatalogGameSource(Catalog(dict(source.entries), []), lambda _: (detail, edited)), GAME_ID, "blue", clock=clock
+    )
+    selected = find_rounds(runner)
+    completed = runner.results
+    counting = True
+    with pytest.raises(LimitReached, match="ran out of time") as error:
+        runner.run("duels", round_set=selected.name)
+    assert error.value.results == runner.results == completed
+    assert visited == [1]
+
+
+def test_economy_stops_at_the_deadline_between_rounds(monkeypatch):
+    clock = Clock()
+    runner = ToolRunner(sample_source(), GAME_ID, "blue", clock=clock)
+    selected = find_rounds(runner)
+    completed = runner.results
+    visited = []
+    buy_kind = panel_economy.buy_kind
+
+    def slow_buy_kind(number, value):
+        visited.append(number)
+        clock.now += QUESTION_SECONDS
+        return buy_kind(number, value)
+
+    monkeypatch.setattr(panel_economy, "buy_kind", slow_buy_kind)
+    with pytest.raises(LimitReached, match="ran out of time") as error:
+        runner.run("economy", round_set=selected.name, team="blue")
+    assert error.value.results == runner.results == completed
+    assert visited == [1]

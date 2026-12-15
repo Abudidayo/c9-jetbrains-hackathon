@@ -159,6 +159,7 @@ def test_numbers_must_come_from_the_cited_result(runner, text):
     [
         "R1 and Round 2 were played.",
         "Rounds 1, 2 were played.",
+        "Rounds 1,2 were played.",
         "Rounds 1 to 2 were played.",
         "From round 1 to round 2 they played.",
         "Rounds 1-2 were played.",
@@ -1257,6 +1258,9 @@ def test_result_exclusions_apply_even_when_a_sample_lists_the_round(runner):
         ("ten", 10),
         ("5k", 5000),
         ("4.7K", 4700),
+        ("17,500", 17500),
+        ("2,000,000", 2000000),
+        ("1,500.5", 1500.5),
     ],
 )
 def test_large_numbers_are_checked_as_one_number(runner, number, value):
@@ -1268,6 +1272,13 @@ def test_large_numbers_are_checked_as_one_number(runner, number, value):
     assert rules(verdict) == {3}
     assert len(verdict.problems) == 1
     assert f"'{number}'" in verdict.problems[0].reason
+
+
+def test_digits_after_a_thousands_comma_are_not_read_as_a_time(runner):
+    results = count_results(runner, sample((OPEN, 4)), detail={"median_seconds": 45})
+    verdict = check_claim("Their median plant came 1,045 seconds in.", results, "C1")
+    assert [problem.rule for problem in verdict.problems] == [1]
+    assert "'1,045'" in verdict.problems[0].reason
 
 
 @pytest.mark.parametrize(
