@@ -4,9 +4,6 @@ import { CameraIcon } from "./PartCamera";
 import { mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
 import { dragBox, type PartTarget, type Rect } from "./snapshotView";
 
-// The hint's height in snapshot.css.
-const HINT_HEIGHT = 44;
-
 interface SnapshotPickerProps {
   /** The map section of the review. A click there takes the map, a drag a box on it. */
   mapArea: () => HTMLElement | null;
@@ -74,7 +71,9 @@ function partsOn(review: HTMLElement | null): Element[] {
 export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }: SnapshotPickerProps) {
   const [shown, setShown] = useState<{ rect: Rect; label: string } | null>(null);
   const [drag, setDragState] = useState<Drag | null>(null);
-  const [hint, setHint] = useState<CSSProperties>({ left: "50%", top: 120 });
+  // The hint sits in the top bar, in the middle of the screen. Nothing there can be picked, so it never hides a part,
+  // the review tabs or what the map says (a thin-heat warning, its legend) while the coach picks.
+  const hint: CSSProperties = { left: "50%", top: 4 };
   const hintBox = useRef<HTMLDivElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const keysId = useId();
@@ -87,11 +86,9 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }
     latest.current = { mapArea, review, take, cancel };
   });
 
-  // The hint sits just above the map, in the middle, over the dimmed tab row, so it never hides what the map says
-  // (a thin-heat warning, its legend) while the coach picks. The keyboard starts on the map, outlined.
+  // The keyboard starts on the map, outlined.
   useLayoutEffect(() => {
     const area = latest.current.mapArea()?.getBoundingClientRect();
-    if (area?.width) setHint({ left: area.left + area.width / 2, top: Math.max(8, area.top - HINT_HEIGHT - 4) });
     hintBox.current?.focus({ preventScroll: true });
     if (area?.width) setShown({ rect: { left: area.left, top: area.top, right: area.right, bottom: area.bottom }, label: MAP_LABEL });
   }, []);
