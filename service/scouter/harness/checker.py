@@ -21,6 +21,15 @@ names none, or several, is turned down. Rows with the same names, such as a resu
 one row here. Each count the claim gives is that row's count. The rounds it cites are rounds the row counted, or for a
 count of 0, rounds it was counted over, and its times are the row's. The rounds its text names are rounds the row
 counted, so the text of a count of 0 names none. A round that the row or the whole result left out backs none of it.
+Its thresholds are the row's own, from the row's at_least, at_most, min_ and max_ fields, so a claim about Cloud9's eco
+can't give the lowest loadout value of a full buy.
+
+A claim on a Count result says what happened, as the result counts it. A word such as "not" or "didn't" turns a count
+or a round around, so it is turned down, unless it is part of a count word such as "not every" or a threshold such as
+"no more than 4", or every count the claim gives is 0 and its text names no round, as in "They did not hold B at all,
+0 of 12 rounds". A Count result names its tool in tool. Economy counts each round's buy level, and duels the rounds in
+which two players fought, whoever won, so on those a word that says who won a round, and on duels a word that says who
+won a fight, such as "won" or "killed", is turned down.
 
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
@@ -50,8 +59,8 @@ when they cover the result's sample games. A Count result names its source Round
 other games that cites a Count result without one is turned down (rule 14).
 
 Game labels carry game_id, team_one, team_two, map and date. Their team and map names, the player_name and agent
-in player records, and the agent display names are treated as names in prose. GameSet rows supply the players
-recorded in each game.
+in player records, and the agent display names are treated as names in prose. A name inside a longer name, such as
+Cloud9 in Cloud9 Blue, is read as the longer name. GameSet rows supply the players recorded in each game.
 """
 
 import math
@@ -763,6 +772,18 @@ def _is_time_key(key: object) -> bool:
     return isinstance(key, str) and (key == "seconds" or key.endswith("_seconds"))
 
 
+def _threshold_direction(key: object) -> str | None:
+    """Which way a threshold a count used points, by its key: "lowest" for at_least and keys starting with min_,
+    "highest" for at_most and keys starting with max_."""
+    if not isinstance(key, str):
+        return None
+    if key == "at_least" or key.startswith("min_"):
+        return "lowest"
+    if key == "at_most" or key.startswith("max_"):
+        return "highest"
+    return None
+
+
 def _item_times(row: dict) -> Iterator[Number]:
     """The times in a dict's items at any depth, such as a round reference's seconds or a cast's cast_seconds inside
     it. A round reference further in gives its own round's times, so they are left out."""
@@ -808,11 +829,12 @@ class _CountRow:
     names: tuple[str, ...] = ()
     label: str = ""
     # For a row with names: its count (None when no round could be counted), the rounds it counted, the rounds it was
-    # counted over, and the times its round references give.
+    # counted over, the times its round references give, and the thresholds among its own fields, by direction.
     count: int | None = None
     counted: frozenset[tuple[str, int]] = frozenset()
     over: frozenset[tuple[str, int]] = frozenset()
     times: frozenset[tuple[tuple[str, int], Number | None]] = frozenset()
+    thresholds: frozenset[tuple[str, Number]] = frozenset()
 
     @classmethod
     def read(cls, row: dict, sample: dict):
@@ -837,6 +859,11 @@ class _CountRow:
                 "counted": _round_keys(row.get("rounds")),
                 "over": over,
                 "times": frozenset(_row_times(row)),
+                "thresholds": frozenset(
+                    (direction, value)
+                    for key, value in row.items()
+                    if _is_number(value) and (direction := _threshold_direction(key)) is not None
+                ),
             }
         if isinstance(row_sample, dict) and _is_int(row_sample.get("round_count")):
             return cls(row_sample["round_count"], _game_ids(row_sample), excluded, **naming)
@@ -903,6 +930,8 @@ class _Evidence:
     # The count rows with names, including those with no count, which a claim names to give their count.
     named: list[_CountRow] = field(default_factory=list)
     round_set: RoundSet | None = None
+    # The tool a Count result came from, such as "economy".
+    tool: str | None = None
 
     def read(self, key: str, value, sample: dict):
         if _is_number(value):
@@ -914,10 +943,8 @@ class _Evidence:
                     self.time_thresholds["lowest"].add(value)
                 elif key.startswith("max_"):
                     self.time_thresholds["highest"].add(value)
-            if key == "at_least" or key.startswith("min_"):
-                self.thresholds["lowest"].add(value)
-            elif key == "at_most" or key.startswith("max_"):
-                self.thresholds["highest"].add(value)
+            if (direction := _threshold_direction(key)) is not None:
+                self.thresholds[direction].add(value)
             if key == "game_count":
                 self.game_counts.add(value)
         if key == "game_id" and isinstance(value, str):
@@ -1395,6 +1422,8 @@ def _read_results(results: Sequence[BaseModel]):
                 sample.get("round_count"),
                 is_find=isinstance(result, (Coverage, GameSet, RoundSet)),
             )
+            if isinstance(tool := dump.get("tool"), str):
+                facts.tool = tool
             round_set = getattr(result, "round_set", None)
             if isinstance(result, RoundSet):
                 facts.round_set = result
@@ -1557,6 +1586,41 @@ def _count_words(text: str) -> list[re.Match[str]]:
     return list(COUNT_WORD_PATTERN.finditer(text))
 
 
+# Words that say something didn't happen. A count word such as "not every" or "not once", or a threshold such as "no
+# more than 4", says how many, and is checked as one.
+NEGATION = _whole(r"not|no|nor|cannot|[^\W\d_]+n't")
+NEGATED_THRESHOLD = _whole(r"(?:no|not)\s+(?:more|fewer|less)\s+than")
+
+
+def _negations(text: str) -> list[str]:
+    """The words in a claim that say something didn't happen, outside count words and thresholds."""
+    text = _blank(NEGATED_THRESHOLD, text)
+    for word in _count_words(text):
+        text = f"{text[: word.start()]}{' ' * len(word[0])}{text[word.end() :]}"
+    return list(dict.fromkeys(match[0] for match in NEGATION.finditer(text)))
+
+
+# Words that say who won a round or a fight, by the tools whose results don't count it: economy counts each round's
+# buy level, and duels the rounds in which two players fought, whoever won. "Cloud9 played an eco and won in 1 of 2
+# rounds" and "Kite killed Fern in 1 of 2 rounds" give those counts as counts of something else.
+ROUND_RESULT = r"won|wins?|winning|lost|loses?|losing|beat(?:s|en|ing)?|defeat(?:s|ed|ing)?"
+FIGHT_RESULT = (
+    r"kill(?:s|ed|ing)?|died|dies|dying|deaths?|trad(?:e|es|ed|ing)|out(?:duel|aim|gun|fight|play)\w*|"
+    r"frag(?:s|ged|ging)?|eliminat\w*|got\s+the\s+better\s+of"
+)
+NOT_COUNTED = {
+    "economy": (
+        _whole(ROUND_RESULT),
+        "The cited result counts each round's buy level, not which team won the round.",
+    ),
+    "duels": (
+        _whole(f"{ROUND_RESULT}|{FIGHT_RESULT}"),
+        "The cited result counts the rounds in which two players fought, not who won the fight or the round. Say "
+        "that they fought.",
+    ),
+}
+
+
 def _count_word(match: re.Match[str]) -> str:
     """The count word a match found, as COUNT_WORDS spells it."""
     if match["negated"]:
@@ -1704,7 +1768,19 @@ class _ClaimNumbers:
                     found.game_count_words.append((number, match))
             elif kind == "threshold":
                 direction, value = _threshold(match)
-                shown = value in facts.thresholds[direction]
+                if named is not None:
+                    # A claim that names a row, such as Cloud9's eco rounds, gives that row's threshold, not another
+                    # row's, such as the full buy's lowest loadout value.
+                    if not any((direction, value) in row.thresholds for row in named.rows):
+                        report(
+                            1,
+                            f"'{match[0]}' isn't a threshold of {named.label}, which this claim names. Give that row's "
+                            "own threshold, or leave the threshold out.",
+                        )
+                        continue
+                    shown = True
+                else:
+                    shown = value in facts.thresholds[direction]
                 # Pairs are found first, so a threshold knows whether the claim gives a count to go with it.
                 if shown and not found.pairs:
                     report(3, f"Say what '{match[0]}' was counted over, such as 5 of 12 rounds.")
@@ -2202,6 +2278,22 @@ def _check_claim(
     for word in vague:
         report_text(1, f"Replace '{word}' with a count from the cited result, such as 5 of 12 rounds.")
     numbers = _ClaimNumbers.check(text, facts, _dates(facts.game_ids, labels), report_text, named)
+    if (not_counted := NOT_COUNTED.get(facts.tool)) is not None:
+        pattern, reason = not_counted
+        if words := list(dict.fromkeys(match[0] for match in pattern.finditer(text))):
+            report_text(1, f"Remove {', '.join(f"'{word}'" for word in words)}. {reason}")
+    # A Count result counts what happened. "Cloud9 didn't play an eco in round 2" names a round its row counted, and
+    # "didn't play an eco in 1 of 2 rounds" turns the count around. "They did not hold B at all, 0 of 12 rounds" is a
+    # count of 0.
+    if not facts.is_find and (negations := _negations(text)):
+        zero = bool(numbers.pairs) and all(_number(pair[1]) == 0 for pair in numbers.pairs)
+        if not zero or numbers.kinds & {"round", "ordinal", "time", "percentage"}:
+            report_text(
+                1,
+                f"Remove {', '.join(f"'{word}'" for word in negations)} and say what happened, as the cited result "
+                "counts it. To say that something never happened, give a count of 0, such as 0 of 12 rounds, and "
+                "name no round.",
+            )
     if naming is not None and naming.levels:
         # A count says how often the team named before it did something: "Team Liquid forced in 1 of 2 rounds".
         for pair in numbers.pairs:
@@ -2354,6 +2446,11 @@ def check_draft(
         for key in ("team_one", "team_two"):
             if isinstance(team := label[key], str) and team.strip():
                 team_games[team.strip()].add(game_id)
+    # Read longest first, so "Cloud9" inside "Cloud9 Blue" is not read as Cloud9.
+    team_spellings: dict[str, set[str]] = defaultdict(set)
+    for team, games in team_games.items():
+        team_spellings[team.translate(QUOTES)].update(games)
+    team_names = _names_pattern(set(team_spellings), case=True)
     problems: list[Problem] = []
     notes: dict[str, None] = {}
 
@@ -2370,11 +2467,7 @@ def check_draft(
         original = claim.text.translate(QUOTES)
         text = _blank(name_pattern, original)
         gap = next(iter(_gaps(original, map_names, gap_names)), None)
-        teams = [
-            (match, games)
-            for team, games in team_games.items()
-            for match in _names_pattern({team}, case=True).finditer(original)
-        ]
+        teams = [(match, team_spellings[match[0]]) for match in team_names.finditer(original)]
         map_starts = {context.end() for context in MAP_CONTEXT.finditer(original)}
         maps = [match for match in map_names.finditer(original) if match[0][0].isupper() or match.start() in map_starts]
         naming = _read_names(original, facts.named, names, team_games, facts.round_set) if facts.named else None

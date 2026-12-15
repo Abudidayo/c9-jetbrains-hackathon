@@ -1766,6 +1766,49 @@ def test_a_name_inside_a_longer_name_is_not_read(runner):
     assert verdict.problems[0].reason.startswith("Say which count this claim gives")
 
 
+def test_the_game_check_reads_a_name_inside_a_longer_name_as_the_longer_name(runner):
+    other = "practice.2.ascent"
+    over = sample((other, 2))
+    blue_round = RoundMention(game_id=other, round_number=2)
+    row = count_row(over, 1, rounds=(blue_round,), names=("Cloud9 Blue", "eco"))
+    coverage, _, round_set, count = count_results(runner, over, row)
+    # Invented: Cloud9 Blue played the other game, and Cloud9 only the open game.
+    results = (coverage, add_game(runner, other, opponent="Cloud9 Blue"), round_set, count)
+    text = "Cloud9 Blue played an eco in 1 of 2 rounds, round 2, only a few rounds."
+    assert check_claim(text, results, "C1", (blue_round,)).passed
+    verdict = check_claim(
+        "Cloud9 Blue played an eco in 1 of 2 rounds, round 2, against Cloud9, only a few rounds.",
+        results,
+        "C1",
+        (blue_round,),
+    )
+    assert [(problem.rule, problem.reason.split(" (")[0]) for problem in verdict.problems] == [
+        (15, "Cloud9 didn't play in the games this claim is about")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "rounds", "passes"),
+    [
+        ("Cloud9 played an eco in round 2.", (R2,), True),
+        ("Cloud9 did not play an eco in round 2.", (R2,), False),
+        ("Cloud9 didn't play an eco in round 2.", (R2,), False),
+        ("Cloud9 did not play an eco in 1 of 2 rounds, round 2, only a few rounds.", (R2,), False),
+        # A count of 0 says that it never happened, and names no round.
+        ("Cloud9 did not have a full buy at all, 0 of 2 rounds, only a few rounds.", (R1, R2), True),
+        ("Cloud9 had no full buy in 0 of 2 rounds, including round 1, only a few rounds.", (R1, R2), False),
+    ],
+)
+def test_a_claim_on_a_count_says_what_happened(runner, text, rounds, passes):
+    over = sample((OPEN, 2))
+    verdict = check_claim(text, count_results(runner, over, *buy_rows(over), buy_level=None), "C1", rounds)
+    assert verdict.passed == passes, verdict.problems
+    if not passes:
+        assert any(
+            "and say what happened, as the cited result counts it" in problem.reason for problem in verdict.problems
+        )
+
+
 def test_a_round_a_named_row_left_out_backs_none_of_its_claims(runner):
     over = sample((OPEN, 2))
     # Invented: Team Liquid's loadout was not recorded in round 2, so its rows have no count.

@@ -36,6 +36,13 @@ DUEL_KILL_REASONS = {
     "ambiguous_team": "the records put a player on more than one team",
     "unknown_team": "a player's team was not recorded",
 }
+# The lowest and highest team loadout values of each buy level, by the Economy panel's rule.
+LOADOUT_VALUES: dict[BuyKind, tuple[int | None, int | None]] = {
+    "pistol": (None, None),
+    "eco": (None, RULE.half_buy_from - 1),
+    "half buy": (RULE.half_buy_from, RULE.full_buy_from - 1),
+    "full buy": (RULE.full_buy_from, None),
+}
 
 
 class EconomyBuy(TeamBuy):
@@ -45,6 +52,13 @@ class EconomyBuy(TeamBuy):
 class EconomyRow(CountRow):
     team_id: str
     buy_level: BuyKind
+    # A claim about this row can give these, and only these, as its threshold.
+    min_loadout_value: int | None = Field(
+        description="Pistol rounds go by round number, and an eco has no lowest loadout value."
+    )
+    max_loadout_value: int | None = Field(
+        description="Pistol rounds go by round number, and a full buy has no highest loadout value."
+    )
     buys: list[EconomyBuy]
 
 
@@ -164,9 +178,10 @@ class CountTools:
         team_id: str | None,
         rows_for: Callable[[list[str], Sample], list[CountRow]],
     ) -> tuple[list[CountByGame], list[CountByOpponent]]:
-        if sample.game_count < 2:
+        # A round set that spans several games is split per game, each of its games, including one in which no round
+        # could be counted.
+        if len(labels) < 2:
             return [], []
-        label_by_id = {label.game_id: label for label in labels}
         round_groups: dict[str, list[RoundRef]] = defaultdict(list)
         for ref in sample.rounds:
             round_groups[ref.game_id].append(ref)
@@ -174,12 +189,13 @@ class CountTools:
         by_game, by_opponent = [], []
         rows_by_game = {}
         opponents: dict[tuple[str, str], tuple[Team, list[str]]] = {}
-        for game_id in sample.game_ids:
+        for label in labels:
             self.find.check_time()
+            game_id = label.game_id
             here = Sample(rounds=round_groups[game_id], game_ids=[])
             rows = rows_for([game_id], here)
             rows_by_game[game_id] = rows
-            by_game.append(CountByGame(game=label_by_id[game_id], rows=rows))
+            by_game.append(CountByGame(game=label, rows=rows))
             game = self._game(game_id)
             if team_id is not None and game is not None and sum(t.id == team_id for t in game.teams) == 1:
                 others = [team for team in game.teams if team.id != team_id]
@@ -231,6 +247,7 @@ class CountTools:
             for kind in BUY_KINDS:
                 buys = buys_by_kind[kind]
                 rounds = [RoundMention(game_id=buy.game_id, round_number=buy.round_number) for buy in buys]
+                lowest, highest = LOADOUT_VALUES[kind]
                 rows.append(
                     EconomyRow(
                         label=f"{team_labels[team_id]}, {kind}",
@@ -238,6 +255,8 @@ class CountTools:
                         names=[team_names[team_id], kind],
                         team_id=team_id,
                         buy_level=kind,
+                        min_loadout_value=lowest,
+                        max_loadout_value=highest,
                         count=len(rounds) if over.round_count else None,
                         out_of=over.round_count,
                         rounds=rounds,
@@ -386,7 +405,14 @@ class CountTools:
             names, playing = [], []
             for player_id in pair.player_ids:
                 local = [player for player in players_by_id[player_id] if player.game_id in game_ids]
-                names.append(next((player.player_name for player in local if player.player_name), player_id))
+                # A game with no roster, as when none of its rounds could be read, has the player's name from the
+                # round set's other games.
+                names.append(
+                    next(
+                        (player.player_name for player in (*local, *players_by_id[player_id]) if player.player_name),
+                        player_id,
+                    )
+                )
                 playing.extend(local)
             rows.append(
                 DuelRow(
