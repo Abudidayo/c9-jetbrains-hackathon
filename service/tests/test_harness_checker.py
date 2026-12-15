@@ -1584,6 +1584,19 @@ def test_a_buy_level_that_names_a_row_says_what_was_counted(runner, text, expect
     assert rules(check_claim(text, results, "C1", (R2,))) == expected
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "After the pistol round, Cloud9 played an eco in 50% of 2 rounds, round 2, only a few rounds.",
+        "Cloud9 played an eco in 50% of 2 rounds after the pistol round, round 2, only a few rounds.",
+    ],
+)
+def test_after_the_pistol_round_next_to_a_percentage_says_which_rounds_it_is_over(runner, text):
+    over = sample((OPEN, 2))
+    results = count_results(runner, over, count_row(over, 1, rounds=(R2,), share=0.5, names=ECO), buy_level=None)
+    assert rules(check_claim(text, results, "C1", (R2,))) == {14}
+
+
 def test_a_buy_level_inside_a_count_names_no_row(runner):
     over = sample((OPEN, 2))
     results = count_results(runner, over, *buy_rows(over), buy_level="eco")

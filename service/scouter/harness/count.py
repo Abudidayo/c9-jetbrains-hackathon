@@ -178,10 +178,11 @@ class CountTools:
         labels: list[GameLabel],
         team_id: str | None,
         rows_for: Callable[[list[str], Sample], list[CountRow]],
+        no_team: str,
     ) -> tuple[list[CountByGame], list[CountByOpponent], list[ExcludedGame]]:
         # A round set that spans several games is split per game, each of its games, including one in which no round
         # could be counted, and per opponent of the counted team. A game that no opponent split has is listed with
-        # the reason.
+        # the reason, no_team when there is no counted team.
         if len(labels) < 2:
             return [], [], []
         round_groups: dict[str, list[RoundRef]] = defaultdict(list)
@@ -199,7 +200,7 @@ class CountTools:
             rows_by_game[game_id] = rows
             by_game.append(CountByGame(game=label, rows=rows))
             if team_id is None:
-                reason = "the result counts more than one team, so it has no one opponent"
+                reason = no_team
             elif (game := self._game(game_id)) is None:
                 reason = "game details not available"
             elif sum(team.id == team_id for team in game.teams) != 1:
@@ -354,7 +355,12 @@ class CountTools:
         games = self._game_labels(refs_by_game)
         # The opponents are the counted team's.
         counted_team = next(iter(team_labels)) if len(team_labels) == 1 else None
-        by_game, by_opponent, games_without_opponent = self._breakdown(sample, games, counted_team, rows_for)
+        no_team = (
+            "the result counts more than one team, so it has no one opponent"
+            if team_labels
+            else "the result counts no team, so it has no opponent"
+        )
+        by_game, by_opponent, games_without_opponent = self._breakdown(sample, games, counted_team, rows_for, no_team)
         return EconomyCount(
             name=name,
             tool="economy",
@@ -497,7 +503,9 @@ class CountTools:
 
         sample = Sample(rounds=kept, game_ids=[])
         games = self._game_labels(refs_by_game)
-        by_game, by_opponent, games_without_opponent = self._breakdown(sample, games, round_set.team_id, rows_for)
+        by_game, by_opponent, games_without_opponent = self._breakdown(
+            sample, games, round_set.team_id, rows_for, "the round set has no team, so it has no opponent"
+        )
         return DuelCount(
             name=name,
             tool="duels",

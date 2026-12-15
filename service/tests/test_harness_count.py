@@ -331,10 +331,11 @@ def two_game_runner(
     no_timelines=False,
     no_roster=False,
     unknown_opponent=False,
+    second_names=None,
 ):
     """The invented game and an invented copy of it, against the same team, another team, or other players. The copy
-    can lack Cloud9's loadout values, the timelines of its rounds or its roster, or record its opponent with neither an
-    ID nor a name."""
+    can lack Cloud9's loadout values, the timelines of its rounds or its roster, record its opponent with neither an
+    ID nor a name, or give its two teams other names, Cloud9's first."""
     source = sample_source()
     detail, data = source.read_game(GAME_ID)
     entry = source.entries[GAME_ID]
@@ -345,8 +346,11 @@ def two_game_runner(
         opponent = red.model_copy(update={"id": "orange", "name": "Invented opponent"})
     else:
         opponent = red
+    teams = [blue, opponent]
+    if second_names is not None:
+        teams = [team.model_copy(update={"name": name}) for team, name in zip(teams, second_names, strict=True)]
     game = detail.game.model_copy(
-        update={"id": SECOND, "started_at": datetime(2026, 10, 30, tzinfo=UTC), "teams": [blue, opponent]}
+        update={"id": SECOND, "started_at": datetime(2026, 10, 30, tzinfo=UTC), "teams": teams}
     )
 
     def copied(team):
@@ -489,6 +493,18 @@ def test_count_lists_the_games_that_no_opponent_split_has():
         ]
 
 
+def test_a_count_of_no_team_says_why_it_has_no_opponent():
+    # Invented: no team called Invented Missing Team played either game.
+    runner = two_game_runner(new_opponent=True)
+    result = runner.run("economy", round_set=find_rounds(runner).name, team="Invented Missing Team")
+    assert result.rows == []
+    assert result.by_opponent == []
+    assert [(game.label.game_id, game.reason) for game in result.games_without_opponent] == [
+        (GAME_ID, "the result counts no team, so it has no opponent"),
+        (SECOND, "the result counts no team, so it has no opponent"),
+    ]
+
+
 def test_economy_splits_by_the_counted_teams_opponents():
     runner = two_game_runner(new_opponent=False)
     result = runner.run("economy", round_set=find_rounds(runner).name, team="Team Liquid")
@@ -531,6 +547,74 @@ def test_a_claim_against_a_team_is_about_games_against_it(text, both_games, pass
     verdict = check_draft(
         draft, runner.results, question="What did they buy?", open_game_id=GAME_ID, coach_team_id="blue"
     )
+    if passes:
+        assert verdict.passed, verdict.problems
+    else:
+        assert [(problem.rule, problem.reason.split(", but")[0]) for problem in verdict.problems] == [
+            (15, "The claim is about games against Team Liquid")
+        ]
+
+
+@pytest.mark.parametrize(
+    ("new_opponent", "second_names", "passes"),
+    [
+        # The second game records Team Liquid by its id under another name.
+        (False, ("Cloud9", "Invented Liquid Alias"), True),
+        (False, ("Cloud9", "TEAM LIQUID"), True),
+        # The second game records Cloud9 under Team Liquid's name, against another team.
+        (True, ("Team Liquid", "Invented opponent"), False),
+    ],
+)
+def test_a_counts_opponents_are_its_splits_by_opponent(new_opponent, second_names, passes):
+    runner = two_game_runner(new_opponent=new_opponent, second_names=second_names)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="defender", buy_level="eco")
+    result = runner.run("economy", round_set=selected.name, team="blue")
+    eco = by_buy(result)["blue", "eco"]
+    assert [(ref.game_id, ref.round_number) for ref in eco.rounds] == [(GAME_ID, 2), (SECOND, 2)]
+    text = "Cloud9 played an eco in 2 of 2 rounds across 2 games against Team Liquid, only a few rounds."
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=eco.rounds)])
+    verdict = check_draft(
+        draft, runner.results, question="What did they buy?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    if passes:
+        assert verdict.passed, verdict.problems
+    else:
+        assert [(problem.rule, problem.reason.split(", but")[0]) for problem in verdict.problems] == [
+            (15, "The claim is about games against Team Liquid")
+        ]
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("Fern and Kite fought in 2 of 2 rounds across 2 games against just Team Liquid, only a few rounds.", False),
+        ("Fern and Kite fought in 2 of 2 rounds across 2 games against: Team Liquid, only a few rounds.", False),
+        ("Fern and Kite fought in 2 of 2 rounds across 2 games against (Team Liquid), only a few rounds.", False),
+        ("Fern and Kite fought in 2 of 2 rounds across 2 games facing only Team Liquid, only a few rounds.", False),
+        (
+            "In games against only Team Liquid, Fern and Kite fought in 2 of 2 rounds across 2 games, only a few "
+            "rounds.",
+            False,
+        ),
+        (
+            "Fern and Kite fought in 2 of 2 rounds across 2 games against just Team Liquid and Invented opponent, only "
+            "a few rounds.",
+            True,
+        ),
+    ],
+)
+def test_a_team_a_claim_on_a_count_names_is_an_opponent_however_it_is_put(text, passes):
+    # Invented: Fern and Kite fought in round 2 of both games, the first against Team Liquid and the second against
+    # another team.
+    runner = two_game_runner(new_opponent=True)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="defender", buy_level="eco")
+    result = runner.run("duels", round_set=selected.name, player="Fern", against="Kite")
+    (row,) = result.rows
+    assert [(ref.game_id, ref.round_number) for ref in row.rounds] == [(GAME_ID, 2), (SECOND, 2)]
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, runner.results, question="Who fought?", open_game_id=GAME_ID, coach_team_id="blue")
     if passes:
         assert verdict.passed, verdict.problems
     else:
@@ -735,6 +819,16 @@ def test_after_the_pistol_round_is_not_a_pistol_round(runner):
         (None, "Team Liquid played an eco in round 2 while Cloud9 bought rifles.", ["bought", "rifles"]),
         ("eco", "Team Liquid played an eco in round 2 while Cloud9 bought rifles.", ["bought", "rifles"]),
         ("eco", "Team Liquid played an eco in round 2 while Cloud9 spent little.", ["spent"]),
+        # A word about buys is read as a buy level is: "Cloud9's", "by Cloud9" and "against Cloud9 (...)" say it is
+        # Cloud9's, and so does "faced" after the counted team.
+        ("eco", "Team Liquid played an eco in round 2 against Cloud9's rifles.", ["rifles"]),
+        ("eco", "Team Liquid played an eco in round 2 against Cloud9 (rifles).", ["rifles"]),
+        ("eco", "Team Liquid played an eco in round 2, against Cloud9's expensive loadout.", ["loadout"]),
+        ("eco", "Team Liquid played an eco in round 2, with rifles bought by Cloud9.", ["bought"]),
+        ("eco", "Team Liquid played an eco in round 2 after a rifle buy by Cloud9.", ["buy"]),
+        ("eco", "Team Liquid played an eco in round 2 and faced rifles.", ["rifles"]),
+        # The rifles Cloud9 faced are Team Liquid's.
+        ("eco", "Team Liquid played an eco in round 2 against Cloud9, who faced rifles.", []),
         # The round set's own buy level for its team says which rounds the claim is about.
         ("eco", "Team Liquid played an eco in round 2 while Cloud9 was on an eco.", []),
         (
@@ -742,6 +836,10 @@ def test_after_the_pistol_round_is_not_a_pistol_round(runner):
             "Team Liquid played an eco in 1 of 1 rounds when Cloud9 was on an eco, round 2, only a few rounds.",
             [],
         ),
+        # "Buy level" and "buy phase" say nothing bought, and "eco buy" no more than the eco.
+        ("eco", "Team Liquid played an eco in round 2. Cloud9's buy level was eco.", []),
+        ("eco", "Team Liquid played an eco in round 2 during Cloud9's buy phase.", []),
+        ("eco", "Team Liquid played an eco in round 2 against Cloud9's eco buy.", []),
     ],
 )
 def test_a_claim_on_one_teams_buys_does_not_say_what_the_round_set_team_bought(runner, buy_level, text, words):
@@ -778,18 +876,29 @@ def kite_called(name):
 
 
 @pytest.mark.parametrize(
-    "text", ["Fern and eco fought in round 2.", "eco and Fern fought in 1 of 2 rounds, round 2, only a few rounds."]
+    ("name", "text", "rules"),
+    [
+        ("eco", "Fern and eco fought in round 2.", set()),
+        ("eco", "eco and Fern fought in 1 of 2 rounds, round 2, only a few rounds.", set()),
+        ("pistol", "Fern and pistol fought in round 2.", set()),
+        # Where the claim uses the name as a buy level, it is one, and names no player. The duels count no buy level.
+        ("eco", "Fern and eco fought in round 2 on an eco.", {14}),
+        ("eco", "Fern played an eco in round 2.", {1, 14}),
+        ("eco", "On an eco, Fern fought in round 2.", {1, 14}),
+        ("full buy", "Fern fought a full buy in round 2.", {1, 14}),
+        ("pistol", "Fern played a pistol round in round 2.", {1, 14}),
+    ],
 )
-def test_a_player_called_by_a_buy_level_is_a_player(text):
-    # Invented: Kite is called "eco".
-    runner = kite_called("eco")
+def test_a_player_called_by_a_buy_level_is_a_player(name, text, rules):
+    # Invented: Kite is called by a buy level.
+    runner = kite_called(name)
     runner.run("check_coverage", team="blue")
-    result = runner.run("duels", round_set=find_rounds(runner).name, player="eco", against="Fern")
+    result = runner.run("duels", round_set=find_rounds(runner).name, player=name, against="Fern")
     (row,) = result.rows
-    assert (row.names, row.count, row.out_of) == (["Fern", "eco"], 1, 2)
+    assert (row.names, row.count, row.out_of) == (["Fern", name], 1, 2)
     draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
     verdict = check_draft(draft, runner.results, question="Who fought?", open_game_id=GAME_ID, coach_team_id="blue")
-    assert verdict.passed, verdict.problems
+    assert {problem.rule for problem in verdict.problems} == rules, verdict.problems
 
 
 @pytest.mark.parametrize(
