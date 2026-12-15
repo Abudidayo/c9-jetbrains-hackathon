@@ -52,7 +52,7 @@ export function BuyLevels({ rule }: { rule: EconomyRule }) {
       </button>
       <span id={id} className="buy-levels-card" role="region" aria-label="Buy levels" data-open={open || undefined}>
         <b className="buy-levels-title">Buy levels</b>
-        <span className="buy-levels-lead">Height on the chart: the value of everything the team took into the round.</span>
+        <span className="buy-levels-lead">Height on the chart: the value of everything the team took into the round, at barrier drop, saved and gifted gear included.</span>
         <span className="buy-levels-bar" aria-hidden="true">
           <i data-level="eco" style={{ width: share(rule.half_buy_from) }} />
           <i data-level="half" style={{ width: share(rule.full_buy_from - rule.half_buy_from) }} />
@@ -66,7 +66,7 @@ export function BuyLevels({ rule }: { rule: EconomyRule }) {
         <span className="buy-levels-row" data-level="full"><i /><b>Full buy</b><em>{formatValue(rule.full_buy_from)} or more</em></span>
         <span className="buy-levels-row" data-level="half"><i /><b>Half buy</b><em>From {formatValue(rule.half_buy_from)}</em></span>
         <span className="buy-levels-row" data-level="eco"><i /><b>Eco</b><em>Under {formatValue(rule.half_buy_from)}</em></span>
-        <span className="buy-levels-foot">{rule.summary} A pistol round is drawn as a hollow point.</span>
+        <span className="buy-levels-foot">{rule.summary}</span>
       </span>
     </span>
   );

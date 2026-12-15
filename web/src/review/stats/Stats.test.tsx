@@ -141,7 +141,11 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   expect(cellTexts(rows[1])).toEqual(["2 - 1", "No fights of 1 round"]);
   expect(cellTexts(rows[2])).toEqual(["No data no shared round counted", "0 - 1 of 1 round"]);
   expect(screen.getByText(/North down the side, South across the top/)).toBeVisible();
-  expect(screen.getByText("Won - lost · 2 rounds")).toBeVisible();
+  // The board's heading and caption, with this game's teams and what the fights were counted over.
+  expect(screen.getByRole("heading", { level: 3, name: "Duels" })).toBeVisible();
+  const caption = screen.getByText("North down, South across. Fights won - lost, over 2 rounds.");
+  expect(caption).toBeVisible();
+  expect(caption).toHaveClass("duels-sub");
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
@@ -244,7 +248,7 @@ it("shows a pair's own counted-over under its count only when it differs from th
   const scopeLines = within(grid).getAllByRole("button").map((cell) => cell.querySelector(".duels-of")?.textContent ?? null);
   // Ana and Cy were counted over both rounds, like the game: nothing repeated. The other pairs say how many.
   expect(scopeLines).toEqual([null, "of 1 round", "no shared round counted", "of 1 round"]);
-  expect(screen.getByText("Won - lost · 2 rounds")).toBeVisible();
+  expect(screen.getByText("North down, South across. Fights won - lost, over 2 rounds.")).toBeVisible();
   expect(screen.getByRole("button", { name: /^0 - 1, of 1 round, Ben against Unknown player: 0 won, 1 lost, counted over the 1 round they both played/ })).toBeVisible();
 });
 
@@ -376,7 +380,7 @@ it("says which rounds the left-out kills come from, even when they are outside t
     },
   });
   await screen.findByRole("table");
-  expect(screen.getByText("Won - lost · 1 round")).toBeVisible();
+  expect(screen.getByText("North down, South across. Fights won - lost, over 1 round.")).toBeVisible();
   expect(screen.getByText("1 kill in round 13 left out because a player's team could not be confirmed.")).toBeVisible();
 });
 
@@ -469,6 +473,9 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
   // Each view is headed with its name, as on the prototype's Stats boards.
   expect(screen.getByRole("heading", { name: "Economy" })).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Duels" })).not.toBeInTheDocument();
+  await user.keyboard("{Home}");
+  expect(screen.getByRole("heading", { name: "Duels" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Economy" })).not.toBeInTheDocument();
 });
 
 it("leaves keys pressed in the Stats panel to the panel, and keeps the drawing shortcuts on the map", async () => {

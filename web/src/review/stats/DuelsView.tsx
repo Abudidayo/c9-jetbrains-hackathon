@@ -253,10 +253,10 @@ export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, stat
   const table = { part: "duels_table" as const, name: `${coachName} vs ${opponentName}` };
   return (
     <div className="duels" {...snapshotPart(table, "Duels: the whole table")}>
+      {/* The board's sub-line, with this game's teams and what the fights were counted over. */}
       <p className="duels-sub">
-        <span data-team="coach">↓ {coachName}</span>
-        <span data-team="opponent">→ {opponentName}</span>
-        <span>{grid.roundsCounted ? `Won - lost · ${plural(grid.roundsCounted, "round")}` : "No rounds counted"}</span>
+        {coachName} down, {opponentName} across. Fights won - lost
+        {grid.roundsCounted ? `, over ${plural(grid.roundsCounted, "round")}.` : ". No rounds counted."}
       </p>
       {grid.rows.length && grid.cols.length
         ? <DuelsGridView grid={grid} state={state} watch={watch}

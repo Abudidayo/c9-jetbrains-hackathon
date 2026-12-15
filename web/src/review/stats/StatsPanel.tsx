@@ -42,7 +42,7 @@ export function StatsPanel({ ref, inert, ...props }: StatsViewProps & { ref?: Re
       </div>
       <div id="stats-view" role="tabpanel" aria-labelledby={`stats-tab-${view}`}>
         <div className="stats-heading">
-          <h3 className={view === "Duels" ? "sr-only" : undefined}>{view}</h3>
+          <h3>{view}</h3>
           {view === "Economy" && props.state.economy.data && <BuyLevels rule={props.state.economy.data.rule} />}
         </div>
         {statsViews[view](props)}

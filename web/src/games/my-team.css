@@ -249,14 +249,27 @@
 
 .my-team-other .my-team-panel {
   z-index: 6;
-  width: 248px;
-  padding: 10px;
+  top: calc(100% + 6px);
+  width: 250px;
+  padding: 6px;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 55%);
 }
 
+.my-team-other .my-team-label { padding: 8px 10px 6px; }
+
 .my-team-other ul {
-  margin-top: 6px;
-  max-height: min(320px, 45vh);
+  max-height: min(342px, 45vh);
   overflow-y: auto;
+}
+
+.my-team-other li button {
+  height: 38px;
+  min-height: 0;
+  gap: 10px;
+  padding: 0 10px;
+  color: var(--color-muted);
+  font-size: 14px;
+  transition: background-color .15s ease-out, color .15s ease-out;
 }
 
 .my-team-other li button,
@@ -897,6 +910,56 @@
   font: 600 17px/1.15 var(--font-display);
   letter-spacing: .06em;
   text-transform: uppercase;
+}
+
+/* The board's team switch: a framed bar with the coach's team in it, lit (tint and accent border) while it is shown. */
+.my-team-mine {
+  display: flex;
+  min-width: 0;
+  height: 44px;
+  padding: 3px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-control);
+}
+.my-team-switcher .my-team-mine .my-team-button {
+  min-width: 132px;
+  min-height: 0;
+  height: 36px;
+  gap: 9px;
+  padding: 0 14px;
+  border-color: transparent;
+  background: none;
+  color: var(--color-muted);
+  white-space: nowrap;
+  transition: color .18s ease-out, border-color .18s ease-out, background-color .18s ease-out;
+}
+.my-team-mine .my-team-button .my-team-initials { opacity: .55; transition: opacity .18s ease-out; }
+.my-team-mine .my-team-button:hover { color: var(--color-ink); }
+.my-team-mine .my-team-button:hover .my-team-initials { opacity: .9; }
+.my-team-switcher .my-team-mine .my-team-button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--team-tint);
+  color: var(--color-ink);
+}
+.my-team-mine .my-team-button[aria-pressed="true"] .my-team-initials { opacity: 1; }
+
+/* "Other teams", as on the board: the grid icon (or the team shown), muted until hovered, open or chosen. */
+.my-team-other > .my-team-button {
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 178px;
+  padding: 0 14px 0 12px;
+  color: var(--color-muted);
+  white-space: nowrap;
+  transition: color .18s ease-out, border-color .18s ease-out, background-color .18s ease-out;
+}
+.my-team-other > .my-team-button:hover,
+.my-team-other > .my-team-button[aria-expanded="true"] { border-color: #4a5b6b; color: var(--color-ink); }
+.my-team-other > .my-team-button[data-active="true"] { border-color: var(--color-accent); color: var(--color-ink); }
+.my-team-other .my-team-chevron { margin-left: auto; transition: transform .2s ease-out; }
+.my-team-other > .my-team-button[aria-expanded="true"] .my-team-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .my-team-mine .my-team-button, .my-team-other > .my-team-button, .my-team-other .my-team-chevron { transition: none; }
 }
 
 .my-team-header .loading-line > span { height: 30px; }

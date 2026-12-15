@@ -17,6 +17,19 @@ type TeamOverview = components["schemas"]["TeamOverview"];
 type Player = components["schemas"]["TeamPlayer"];
 type Source = TeamGameQuery["source"];
 
+/** The board's mark for "Other teams": a grid of teams with one more to add. */
+function OtherTeamsIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.5" y="2.5" width="6" height="6" rx="1" />
+      <rect x="11.5" y="2.5" width="6" height="6" rx="1" />
+      <rect x="2.5" y="11.5" width="6" height="6" rx="1" />
+      <path d="M14.5 11.5v6M11.5 14.5h6" />
+    </svg>
+  );
+}
+
 const formMarks = {
   win: { label: "Won", mark: "✓" },
   loss: { label: "Lost", mark: "×" },
@@ -405,19 +418,23 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
           heading={heading}
           controls={
             <div className="my-team-switcher">
-              <button
-                type="button" className="my-team-button"
-                aria-pressed={current.id === coachTeamId} onClick={() => show()}
-              >
-                {coachTeam && <TeamBadge team={coachTeam} />}
-                {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
-              </button>
+              {/* The coach's team in a framed switch, as on the board, lit while it is the team shown. */}
+              <div className="my-team-mine">
+                <button
+                  type="button" className="my-team-button"
+                  aria-pressed={current.id === coachTeamId} onClick={() => show()}
+                >
+                  {coachTeam && <TeamBadge team={coachTeam} />}
+                  {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
+                </button>
+              </div>
               {others.length > 0 && (
                 <TeamDisclosure
                   label={preview ? `Other teams · ${labelText(labelOf(preview))}` : "Other teams"}
                   className="my-team-other"
                   active={Boolean(preview)}
                   disabled={saving}
+                  icon={preview ? <TeamBadge team={preview} /> : <OtherTeamsIcon />}
                 >
                   {(close) => (
                     <>

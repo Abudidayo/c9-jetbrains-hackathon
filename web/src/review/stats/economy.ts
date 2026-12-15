@@ -1,4 +1,5 @@
 import type { components } from "../../api/schema";
+import { sideWord } from "../roundHalves";
 
 export type BuyKind = components["schemas"]["BuyKind"];
 export type TeamBuy = components["schemas"]["TeamBuy"];
@@ -57,8 +58,10 @@ export function runs<T>(items: readonly T[], isRecorded: (item: T) => boolean): 
   return result;
 }
 
+/** The side in a coach's words, "Attack" or "Defense", as the round bar names the halves. Any other code is unknown. */
 export function sideName(side: string | null) {
-  return side ? side.charAt(0).toUpperCase() + side.slice(1) : null;
+  const word = sideWord(side);
+  return word === "attack" ? "Attack" : word === "defense" ? "Defense" : null;
 }
 
 /** Every round from 1 to the highest one named, so a round nobody recorded keeps its own empty column. */

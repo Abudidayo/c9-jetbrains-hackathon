@@ -87,6 +87,8 @@
   padding: 0 12px 0 22px;
   border-bottom: 1px solid var(--color-border);
 }
+/* The face is pixel art: none of the panel's line-icon stroke, so every pixel keeps its own colour. */
+.ask-header .little-homie-face { flex: none; display: block; width: 32px; height: 26px; stroke: none; }
 .ask-header b {
   font: 600 21px var(--font-display);
   letter-spacing: .08em;

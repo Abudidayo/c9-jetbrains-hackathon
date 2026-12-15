@@ -371,7 +371,7 @@ it("takes the whole map with a click on it, with no Whole map button", async () 
   // A click is a drag that does not move.
   dragOnMap([500, 400], [500, 400]);
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText("Map - Ascent, round 12, 0:00")).toBeVisible();
+  expect(within(dialog).getByText("Map - Whole map, round 12, 0:00")).toBeVisible();
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
   await user.click(saveButton());
   await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
@@ -387,7 +387,7 @@ it("takes the whole map from the keyboard", async () => {
   await user.keyboard("{Enter}");
   const dialog = await waitFor(note);
   expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveFocus();
-  expect(within(dialog).getByText("Map - Ascent, round 12, 0:00")).toBeVisible();
+  expect(within(dialog).getByText("Map - Whole map, round 12, 0:00")).toBeVisible();
   // Ctrl or Cmd with Enter saves.
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save to Evaluations" })).not.toHaveAttribute("aria-disabled"));
   await user.keyboard("{Control>}{Enter}{/Control}");
@@ -553,7 +553,7 @@ it("keeps snapshots in the tab on the hosted sample site", async () => {
   await user.click(within(note()).getByRole("button", { name: "Save to Evaluations" }));
   await user.click(await screen.findByRole("button", { name: "Open" }));
   const page = screen.getByRole("dialog", { name: "Evaluations" });
-  expect(await within(page).findByText("Map - Ascent, round 12, 0:00")).toBeVisible();
+  expect(await within(page).findByText("Map - Whole map, round 12, 0:00")).toBeVisible();
   expect(within(page).getByText("Kept in this tab only. Reloading the page clears it.")).toBeVisible();
   expect(service.saves).toEqual([]);
 });
@@ -706,7 +706,7 @@ it("takes the Utility map with its filters and the round bar, and opens the revi
   await user.click(camera());
   await user.keyboard("{Enter}");
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText(/^Map - Ascent, Cy's /)).toBeVisible();
+  expect(within(dialog).getByText(/^Map - Whole map, Cy's /)).toBeVisible();
   // One of the two uses on attack was recorded without a position, and the picture says so.
   expect(await within(dialog).findByText("1 use with no recorded position is not on the map.")).toBeVisible();
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
@@ -1053,13 +1053,21 @@ it("keeps the keyboard inside the picker and inside the note", async () => {
   expect(dialog.contains(document.activeElement)).toBe(true);
 });
 
-it("names the map inside the map while picking, so the name never covers the tabs above it", async () => {
+it("outlines the map's square while picking and names it above the top-left corner, as on the board", async () => {
   const { user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
-  fireEvent.pointerMove(document.querySelector(".review-map .map-board")!, pointer(500, 400));
-  const outline = document.querySelector(".snapshot-outline")!;
+  // jsdom does no layout: the map's board is 700 by 600 at (300, 120), so its square is 600 a side, centred.
+  const board = document.querySelector(".review-map .map-board")!;
+  vi.spyOn(board, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 120, 700, 600));
+  fireEvent.pointerMove(board, pointer(500, 400));
+  const outline = document.querySelector<HTMLElement>(".snapshot-outline")!;
   expect(outline).toHaveAttribute("data-label", "Map: click for all of it, or drag a box");
-  expect(outline).toHaveClass("is-inside", "is-map");
+  expect(outline.style).toMatchObject({ left: "350px", top: "120px", width: "600px", height: "600px" });
+  expect(outline).not.toHaveClass("is-inside");
+  // Near the top of the window the name moves inside the outline, so it is never cut off.
+  vi.spyOn(board, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 10, 700, 600));
+  fireEvent.pointerMove(board, pointer(500, 400));
+  expect(outline).toHaveClass("is-inside");
 });
 
 it("says a snapshot with more drawing than one can keep is too big, before it is sent", async () => {
@@ -1098,7 +1106,7 @@ it("takes the Economy map with its kills, not the Replay's players, and opens th
   await user.click(camera());
   await user.keyboard("{Enter}");
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText("Map - Ascent, kills in round 12")).toBeVisible();
+  expect(within(dialog).getByText("Map - Whole map, kills in round 12")).toBeVisible();
   // The picture is the Stats map, drawn again from the round: the kill line, and no player of the Replay.
   expect(await within(dialog).findByRole("img", { name: "0:04: Ana killed Cy" })).toBeInTheDocument();
   expect(within(dialog).getByText("0:04")).toBeInTheDocument();
@@ -1210,7 +1218,7 @@ it("takes the whole Duels table, outlining only the smallest part under the poin
   const { service, user } = openReview();
   await user.click(await screen.findByRole("tab", { name: "Stats" }));
   const cell = (await screen.findByRole("button", { name: /Ana against Cy/ })).closest("td")!;
-  const sub = screen.getByText("↓ North").closest("p")!;
+  const sub = screen.getByText(/^North down, South across\./);
   await user.click(camera());
   fireEvent.pointerMove(cell, pointer(1120, 330));
   expect(outlineLabel()).toBe("Duels: Ana vs Cy");
@@ -1250,7 +1258,7 @@ it("takes the whole Economy chart and one player's loadout, and opens the Econom
   await user.click(camera());
   fireEvent.pointerMove(row, pointer(1100, 600));
   expect(outlineLabel()).toBe("Economy: Ana's loadout, round 12");
-  fireEvent.pointerMove(team.querySelector("dl")!, pointer(1100, 450));
+  fireEvent.pointerMove(team.querySelector(".economy-team-head")!, pointer(1100, 450));
   expect(outlineLabel()).toBe("Economy: North loadouts, round 12");
   fireEvent.pointerMove(chart, pointer(1100, 200));
   expect(outlineLabel()).toBe("Economy: the whole chart");

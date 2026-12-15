@@ -21,11 +21,14 @@
 
 .map-art { opacity: .46; }
 
+/* The area names, small and grey as on the board. A thin, soft edge keeps them readable on the map picture without
+   the heavy dark outline. */
 .map-areas {
   pointer-events: none;
   fill: var(--color-sample-text);
   stroke: var(--color-canvas);
-  stroke-width: 4px;
+  stroke-width: calc(var(--map-label-size, 15px) * .16);
+  stroke-opacity: .55;
   stroke-linejoin: round;
   paint-order: stroke;
   text-anchor: middle;
@@ -149,5 +152,49 @@
 .map-notices { order: -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; text-align: center; }
 .map-notices:not(:empty) { padding: 8px 10px 4px; }
 .map-notices, .map-missing { color: var(--color-muted); font-size: 12px; }
+/* The map's own notes behind a marker after the key: the key stays one line, the notes one hover or Tab away. */
+.map-notes { position: relative; display: inline-flex; margin-left: -10px; }
+.map-notes-button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--color-faint);
+  cursor: help;
+  transition: color .15s ease-out;
+}
+.map-notes-button:hover, .map-notes-button[aria-expanded="true"], .map-notes-button:focus-visible { color: var(--color-ink); }
+.map-notes-card {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
+  max-width: 300px;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  color: #b7c1c8;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 4px);
+  transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s linear .16s;
+}
+.map-notes-card[data-open] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-notes-card, .map-notes-card[data-open] { transition: none; }
+}
 .map-planted { display: inline-flex; align-items: center; gap: 5px; color: var(--color-sample); }
 .map-planted svg { width: 16px; height: 16px; }

@@ -415,9 +415,10 @@ it("keeps the area and player names readable on a small screen and at the protot
   const areaSize = () => parseFloat(areas.style.getPropertyValue("--map-label-size"));
   const nameSize = () => Number(names.getAttribute("font-size"));
 
-  // A 1280 x 800 window leaves the map about 560 pixels a side. The names stay 11 pixels tall there.
+  // A 1280 x 800 window leaves the map about 560 pixels a side. The players' names stay 11 pixels tall there, and the
+  // area names 9, as small as the board draws them.
   act(() => resize(900, 560));
-  expect(areaSize() * 560 / 1024).toBeCloseTo(11, 5);
+  expect(areaSize() * 560 / 1024).toBeCloseTo(9, 5);
   expect(nameSize() * 560 / 1024).toBeCloseTo(11, 5);
   // On a board as big as the prototype's, they keep the prototype's 15 and 19 map units.
   act(() => resize(1024, 1100));
@@ -492,4 +493,30 @@ it("draws each movement style's marks, and the ring in Routes grows while the la
   // It stops growing at one icon size wider.
   expect(ring()).toBeCloseTo(PORTRAIT_SIZE / 2 + 4 + PORTRAIT_SIZE);
   expect(view).toHaveTextContent("Rings grow while a player's last recorded spot gets older");
+});
+
+it("keeps the key on one line and the map's honesty notes one keyboard step away behind Map notes", async () => {
+  const user = userEvent.setup();
+  const carried = { ...props.timeline, players: [player], events: [] };
+  const { rerender } = render(<MapView {...props} timeline={carried} notices={<span>Invented key</span>} />);
+  const caption = document.querySelector("figcaption")!;
+  // The key and one small marker share the line; the notes are not printed beside them.
+  expect(caption.firstElementChild).toHaveTextContent("Invented key");
+  const button = screen.getByRole("button", { name: "Map notes" });
+  expect(button).toHaveAccessibleDescription(/Movement between recorded spots is estimated/);
+  expect(button).toHaveAccessibleDescription(/Spike carrier unknown/);
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  const card = screen.getByRole("tooltip", { hidden: true });
+  expect(card).not.toHaveAttribute("data-open");
+
+  await user.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(card).toHaveAttribute("data-open", "click");
+  await user.keyboard("{Escape}");
+  expect(button).toHaveAttribute("aria-expanded", "false");
+
+  // Without a key above the map, the notes stay on the line as before.
+  rerender(<MapView {...props} timeline={carried} />);
+  expect(screen.queryByRole("button", { name: "Map notes" })).toBeNull();
+  expect(screen.getByText("Spike carrier unknown")).toBeVisible();
 });

@@ -20,6 +20,14 @@ type Point = { x: number; y: number };
 type Drag = { square: Square; from: Point; to: Point };
 
 export const MAP_LABEL = "Map: click for all of it, or drag a box";
+
+/** The map's square as the outline frames it, as on the board, or the whole map section when no map is drawn. */
+function mapOutline(area: HTMLElement | null): Rect | null {
+  const square = mapSquare(area);
+  if (square) return { left: square.left, top: square.top, right: square.right, bottom: square.bottom };
+  const box = area?.getBoundingClientRect();
+  return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
+}
 export const PICK_HINT = "Click a part or the map to save it, or drag a box on the map. Esc to cancel.";
 const KEYS_HINT = "Tab and Shift Tab go through the map and the parts, Enter saves the one outlined.";
 // The pointer and mouse events that would reach the review underneath while picking.
@@ -88,9 +96,9 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }
 
   // The keyboard starts on the map, outlined.
   useLayoutEffect(() => {
-    const area = latest.current.mapArea()?.getBoundingClientRect();
+    const hole = mapOutline(latest.current.mapArea());
     hintBox.current?.focus({ preventScroll: true });
-    if (area?.width) setShown({ rect: { left: area.left, top: area.top, right: area.right, bottom: area.bottom }, label: MAP_LABEL });
+    if (hole && hole.right > hole.left) setShown({ rect: hole, label: MAP_LABEL });
   }, []);
 
   useEffect(() => {
@@ -104,11 +112,8 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }
       const area = latest.current.mapArea();
       return target instanceof Node && area?.contains(target) ? mapSquare(area) : null;
     };
-    // The whole map section shows through, as the part a click takes.
-    const mapHole = (): Rect | null => {
-      const box = latest.current.mapArea()?.getBoundingClientRect();
-      return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
-    };
+    // The map shows through, as the part a click takes.
+    const mapHole = () => mapOutline(latest.current.mapArea());
 
     function point(event: PointerEvent) {
       const active = dragging.current;
@@ -211,12 +216,13 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null }
   const hole = shown?.rect ?? drag?.square;
   const box = drag && screenBox(drag.square, boxBetween(drag.from, drag.to));
   const label = drag ? MAP_LABEL : shown?.label;
-  const inside = Boolean(hole && (label === MAP_LABEL || hole.top < 28));
+  // The name sits above the outline's top-left corner, as on the board, unless that is off the top of the window.
+  const inside = Boolean(hole && hole.top < 28);
 
   return (
     <>
       <div className="snapshot-dim" aria-hidden="true">
-        <div className={`snapshot-outline${hole ? " is-on" : ""}${inside ? " is-inside" : ""}${label === MAP_LABEL ? " is-map" : ""}`}
+        <div className={`snapshot-outline${hole ? " is-on" : ""}${inside ? " is-inside" : ""}`}
           data-label={label ?? ""}
           style={hole ? { left: hole.left, top: hole.top, width: hole.right - hole.left, height: hole.bottom - hole.top }
             : undefined} />

@@ -441,10 +441,9 @@ function EconomyChartPicture({ view, game }: { view: Extract<SnapshotView, { kin
   return (
     // In the Stats panel's look, as the chart is drawn there.
     <div className="stats-panel economy-view snapshot-panel">
-      <p className="economy-sub">Loadouts at barrier drop include saved and gifted gear.</p>
-      <EconomyChart economy={answer.data} buys={answer.data.buys} teams={teams}
-        known={new Set(detail.rounds?.map((round) => round.number))} selectedRound={view.moment?.round_number}
-        selectRound={noop} />
+      <p className="economy-sub">What each team took into every round.</p>
+      <EconomyChart economy={answer.data} buys={answer.data.buys} teams={teams} gameRounds={detail.rounds}
+        selectedRound={view.moment?.round_number} selectRound={noop} />
     </div>
   );
 }

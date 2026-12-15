@@ -43,12 +43,14 @@ export function TeamEmpty({ children, canAddGames }: { children: ReactNode; canA
   );
 }
 
-export function TeamDisclosure({ label, className, children, active, disabled, badge }: {
+export function TeamDisclosure({ label, className, children, active, disabled, badge, icon }: {
   label: string;
   className: string;
   active?: boolean;
   disabled?: boolean;
   badge?: number;
+  /** Shown before the label, as the board's grid of teams on "Other teams". */
+  icon?: ReactNode;
   children: (close: () => void) => ReactNode;
 }) {
   const id = useId();
@@ -109,6 +111,7 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
             <circle cx="7" cy="14.5" r="2" />
           </svg>
         )}
+        {icon}
         {label}
         {Boolean(badge) && <span className="library-filter-badge" aria-hidden="true">{badge}</span>}
         {!filters && (

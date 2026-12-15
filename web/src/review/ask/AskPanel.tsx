@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { FormEvent, RefObject } from "react";
+import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import { questionLimit, type useQuestions } from "./useQuestions";
 import "./ask.css";
 
@@ -53,6 +54,8 @@ export function AskPanel({ open, economy, close, work, field: input }: {
   return (
     <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open}>
       <header className="ask-header">
+        {/* Little homie's face before the title, as on the board's Ask panel. */}
+        <LittleHomieFace />
         <b>Ask</b>
         <span className="ask-context">{economy ? "Economy" : "This game"}</span>
         {(hasConversation || unreadable || startOver) && (

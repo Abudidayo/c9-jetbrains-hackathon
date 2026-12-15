@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { AppearanceContext, iconScale } from "./appearance";
 import { areaLabels, nameplate, playerMarkers, PORTRAIT_SIZE } from "./layout";
@@ -23,10 +23,11 @@ import "./map.css";
 type Player = NonNullable<Timeline["players"]>[number];
 
 // The area names are 15 map units tall and the players' names 19, as on the prototype's board. A smaller board keeps
-// them 11 pixels on screen.
+// a name 11 pixels on screen and an area name 9, as small as the board draws them.
 const LABEL_SIZE = 15;
 const NAME_SIZE = 19;
 const TEXT_MIN_PIXELS = 11;
+const LABEL_MIN_PIXELS = 9;
 // Smooth: a travel cone is this faint at a run, and fainter as the player slows, so it fades in and out.
 const CONE_OPACITY = .19;
 const CONE_FULL_SPEED = RUN_SPEED / 2;
@@ -162,6 +163,41 @@ function PlayerMovement({ movement, motion, player, team, anchor, x, y, size, vi
 }
 
 /** What the map knows of a living player's movement, for the tooltip. */
+/**
+ * The map's notes behind a small info marker after the key, so the key stays one line as on the board: what is
+ * estimated, what is missing, what is not installed. Hover, focus or a click opens the card; Escape or leaving closes
+ * it. The button is described by the notes, so a screen reader hears them without opening the card.
+ */
+function MapNotes({ children }: { children: ReactNode[] }) {
+  const id = useId();
+  const [open, setOpen] = useState<false | "hover" | "click">(false);
+  const mouse = (event: { pointerType: string }) => event.pointerType === "mouse";
+  return (
+    <span className="map-notes"
+      onPointerEnter={(event) => mouse(event) && !open && setOpen("hover")}
+      onPointerLeave={(event) => mouse(event) && open === "hover" && setOpen(false)}
+      onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setOpen(false)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.stopPropagation();
+          setOpen(false);
+        }
+      }}>
+      <button type="button" className="map-notes-button" aria-label="Map notes" aria-describedby={id}
+        aria-expanded={Boolean(open)} onClick={() => setOpen(open === "click" ? false : "click")}
+        onFocus={(event) => event.currentTarget.matches(":focus-visible") && setOpen((now) => now || "hover")}>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+          <path d="M8 7v4.2M8 4.6v.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      </button>
+      <span id={id} role="tooltip" className="map-notes-card" data-open={open || undefined}>
+        {children.map((note, index) => <span key={index} className="map-note">{note}</span>)}
+      </span>
+    </span>
+  );
+}
+
 function MotionTip({ movement, player, motion }: { movement: Movement; player: Player; motion?: PlayerMotion }) {
   if (!motion || player.alive !== true) return null;
   if (movement !== "smooth") {
@@ -202,7 +238,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   }, [rotation, region]);
   const unit = useScreenUnit(board);
   const labels = useMemo(() => map && view && <g className="map-areas"
-    style={{ "--map-label-size": `${Math.max(LABEL_SIZE, TEXT_MIN_PIXELS * unit)}px` } as CSSProperties}>
+    style={{ "--map-label-size": `${Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit)}px` } as CSSProperties}>
     {areaLabels(map.callouts, view.project).map(({ name, x, y }) =>
       <text key={`${name}-${x}-${y}`} x={x} y={y}>{name}</text>)}
   </g>, [map, view, unit]);
@@ -273,6 +309,20 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       break;
   }
 
+  // Every note the map keeps about itself: what is estimated, what is missing and what is not installed.
+  const ownNotes: ReactNode[] = [
+    showPlayers && players.length > 0 && movementNotices[movement],
+    showPlayers && floor && "Cones show the way of travel, not aim",
+    mapMissing && "Map picture not installed yet.",
+    portraitMissing && "Agent portraits not installed yet.",
+    showPlayers && players.length === 0 && ((hasSamples ?? Boolean(timeline?.players?.length))
+      ? "No player positions yet." : "No player positions for this round."),
+    showPlayers && missing.length > 0 && `No position for ${missing.join(", ")}`,
+    showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
+      {spike.kind === "planted" && <SpikeIcon planted />}{spikeLabel}
+    </span>,
+  ].filter((note) => note !== false && note !== undefined && note !== null && note !== "");
+
   return (
     <figure className="map-view" aria-label={`${map.name} round map`} data-icon-background={iconBackground}
       data-movement={movement} data-glide={ease}>
@@ -327,16 +377,9 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       </div>}
       <figcaption className="map-notices">
         {notices}
-        {showPlayers && players.length > 0 && <span>{movementNotices[movement]}</span>}
-        {showPlayers && floor && <span>Cones show the way of travel, not aim</span>}
-        {mapMissing && <span>Map picture not installed yet.</span>}
-        {portraitMissing && <span>Agent portraits not installed yet.</span>}
-        {showPlayers && players.length === 0 && <span>{(hasSamples ?? Boolean(timeline?.players?.length))
-          ? "No player positions yet." : "No player positions for this round."}</span>}
-        {showPlayers && missing.length > 0 && <span>No position for {missing.join(", ")}</span>}
-        {showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
-          {spike.kind === "planted" && <SpikeIcon planted />}{spikeLabel}
-        </span>}
+        {/* With a key, the map's own notes sit behind an info marker after it, so the key stays one line. */}
+        {notices ? ownNotes.length > 0 && <MapNotes>{ownNotes}</MapNotes> : ownNotes.map((note, index) =>
+          <span key={index}>{note}</span>)}
       </figcaption>
     </figure>
   );

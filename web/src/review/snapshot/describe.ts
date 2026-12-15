@@ -209,7 +209,8 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
       const box = target.box;
       const region = box ? regionOf(box, projection) : null;
       const drawings = drawingsIn(map.drawings, box, projection, map.unit);
-      const place = box ? placeName(info, box, projection) ?? "Part of the map" : info.name;
+      // The whole map is named as on the board, "Map - Whole map, round 1, 0:24"; a box by the place it covers.
+      const place = box ? placeName(info, box, projection) ?? "Part of the map" : "Whole map";
       const shows = map.shows;
       const base = { region, drawings };
       const moment = now.moment;

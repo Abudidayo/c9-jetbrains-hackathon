@@ -172,7 +172,7 @@ describe("titles", () => {
   it("names a box by the place in it, with the round and the moment", () => {
     const taken = take({ part: "map", box: { x: 0, y: 0, width: 1024, height: 1024 } }, now);
     expect(taken.title).toMatch(/^Map - [A-Z].*, round 7, 0:32$/);
-    expect(take({ part: "map" }, now).title).toBe("Map - Ascent, round 7, 0:32");
+    expect(take({ part: "map" }, now).title).toBe("Map - Whole map, round 7, 0:32");
   });
 
   it("says what a heat map shows in a coach's words, with no count", () => {
