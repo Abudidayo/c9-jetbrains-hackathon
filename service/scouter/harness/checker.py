@@ -18,14 +18,19 @@ and game_ids, and a sample reports round_count, game_count and game_ids.
 A count row can list its names, the words that name it in prose, such as a team and a buy level ("Cloud9", "eco") or
 two players. On a result whose rows have names, a claim names one row by using all of its names, and a claim that
 names none, or several, is turned down. Rows with the same names, such as a result's row and its rows by game, are
-one row here. Each count the claim gives is that row's count. The rounds it cites or names are rounds the row counted,
-or for a count of 0, rounds it was counted over, and its times are the row's. A round that the row or the whole result
-left out backs none of it. A buy level says what the team named last before it in its sentence bought, or else the
-team named first after it. It says which rounds the claim is about instead, and rule 14 holds it to the round set,
-when it is inside a count, as in "1 of 2 eco rounds", when it comes before every team in its sentence with no count
-between, as in "On defense eco rounds, ...", or when it gives the round set team's own buy level while the rows count
-another team. On a result that counts buys, a buy level that says what a team it doesn't count bought, or a count
-about such a team, is turned down.
+one row here. Each count the claim gives is that row's count. The rounds it cites are rounds the row counted, or for a
+count of 0, rounds it was counted over, and its times are the row's. The rounds its text names are rounds the row
+counted, so the text of a count of 0 names none. A round that the row or the whole result left out backs none of it.
+
+A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
+named last before it in its sentence, or else the team named first after it. A team named only beside the one the
+claim is about, after words such as "against" or "unlike", is passed over, but a buy level right after it, as in
+"against Team Liquid's eco", may say what that team bought and names no row. A buy level says which rounds the claim
+is about instead, and rule 14 holds it to the round set, when it is inside a count, as in "1 of 2 eco rounds", when it
+comes before every team in its sentence with no count between, as in "On defense eco rounds, ...", or when it gives
+the round set team's own buy level while the rows count another team. On a result that counts buys, a buy level or a
+count about a team the result doesn't count, or about a team the claim doesn't name, such as "their opponents", is
+turned down, and so are words that compare with another team, such as "unlike Team Liquid".
 
 A count row has integer count and out_of fields (a missing count is None), and counts rounds. Its own sample, when
 present, supplies round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies
@@ -944,8 +949,35 @@ def _name_reader(names: Iterable[str]) -> tuple[re.Pattern[str], dict[str, str]]
     return re.compile(rf"(?<!\w)(?:{alternation})(?!\w)"), spelled
 
 
-# A team named right after one of these words is the opponent of the team a count is about.
-OPPONENT_WORD = re.compile(r"(?<!\w)(?:against|vs|versus|facing)\.?\s+$", re.IGNORECASE)
+# Words that compare the team a claim is about with another team, which then says something about that team too:
+# "Cloud9, unlike Team Liquid, played an eco" says that Team Liquid didn't.
+COMPARED = (
+    r"(?:(?<!\w)(?:unlike|than|same\s+as|similar(?:ly)?\s+to|compared\s+(?:with|to))"
+    r"|(?:^|[.!?;:,]|(?<!\w)(?:just|much))\s*like)"
+)
+# The words between those and the team's name.
+TEAM_FOLLOWS = r"\.?\s+(?:(?:the|their|this|that|these|those)\s+)?$"
+# A team named right after one of these words is not the team a buy word or a count beside it is about: "Cloud9
+# played an eco against Team Liquid", "the opponents of Cloud9", "Cloud9, unlike Team Liquid, played an eco".
+ASIDE_WORD = re.compile(
+    rf"(?:(?<!\w)(?:against|vs|versus|facing|(?:opponents?|opposition)\s+of)|{COMPARED}){TEAM_FOLLOWS}",
+    re.IGNORECASE,
+)
+COMPARE_WORD = re.compile(f"{COMPARED}{TEAM_FOLLOWS}", re.IGNORECASE)
+# A comma or a dash ends the words that stand a team beside another, as in "Cloud9, unlike Team Liquid, played an
+# eco". Before it, a buy word can say what the team beside bought: "Cloud9 played an eco against Team Liquid's eco".
+ASIDE_END = re.compile(r"[,:;()]|\s[-–—]\s")
+# Words that point at a team without its name. A buy word or a count about such a team can't be held to a row.
+UNNAMED_TEAM = _whole(
+    r"opponents?|opposition|opposing\s+team|enemy\s+team|enemies|enemy|other\s+team|other\s+side(?!\s+of)"
+)
+# "Cloud9's opponents" are not Cloud9.
+OF_UNNAMED_TEAM = re.compile(rf"'s\s+{UNNAMED_TEAM.pattern}", re.IGNORECASE)
+# "An eco by Team Liquid" is Team Liquid's, whoever is named before it.
+BY_TEAM = re.compile(r"\s+(?:rounds?\s+)?(?:by|from)\s+(?:(?:the|their)\s+)?", re.IGNORECASE)
+
+# A team in a claim: the words that name it, and its name, or None for words such as "their opponents".
+_Mention = tuple[re.Match[str], str | None]
 
 
 @dataclass(frozen=True)
@@ -954,8 +986,13 @@ class _BuyWord:
     level: str
     # The team whose buy the word says, or None when the claim names no team near it.
     team: str | None
+    # The words, such as "their opponents", when they point at the team without its name.
+    unnamed: str | None = None
     # The word says which rounds the claim is about, not what a row counted: see _read_names.
     describes_round_set: bool = False
+    # The team the word comes right after when that team only stands beside the one the claim is about, as in
+    # "against Team Liquid's eco". The word may say what that team bought, so it names no row.
+    beside: _Mention | None = None
 
 
 @dataclass
@@ -969,37 +1006,69 @@ class _Naming:
     subjects: frozenset[str]
     levels: frozenset[str]
     examples: str
-    # The claim with its names blanked, and the teams it names.
+    # The claim with its names blanked, and the teams it names or points at, in the order of the text.
     rest: str
-    teams: list[tuple[re.Match[str], str]]
+    teams: list[_Mention] = field(default_factory=list)
+    # The words that compare the team the claim is about with another, such as "unlike Team Liquid", and the name
+    # of the team compared, or None when the words don't name it.
+    compared: list[tuple[str, str | None]] = field(default_factory=list)
 
-    def teams_around(
-        self, phrase: re.Match[str], *, opponents: bool = True
-    ) -> tuple[list[tuple[re.Match[str], str]], list[tuple[re.Match[str], str]]]:
+    def aside(self, team: re.Match[str]) -> bool:
+        """Whether a team is named only beside the one the claim is about, as in "against Team Liquid"."""
+        return ASIDE_WORD.search(self.rest, max(0, team.start() - 40), team.start()) is not None
+
+    def sentence_start(self, phrase: re.Match[str]) -> int:
+        return max((match.end() for match in SENTENCE_BREAK.finditer(self.rest, 0, phrase.start())), default=0)
+
+    def teams_around(self, phrase: re.Match[str]) -> tuple[list[_Mention], list[_Mention]]:
         """The teams named before a phrase in its sentence, and those named after it, each in the order of the text.
-        Without opponents, a team named as the opponent, as in "against Team Liquid", is passed over."""
-        start = max((match.end() for match in SENTENCE_BREAK.finditer(self.rest, 0, phrase.start())), default=0)
+        A team that only stands beside the one the phrase is about, as in "against Team Liquid" or "Cloud9's
+        opponents", is passed over."""
+        start = self.sentence_start(phrase)
         stop = next((match.start() for match in SENTENCE_BREAK.finditer(self.rest, phrase.end())), len(self.rest))
-        teams = sorted(
-            (
-                (match, name)
-                for match, name in self.teams
-                if start <= match.start()
-                and match.end() <= stop
-                and (opponents or not OPPONENT_WORD.search(self.rest, max(0, match.start() - 12), match.start()))
-            ),
-            key=lambda team: team[0].start(),
-        )
+        teams = [
+            (match, name)
+            for match, name in self.teams
+            if start <= match.start()
+            and match.end() <= stop
+            and not self.aside(match)
+            and not (name is not None and OF_UNNAMED_TEAM.match(self.rest, match.end()))
+        ]
         before = [team for team in teams if team[0].end() <= phrase.start()]
         after = [team for team in teams if team[0].start() >= phrase.end()]
         return before, after
 
-    def team_of(self, phrase: re.Match[str], *, opponents: bool = True) -> str | None:
+    def beside(self, phrase: re.Match[str]) -> _Mention | None:
+        """The team named last before a phrase in its sentence, when that team only stands beside the one the claim
+        is about and no comma comes between, as in "against Team Liquid's eco". The phrase may be about it."""
+        start = self.sentence_start(phrase)
+        mentions = [team for team in self.teams if start <= team[0].start() and team[0].end() <= phrase.start()]
+        if mentions and self.aside(mentions[-1][0]):
+            if not ASIDE_END.search(self.rest, mentions[-1][0].end(), phrase.start()):
+                return mentions[-1]
+        return None
+
+    def team_of(self, phrase: re.Match[str]) -> _Mention | None:
         """The team a phrase is about: the team named last before it in its sentence, or else first after it."""
-        before, after = self.teams_around(phrase, opponents=opponents)
+        before, after = self.teams_around(phrase)
         if before:
-            return before[-1][1]
-        return after[0][1] if after else None
+            return before[-1]
+        return after[0] if after else None
+
+    def unnamed_message(self, words: str) -> str:
+        return (
+            f"Write the team's name instead of '{words}'. The cited result counts the buys of "
+            f"{' and '.join(sorted(self.subjects))}."
+        )
+
+    def buy_problem(self, word: str, unnamed: str | None, team: str | None) -> str | None:
+        """Why a buy word can't say what a team bought: the claim doesn't name the team, or the cited result doesn't
+        count its buys."""
+        if unnamed is not None:
+            return self.unnamed_message(unnamed)
+        if team is not None and team not in self.subjects:
+            return f"Remove '{word}', which says what {team} bought: the cited result doesn't count {team}'s buys."
+        return None
 
 
 def _read_names(
@@ -1011,13 +1080,16 @@ def _read_names(
 ) -> _Naming:
     """The rows a claim names: those whose names it uses, every one. A buy level among a row's names reads as it does
     in a round set's definition, and says what the team named before it in the sentence bought, so "Cloud9 played an
-    eco against Team Liquid" names Cloud9's eco, not Team Liquid's.
+    eco against Team Liquid" names Cloud9's eco, not Team Liquid's. A team that only stands beside the one the claim
+    is about is passed over, so "Cloud9, unlike Team Liquid, played an eco" names Cloud9's eco too. A buy word that
+    comes right after such a team, with no comma between, as in "against Team Liquid's eco", may say what that team
+    bought, so it names no row.
 
     A buy word says which rounds the claim is about, not what a row counted, when it comes before every team in its
     sentence with no count between it and the first team, as in "On defense eco rounds, Cloud9 had a full buy in 0 of 2
     rounds". So does one that says the round set's own buy level for the round set's team while the rows count
-    another team, as in "Team Liquid had a full buy in 0 of 1 rounds when Cloud9 was on an eco". Such a word names no
-    row, and rule 14 holds it to the round set."""
+    another team, as in "Team Liquid had a full buy in 0 of 1 rounds when Cloud9 was on an eco" or "against Cloud9's
+    eco". Such a word names no row, and rule 14 holds it to the round set."""
     subjects = frozenset(name for row in named for name in row.names if name not in BUY_LEVEL_WORDS)
     levels = frozenset(name for row in named for name in row.names if name in BUY_LEVEL_WORDS)
     teams = {*teams, *(name for row in named if levels & set(row.names) for name in row.names if name in subjects)}
@@ -1033,8 +1105,21 @@ def _read_names(
             " and ".join(f"'{name}'" for name in names) for names in list(dict.fromkeys(row.names for row in named))[:2]
         ),
         _blank(reader, text),
-        [(match, name) for match, name in spans if name in teams],
     )
+    naming.teams = sorted(
+        [
+            *((match, name) for match, name in spans if name in teams),
+            *((match, None) for match in UNNAMED_TEAM.finditer(naming.rest)),
+        ],
+        key=lambda mention: mention[0].start(),
+    )
+    for match, name in naming.teams:
+        if word := COMPARE_WORD.search(naming.rest, max(0, match.start() - 40), match.start()):
+            end = match.end()
+            # "Unlike Cloud9's opponents" compares with the opponents.
+            if name is not None and (of := OF_UNNAMED_TEAM.match(naming.rest, end)):
+                end, name = of.end(), None
+            naming.compared.append((word[0].lstrip(".!?;:, ") + text[match.start() : end], name))
     set_level = set_team = None
     if round_set is not None:
         set_level = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
@@ -1044,23 +1129,45 @@ def _read_names(
     counts = list(PAIR.finditer(naming.rest))
     # Inside a count, as in "1 of 2 eco rounds", a buy word says which rounds the count is out of, not what was bought.
     in_counts = {position for count in counts for position in range(count.start(), count.end())}
+
+    def gives_round_set(level: str, team: str | None) -> bool:
+        # The round set's own buy level for its team, while the rows count another team.
+        return level == set_level and team is not None and team == set_team and team not in subjects
+
     for level, pattern in BUY_LEVEL_WORDS.items():
         for match in pattern.finditer(naming.rest):
             if match.start() in in_counts:
                 continue
             before, after = naming.teams_around(match)
-            team = before[-1][1] if before else after[0][1] if after else None
-            opens = not before and not any(
-                match.end() <= count.start() and (not after or count.start() < after[0][0].start()) for count in counts
+            by = bool(after) and BY_TEAM.fullmatch(naming.rest, match.end(), after[0][0].start()) is not None
+            mention = after[0] if by else before[-1] if before else after[0] if after else None
+            beside = None if by else naming.beside(match)
+            team = mention[1] if mention else None
+            unnamed = mention[0][0] if mention and team is None else None
+            opens = (
+                not by
+                and not before
+                and beside is None
+                and not any(
+                    match.end() <= count.start() and (not after or count.start() < after[0][0].start())
+                    for count in counts
+                )
             )
-            describes = opens or (level == set_level and team is not None and team == set_team and team not in subjects)
-            naming.buys.append(_BuyWord(match, level, team, describes))
+            describes = (
+                opens
+                or gives_round_set(level, team)
+                or (beside is not None and unnamed is None and gives_round_set(level, beside[1]))
+            )
+            naming.buys.append(_BuyWord(match, level, team, unnamed, describes, beside))
     rows = defaultdict(list)
     for row in named:
         own = [name for name in row.names if name not in BUY_LEVEL_WORDS]
         if all(name in present for name in own) and all(
             any(
-                word.level == level and not word.describes_round_set and (not own or word.team in own)
+                word.level == level
+                and not word.describes_round_set
+                and word.beside is None
+                and (not own or word.team in own)
                 for word in naming.buys
             )
             for level in row.names
@@ -1719,8 +1826,13 @@ def _check_rounds(
     report_text: Report,
     named: _Named | None,
 ):
-    # A claim that names its rows names only rounds they counted, with the times they give.
-    round_times = facts.rounds if named is None else named.round_times(chosen.values())
+    if named is None:
+        round_times = text_rounds = facts.rounds
+    else:
+        # A claim that names its rows names only rounds they counted, with the times they give. A count of 0 counted
+        # no round, so the text names none, and the claim's round references are rounds it was counted over.
+        round_times = named.round_times(chosen.values())
+        text_rounds = named.round_times(())
     elsewhere = "" if named is None else f" that the count of {named.label} counted"
     by_number = defaultdict(list)
     if numbers.round_words:
@@ -1744,7 +1856,7 @@ def _check_rounds(
         for number in numbers_named:
             keys = [key for key in by_number.get(number, ()) if key[0] in games]
             excluded = {key: reason for key in keys if (reason := _round_exclusion(key, facts, rows, named))}
-            kept = {key for key in keys if key in round_times and key not in excluded}
+            kept = {key for key in keys if key in text_rounds and key not in excluded}
             if kept:
                 if numbers.times:
                     named_keys[match].update(kept)
@@ -1753,6 +1865,11 @@ def _check_rounds(
             if excluded:
                 key, reason = next(iter(excluded.items()))
                 message += f" {_excluded_reason(key, facts, reason)}"
+            elif named is not None and any(key in round_times for key in keys):
+                message = (
+                    f"Remove '{match[0]}' from the text: the count of {named.label} is 0, so no round has it. The "
+                    "round references can stay."
+                )
             elif elsewhere and any(key in facts.rounds for key in keys):
                 message = f"Replace '{match[0]}' with a round{elsewhere}."
             report_text(1, message)
@@ -1845,6 +1962,8 @@ def _check_claim(
         text_problems.append((rule, reason))
 
     named = None
+    # Reasons about a team the cited result doesn't count, each said once.
+    foreign: dict[str, None] = {}
     # The buy words that don't say which rounds the round set holds: those that say what a named row counted, and
     # those turned down here. While the claim names no row, or several, a buy level is a name the repair can use.
     counted: set[int] = set()
@@ -1865,18 +1984,31 @@ def _check_claim(
                 f"Say which count this claim gives, with all of its names from the cited result, such as "
                 f"{naming.examples}.{hint if naming.levels else ''}",
             )
-        foreign: dict[str, None] = {}
         for word in naming.buys:
             if word.describes_round_set:
                 continue
-            if naming.levels and word.team is not None and word.team not in naming.subjects:
+            reason = None
+            if naming.levels:
+                reason = naming.buy_problem(word.match[0], word.unnamed, word.team)
+                if reason is None and word.beside is not None:
+                    beside, team = word.beside
+                    reason = naming.buy_problem(word.match[0], beside[0] if team is None else None, team) or (
+                        f"Name the team whose '{word.match[0]}' this is right before it. {team} comes before it only "
+                        "as a team faced or compared with."
+                    )
+            if reason is not None:
                 counted.add(word.match.start())
-                foreign[
-                    f"Remove '{word.match[0]}', which says what {word.team} bought: the cited result doesn't count "
-                    f"{word.team}'s buys."
-                ] = None
+                foreign[reason] = None
             elif word.level in levels:
                 counted.add(word.match.start())
+        if naming.levels:
+            subjects = " and ".join(sorted(naming.subjects))
+            for words, team in naming.compared:
+                if team not in naming.subjects:
+                    foreign[
+                        f"Remove '{words}': the cited result counts the buys of {subjects} only, so it can't compare "
+                        "them with another team's."
+                    ] = None
         for reason in foreign:
             report_text(1, reason)
 
@@ -1887,8 +2019,14 @@ def _check_claim(
     if naming is not None and naming.levels:
         # A count says how often the team named before it did something: "Team Liquid forced in 1 of 2 rounds".
         for pair in numbers.pairs:
-            team = naming.team_of(pair, opponents=False)
-            if team is not None and team not in naming.subjects:
+            if (mention := naming.team_of(pair)) is None:
+                continue
+            words, team = mention
+            if team is None:
+                if (reason := naming.unnamed_message(words[0])) not in foreign:
+                    foreign[reason] = None
+                    report_text(1, reason)
+            elif team not in naming.subjects:
                 report_text(
                     1,
                     f"'{pair[0]}' is about {team}, and the cited result doesn't count {team}'s buys. Cite one "

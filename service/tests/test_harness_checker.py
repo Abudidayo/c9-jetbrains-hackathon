@@ -1321,7 +1321,7 @@ def named_row(names, count, out_of, *, rounds=(), left_out=(), **fields):
         ("Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", set()),
         ("Cloud9 was on a save in 1 of 2 rounds, round 2, only a few rounds.", set()),
         # A count of 0 can cite a round its row was counted over.
-        ("Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.", set()),
+        ("Cloud9 had a full buy in 0 of 2 rounds, only a few rounds.", set()),
         # Each count is in the result, but in the other row.
         ("Cloud9 played an eco in 0 of 2 rounds, round 2, only a few rounds.", {1}),
         ("Cloud9 was on a save in 0 of 2 rounds, round 2, only a few rounds.", {1}),
@@ -1347,6 +1347,104 @@ def test_a_claim_that_names_a_row_names_rounds_the_row_counted(runner):
     assert all("a round that the count of Cloud9, eco counted" in problem.reason for problem in verdict.problems)
     assert rules(check_claim("Cloud9 played an eco in round 1.", results, "C1", (R1,))) == {1, 2}
     assert check_claim("Cloud9 played an eco in round 2.", results, "C1", (R2,)).passed
+
+
+def test_a_count_of_0_names_no_round_in_its_text(runner):
+    over = sample((OPEN, 2))
+    results = count_results(runner, over, *buy_rows(over), buy_level=None)
+    # The count of 0 cites the rounds it was counted over, and the text names none of them.
+    assert check_claim("Cloud9 had a full buy in 0 of 2 rounds, only a few rounds.", results, "C1", (R1, R2)).passed
+    for text in (
+        "Cloud9 had a full buy in 0 of 2 rounds, round 1, only a few rounds.",
+        "Cloud9 had a full buy in 0 of 2 rounds, only a few rounds, and had a full buy in round 1.",
+    ):
+        verdict = check_claim(text, results, "C1", (R1,))
+        assert rules(verdict) == {1}
+        assert verdict.problems[0].reason.startswith(
+            "Remove 'round 1' from the text: the count of Cloud9, full buy is 0"
+        )
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        # Each says what Team Liquid bought, which the result doesn't count, without naming Team Liquid as the buyer.
+        ("Cloud9's opponents played an eco in 1 of 2 rounds, round 2, only a few rounds.", "Write the team's name"),
+        (
+            "Their opponents played an eco against Cloud9 in 1 of 2 rounds, round 2, only a few rounds.",
+            "Write the team",
+        ),
+        (
+            "The opponents of Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Write the team's name",
+        ),
+        (
+            "Cloud9 played an eco in round 2. Their opponents did so in 1 of 2 rounds, only a few rounds.",
+            "Write the team",
+        ),
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, and their opponents played an eco too, only a few rounds.",
+            "Write the team's name instead of 'opponents'. The cited result counts the buys of Cloud9.",
+        ),
+        ("The team facing Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", "Say which count"),
+        (
+            "The team facing Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Name the team whose 'eco' this is right before it. Cloud9 comes before it only as a team faced",
+        ),
+        ("Cloud9 played into an eco by Team Liquid in round 2.", "Remove 'eco', which says what Team Liquid bought"),
+        (
+            "Team Liquid, like Cloud9, played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        (
+            "Team Liquid, unlike Cloud9, played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        # A buy word right after a team that Cloud9 played against can say what that team bought.
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, against Team Liquid's eco, only a few rounds.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, against Team Liquid on an eco, only a few rounds.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        (
+            "Against Team Liquid's eco, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, against their opponents' eco, only a few rounds.",
+            "Write the team's name instead of 'opponents'",
+        ),
+        # A comparison says something about Team Liquid's buys too.
+        (
+            "Cloud9, unlike Team Liquid, played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Remove 'unlike Team Liquid': the cited result counts the buys of Cloud9 only",
+        ),
+        (
+            "Like Team Liquid, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Remove 'Like Team Liquid'",
+        ),
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, compared with their opponents, only a few rounds.",
+            "Remove 'compared with their opponents'",
+        ),
+        # A team that Cloud9 played against is not the buyer.
+        ("Against their opponents, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
+        ("Cloud9 played an eco in 1 of 2 rounds against their opponents, round 2, only a few rounds.", None),
+        ("Cloud9 played an eco against Team Liquid in 1 of 2 rounds, round 2, only a few rounds.", None),
+        ("Facing Team Liquid, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
+    ],
+)
+def test_a_buy_word_and_a_count_are_about_a_team_the_claim_names(runner, text, reason):
+    over = sample((OPEN, 2))
+    verdict = check_claim(text, count_results(runner, over, *buy_rows(over), buy_level=None), "C1", (R2,))
+    if reason is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert rules(verdict) == {1}
+        assert any(problem.reason.startswith(reason) for problem in verdict.problems), verdict.problems
 
 
 @pytest.mark.parametrize(
@@ -1387,9 +1485,7 @@ def test_a_buy_level_that_names_a_row_says_what_was_counted(runner, text, expect
 def test_a_buy_level_inside_a_count_names_no_row(runner):
     over = sample((OPEN, 2))
     results = count_results(runner, over, *buy_rows(over), buy_level="eco")
-    assert check_claim(
-        "Cloud9 had a full buy in 0 of 2 eco rounds, round 2, only a few rounds.", results, "C1", (R2,)
-    ).passed
+    assert check_claim("Cloud9 had a full buy in 0 of 2 eco rounds, only a few rounds.", results, "C1", (R2,)).passed
 
 
 @pytest.mark.parametrize(
@@ -1397,7 +1493,7 @@ def test_a_buy_level_inside_a_count_names_no_row(runner):
     [
         (
             "Cloud9",
-            "On defense eco rounds, Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            "On defense eco rounds, Cloud9 had a full buy in 0 of 2 rounds, only a few rounds.",
             None,
             "",
         ),
@@ -1409,35 +1505,48 @@ def test_a_buy_level_inside_a_count_names_no_row(runner):
         ),
         (
             "Team Liquid",
-            "In Cloud9's defense ecos, Team Liquid had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            "In Cloud9's defense ecos, Team Liquid had a full buy in 0 of 2 rounds, only a few rounds.",
             None,
             "",
         ),
         (
             "Team Liquid",
-            "On defense eco rounds, Team Liquid had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            "On defense eco rounds, Team Liquid had a full buy in 0 of 2 rounds, only a few rounds.",
             None,
             "",
+        ),
+        (
+            "Team Liquid",
+            "Team Liquid had a full buy in 0 of 2 rounds against Cloud9's defense eco, only a few rounds.",
+            None,
+            "",
+        ),
+        # Cloud9's full buy is not the round set's buy level, so it says what Cloud9 bought.
+        (
+            "Team Liquid",
+            "Team Liquid had a full buy in 0 of 2 rounds against Cloud9's full buy, only a few rounds.",
+            1,
+            "Remove 'full buy', which says what Cloud9 bought",
         ),
         # Words before every team say which rounds the claim is about, and these say other rounds.
         (
             "Cloud9",
-            "On full buy rounds, Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            "On full buy rounds, Cloud9 had a full buy in 0 of 2 rounds, only a few rounds.",
             14,
             "Say the rounds as the round set does",
         ),
         # With a count before the team, the buy word says what the team bought.
         (
             "Cloud9",
-            "Ecos: 0 of 2 rounds for Cloud9, and Cloud9 had a full buy in 0 of 2 rounds, round 2, only a few rounds.",
+            "Ecos: 0 of 2 rounds for Cloud9, and Cloud9 had a full buy in 0 of 2 rounds, only a few rounds.",
             1,
             "Give one count per claim",
         ),
         # Cloud9's eco is true of every round in the round set, but the result doesn't count it.
         (
             "Team Liquid",
-            "In 0 of 2 rounds, Cloud9 played an eco, and Team Liquid had a full buy in 0 of 2 rounds, round 2, only a "
-            "few rounds.",
+            "In 0 of 2 rounds, Cloud9 played an eco, and Team Liquid had a full buy in 0 of 2 rounds, only a few "
+            "rounds.",
             1,
             "'0 of 2 rounds' is about Cloud9",
         ),
