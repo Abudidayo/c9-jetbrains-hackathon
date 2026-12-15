@@ -1492,6 +1492,7 @@ def test_a_count_of_0_names_no_round_in_its_text(runner):
         ("Cloud9 played an eco in round 2, after losing the pistol round.", None),
         ("Cloud9 played an eco in round 2 after their pistol round.", None),
         ("Cloud9 switched to the other side and played an eco in round 2.", None),
+        ("Cloud9 played an eco in round 2 and held the other side of B site.", None),
         # Otherwise "the other side" is the team Cloud9 played.
         (
             "Cloud9 played an eco in 1 of 2 rounds, round 2, and the other side was on an eco too, only a few rounds.",
@@ -1709,6 +1710,10 @@ def test_a_buy_word_and_a_count_are_about_the_team_named_before_them(runner, tex
     [
         ("Cloud9 played an eco in 1 of 2 rounds, round 2, against Team Liquid, only a few rounds.", True),
         ("Cloud9 played an eco in 1 of 2 rounds vs Team Liquid (round 2), only a few rounds.", True),
+        ("Cloud9 played an eco in 1 of 2 rounds, round 2, against their rivals Team Liquid, only a few rounds.", True),
+        # Side words and "after the pistol round" say nothing about Team Liquid.
+        ("Cloud9 played an eco in 1 of 2 rounds, round 2, against Team Liquid on defense, only a few rounds.", True),
+        ("Cloud9 played an eco in round 2 against Team Liquid, right after the pistol round.", True),
         # A sentence that says nothing about buys can name any team.
         ("Team Liquid were the other team. Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", True),
         # Anything after the team can say what it bought or did.
@@ -1720,6 +1725,9 @@ def test_a_buy_word_and_a_count_are_about_the_team_named_before_them(runner, tex
         ("Team Liquid played against Cloud9 (who faced an eco) in round 2.", False),
         ("Cloud9 played an eco in 1 of 2 rounds, round 2, as Team Liquid did, only a few rounds.", False),
         ("Cloud9 played an eco in 1 of 2 rounds, round 2, and Team Liquid did too, only a few rounds.", False),
+        # A sentence with words such as "buy" or "bought" is about buys too.
+        ("Cloud9 played an eco in round 2 against Team Liquid. Team Liquid had the same buy.", False),
+        ("Cloud9 played an eco in round 2. Team Liquid bought rifles.", False),
         # True, but Team Liquid comes first.
         ("Team Liquid played against Cloud9, who were on an eco in 1 of 2 rounds, round 2, only a few rounds.", False),
     ],

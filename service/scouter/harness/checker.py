@@ -36,9 +36,9 @@ comes before every team in its sentence with no count between, as in "On defense
 the round set team's own buy level while the rows count another team. On a result that counts buys, a buy level or a
 count about a team the result doesn't count, or about a team the claim doesn't name, such as "their opponents", is
 turned down, and so are words that compare with another team, such as "unlike Team Liquid". A sentence there with a
-buy level or a count names no other team than the counted one and the round set's team, except at its end, after
-"against" or "vs", with nothing after it but round references and the like: "Cloud9 played an eco in 1 of 2 rounds
-against Team Liquid".
+buy level, a count or a word such as "bought" names no other team than the counted one and the round set's team,
+except at its end, after "against" or "vs", with nothing after it but round references, side words and the like:
+"Cloud9 played an eco in 1 of 2 rounds against Team Liquid on defense".
 
 A count row has integer count and out_of fields (a missing count is None), and counts rounds. Its own sample, when
 present, supplies round_count and game_ids. Otherwise out_of supplies the round count and the result's sample supplies
@@ -996,15 +996,15 @@ FACED_BUY = re.compile(
     re.IGNORECASE,
 )
 # "After the pistol round" can say when, not what a team bought.
-WHEN_WORD = re.compile(
-    r"(?<!\w)(?:after|before|following|since|until|till|post-?)\s*"
-    r"(?:(?:losing|lost|winning|won|the|their|its|each|both|a|an|two|first|second)\s+){0,3}$",
-    re.IGNORECASE,
+WHEN = (
+    r"(?:after|before|following|since|until|till|post-?)\s*"
+    r"(?:(?:losing|lost|winning|won|the|their|its|each|both|a|an|two|first|second)\s+){0,3}"
 )
+WHEN_WORD = re.compile(rf"(?<!\w){WHEN}$", re.IGNORECASE)
+PISTOL_TIME = _whole(rf"(?:(?:right|just|straight|soon|shortly)\s+)?{WHEN}{BUY_LEVEL_WORDS['pistol'].pattern}")
 # Words that point at a team without its name. A buy word or a count about such a team can't be held to a row.
 UNNAMED_TEAM = _whole(
-    r"(?:opposing|enemy|other)\s+(?:team|squad|side(?!\s+of\s+(?:the\s+)?map))|opponents?|opposition|enemies|enemy|"
-    r"rivals?"
+    r"(?:opposing|enemy|other)\s+(?:team|squad|side(?!\s+of(?!\w)))|opponents?|opposition|enemies|enemy|rivals?"
 )
 # "The other side" is also the half after the switch: "Cloud9 switched to the other side".
 SWITCHED_TO = re.compile(
@@ -1016,14 +1016,20 @@ OF_UNNAMED_TEAM = re.compile(rf"'s\s+{UNNAMED_TEAM.pattern}", re.IGNORECASE)
 BY_TEAM = re.compile(r"\s+(?:rounds?\s+)?(?:by|from)\s+(?:(?:the|their)\s+)?", re.IGNORECASE)
 # "Against Team Liquid's eco" or "their opponents' defense eco" is that team's.
 POSSESSIVE = re.compile(r"'s?\s+(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}")
-# A team the cited result doesn't count can end a sentence about what was bought, after one of these: "Cloud9 played
-# an eco in 1 of 2 rounds against Team Liquid", "against Team Liquid and Sentinels".
-LAST_TEAM = re.compile(
-    r"(?<!\w)(?:against|vs|versus|facing)\.?\s+(?:(?:the|their)\s+)?(?:(?:,|and|or)\s+(?:(?:the|their)\s+)?)*$",
-    re.IGNORECASE,
+# Words that say what a team bought, besides the buy levels. A sentence with one is about buys too.
+BUY_TALK = _whole(
+    r"buy(?:s|ing)?|bought|ecos?|eco(?:ed|ing)|sav(?:e|es|ed|ing)|forc(?:e|es|ed|ing)|rifles?|loadouts?|"
+    r"spen(?:d|ds|t|ding)|money|credits?|econom(?:y|ies)"
 )
-# What may come after it in the sentence, once round references, "only a few rounds", games, dates and the names of
-# teams, players and maps are blanked: nothing that says what that team bought or did.
+# A team the cited result doesn't count can end a sentence about what was bought, after one of these: "Cloud9 played
+# an eco in 1 of 2 rounds against Team Liquid", "against Team Liquid and Sentinels", "against their rivals Team Liquid".
+TEAM_WORDS = r"(?:(?:the|their)\s+)?(?:(?:opponents?|rivals?|opposition)\s+)?"
+LAST_TEAM = re.compile(
+    rf"(?<!\w)(?:against|vs|versus|facing)\.?\s+{TEAM_WORDS}(?:(?:,|and|or)\s+{TEAM_WORDS})*$", re.IGNORECASE
+)
+# What may come after it in the sentence, once round references, "only a few rounds", side words, "after the pistol
+# round", games, dates and the names of teams, players and maps are blanked: nothing that says what that team bought
+# or did.
 CLOSING_WORDS = re.compile(
     r"(?:[\W_]|(?<!\w)(?:in|on|at|during|and|or|of|the|their|this|game|games|match|map)(?!\w))*", re.IGNORECASE
 )
@@ -1047,8 +1053,9 @@ def _says_when(text: str, level: str, match: re.Match[str]) -> bool:
 
 def _closes(rest: str) -> bool:
     """Whether the words after a team, to the end of its sentence, say nothing about it: see CLOSING_WORDS."""
-    for pattern in (ROUND, FEW_ROUNDS, THIS_GAME, GAME_COUNT, DATE, MONTH_SCOPE, UNNAMED_TEAM):
+    for pattern in (*SIDE_WORDS.values(), PISTOL_TIME, ROUND, FEW_ROUNDS, THIS_GAME, GAME_COUNT, DATE, UNNAMED_TEAM):
         rest = _blank(pattern, rest)
+    rest = _blank(MONTH_SCOPE, rest)
     return CLOSING_WORDS.fullmatch(rest) is not None
 
 
@@ -1199,10 +1206,11 @@ def _read_names(
     says what that team bought. One right after words such as "faced", as in "Cloud9 faced an eco" or "who faced an
     eco", says what the other team bought, so it names no row either. "After the pistol round" names no row.
 
-    On a result that counts buys, a sentence with a buy word or a count can name no team but the counted one and the
-    round set's team, so its buy words and counts can only be about them. Another team can end the sentence, after
-    "against" or "vs", with nothing after it but round references and the like. Any other mention of another team, or
-    of a team without its name, is in the naming's outsiders, unless words that compare with it name it.
+    On a result that counts buys, a sentence with a buy word, a count or a word such as "bought" can name no team but
+    the counted one and the round set's team, so what it says about buys can only be about them. Another team can end
+    the sentence, after "against" or "vs", with nothing after it but round references, side words and the like. Any
+    other mention of another team, or of a team without its name, is in the naming's outsiders, unless words that
+    compare with it name it.
 
     A buy word says which rounds the claim is about, not what a row counted, when it comes before every team in its
     sentence with no count between it and the first team, as in "On defense eco rounds, Cloud9 had a full buy in 0 of 2
@@ -1312,7 +1320,11 @@ def _read_names(
         # set's team, so its buy words and counts can only be about them. Another team can end it, after "against" or
         # "vs", with nothing after it but round references and the like.
         allowed = subjects | ({set_team} if set_team else set())
-        stated = [count.start() for count in counts] + [word.match.start() for word in naming.buys]
+        stated = [
+            *(count.start() for count in counts),
+            *(word.match.start() for word in naming.buys),
+            *(word.start() for word in BUY_TALK.finditer(naming.rest)),
+        ]
         for mention in naming.teams:
             match, name = mention
             if name in allowed or match.start() in compared_at:
