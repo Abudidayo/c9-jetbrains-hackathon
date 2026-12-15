@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
-from ..models import Observation, RoundRef
+from ..models import BuyKind, Observation, RoundRef, Side
 
 
 class GameLabel(Observation):
@@ -97,6 +97,9 @@ class RoundSet(BaseModel):
     name: str
     game_set: str
     definition: str
+    side: Side | None = Field(None, description="Rounds of either side.")
+    buy_level: BuyKind | None = Field(None, description="Rounds of every buy level.")
+    pistol: bool | None = Field(None, description="Pistol and other rounds alike.")
     rounds: list[RoundRef]
     excluded_rounds: list[ExcludedRound]
     unavailable_games: list[ExcludedGame] = Field(

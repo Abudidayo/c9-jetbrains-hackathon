@@ -36,7 +36,7 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
 | App shell, game card, review frame, map view | The shared interface parts every screen is built from | Foundation |
 | Numbers | Works out every count the app shows. Screens and little homie both read from here | Stats, Utility, Heatmap |
 | Screens | What the coach sees | Library, My team, Replay, Utility, Stats, Heatmap, Evaluations |
-| Little homie harness | Tools, checker, model and the character on screen (`research/assistant-harness.md`). The tools in `service/scouter/harness/` reuse the panels' counting code. | Little homie agent harness |
+| Little homie harness | Tools, checker, model and the character on screen (`research/assistant-harness.md`). The tools in `service/scouter/harness/` reuse the panels' counting code. The checker turns down a draft whose numbers or rounds are missing from the tool results. | Little homie agent harness |
 
 ## What exists today
 

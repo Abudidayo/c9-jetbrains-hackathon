@@ -307,6 +307,15 @@ def guard_passes(checkout: Path, head: str) -> bool:
     return run_guard(checkout, head).returncode == 0
 
 
+def junie_errors(result_file: Path) -> str:
+    """The errors Junie wrote to its report. Its own output keeps only the last one, which hides a rejected key."""
+    try:
+        errors = json.loads(result_file.read_text()).get("errors") or []
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return "; ".join(str(error) for error in errors)[:600]
+
+
 def balance_left(session_id: str) -> Optional[float]:
     """The account's credits left as Junie last reported them (it lags about one task behind)."""
     events = SESSIONS / session_id / "events.jsonl"
@@ -455,7 +464,9 @@ def run(args: argparse.Namespace) -> None:
         remove_checkout(checkout)
     if done.returncode != 0 or not result_file.exists():
         tail = (done.stderr or done.stdout).strip()[-600:]
-        raise SystemExit(f"Junie failed (exit {done.returncode}): {tail}")
+        reported = junie_errors(result_file)
+        why = f"\nJunie reported: {reported}" if reported else ""
+        raise SystemExit(f"Junie failed (exit {done.returncode}): {tail}{why}")
 
     junie = json.loads(result_file.read_text())
     text = github_links(junie.get("result") or "", str(checkout), REPO_SLUG, state["head"])
