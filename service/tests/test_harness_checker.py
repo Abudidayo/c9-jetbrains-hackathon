@@ -1417,6 +1417,43 @@ def test_a_count_of_0_names_no_round_in_its_text(runner):
             "Cloud9 played an eco in 1 of 2 rounds, round 2, against their opponents' eco, only a few rounds.",
             "Write the team's name instead of 'opponents'",
         ),
+        (
+            "Cloud9 played against Team Liquid (on an eco) in round 2.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        # Words that go on about the team Cloud9 played say what that team bought, and how often.
+        (
+            "Cloud9 played against Team Liquid, who were on an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        ("Cloud9 vs Team Liquid, whose eco came in round 2.", "Remove 'eco', which says what Team Liquid bought"),
+        (
+            "Cloud9 played against Team Liquid (who were on an eco) in round 2.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        (
+            "Cloud9 played against Team Liquid - who were on an eco - in round 2.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        (
+            "Cloud9 played against Team Liquid, the team on an eco in round 2.",
+            "Remove 'eco', which says what Team Liquid bought",
+        ),
+        (
+            "Cloud9 played against their opponents, who were on an eco in round 2.",
+            "Write the team's name instead of 'opponents'",
+        ),
+        (
+            "Cloud9 played an eco in round 2 against Team Liquid, who forced in 1 of 2 rounds, only a few rounds.",
+            "'1 of 2 rounds' is about Team Liquid",
+        ),
+        # What a team faced is what the other team bought.
+        ("Cloud9 faced an eco in round 2.", "'faced an eco' says what the other team bought"),
+        (
+            "Cloud9 played against an eco in 1 of 2 rounds, round 2, only a few rounds.",
+            "'against an eco' says what the other team bought",
+        ),
+        ("Cloud9 played an anti-eco in round 2.", "'anti-eco' says what the other team bought"),
         # A comparison says something about Team Liquid's buys too.
         (
             "Cloud9, unlike Team Liquid, played an eco in 1 of 2 rounds, round 2, only a few rounds.",
@@ -1430,11 +1467,19 @@ def test_a_count_of_0_names_no_round_in_its_text(runner):
             "Cloud9 played an eco in 1 of 2 rounds, round 2, compared with their opponents, only a few rounds.",
             "Remove 'compared with their opponents'",
         ),
+        (
+            "Cloud9 played an eco in 1 of 2 rounds, round 2, as did Team Liquid, only a few rounds.",
+            "Remove 'as did Team Liquid'",
+        ),
         # A team that Cloud9 played against is not the buyer.
         ("Against their opponents, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
         ("Cloud9 played an eco in 1 of 2 rounds against their opponents, round 2, only a few rounds.", None),
         ("Cloud9 played an eco against Team Liquid in 1 of 2 rounds, round 2, only a few rounds.", None),
         ("Facing Team Liquid, Cloud9 played an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
+        # "The pistol round" can say when, and "the other side" the half after the switch.
+        ("Cloud9 played an eco in round 2 right after the pistol round.", None),
+        ("After the pistol round, Cloud9 played an eco in round 2.", None),
+        ("Cloud9 switched to the other side and played an eco in round 2.", None),
     ],
 )
 def test_a_buy_word_and_a_count_are_about_a_team_the_claim_names(runner, text, reason):
@@ -1527,6 +1572,14 @@ def test_a_buy_level_inside_a_count_names_no_row(runner):
             "Team Liquid had a full buy in 0 of 2 rounds against Cloud9's full buy, only a few rounds.",
             1,
             "Remove 'full buy', which says what Cloud9 bought",
+        ),
+        # What Team Liquid faced is what Cloud9 bought, the round set's buy level. What Cloud9 faced is not.
+        ("Team Liquid", "Team Liquid had a full buy in 0 of 2 rounds against an eco, only a few rounds.", None, ""),
+        (
+            "Cloud9",
+            "Cloud9 had a full buy in 0 of 2 rounds against an eco, only a few rounds.",
+            1,
+            "'against an eco' says what the other team bought",
         ),
         # Words before every team say which rounds the claim is about, and these say other rounds.
         (
