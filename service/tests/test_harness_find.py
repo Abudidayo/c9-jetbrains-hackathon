@@ -131,8 +131,8 @@ def test_find_tools_can_scope_to_one_game(tool):
 
 @pytest.mark.parametrize("team", ["blue", "red"])
 def test_buy_levels_agree_with_economy_for_both_teams(runner, team):
-    detail, _ = runner.source.read_game(GAME_ID)
-    panel = economy(detail, team_id=team)
+    detail, rounds = runner.source.read_game(GAME_ID)
+    panel = economy(detail, rounds, team_id=team)
     games = runner.run("find_games")
     for kind in panel.kinds:
         result = runner.run("find_rounds", game_set=games.name, team=team, buy_level=kind)
@@ -376,7 +376,7 @@ def test_unusable_round_times_keep_the_round():
     rounds = runner.run("find_rounds", game_set=games.name, team="blue", buy_level="eco")
     coverage = runner.run("check_coverage", team="blue")
     # Buy level reads the round's record, as Economy does, so the round still counts.
-    expected = [buy.round_number for buy in economy(detail, team_id="blue").buys if buy.kind == "eco"]
+    expected = [buy.round_number for buy in economy(detail, data, team_id="blue").buys if buy.kind == "eco"]
     assert [r.round_number for r in rounds.rounds] == expected == [2]
     # Coverage says what the rounds record; the Count tools leave such rounds out where their panels do.
     rows = [coverage.kills, coverage.positions, coverage.loadout_value]
