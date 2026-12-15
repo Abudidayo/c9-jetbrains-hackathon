@@ -7,8 +7,10 @@ appear anywhere in nested dicts and lists. Timing values go under seconds or a k
 fraction from 0 to 1 under share or a key ending in _share, and a percentage goes under percent or a key ending in
 _percent. A threshold a count used goes under at_least or a key starting with min_ when it is a lowest value, such as
 "2 or more kills", and under at_most or a key starting with max_ when it is a highest value, such as "at most 1
-death". Round references have game_id and round_number, with optional seconds, and can appear in samples, rows or
-exclusions. Every time inside a round reference, such as a cast's cast_seconds, is that round's. A round under
+death". A threshold that is a time also ends in _seconds, such as min_seconds for "at least 30 seconds". Round
+references have game_id and round_number, with optional seconds, and can appear in samples, rows or exclusions. Every
+time inside a round reference, at any depth, such as a cast's cast_seconds, is that round's, unless a round reference
+further in holds it. A time outside every round reference, such as a median, is the whole result's. A round under
 excluded_rounds is left out of the whole result, and one under a row's left_out is left out of that row. A round that
 any row left out backs no claim, even one saying it is missing. Results identify their games with game_id and
 game_ids, and a sample reports round_count, game_count and game_ids.
@@ -312,7 +314,7 @@ CAUSE_OR_PROMISE = _whole(
     r"(?:gave|gives?|giving|got|gets?|getting|handed|hands?|handing|brought|brings?|bringing|cost|costs|costing|"
     rf"earned|earns?|earning)\s+{WHO}\s+"
     r"(?:[\w'-]+\s+){0,3}?(?:rounds?|fights?|duels?|sites?|games?|maps?|plants?|advantage|control|wins?|lead|edge|upper\s+hand)|"
-    rf"(?:helped|helps?|helping)\s+(?:{WHO}\s+)?(?:to\s+)?(?:{OUTCOME}|secure|seal|clinch|decide|earn|close\s+out)|"
+    rf"(?:helped|helps?|helping)\s+(?:{WHO}\s+)?(?:to\s+)?(?:{OUTCOME}|secure|seal|clinch|decide|earn|close\s+(?:[\w'-]+\s+){{0,2}}?out)|"
     r"(?:allowed|allows?|allowing|enabled|enables?|enabling|let|lets|letting|made|makes|making)"
     rf"\s+{WHO}\s+(?:to\s+)?{OUTCOME}|set(?:s|ting)?\s+{WHO}\s+up|pav(?:e|es|ed|ing)\s+the\s+way|"
     rf"(?:set(?:s|ting)?\s+up|enabl(?:e|es|ed|ing)|produc(?:e|es|ed|ing)|deliver(?:s|ed|ing)?|"
@@ -577,9 +579,21 @@ THRESHOLD_GROUPS = {
     "fewer_than": ("highest", -1),
 }
 SAMPLE_SIZE = _whole(rf"({NUM})\s+{MODIFIERS}(rounds?|games?)")
-# "They stacked B in 12 rounds" uses the size of a round set as a count of what they did, which the set doesn't count.
-# "There were 12 defense rounds" or "12 rounds across 2 games" says how big it is.
-SAMPLE_AS_COUNT = re.compile(r"(?<!\w)(?:in|during|for|throughout)\s+(?:(?:the|those|these|its|their)\s+)?$", re.I)
+# "They stacked B in 12 rounds" or "across 12 rounds" uses the size of a round set as a count of what they did, which
+# the set doesn't count. "There were 12 defense rounds", "data for 12 rounds" and "12 rounds across 2 games" say how
+# big it is.
+SAMPLE_AS_COUNT = re.compile(
+    r"(?<!\w)(?P<size>(?:data|information|recorded|available)\s+)?(?:in|during|for|throughout|(?P<spread>across|over))"
+    r"\s+(?:(?:the|those|these|its|their)\s+)?$",
+    re.IGNORECASE,
+)
+# A time after a threshold word, such as "at least 5 seconds" or "5 seconds or more", is a threshold a count used.
+TIME_THRESHOLD_BEFORE = re.compile(
+    r"(?<!\w)(?:(?P<highest>(?:no|not)\s+more\s+than|at\s+most|(?:fewer|less)\s+than)|"
+    r"(?P<lowest>(?:no|not)\s+(?:fewer|less)\s+than|at\s+least|more\s+than))\s+$",
+    re.IGNORECASE,
+)
+TIME_THRESHOLD_AFTER = re.compile(r"\s+or\s+(?:(?P<lowest>more|longer)|(?P<highest>fewer|less|shorter))(?!\w)", re.I)
 BARE_NUMBER = re.compile(rf"{SHORT_THOUSANDS}|{DECIMAL}(?:st|nd|rd|th)?|{_whole(CARDINAL).pattern}", re.IGNORECASE)
 # A year on its own is a date when it reads as one: "in 2026", "their 2026 games".
 YEAR_BEFORE = re.compile(r"(?<!\w)(?:in|of|since|during|from|through|until|till|before|after)\s+$", re.IGNORECASE)
@@ -705,7 +719,7 @@ def _walk(value, key: str = "") -> Iterator[tuple[str, object]]:
     yield key, value
     if isinstance(value, dict):
         for child_key, child in value.items():
-            yield from _walk(child, child_key)
+            yield from _walk(child, str(child_key))
     elif isinstance(value, list):
         for child in value:
             yield from _walk(child, key)
@@ -716,15 +730,24 @@ def _round_key(row: dict) -> tuple[str, int] | None:
     return (game_id, round_number) if isinstance(game_id, str) and _is_int(round_number) else None
 
 
-def _round_times(row: dict) -> Iterator[Number]:
-    """The times a round reference gives for its round: its seconds, and any *_seconds inside it, such as a cast's
-    cast_seconds. A round reference nested inside gives its own round's times."""
-    for key, value in row.items():
-        if key == "seconds" or key.endswith("_seconds"):
-            yield from _time_values(value)
-        for child in value if isinstance(value, list) else [value]:
-            if isinstance(child, dict) and _round_key(child) is None:
-                yield from _round_times(child)
+def _is_time_key(key: object) -> bool:
+    return isinstance(key, str) and (key == "seconds" or key.endswith("_seconds"))
+
+
+def _item_times(row: dict) -> Iterator[Number]:
+    """The times in a dict's items at any depth, such as a round reference's seconds or a cast's cast_seconds inside
+    it. A round reference further in gives its own round's times, so they are left out."""
+    for key, child in row.items():
+        yield from _time_values(child) if _is_time_key(key) else _times_outside_rounds(child)
+
+
+def _times_outside_rounds(value) -> Iterator[Number]:
+    """The times anywhere in value except inside round references, such as a median over all the counted rounds."""
+    if isinstance(value, list):
+        for child in value:
+            yield from _times_outside_rounds(child)
+    elif isinstance(value, dict) and _round_key(value) is None:
+        yield from _item_times(value)
 
 
 def _game_ids(sample: dict) -> frozenset[str]:
@@ -774,7 +797,7 @@ def _shares(value, frame: _CountRow | None, sample: dict, key: str = "") -> Iter
     if isinstance(value, dict):
         frame = _frame(value, sample) or frame
         for child_key, child in value.items():
-            yield from _shares(child, frame, sample, child_key)
+            yield from _shares(child, frame, sample, str(child_key))
     elif isinstance(value, list):
         for child in value:
             yield from _shares(child, frame, sample, key)
@@ -794,6 +817,9 @@ class _Evidence:
     is_find: bool = False
     numbers: set[Number] = field(default_factory=set)
     seconds: set[Number] = field(default_factory=set)
+    # The times outside any round reference, which no one round owns, such as a median.
+    free_seconds: set[Number] = field(default_factory=set)
+    time_thresholds: dict[str, set[Number]] = field(default_factory=lambda: {"lowest": set(), "highest": set()})
     # Each share or percentage, as a percentage, with the rounds and games it was counted over.
     percentages: list[tuple[Number, _CountRow | None]] = field(default_factory=list)
     # Thresholds by direction: "lowest" for at_least and min_ keys, "highest" for at_most and max_ keys.
@@ -810,8 +836,13 @@ class _Evidence:
     def read(self, key: str, value, sample: dict):
         if _is_number(value):
             self.numbers.add(value)
-            if key == "seconds" or key.endswith("_seconds"):
+            if _is_time_key(key):
                 self.seconds.add(value)
+                # A time a count used as a threshold, such as max_seconds: "at most 30 seconds".
+                if key.startswith("min_"):
+                    self.time_thresholds["lowest"].add(value)
+                elif key.startswith("max_"):
+                    self.time_thresholds["highest"].add(value)
             if key == "at_least" or key.startswith("min_"):
                 self.thresholds["lowest"].add(value)
             elif key == "at_most" or key.startswith("max_"):
@@ -829,7 +860,7 @@ class _Evidence:
                 exclusions.setdefault(round_key, str(value.get("reason") or "no reason given"))
             elif round_key is not None:
                 # A time inside a round reference is that round's, so it can't back a claim about another round.
-                self.rounds.setdefault(round_key, set()).update(set(_round_times(value)) or {None})
+                self.rounds.setdefault(round_key, set()).update(set(_item_times(value)) or {None})
             count, out_of = value.get("count"), value.get("out_of")
             if _is_int(count) and _is_int(out_of):
                 row = _CountRow.read(value, sample)
@@ -862,6 +893,7 @@ def _read_results(results: Sequence[BaseModel]):
             elif isinstance(round_set, str):
                 facts.round_set = round_sets.get(round_set)
             facts.percentages = list(_shares(dump, None, sample))
+            facts.free_seconds = set(_times_outside_rounds(dump))
             evidence[result_name] = facts
         for key, value in _walk(dump):
             if facts is not None:
@@ -1086,7 +1118,10 @@ class _ClaimNumbers:
             if kind not in ("bare", "percentage") and _negative(text, match.start()):
                 report(1, f"Remove the minus sign before '{match[0]}'. A count or a time is never below zero.")
             if kind == "sample":
-                if before := SAMPLE_AS_COUNT.search(text, max(0, match.start() - 20), match.start()):
+                before = SAMPLE_AS_COUNT.search(text, max(0, match.start() - 40), match.start())
+                # "12 rounds across 2 games" is how big the sample is.
+                spread_games = before is not None and before["spread"] and match[2].lower().startswith("game")
+                if before is not None and not before["size"] and not spread_games:
                     report(
                         3,
                         f"'{text[before.start() : match.end()]}' says how often, which the cited result doesn't count. "
@@ -1238,6 +1273,8 @@ def _claim_sample(
         scopes[_nearest_count(text, phrase, counted)].append(lambda row: open_game_id not in row.games)
     for phrase in numbers.dates:
         scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_date, phrase, labels))
+    for phrase in numbers.years:
+        scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_year, int(phrase[0]), labels))
     for phrase in numbers.maps:
         scopes[_nearest_count(text, phrase, counted)].append(partial(_row_has_map, phrase[0], labels))
     for phrase, team_games in teams:
@@ -1291,6 +1328,10 @@ def _claim_sample(
 
 def _row_has_date(phrase: re.Match[str], labels: dict, row: _CountRow) -> bool:
     return _shown_date(phrase, _dates(row.games, labels))
+
+
+def _row_has_year(year: int, labels: dict, row: _CountRow) -> bool:
+    return any(game_date.year == year for game_date in _dates(row.games, labels))
 
 
 def _has_map(name: str, labels: dict, game_ids: Iterable[str]) -> bool:
@@ -1475,22 +1516,30 @@ def _check_text_times(
     named_keys: dict[re.Match[str], set[tuple[str, int]]],
     report: Report,
 ):
-    # A result can report a time without a round. Keep that fallback for prose without a round in the clause.
+    # A result can report a time outside any round, such as a median. Keep that fallback for prose without a round in
+    # the clause. A round's own times are only that round's.
     ref_times = set(facts.seconds)
     if claim.rounds:
-        ref_times.difference_update(chain.from_iterable(facts.rounds.values()))
+        ref_times = set(facts.free_seconds)
         for ref in claim.rounds:
             key = (ref.game_id, ref.round_number)
             if not _round_exclusion(key, facts, ()):
                 ref_times.update(facts.rounds.get(key, ()))
     for match in times:
+        value, decimals = _text_time(match)
+        clock = match["minutes"] is not None
+        before = TIME_THRESHOLD_BEFORE.search(text, max(0, match.start() - 30), match.start())
+        if threshold := before or TIME_THRESHOLD_AFTER.match(text, match.end()):
+            limits = facts.time_thresholds["lowest" if threshold["lowest"] else "highest"]
+            if not _close(value, decimals, limits, clock=clock):
+                phrase = text[min(threshold.start(), match.start()) : max(threshold.end(), match.end())]
+                report(1, f"Replace '{phrase}' with a supported threshold from the cited result.")
+            continue
         nearest = _nearest_count(text, match, named_keys)
         if nearest is not None and _clause_distance(text, match, nearest)[:2] == (0, 0):
             values = chain.from_iterable(facts.rounds[key] for key in named_keys[nearest])
         else:
             values = ref_times
-        value, decimals = _text_time(match)
-        clock = match["minutes"] is not None
         if not _close(value, decimals, values, clock=clock):
             reason = "a supported time from the cited result"
             if _close(value, decimals, facts.seconds, clock=clock):
@@ -1617,6 +1666,8 @@ def _check_option(
 
     if open_game_id not in players:
         report(5, "The agents in the open game aren't known. Run find_games for the open game.")
+    if option.game_id is not None and option.game_id not in players:
+        report(5, f"'{option.game_id}' isn't a game from find_games. Name one from find_games, or leave the game out.")
     own_players = [player for player in players.get(open_game_id, []) if player.team_id == coach_team_id]
     own_ids = {player.player_id for player in own_players if player.player_id is not None}
     # The coach's team's agents in the open game, and those one of their players played in the game the option names.

@@ -1677,6 +1677,9 @@ def test_an_option_that_names_a_game_keeps_the_open_games_agents(runner):
     verdict = check_option("Have Raze clear B Main.", results, agent="Sova", ability="Owl Drone", game_id="other")
     assert rules(verdict) == {5}
     assert "played Raze" in verdict.problems[0].reason
+    verdict = check_option("Have Jett smoke B Main.", results, game_id="unlisted")
+    assert rules(verdict) == {5}
+    assert verdict.problems[0].reason.startswith("'unlisted' isn't a game from find_games.")
 
 
 @pytest.mark.parametrize(
@@ -1780,34 +1783,116 @@ def test_a_year_belongs_to_the_games_of_its_count(runner):
     assert check_claim("In 2025 they held B in 7 of 12 rounds.", results, "C1", (older_round,)).passed
 
 
+def test_a_year_chooses_between_equal_counts(runner):
+    older = add_game(runner, "older", played=date(2025, 6, 1))
+    over = sample((OPEN, 12), ("older", 12))
+    results = (
+        *count_results(runner, over, count_row(sample((OPEN, 12)), 5), count_row(sample(("older", 12)), 5)),
+        older,
+    )
+    chips = (R1, RoundMention(game_id="older", round_number=1))
+    text = "In 2025, they held B in 5 of 12 rounds. In 2026, they held B in 5 of 12 rounds."
+    assert check_claim(text, results, "C1", chips).passed
+
+
 @pytest.mark.parametrize(
-    "phrase", ["helped secure the round", "helped them seal the round", "helped clinch it", "helps close out the round"]
+    "phrase",
+    [
+        "helped secure the round",
+        "helped them seal the round",
+        "helped clinch it",
+        "helps close out the round",
+        "helped them close the round out",
+    ],
 )
 def test_helping_bring_about_a_result_is_a_cause(runner, phrase):
     assert rules(check_claim(f"In round 1, their B stack {phrase}.", runner.results)) == {5}
 
 
 @pytest.mark.parametrize(
-    "text", ["They stacked B in 2 rounds.", "They stacked B in the 2 rounds.", "Kite played Jett for 2 rounds."]
+    "text",
+    [
+        "They stacked B in 2 rounds.",
+        "They stacked B in the 2 rounds.",
+        "Kite played Jett for 2 rounds.",
+        "They stacked B across 2 rounds.",
+        "They stacked B over the 2 rounds.",
+    ],
 )
 def test_the_size_of_a_round_set_is_not_a_count_of_what_they_did(runner, text):
     verdict = check_claim(text, runner.results, "R1", (R1, R2))
     assert rules(verdict) == {3}
     assert "says how often, which the cited result doesn't count" in verdict.problems[0].reason
-    assert check_claim("There were 2 rounds in this game.", runner.results, "R1", (R1, R2)).passed
-    assert check_claim("They stacked B in round 1.", runner.results, "R1").passed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "There were 2 rounds in this game.",
+        "There is data for 2 rounds in this game.",
+        "There were 2 rounds across 1 game.",
+        "They stacked B in round 1.",
+    ],
+)
+def test_the_size_of_a_round_set_can_say_how_big_it_is(runner, text):
+    assert check_claim(text, runner.results, "R1", (R1, R2)).passed
 
 
 def test_a_time_inside_a_round_reference_is_that_rounds(runner):
     over = sample((OPEN, 12))
-    cast = {"game_id": OPEN, "round_number": 1, "cast_seconds": 34.6, "smoke": {"end_seconds": 50}}
-    results = count_results(runner, over, count_row(over, 5), detail={"casts": [cast]})
-    for time in ("0:34", "0:50"):
+    cast = {
+        "game_id": OPEN,
+        "round_number": 1,
+        "cast_seconds": 34.6,
+        "smoke": {"end_seconds": 50},
+        "by_slot": {1: [[{"cast_seconds": 61}]]},
+    }
+    # The median is the whole count's, so it backs a claim about any of its rounds.
+    detail = {"casts": [cast], "median_seconds": 34.6}
+    results = count_results(runner, over, count_row(over, 5), detail=detail)
+    assert check_claim("The median cast was at 34.6 seconds, over 5 of 12 rounds.", results, "C1", (R2,)).passed
+    for time in ("0:50", "1:01"):
         text = f"Kite cast at {time} in 5 of 12 rounds."
         assert check_claim(text, results, "C1", (R1,)).passed
         verdict = check_claim(text, results, "C1", (R2,))
         assert rules(verdict) == {1}
         assert "a time the cited result gives for that round" in verdict.problems[0].reason
+
+
+def test_a_number_key_in_a_result_does_not_stop_the_check(runner):
+    over = sample((OPEN, 12))
+    text = "Kite cast at 0:34 in 5 of 12 rounds."
+    cast = {"game_id": OPEN, "round_number": 1, "casts_by_slot": {1: {"cast_seconds": 34.6}}}
+    results = count_results(runner, over, count_row(over, 5), detail={"casts": [cast]})
+    assert check_claim(text, results, "C1", (R1,)).passed
+    # A number under a key that doesn't name a time isn't a time.
+    results = count_results(runner, over, count_row(over, 5), detail={"by_slot": {1: 34.6}})
+    reasons = [problem.reason for problem in check_claim(text, results, "C1").problems]
+    assert reasons == ["Replace '0:34' with a supported time from the cited result."]
+
+
+@pytest.mark.parametrize(
+    ("text", "lowest", "highest", "passed"),
+    [
+        ("at least 5 seconds", 5, None, True),
+        ("5 seconds or more", 5, None, True),
+        ("at least 5 seconds", None, 5, False),
+        ("at most 5 seconds", None, 5, True),
+        ("no more than 5 seconds", None, 5, True),
+        ("no more than 5 seconds", 5, None, False),
+        ("at least .5 seconds", None, 0.5, False),
+        ("at least 0:30", 30.6, None, True),
+        ("at least 0:32", 30.6, None, False),
+    ],
+)
+def test_a_time_after_a_threshold_word_is_a_threshold_pointing_the_same_way(runner, text, lowest, highest, passed):
+    over = sample((OPEN, 12))
+    limits = {key: value for key, value in (("min_seconds", lowest), ("max_seconds", highest)) if value is not None}
+    results = count_results(runner, over, count_row(over, 5), detail=limits)
+    verdict = check_claim(f"Kite waited {text} in 5 of 12 rounds.", results, "C1")
+    assert verdict.passed is passed
+    if not passed:
+        assert verdict.problems[0].reason == f"Replace '{text}' with a supported threshold from the cited result."
 
 
 def test_a_leading_decimal_point_is_part_of_the_number(runner):
