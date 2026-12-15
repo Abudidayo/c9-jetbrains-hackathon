@@ -907,6 +907,33 @@ def test_every_agent_a_report_gives_a_player_counts(monkeypatch):
         assert ([ref.round_number for ref in omen.sample.rounds], omen.unavailable_games) == ([1, 2], [])
 
 
+def with_an_omen_only_at_round_one_start_before_the_clock(feed):
+    """The invented feed records with an invented blue Omen reported only at the start of round 1, which, like the
+    events before it, has no time."""
+    start = next(index for index, envelope in enumerate(feed) if envelope["events"][0]["type"] == "game-started-round")
+    blue = next(team for team in feed[start]["events"][0]["seriesState"]["games"][0]["teams"] if team["id"] == "blue")
+    blue["players"].append(
+        {**deepcopy(blue["players"][0]), "id": "nova", "name": "Nova", "character": {"name": "Omen"}}
+    )
+    for envelope in feed[: start + 1]:
+        del envelope["occurredAt"]
+    return feed
+
+
+def test_a_report_before_the_feed_clock_starts_still_gives_its_agents(monkeypatch):
+    original = sample_source().entries[GAME_ID]
+    use_feed(monkeypatch, with_an_omen_only_at_round_one_start_before_the_clock(list(records(original.feed))))
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = "Invented: an Omen only at round 1's start, before the clock"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    players = runner.run("find_games").games[0].players
+    assert ("nova", "blue", "Omen") in [(p.player_id, p.team_id, p.agent) for p in players]
+    for tool in ("find_games", "check_coverage"):
+        omen = runner.run(tool, team="blue", agents=["Omen"])
+        assert ([ref.round_number for ref in omen.sample.rounds], omen.unavailable_games) == ([1, 2], [])
+
+
 def with_a_report_outside_the_rounds(feed, team_id, player, between_rounds=False):
     """The invented feed records with a report of a player on this team before the first round, or between the rounds
     in an invented event of its own."""
@@ -1039,8 +1066,6 @@ def test_an_original_game_goes_through_the_add_checks_an_added_copy_does(monkeyp
         ),
         ("two endings", {"blue": {"winType": "elimination"}}, {"explosion": "end reason not recorded"}),
         ("one ending in other words", {"blue": {"winType": "SpikeExploded"}}, {}),
-        # The round keeps the last result's end reason, as in the Replay, and this one gives none.
-        ("no end reason", {"blue": {"winType": None}}, {"explosion": "end reason not recorded"}),
     ],
     ids=[
         "both sides",
@@ -1049,7 +1074,6 @@ def test_an_original_game_goes_through_the_add_checks_an_added_copy_does(monkeyp
         "no winner",
         "two endings",
         "one ending in other words",
-        "no end reason",
     ],
 )
 def test_a_round_given_two_results_keeps_only_what_they_agree_on(monkeypatch, case, changes, left_out):
@@ -1074,6 +1098,26 @@ def test_a_round_given_two_results_keeps_only_what_they_agree_on(monkeypatch, ca
         else:
             assert 1 in [r.round_number for r in result.rounds]
     assert found == left_out
+
+
+@pytest.mark.parametrize("ending_last", [False, True], ids=["the ending first", "the ending last"])
+def test_a_round_keeps_the_end_reason_one_of_its_results_gives_whichever_comes_last(monkeypatch, ending_last):
+    original = sample_source().entries[GAME_ID]
+    feed = list(records(original.feed))
+    segments = final_results(feed)
+    # A second result for round 1 names the same winner, but not how the round was won.
+    without = deepcopy(segments[0])
+    for team in without["teams"]:
+        team["winType"] = None
+    segments.insert(0 if ending_last else 1, without)
+    use_feed(monkeypatch, feed)
+    # A stage of its own keeps this invented game's reads apart from the sample's in the read caches.
+    stage = f"Invented: round 1 twice, {'the ending last' if ending_last else 'the ending first'}"
+    entry = replace(original, game=original.game.model_copy(update={"stage": stage}))
+    runner = ToolRunner(CatalogGameSource(Catalog({GAME_ID: entry}, [])), GAME_ID, "blue")
+    explosion = runner.run("find_rounds", game_set=runner.run("find_games").name, team="blue", end_reason="explosion")
+    assert [g.reason for g in explosion.unavailable_games] == ["The file contains two results for the same round."]
+    assert [r.round_number for r in explosion.rounds] == [1]
 
 
 def with_round_two_started_again(feed, ended):
@@ -1593,7 +1637,12 @@ def test_a_name_two_of_a_games_teams_go_by_is_ambiguous_there():
     listing = Catalog({GAME_ID: replace(entry, game=game)}, [])
     variant = detail.model_copy(update={"game": game})
     runner = ToolRunner(CatalogGameSource(listing, lambda _: (variant, data)), GAME_ID, "blue")
-    for question in (runner.run("find_games", team="Cloud9"), runner.run("check_coverage", team="Cloud9")):
+    for question in (
+        runner.run("find_games", team="Cloud9"),
+        runner.run("check_coverage", team="Cloud9"),
+        # Blue as the opponent doesn't tell which team is the Cloud9 asked for, as blue may be that Cloud9.
+        runner.run("find_games", team="Cloud9", opponent="blue"),
+    ):
         assert question.sample.rounds == []
         assert [(g.label.game_id, g.reason) for g in question.unavailable_games] == [(GAME_ID, "team is ambiguous")]
     rounds = runner.run("find_rounds", game_set=runner.run("find_games").name, team="Cloud9", side="defense")

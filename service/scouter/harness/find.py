@@ -168,17 +168,22 @@ def rules_out(
 def without_contradictions(round_: Round, data: RoundData | None) -> Round:
     """The round without what its final report gives two different values for (rule 10): the winner (a result that
     names none disagrees with one that does), how the round was won, read as the Replay reads it, or a team's side. A
-    result that gives no end reason disagrees with none. A round whose start replaced an earlier attempt has no known
-    result unless it ended at or before the final report, as the one that report gives may be for the earlier attempt,
-    and only its own reports give its sides."""
+    result that gives no end reason disagrees with none, so the round keeps the one the others give, whichever result
+    comes last. A round whose start replaced an earlier attempt has no known result unless it ended at or before the
+    final report, as the one that report gives may be for the earlier attempt, and only its own reports give its
+    sides."""
     if data is None:
         return round_
     update = {}
     winners = [winner for winner, _ in data.results_given]
+    reasons = given_reasons(data)
     if data.replaces_attempt or any(winner != winners[0] for winner in winners):
         update |= {"winner_team_id": None, "end_reason": None}
-    elif len({round_ending(reason) or plain_text(reason) for reason in given_reasons(data)}) > 1:
+    elif len({round_ending(reason) or plain_text(reason) for reason in reasons}) > 1:
         update["end_reason"] = None
+    elif len(data.results_given) > 1 and reasons:
+        # The Replay keeps the last result's end reason, which may give none.
+        update["end_reason"] = reasons[-1]
     if data.replaces_attempt:
         update["teams"] = [team.model_copy(update={"side": data.own_sides.get(team.team_id)}) for team in round_.teams]
     elif disputed := {team_id for team_id, sides in data.sides_given.items() if len(sides) > 1}:
@@ -531,7 +536,12 @@ class FindTools:
                 continue
             if (date_from is not None or date_to is not None) and label.date is None:
                 reason = "date not recorded"
-            elif team is not None and len(eligible_teams) > 1:
+            elif (
+                team is not None
+                and [matches_team(candidate, entry.game) for candidate in entry.game.teams].count(True) > 1
+            ):
+                # Either of two teams may be the one asked for. The opponent asked for doesn't settle it, as it may be
+                # that same team.
                 reason = "team is ambiguous"
             elif (
                 opponent is not None

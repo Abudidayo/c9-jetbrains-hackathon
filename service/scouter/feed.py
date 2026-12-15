@@ -585,6 +585,17 @@ class RoundData:
             for recorded, update in self.history[player_id]:
                 update.apply(self.states, recorded.undone(player_id))
 
+    def record_agents(self, teams, delta_teams, full):
+        """Add the agent each report of a player with an id gives. As for teams, an event with the full state gives each
+        player it reports only the agent it reports there."""
+        posted = {player.get("id") for _, player in player_reports(teams)} if full else set()
+        for _, player in readable_player_reports(teams):
+            if agent := reported_agent(player):
+                self.reported_agents.setdefault(player["id"], set()).add(agent)
+        for _, player in readable_player_reports(delta_teams):
+            if player["id"] not in posted and (agent := reported_agent(player)):
+                self.reported_agents.setdefault(player["id"], set()).add(agent)
+
     def observe_event(
         self, event, moment: datetime | None, teams, delta_teams, supplement, *, recorded_at: datetime | None
     ):
@@ -612,6 +623,9 @@ class RoundData:
         # An undo pairs with the latest action of its kind by the same actor on the same target.
         key = (kind.replace("-!", "-"), text_id(actor), text_id(target))
         reverse = "-!" in kind
+        # The event's reports say which agent each player played, even before the feed clock starts, as the roster
+        # lists the players they report either way.
+        self.record_agents(teams, delta_teams, full)
         if moment is None:
             # Before the feed clock starts, there is nowhere to put this event. Every report shown after it already
             # includes it, so a later undo of it applies like any report. The round is then missing an event, so Stats
@@ -632,16 +646,12 @@ class RoundData:
         for player_id, (team_id, report) in team_players(teams):
             posts[player_id] = team_id, report
             self.reported_teams.setdefault(player_id, set()).add(team_id)
-            if agent := reported_agent(report):
-                self.reported_agents.setdefault(player_id, set()).add(agent)
             if full and report.get("abilities") is not None:
                 self.reported_inventory.add(player_id)
         for player_id, (team_id, delta) in team_players(delta_teams):
             deltas[player_id] = team_id, delta
             if not full or player_id not in posts:
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
-                if agent := reported_agent(delta):
-                    self.reported_agents.setdefault(player_id, set()).add(agent)
         guns = reported_guns(event, team_players(teams) if full else [])
         action = None if reverse else reported_event(event, moment, supplement, recorded_at is not None)
         cast = action if isinstance(action, Cast) else None
