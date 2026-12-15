@@ -300,7 +300,7 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
   if (overview.game_list.total_games === 0) {
     return (
       <section className="my-team-games" aria-labelledby="my-team-games">
-        <h2 id="my-team-games">Games</h2>
+        <div className="my-team-section-bar"><h2 id="my-team-games">Games</h2></div>
         <TeamEmpty canAddGames={canAddGames}>No games for your team yet.</TeamEmpty>
       </section>
     );
@@ -308,7 +308,7 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
 
   return (
     <section className="my-team-games" aria-labelledby="my-team-games">
-      <div className="my-team-games-bar">
+      <div className="my-team-section-bar my-team-games-bar">
         <h2 id="my-team-games" ref={heading} tabIndex={-1}>Games</h2>
         {custom && (
           <ul className="my-team-tags" aria-label="Active filters" role="list">
@@ -361,7 +361,7 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
         </div>
       )}
       {!loading && games && games.matching_games > 0 && (
-        <ul className="my-team-grid my-team-game-grid" aria-label="Games" role="list">
+        <ul className="my-team-game-grid" aria-label="Games" role="list">
           {games.games.map(({ game, outcome }) => (
             <li key={game.id}>
               <GameCard

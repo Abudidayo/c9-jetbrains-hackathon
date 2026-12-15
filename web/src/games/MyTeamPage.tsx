@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { cloud9In } from "../teams/cloud9";
@@ -55,16 +55,16 @@ function PendingRecord() {
 
 function PendingTeam() {
   return (
-    <>
-      <section className="my-team-games">
-        <h2>Games</h2>
-        <LoadingPlaceholder variant="cards" label="Loading team games…" />
-      </section>
+    <div className="my-team-body">
       <section className="my-team-roster">
-        <h2 className="my-team-label">Players</h2>
+        <div className="my-team-section-bar"><h2>Players</h2></div>
         <LoadingPlaceholder variant="players" label="Loading players…" />
       </section>
-    </>
+      <section className="my-team-games">
+        <div className="my-team-section-bar"><h2>Games</h2></div>
+        <LoadingPlaceholder variant="cards" label="Loading team games…" />
+      </section>
+    </div>
   );
 }
 
@@ -180,31 +180,42 @@ function AgentFace({ agent, showName = false }: { agent: string | null; showName
   return <span className="my-team-initials" aria-hidden="true">{agentDisplayName(agent)?.slice(0, 2) ?? "?"}</span>;
 }
 
-function PlayerCard({ player, name }: { player: Player; name: string }) {
+// A player's row shows this many agents on one line; Details shows the rest.
+const agentsInRow = 3;
+
+function PlayerRow({ player, name, open, onToggle }: {
+  player: Player;
+  name: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const detail = useId();
   const kd = player.kd;
+  const kills = kd && `${countOf(kd.kills, "kill")}, ${countOf(kd.deaths, "death")}`;
+  const more = Math.max(0, (player.agents?.length ?? 0) - agentsInRow);
   return (
-    <li className="my-team-player">
+    <li className="my-team-player" data-open={open || undefined}>
       <div className="my-team-main-face"><AgentFace agent={player.main_agent} /></div>
-      <div>
-        <h3>{name}</h3>
-        <p className="text-muted">{player.main_agent ? agentLabel(player.main_agent) : "Main agent unavailable"}</p>
+      <div className="my-team-player-name">
+        <h3 title={name}>{name}</h3>
+        <p>{player.main_agent ? agentLabel(player.main_agent) : "Main agent unavailable"}</p>
       </div>
       <div className="my-team-kd">
         <b title={kd ? kd.missing.ratio : player.missing.kd}>{kd?.ratio?.toFixed(2) ?? "—"}</b>
-        <span title="Kills per death">{kd ? "K/D" : "K/D unavailable"}</span>
+        {!kd && <span>K/D unavailable</span>}
+        {kd?.deaths ? <span title={kills!}>K/D over {gameCount(kd.games)}</span> : null}
+        {kd && !kd.deaths && (
+          <>
+            <span>K/D</span>
+            <span>{countOf(kd.kills, "kill")}, no deaths in {gameCount(kd.games)}</span>
+          </>
+        )}
       </div>
-      {kd && (
-        <p className="my-team-player-scope" title={kd.deaths ? `${countOf(kd.kills, "kill")}, ${countOf(kd.deaths, "death")}` : undefined}>
-          {kd.deaths
-            ? `K/D over ${gameCount(kd.games)}`
-            : `${countOf(kd.kills, "kill")}, no deaths in ${gameCount(kd.games)}`}
-        </p>
-      )}
       <div className="my-team-agents">
         {player.agents ? (
           <ul aria-label="Games played by agent" role="list">
-            {player.agents.map(({ agent, games }) => (
-              <li key={agent} title={`${agentLabel(agent)} · ${gameCount(games)}`}>
+            {player.agents.map(({ agent, games }, index) => (
+              <li key={agent} title={`${agentLabel(agent)} · ${gameCount(games)}`} hidden={!open && index >= agentsInRow}>
                 <AgentFace agent={agent} showName />
                 <span className="sr-only">{agentLabel(agent)}, </span>
                 <span>{games}<span className="sr-only">{games === 1 ? " game" : " games"}</span></span>
@@ -212,9 +223,44 @@ function PlayerCard({ player, name }: { player: Player; name: string }) {
             ))}
           </ul>
         ) : <p>{player.missing.agents}</p>}
+        <button type="button" className="my-team-player-more" aria-expanded={open} aria-controls={detail} onClick={onToggle}>
+          {more > 0 && !open && <span>+{more}</span>}
+          <span className="sr-only">Details for {name}</span>
+          <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="m1 1 5 5 5-5" />
+          </svg>
+        </button>
+      </div>
+      <div id={detail} className="my-team-player-detail" hidden={!open}>
         <p>{player.games_with_agent} of {gameCount(player.observed_games)} with an agent recorded</p>
+        <p>{kd ? `${kills} over ${gameCount(kd.games)}` : player.missing.kd}</p>
       </div>
     </li>
+  );
+}
+
+function TeamRoster({ overview, names }: { overview: TeamOverview; names: Map<string, TeamLabel> }) {
+  const [open, setOpen] = useState<string>();
+  const coverage = `Players recorded in ${overview.games_with_players} of ${gameCount(overview.game_list.total_games)}.`;
+  return (
+    <section className="my-team-roster" aria-labelledby="my-team-players">
+      <div className="my-team-section-bar"><h2 id="my-team-players">Players</h2></div>
+      {overview.players ? (
+        <div className="my-team-roster-panel">
+          <ul className="my-team-players" aria-label="Players" role="list">
+            {overview.players.map((player) => (
+              <PlayerRow
+                key={player.id} player={player} name={labelText(names.get(player.id)!)}
+                open={open === player.id} onToggle={() => setOpen(open === player.id ? undefined : player.id)}
+              />
+            ))}
+          </ul>
+          <p className="my-team-roster-note">Main agent, and games played on each agent. {coverage}</p>
+        </div>
+      ) : (
+        <p className="text-muted">{overview.missing.players} {coverage}</p>
+      )}
+    </section>
   );
 }
 
@@ -247,32 +293,14 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
       {loading && <PendingTeam />}
       {error && <p className="text-muted" role="alert">{error.message}</p>}
       {data && (
-        <>
+        // Players come first so a narrow screen shows them above the games; a wide one moves them to the side.
+        <div className="my-team-body" key={current.id}>
+          <TeamRoster overview={data} names={players} />
           <TeamGames
-            key={current.id} overview={data} labels={labels} source={source}
+            overview={data} labels={labels} source={source}
             coachTeamId={coachTeamId} canAddGames={canAddGames}
           />
-          <section className="my-team-roster" aria-labelledby="my-team-players">
-            <h2 id="my-team-players" className="my-team-label">Players</h2>
-            {data.players ? (
-              <>
-                <p className="text-muted">
-                  Main agent and games played by agent. Players recorded in {data.games_with_players} of {gameCount(data.game_list.total_games)}.
-                </p>
-                <ul className="my-team-grid" aria-label="Players" role="list">
-                  {data.players.map((player) => (
-                    <PlayerCard key={player.id} player={player} name={labelText(players.get(player.id)!)} />
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className="text-muted">
-                {data.missing.players}{" "}
-                Players recorded in {data.games_with_players} of {gameCount(data.game_list.total_games)}.
-              </p>
-            )}
-          </section>
-        </>
+        </div>
       )}
     </>
   );

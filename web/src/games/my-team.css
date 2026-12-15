@@ -283,36 +283,45 @@
   box-shadow: inset 2px 0 var(--color-accent);
 }
 
-.my-team-games {
-  margin-top: 8px;
+/* Games take the page; Players sit beside them on a wide screen and above them on a narrow one.
+   The page scrolls as one, so a long list of games never sits in a box of its own. */
+.my-team-body {
+  --roster-width: clamp(272px, 20vw, 320px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px 28px;
+  margin-top: 6px;
 }
 
-.my-team-games .my-team-game-grid {
-  margin-top: 8px;
-}
+@media (min-width: 68.75rem) {
+  .my-team-body {
+    grid-template-columns: minmax(0, 1fr) var(--roster-width);
+    align-items: start;
+  }
 
-/* Keep Players in reach below a long list. On smaller screens the whole page scrolls together. */
-@media (min-width: 78rem) and (min-height: 46rem) {
-  .my-team-games .my-team-game-grid {
-    max-height: max(230px, 100dvh - 490px);
+  .my-team-roster {
+    grid-row: 1;
+    grid-column: 2;
+    position: sticky;
+    top: 16px;
+    /* Only an open player's details on a short window can make the side taller than the window. */
+    max-height: calc(100dvh - 32px);
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--color-border-strong) transparent;
-    margin: 0 -12px -12px -6px;
-    padding: 8px 12px 12px 6px;
-    scroll-padding-block: 8px 12px;
   }
 }
 
-.my-team-games-bar {
+.my-team-section-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-bottom: 8px;
+  min-height: 34px;
+  margin-bottom: 12px;
 }
 
-.my-team-games h2,
+.my-team-section-bar h2,
 .my-team-picker h2 {
   font: 600 22px/1.2 var(--font-display);
   letter-spacing: .1em;
@@ -503,11 +512,10 @@
   background: var(--color-accent-hover);
 }
 
-.my-team .my-team-grid {
+.my-team .my-team-game-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 16px;
-  margin-top: 8px;
 }
 
 .my-team .game-card {
@@ -532,35 +540,42 @@
   text-align: center;
 }
 
-.my-team-roster {
-  margin-top: 18px;
-}
-
-.my-team-roster h2 {
-  margin-bottom: 6px;
-}
-
-.my-team-player {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) auto;
-  align-content: start;
-  align-items: center;
-  gap: 6px 10px;
-  padding: 12px 14px;
+.my-team-roster-panel {
   border: 1px solid var(--color-border);
   background: var(--team-panel);
-  overflow-wrap: anywhere;
 }
 
-.my-team-player h3 {
-  font: 600 19px/1.1 var(--font-display);
-  letter-spacing: .05em;
-  text-transform: uppercase;
+.my-team-roster-note {
+  padding: 9px 12px 10px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+/* One compact row per player: face, name and main agent, K/D, and the agents they played on one line. */
+.my-team-player {
+  /* Keeps the hidden screen-reader words inside the row, so a row scrolled out of the strip can't widen the page. */
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 12px;
+  transition: background-color .15s ease-out;
+}
+
+.my-team-player + .my-team-player {
+  border-top: 1px solid var(--color-border);
+}
+
+.my-team-player:hover,
+.my-team-player[data-open] {
+  background: var(--team-active);
 }
 
 .my-team-main-face {
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
 }
 
 .my-team-main-face img,
@@ -570,44 +585,77 @@
   object-fit: cover;
 }
 
+.my-team-player-name {
+  min-width: 0;
+}
+
+.my-team-player h3 {
+  overflow: hidden;
+  font: 600 17px/1.1 var(--font-display);
+  letter-spacing: .05em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.my-team-player-name p {
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .my-team-kd {
-  max-width: 75px;
+  display: grid;
+  justify-items: end;
+  max-width: 116px;
   text-align: right;
 }
 
 .my-team-kd b {
-  display: block;
-  font: 600 22px/1.1 var(--font-display);
+  font: 600 21px/1 var(--font-display);
 }
 
 .my-team-kd span,
-.my-team-player-scope,
-.my-team-agents p {
+.my-team-agents p,
+.my-team-player-detail {
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.25;
 }
 
-.my-team-player-scope,
-.my-team-agents {
+.my-team-agents,
+.my-team-player-detail {
   grid-column: 1 / -1;
 }
 
 .my-team-agents {
-  padding-top: 8px;
-  border-top: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 4px;
 }
 
 .my-team-agents ul {
   display: flex;
-  flex-wrap: wrap;
-  gap: 9px;
-  margin-bottom: 4px;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.my-team-agents p {
+  flex: 1;
 }
 
 .my-team-agents li {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 5px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -617,16 +665,105 @@
   object-fit: cover;
 }
 
-/* A long name wraps inside the card instead of running past it. */
 .my-team-agents .my-team-agent-name {
-  flex: 0 1 auto;
   width: auto;
-  height: auto;
   min-width: 22px;
-  min-height: 22px;
-  padding: 3px 5px;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+/* With the details open, every agent shows and the list wraps. */
+.my-team-player[data-open] .my-team-agents {
+  align-items: flex-start;
+}
+
+.my-team-player[data-open] .my-team-agents ul {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.my-team-player-more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 28px;
+  min-height: 26px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.my-team-player-more:hover,
+.my-team-player-more[aria-expanded="true"] {
+  border-color: var(--color-border-strong);
+  color: var(--color-ink);
+}
+
+.my-team-player-more svg {
+  transition: transform .15s ease-out;
+}
+
+.my-team-player-more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.my-team-player-detail {
+  display: grid;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.my-team-player-detail[hidden] {
+  display: none;
+}
+
+@property --roster-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 40px;
+}
+
+@keyframes roster-end {
+  90% { --roster-fade: 40px; }
+  to { --roster-fade: 0px; }
+}
+
+/* Below the side-by-side width the players run in one row above the games, scrolling sideways when they don't fit. */
+@media (max-width: 68.74rem) {
+  .my-team-players {
+    display: grid;
+    grid-auto-columns: minmax(236px, 1fr);
+    grid-auto-flow: column;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
+
+  /* The right edge fades while more players lie past it, so a cut-off row reads as "scroll for more". */
+  @supports (animation-timeline: scroll()) {
+    .my-team-players {
+      mask-image: linear-gradient(to right, #000 calc(100% - var(--roster-fade)), transparent);
+      animation: roster-end linear both;
+      animation-timeline: scroll(self inline);
+    }
+  }
+
+  .my-team-player {
+    align-content: start;
+    scroll-snap-align: start;
+  }
+
+  .my-team-player + .my-team-player {
+    border-top: 0;
+    border-left: 1px solid var(--color-border);
+  }
 }
 
 .my-team-picker {
@@ -647,12 +784,6 @@
 .my-team-error {
   margin-bottom: 12px;
   color: var(--team-loss);
-}
-
-@media (max-width: 78rem) {
-  .my-team .my-team-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 246px), 1fr));
-  }
 }
 
 @media (max-width: 48rem) {
@@ -698,6 +829,20 @@
   .my-team-record {
     padding-left: 0;
     border-left: 0;
+  }
+
+  /* A phone keeps the header short so the players and games start on the first screen. */
+  .my-team-identity > .my-team-initials {
+    width: 48px;
+    height: 48px;
+  }
+
+  .my-team-record-score > span:not([aria-hidden]) {
+    font-size: 42px;
+  }
+
+  .my-team-record-score small {
+    font-size: 20px;
   }
 
   .my-team-other .my-team-panel {
@@ -759,9 +904,55 @@
 .my-team-identity > .loading-placeholder { width: 56px; }
 .my-team-identity .loading-line > span { height: 56px; border-radius: 50%; }
 
-@media (min-width: 78rem) {
-  .my-team .loading-cards, .my-team .loading-players {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+/* One row of placeholder cards, however many fit across, so no lone card hangs below. */
+.my-team .loading-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  max-height: 206px;
+  padding-block: 0;
+  overflow: hidden;
+}
+
+/* The players' placeholder takes the shape of the rows it stands in for. */
+.my-team-roster .loading-players {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding-top: 0;
+}
+
+.my-team-roster .loading-players > span {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  height: 84px;
+  padding: 10px 12px;
+}
+
+.my-team-roster .loading-players > span + span {
+  border-top: 0;
+}
+
+.my-team-roster .loading-players > span::before {
+  width: 40px;
+  height: 40px;
+}
+
+.my-team-roster .loading-players > span::after {
+  width: 70%;
+  margin-top: 0;
+}
+
+@media (max-width: 68.74rem) {
+  .my-team-roster .loading-players {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(236px, 1fr);
+    grid-auto-flow: column;
+    overflow: hidden;
+  }
+
+  .my-team-roster .loading-players > span + span {
+    border-top: 1px solid var(--color-border);
+    border-left: 0;
   }
 }
 .my-team-pending-name {
