@@ -1119,9 +1119,13 @@ BUY_NOUN = re.compile(r"\s+phases?(?!\w)", re.IGNORECASE)
 BARE_BUY = re.compile(r"buys?", re.IGNORECASE)
 # A team the cited result doesn't count can end a sentence about what was bought, after one of these: "Cloud9 played
 # an eco in 1 of 2 rounds against Team Liquid", "against Team Liquid and Sentinels", "against their rivals Team Liquid".
+# A team of the list can have the id a Count result adds to its name: "against Team Liquid (id red) as well as
+# Sentinels".
 TEAM_WORDS = r"(?:(?:the|their)\s+)?(?:(?:opponents?|rivals?|opposition)\s+)?"
 LAST_TEAM = re.compile(
-    rf"(?<!\w)(?:against|vs|versus|facing)\.?\s+{TEAM_WORDS}(?:(?:,|&|and|or)\s+{TEAM_WORDS})*$", re.IGNORECASE
+    rf"(?<!\w)(?:against|vs|versus|facing)\.?\s+{TEAM_WORDS}"
+    rf"(?:(?:\(id [^()]*\)\s*)?(?:,|&|and|or|as\s+well\s+as)\s+{TEAM_WORDS})*$",
+    re.IGNORECASE,
 )
 # What may come after it in the sentence, once round references, "only a few rounds", side words, "after the pistol
 # round", games, dates and the names of teams, players and maps are blanked: nothing that says what that team bought
@@ -1158,20 +1162,26 @@ def _closes(rest: str) -> bool:
 # A team in a claim: the words that name it, and its name, or None for words such as "their opponents".
 _Mention = tuple[re.Match[str], str | None]
 # Words that join the teams of a list, as in "Cloud9 and Team Liquid", "Cloud9 & Team Liquid" or "Cloud9, Team Liquid
-# and Sentinels".
-LIST_JOIN = re.compile(r"\s*(?:,\s*(?:(?:and|or|nor)\s+|&\s*)?|&\s*|(?:and|or|nor|as\s+well\s+as)\s+)", re.IGNORECASE)
+# and Sentinels", after the id a Count result may add to a team's name, as in "Cloud9 (id blue) and Team Liquid".
+LIST_JOIN = re.compile(
+    r"\s*(?:\(id [^()]*\)\s*)?(?:,\s*(?:(?:and|or|nor)\s+|&\s*)?|&\s*|(?:and|or|nor|as\s+well\s+as)\s+)", re.IGNORECASE
+)
 
 
 def _listed(rest: str, teams: Sequence[_Mention], index: int) -> list[_Mention]:
     """The teams of the list the team at the index is in, in the order of the text, or that team alone. What a
     sentence says of a list, it says of each team in it: "Cloud9 and Team Liquid played an eco" says what both bought.
     Teams joined by commas alone are no list, as in "After Cloud9, Team Liquid played an eco"."""
+
+    def join(left: int) -> str:
+        return rest[teams[left][0].end() : teams[left + 1][0].start()]
+
     start = end = index
-    while start > 0 and LIST_JOIN.fullmatch(rest, teams[start - 1][0].end(), teams[start][0].start()):
+    while start > 0 and LIST_JOIN.fullmatch(join(start - 1)):
         start -= 1
-    while end + 1 < len(teams) and LIST_JOIN.fullmatch(rest, teams[end][0].end(), teams[end + 1][0].start()):
+    while end + 1 < len(teams) and LIST_JOIN.fullmatch(join(end)):
         end += 1
-    if all(rest[teams[i][0].end() : teams[i + 1][0].start()].strip() == "," for i in range(start, end)):
+    if all(ID_AFTER.sub("", join(left)).strip() == "," for left in range(start, end)):
         return [teams[index]]
     return list(teams[start : end + 1])
 
@@ -1862,7 +1872,8 @@ def _distance(word: re.Match[str], pair: re.Match[str]) -> int:
     return max(pair.start() - word.end(), word.start() - pair.end(), 0)
 
 
-SENTENCE_BREAK = re.compile(r"[!?;]|\.(?!\d)")
+# A full stop ends a sentence, but not one inside a number, as in "2.5", or after "vs", as in "round 5 vs. Team Liquid".
+SENTENCE_BREAK = re.compile(r"[!?;]|(?<!(?<!\w)[vV][sS])\.(?!\d)")
 CLAUSE_BREAK = _whole(r"and|but|while|whereas|versus")
 
 
@@ -2464,7 +2475,13 @@ def _check_rounds(
     last_round: tuple[int, Number | None] | None = None
     named_keys: dict[re.Match[str], set[tuple[str, int]]] = {}
     for match in numbers.round_words:
-        nearest = _nearest_count(text, match, chosen)
+        # A round named next to opponents is one of the games against them, of those the claim is about: of the games
+        # of the count nearest it that has some of theirs, as in "1 of 1 rounds against Team Liquid, including round 2,
+        # then 1 of 1 rounds against Sentinels". When no count has, the opponents played none of the games the claim
+        # is about, which the game check says.
+        their_games, against = opponents.get(match, (frozenset(), ""))
+        theirs = [count for count in chosen if their_games & chosen[count].games]
+        nearest = _nearest_count(text, match, theirs or chosen)
         row = chosen[nearest] if nearest is not None else None
         games = row.games if row is not None else cited
         rows = (row,) if nearest is not None and _clause_distance(text, match, nearest)[:2] == (0, 0) else ()
@@ -2474,8 +2491,6 @@ def _check_rounds(
             numbers_named = chain(numbers_named, _between(last_round[1], first))
         last_round = (match.end(), last)
         named_keys[match] = set()
-        # A round named next to opponents is one of the games against them, of those the claim is about.
-        their_games, against = opponents.get(match, (frozenset(), ""))
         their_games &= set(games)
         for number in numbers_named:
             keys = [key for key in by_number.get(number, ()) if key[0] in games]

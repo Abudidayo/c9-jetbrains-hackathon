@@ -720,6 +720,18 @@ ROUND_2_NOT_OTHER = "'round 2' isn't a round of the games against Invented oppon
             "Against Team Liquid, Fern and Kite fought in round 5, and against Invented opponent in round 2.",
             [ROUND_5_NOT_LIQUID, ROUND_2_NOT_OTHER],
         ),
+        # "vs." ends no sentence.
+        (
+            "duels",
+            "Fern and Kite fought in round 2 vs. Team Liquid. Fern and Kite fought in round 5 vs. Invented opponent.",
+            [],
+        ),
+        (
+            "duels",
+            "Fern and Kite fought in round 5 vs. Team Liquid. Fern and Kite fought in round 2 vs. Invented opponent.",
+            [ROUND_5_NOT_LIQUID, ROUND_2_NOT_OTHER],
+        ),
+        ("duels", "Fern and Kite fought in rounds 2 and 5 against Team Liquid as well as Invented opponent.", []),
     ],
 )
 def test_a_round_named_next_to_an_opponent_is_a_round_of_a_game_against_it(tool, text, turned_down):
@@ -738,6 +750,65 @@ def test_a_round_named_next_to_an_opponent_is_a_round_of_a_game_against_it(tool,
     draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
     verdict = check_draft(draft, runner.results, question="What happened?", open_game_id=GAME_ID, coach_team_id="blue")
     assert [(problem.rule, problem.reason.split(" (")[0]) for problem in verdict.problems] == [
+        (15, reason) for reason in turned_down
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "problems"),
+    [
+        (
+            "Fern and Kite fought in 1 of 1 rounds, only a few rounds, against Team Liquid, including round 2, then "
+            "in 1 of 1 rounds, only a few rounds, against Invented opponent.",
+            [],
+        ),
+        (
+            "Fern and Kite fought in 1 of 1 rounds, only a few rounds, against Team Liquid, including round 5, then "
+            "in 1 of 1 rounds, only a few rounds, against Invented opponent.",
+            [(1, "Replace 'round 5' with a supported round number from the cited result.")],
+        ),
+    ],
+)
+def test_a_round_named_next_to_opponents_goes_with_the_count_of_their_games(text, problems):
+    # Invented: Fern and Kite fought in round 2 against Team Liquid, and in round 5 of a second game against another
+    # team. Each round is nearer the second count, but the first is over the game against Team Liquid.
+    runner = two_game_runner(new_opponent=True, second_numbers={2: 5})
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="defender", buy_level="eco")
+    result = runner.run("duels", round_set=selected.name, player="Kite", against="Fern")
+    (row,) = result.rows
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, runner.results, question="What happened?", open_game_id=GAME_ID, coach_team_id="blue")
+    assert [(problem.rule, problem.reason) for problem in verdict.problems] == problems
+
+
+@pytest.mark.parametrize(
+    ("text", "turned_down"),
+    [
+        ("Fern and Kite fought in rounds 2 and 5 against Team Liquid (id red) and Team Liquid (id orange).", []),
+        ("Fern and Kite fought in rounds 2 and 5 against Team Liquid (id red) as well as Team Liquid (id orange).", []),
+        (
+            "Fern and Kite fought in round 5 against Team Liquid (id red) and in round 2 against Team Liquid (id "
+            "orange).",
+            [
+                "'round 5' isn't a round of the games against Team Liquid (id red)",
+                "'round 2' isn't a round of the games against Team Liquid (id orange)",
+            ],
+        ),
+    ],
+)
+def test_a_list_of_opponents_named_with_their_ids_goes_together(text, turned_down):
+    # Invented: Fern and Kite fought in round 2 against Team Liquid (id red), and in round 5 of a second game against
+    # another team called Team Liquid (id orange).
+    runner = two_game_runner(new_opponent=True, second_names=("Cloud9", "Team Liquid"), second_numbers={2: 5})
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="defender", buy_level="eco")
+    result = runner.run("duels", round_set=selected.name, player="Kite", against="Fern")
+    (row,) = result.rows
+    assert [split.opponent for split in result.by_opponent] == ["Team Liquid (id red)", "Team Liquid (id orange)"]
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, runner.results, question="What happened?", open_game_id=GAME_ID, coach_team_id="blue")
+    assert [(problem.rule, problem.reason.split(" (Cloud9 vs")[0]) for problem in verdict.problems] == [
         (15, reason) for reason in turned_down
     ]
 
@@ -1188,6 +1259,8 @@ def test_a_claim_on_one_teams_buys_does_not_say_what_the_round_set_team_bought(r
         ("Both Cloud9 and Team Liquid played an eco in 1 of 1 rounds, only a few rounds.", True),
         ("Cloud9 & Team Liquid both played an eco in 1 of 1 rounds, only a few rounds.", True),
         ("In 1 of 1 rounds, Team Liquid and Cloud9 played an eco, only a few rounds.", True),
+        # With the id a Count result may add to a team's name.
+        ("Cloud9 (id blue) and Team Liquid played an eco in 1 of 1 rounds, only a few rounds.", True),
     ],
 )
 def test_a_buy_word_and_a_count_after_a_list_of_teams_are_about_each_team(text, turned_down):
