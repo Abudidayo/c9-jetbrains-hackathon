@@ -243,6 +243,40 @@ class Markers(unittest.TestCase):
             self.assertEqual(jr.parse_markers([forged]), [])
 
 
+class JunieFailure(unittest.TestCase):
+    def failed_run(self, report):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "brief.md").write_text("Review it.")
+            state = folder / "state.json"
+            state.write_text(json.dumps({"status": "ready", "folder": str(folder), "brief": str(folder / "brief.md"),
+                                         "head": "abc123"}))
+
+            def junie(cmd, **_):
+                if report is not None:
+                    (folder / "junie.json").write_text(json.dumps(report))
+                output = "Junie failed with the message: Failed to build 'issue.md'"
+                return subprocess.CompletedProcess(cmd, 1, "", output)
+
+            args = argparse.Namespace(state=str(state), model="m", effort="high", max_steps=1,
+                                      account=jr.DEFAULT_ACCOUNT, timeout=5)
+            with mock.patch.object(jr, "add_checkout"), mock.patch.object(jr, "remove_checkout"), \
+                    mock.patch.object(jr, "junie_binary", return_value="junie"), \
+                    mock.patch.object(jr.subprocess, "run", side_effect=junie), \
+                    self.assertRaises(SystemExit) as failed:
+                jr.run(args)
+            return str(failed.exception)
+
+    def test_says_why_junie_failed_when_it_wrote_its_errors(self):
+        # A rejected key only shows as "Failed to build 'issue.md...'" on Junie's own output; its report says why.
+        message = self.failed_run({"errors": ["Junie: Failed to authenticate pe*****ef", "Failed to build 'issue.md'"]})
+        self.assertIn("Junie: Failed to authenticate pe*****ef", message)
+        self.assertIn("Failed to build 'issue.md'", message)
+
+    def test_keeps_the_output_when_there_is_no_report(self):
+        self.assertIn("Failed to build 'issue.md'", self.failed_run(None))
+
+
 class Comment(unittest.TestCase):
     def test_does_not_post_an_invalid_verdict(self):
         text = CHANGES_REVIEW.replace("Verdict: Merge after fixes", "Verdict: Safe to merge")
