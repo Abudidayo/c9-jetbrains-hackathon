@@ -12,7 +12,6 @@ interface HeaderProps {
 
 export function Header({ context, contextSlot, sampleDataLoaded }: HeaderProps) {
   const libraryPage = useMatch("/library");
-  const reviewPage = useMatch("/library/games/:gameId");
 
   // The hosted sample site has no sign-in, so it has no session (DECISIONS D-030).
   const session = useContext(SessionContext);
@@ -33,7 +32,7 @@ export function Header({ context, contextSlot, sampleDataLoaded }: HeaderProps) 
   }
 
   return (
-    <header className={reviewPage ? "app-header app-header-review" : "app-header"}>
+    <header className="app-header">
       <div className="app-header-start">
         <Link to="/my-team" className="app-mark" aria-label="Team Scouter home">
           <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">

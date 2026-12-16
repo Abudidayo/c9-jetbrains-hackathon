@@ -3,7 +3,7 @@
 // counts. Every number the screen shows comes from the service.
 
 import { calloutDisplayName } from "../../map/callouts";
-import type { Callout, GamePoint } from "../../map/types";
+import type { Callout, GamePoint, MapInfo } from "../../map/types";
 import type { components } from "../../api/schema";
 
 type HeatCell = components["schemas"]["HeatCell"];
@@ -210,4 +210,11 @@ export function leftOutMayHold(excluded: HeatExcludedRound[], teamId: string, ki
         return false;
     }
   });
+}
+
+/** The busiest places of a layer, in words, for when the heat can't be drawn and for a screen reader. */
+export function busiestText(layer: components["schemas"]["HeatLayer"] | null, map: MapInfo | null, cellSize: number) {
+  if (!layer) return "";
+  const places = map ? busiestPlaces(layer.cells, cellSize, map.callouts, 3) : [];
+  return places.map((place) => `${place.name ? `near ${place.name}` : "a square"}, ${unitWord(place.count, layer.unit)}`).join("; ");
 }

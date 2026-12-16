@@ -67,6 +67,11 @@ export interface HeatmapState {
   otherGames: string[];
   setOtherGames: (gameIds: string[]) => void;
   answer: HeatAnswer;
+  /**
+   * The filters the picture on screen was counted for. They are the filters chosen, except while the answer for new
+   * ones is counted and the last answer is still drawn: then they are the last answer's.
+   */
+  drawn: DrawnFilters;
   /** Asks again after an error. */
   retry: () => void;
   /** Puts back filters saved with a snapshot: the team, player, side, part, layer, picked rounds and other games. */
@@ -74,6 +79,15 @@ export interface HeatmapState {
 }
 
 type HeatChoice = components["schemas"]["HeatChoice"];
+
+/** The filters an answer was asked for: the side, the part of the round, the picked rounds and the games added. */
+export interface DrawnFilters {
+  side: HeatSide;
+  part: HeatPart;
+  /** The picked rounds, or null for every round. */
+  rounds: number[] | null;
+  otherGames: string[];
+}
 
 // The service counts a round on a side only when the round record says "attacker" or "defender", exactly. A round in
 // any other words is counted on neither side, so it is never offered.
@@ -91,7 +105,7 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   const [teamId, setTeam] = useState(coachTeamId);
   // The player the coach picked. The player shown is this one only while the answer drawn has them.
   const [pickedPlayer, setPlayerId] = useState<string | null>(null);
-  const [side, setSide] = useState<HeatSide>("attacker");
+  const [side, setSide] = useState<HeatSide>("defender");
   const [part, setPart] = useState<HeatPart>("whole");
   const [kind, setKind] = useState<HeatKind>("positions");
   const [pickOn, setPicking] = useState(false);
@@ -101,7 +115,8 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   const [gamesByTeam, setGamesByTeam] = useState<Record<string, string[]>>({});
   const [answers, setAnswers] = useState<{ key: string; result: { data: HeatStats } | { error: Error } }[]>([]);
   // The last answer on screen. While a new answer is counted it stays drawn, dimmed.
-  const [lastDrawn, setLastDrawn] = useState<HeatStats | null>(null);
+  // Kept with the question it answered, so a snapshot taken while the next answer is counted keeps what is drawn.
+  const [lastDrawn, setLastDrawn] = useState<{ data: HeatStats; key: string } | null>(null);
 
   const shownTeam = teamId ?? coachTeamId;
   const otherGames = gamesByTeam[shownTeam ?? ""] ?? [];
@@ -148,8 +163,8 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   }, [wanted, settled, key]);
 
   const counted = !waitingForPicks && settled && "data" in settled.result ? settled.result.data : null;
-  if (counted && counted !== lastDrawn) setLastDrawn(counted);
-  const roster = counted ?? lastDrawn;
+  if (counted && counted !== lastDrawn?.data) setLastDrawn({ data: counted, key });
+  const roster = counted ?? lastDrawn?.data ?? null;
   const answer: HeatAnswer = waitingForPicks
     ? { data: null, stale: false, loading: false, error: null, waitingForPicks, roster }
     : settled
@@ -157,6 +172,16 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
         ? { data: settled.result.data, stale: false, loading: false, error: null, waitingForPicks, roster }
         : { data: null, stale: false, loading: false, error: settled.result.error, waitingForPicks, roster }
       : { data: roster, stale: Boolean(roster), loading: wanted, error: null, waitingForPicks, roster };
+
+  // The side, part, picked rounds and added games of the answer drawn: the last one while the next is counted.
+  const drawnKey = answer.stale && lastDrawn ? lastDrawn.key : key;
+  const [drawnIds, drawnFilters] = JSON.parse(drawnKey) as [string[], HeatFilters];
+  const drawn: DrawnFilters = {
+    side: drawnFilters.side ?? side,
+    part: drawnFilters.part ?? "whole",
+    rounds: drawnFilters.rounds ?? null,
+    otherGames: drawnIds.slice(1),
+  };
 
   // A player picked who is not in the answer drawn (a substitute in a game no longer added) is not shown: the screen
   // shows the whole team as the whole team, and says why. Once an answer with the player is drawn, they are shown again.
@@ -199,6 +224,7 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
       if (ids.length) setPicking(false);
     },
     answer,
+    drawn,
     retry: () => setAnswers((previous) => previous.filter((item) => item.key !== key)),
     restore: (choice) => {
       const team = choice.team_id ?? coachTeamId ?? "";

@@ -78,9 +78,11 @@ export function SnapshotNote({
     };
   }, []);
 
+  // The note takes the focus once it is in its place: a note still out of sight can't take it.
+  const placed = place !== null;
   useEffect(() => {
-    text.current?.focus({ preventScroll: true });
-  }, []);
+    if (placed) text.current?.focus({ preventScroll: true });
+  }, [placed]);
 
   // Escape cancels wherever the focus is, before anything under the note sees the key.
   useEffect(() => {

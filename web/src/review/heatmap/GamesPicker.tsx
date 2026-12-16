@@ -1,11 +1,14 @@
-import { useEffect, useRef } from "react";
-import { listGames } from "../../api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { TeamLogo } from "../../teams/TeamLogo";
+import { agentPortraitUrl, getMapByName } from "../../map";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
+import { getTeamLineups, listGames } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useApi } from "../../api/useApi";
+import { dayOf, opponentName, opponentOf } from "./gameName";
 
 type Game = components["schemas"]["Game"];
 
-const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 // The service combines games only when their map names are exactly the same, so the picker compares them the same way.
 const sameMap = (a: string | null, b: string | null) => a !== null && a === b;
 
@@ -25,9 +28,19 @@ interface GamesPickerProps {
  */
 export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: GamesPickerProps) {
   const { data, loading, error } = useApi(listGames);
+  const lineups = useApi(useCallback((signal: AbortSignal) =>
+    teamId && game.map ? getTeamLineups(teamId, game.source, game.map, signal) : Promise.resolve(null),
+  [teamId, game.source, game.map]));
+  const [expanded, setExpanded] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   // Fixed to the window, so the side panel's own scrolling does not clip it.
-  const place = { top: anchor.bottom + 6, right: window.innerWidth - anchor.right, maxHeight: window.innerHeight - anchor.bottom - 12 };
+  const below = window.innerHeight - anchor.bottom;
+  const above = below < 275 && anchor.top > below;
+  const place = {
+    ...(above ? { bottom: window.innerHeight - anchor.top + 6 } : { top: anchor.bottom + 6 }),
+    right: Math.min(window.innerWidth - anchor.right, Math.max(12, window.innerWidth - 632)),
+    maxHeight: (above ? anchor.top : below) - 12,
+  };
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -35,38 +48,82 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
     return () => opener?.focus();
   }, []);
 
-  const offered = (data?.games ?? []).filter((item) =>
-    item.id !== game.id && sameMap(item.map, game.map) && item.teams.some((team) => team.id === teamId));
+  const others = (data?.games ?? []).filter((item) =>
+    item.id !== game.id && item.teams.some((team) => team.id === teamId));
+  const offered = others.filter((item) => sameMap(item.map, game.map));
+  const otherMaps = others.filter((item) => !sameMap(item.map, game.map));
+  const five = (item: Game) => {
+    const names = lineups.data?.[item.id]?.map(name => name.trim().toLowerCase());
+    return names?.length === 5 && names.every(Boolean) && new Set(names).size === 5 ? names : undefined;
+  };
+  const reference = five(game);
+  const matches = reference ? offered.filter(item => five(item)?.every(name => reference.includes(name))) : [];
+  const selected = new Set(chosen);
+  const all = offered.length > 0 && offered.every((item) => selected.has(item.id));
   const teamName = game.teams.find((team) => team.id === teamId)?.name?.trim() || "This team";
-  const map = game.map?.trim() || "this map";
+  const map = getMapByName(game.map)?.name || game.map?.trim() || "this map";
 
   return (
     <>
       <div className="heat-games-scrim" onClick={close} aria-hidden="true" />
       <div className="heat-games" role="dialog" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1}
         ref={dialog} style={place} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
-        <div className="heat-games-head"><b>{teamName} on {map}</b></div>
+        <div className="heat-games-head">
+          <b>{teamName} on {map}</b>
+          <button type="button" disabled={!matches.length}
+            title={lineups.loading ? "Loading agents..." : !reference ? "Lineup unavailable"
+              : !matches.length ? "No other recorded lineup matches" : undefined}
+            aria-pressed={matches.length > 0 && matches.length === selected.size && matches.every(item => selected.has(item.id))}
+            onClick={() => choose(matches.map(item => item.id))}>Same five agents</button>
+          <button type="button" disabled={!offered.length} aria-pressed={all}
+            onClick={() => choose(offered.map(item => item.id))}>All on {map}</button>
+          <button type="button" aria-disabled={!chosen.length} onClick={() => { if (chosen.length) choose([]); }}>Clear</button>
+        </div>
         <div className="heat-games-list">
-          <label className="heat-game" data-current>
-            <input type="checkbox" checked disabled aria-label="This game, always included" />
-            <GameRow game={game} />
-            <em>This game</em>
-          </label>
-          {offered.map((item) => (
-            <label key={item.id} className="heat-game">
-              <input type="checkbox" checked={chosen.includes(item.id)}
-                onChange={() => choose(chosen.includes(item.id) ? chosen.filter((id) => id !== item.id) : [...chosen, item.id])} />
-              <GameRow game={item} />
-              {item.source === "invented" ? <em>Invented game</em> : <em />}
-            </label>
-          ))}
-          {loading && <p role="status">Loading the games...</p>}
+          {[game, ...offered].map(item => {
+            const current = item.id === game.id;
+            const lineup = five(item);
+            const changes = reference && lineup?.filter(name => !reference.includes(name));
+            const ordered = reference && changes
+              ? reference.map(name => lineup?.includes(name) ? name : changes.shift()!)
+              : lineup;
+            const checked = current || selected.has(item.id);
+            return (
+              <label key={item.id} className="heat-game" data-current={current || undefined}>
+                <input type="checkbox" checked={checked} disabled={current}
+                  aria-label={current ? "This game, always included" : undefined}
+                  onChange={() => choose(checked ? chosen.filter(id => id !== item.id) : [...chosen, item.id])} />
+                <GameRow game={item} teamId={teamId} />
+                <span className="heat-game-agents">
+                  {ordered ? ordered.map(name => (
+                    <AgentTile key={name} name={name} changed={!!reference && !reference.includes(name)} />
+                  )) : lineups.loading ? "Loading agents..." : "Lineup unavailable"}
+                </span>
+                <em>{current ? "This game" : item.source === "invented" ? "Invented game" : reference && lineup
+                  ? changeLabel(reference, lineup) : ""}</em>
+              </label>
+            );
+          })}
+          {loading && <LoadingPlaceholder label="Loading the games..." variant="rows" />}
           {error && <p role="alert">Could not load the games. {error.message}</p>}
           {data && !offered.length && <p>No other games of {teamName} on {map} in the library.</p>}
+          {otherMaps.length > 0 && <>
+            <button type="button" className="heat-other-maps" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              <span aria-hidden="true">{expanded ? "⌄" : "›"}</span>
+              <b>Other maps</b> {otherMaps.length}
+              <span>Heat is only combined on the same map.</span>
+            </button>
+            {expanded && otherMaps.map(item => (
+              <div key={item.id} className="heat-game" aria-disabled="true">
+                <span />
+                <GameRow game={item} teamId={teamId} />
+                <em>{item.map || "Unknown map"}{item.source === "invented" && " · Invented"}</em>
+              </div>
+            ))}
+          </>}
         </div>
-        <p className="heat-games-rule">Only games on {map} can be combined, so the heat lands on one map.</p>
         <div className="heat-games-foot">
-          <span><b>{chosen.length + 1}</b> {chosen.length ? "games" : "game"} in the heat map</span>
+          <span><b>{chosen.length + 1}{data && ` of ${offered.length + 1}`}</b> {offered.length || chosen.length ? "games" : "game"} selected</span>
           <button type="button" className="heat-games-done" onClick={close}>Done</button>
         </div>
       </div>
@@ -74,15 +131,42 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
   );
 }
 
-function GameRow({ game }: { game: Game }) {
-  const [first, second] = game.teams;
+function GameRow({ game, teamId }: { game: Game; teamId: string | undefined }) {
+  const opponent = opponentOf(game, teamId);
+  const us = game.teams.find(team => team.id === teamId)?.rounds_won;
+  const them = opponent?.rounds_won;
+  // Equal or missing scores name no winner, so the result is unavailable, as everywhere else in the app.
+  const result = us == null || them == null || us === them ? null : us > them ? "Win" : "Loss";
+  const name = opponentName(game, teamId);
   return (
-    <span className="heat-game-row">
-      <span>{game.started_at ? day.format(new Date(game.started_at)) : "Date unknown"}</span>
-      <span className="heat-game-teams">
-        {first?.name?.trim() || "Team unknown"} <b>{first?.rounds_won ?? "?"} - {second?.rounds_won ?? "?"}</b>{" "}
-        {second?.name?.trim() || "Team unknown"}
+    <>
+      <span className="heat-game-date">{dayOf(game) ?? "Unknown"}</span>
+      <span className="heat-game-opponent">
+        <TeamLogo name={name} className="heat-game-logo" /><span title={name}>{name}</span>
       </span>
+      <span className="heat-game-score">
+        <span data-result={result ?? "unknown"} title={result ? undefined : "Result unavailable"}>
+          {result ?? <><i aria-hidden="true">?</i><i className="sr-only">Result unavailable</i></>}
+        </span>
+        <b data-won={result === "Win"}>{us ?? "?"}</b> - <b data-won={result === "Loss"}>{them ?? "?"}</b>
+      </span>
+    </>
+  );
+}
+
+
+function changeLabel(reference: string[], lineup: string[]) {
+  const changed = lineup.filter(name => !reference.includes(name)).length;
+  return changed ? `${changed} different` : "Same five";
+}
+
+function AgentTile({ name, changed }: { name: string; changed: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const src = agentPortraitUrl(name);
+  const label = name[0].toUpperCase() + name.slice(1);
+  return (
+    <span title={label} data-changed={changed || undefined} role="img" aria-label={label}>
+      {src && !failed ? <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} /> : label.slice(0, 2)}
     </span>
   );
 }

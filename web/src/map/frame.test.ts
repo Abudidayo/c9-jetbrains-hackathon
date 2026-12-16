@@ -26,27 +26,34 @@ it("interpolates world positions midway between alive samples and leaves the res
   expect(frame("2030-01-01T11:00:01Z").players[0]).toBe(next);
 });
 
-it("holds the player until the unchanged feed event before moving", () => {
+it("glides over the whole time between two recorded places in Smooth, and holds them in the other styles", () => {
   // Invented round with two position changes and an unchanged observation at 0:10.
   const start = { ...first, at: "2030-01-01T11:00:00Z" };
   const unchanged = "2030-01-01T11:00:10Z";
   const moved = { ...next, at: "2030-01-01T11:00:20Z", previous_event_at: unchanged };
   const frame = fromSamples(start, moved);
-  expect(frame(unchanged).players[0]?.position).toEqual(start.position);
-  expect(frame("2030-01-01T11:00:15Z").players[0]?.position).toEqual({ x: 20, y: 15 });
+  // The player is already on the way at 0:05, half way at 0:10, and arrives at 0:20.
+  const early = frame("2030-01-01T11:00:05Z").players[0].position!;
+  expect(early.x).toBeLessThan(30);
+  expect(early.x).toBeGreaterThan(20);
+  expect(frame(unchanged).players[0]?.position).toEqual({ x: 20, y: 15 });
   expect(frame(moved.at).players[0]?.position).toEqual(moved.position);
-
-  for (const previous_event_at of [null, "2030-01-01T10:59:59Z"]) {
-    const earlierStart = { ...moved, previous_event_at };
-    expect(fromSamples(start, earlierStart)(unchanged).players[0]?.position).toEqual({ x: 20, y: 15 });
+  for (const movement of ["recorded", "routes"] as const) {
+    expect(frame("2030-01-01T11:00:19.999999Z", movement).players[0]).toBe(start);
+    expect(frame(moved.at, movement).players[0]).toBe(moved);
   }
 });
 
-it("holds the reported position until a move arriving late at 0:20", () => {
+it("glides toward a move Replay placed at another time, and marks that way unknown", () => {
   // These are the position and clock fields returned by the service for the invented late move.
   const frame = fromSamples(...lateMove.map(sample => ({ ...first, ...sample })));
-  expect(frame("2026-01-01T12:00:24.999999Z").players[0].position).toEqual({ x: 20, y: 40 });
+  const late = frame("2026-01-01T12:00:24.999999Z");
+  expect(late.players[0].position!.x).toBeCloseTo(50, 3);
+  expect(late.motion?.get("wren")?.uncertain).toBe(true);
   expect(frame("2026-01-01T12:00:25Z").players[0].position).toEqual({ x: 50, y: 40 });
+  expect(frame("2026-01-01T12:00:25Z").motion?.get("wren")?.uncertain).toBe(false);
+  // Recorded spots hold the reported position until the move.
+  expect(frame("2026-01-01T12:00:24.999999Z", "recorded").players[0].position).toEqual({ x: 20, y: 40 });
 });
 
 it("shows a killer and a spike carrier from their event until their own samples begin", () => {
@@ -123,20 +130,22 @@ it("interpolates toward the last player sample at a shared time", () => {
   const moved = { ...abilityChange, position: next.position };
   const frame = fromSamples(start, abilityChange, moved);
 
-  expect(frame("2030-01-01T11:00:15Z").players[0]?.position).toEqual({ x: 20, y: 15 });
+  expect(frame("2030-01-01T11:00:10Z").players[0]?.position).toEqual({ x: 20, y: 15 });
   expect(frame(moved.at).players[0]?.position).toEqual(moved.position);
   expect(frame(moved.at).players[0]?.abilities).toEqual(moved.abilities);
 });
 
-it("keeps a recorded move when Replay places a later event at that same time", () => {
+it("goes to the last place recorded at a time, and marks the way unknown when Replay placed an event there", () => {
   // Invented round: Wren moves at 0:10. The next event has no time of its own, so it takes 0:10 and follows the move.
   const start = { ...first, at: "2030-01-01T11:00:00Z" };
   const moved = { ...start, at: "2030-01-01T11:00:10Z", previous_event_at: start.at, position: next.position };
   const placed = { ...moved, previous_event_at: moved.at, position: { x: 50, y: 60 } };
   const frame = fromSamples(start, moved, placed);
 
-  expect(frame("2030-01-01T11:00:05Z").players[0]?.position).toEqual({ x: 20, y: 15 });
+  expect(frame("2030-01-01T11:00:05Z").players[0]?.position).toEqual({ x: 40, y: 35 });
+  expect(frame("2030-01-01T11:00:05Z").motion?.get("wren")?.uncertain).toBe(true);
   expect(frame(moved.at).players[0]).toBe(placed);
+  expect(frame("2030-01-01T11:00:05Z", "recorded").players[0]).toBe(start);
 });
 
 it("moves a player to where they were last seen alive when they die at that same time", () => {
@@ -151,8 +160,13 @@ it("moves a player to where they were last seen alive when they die at that same
   expect(frame("2030-01-01T11:00:11Z").players[0]).toBe(dead);
 });
 
+it("glides a player to where a report says they died, and marks that way unknown", () => {
+  const frame = fromSamples(first, { ...next, alive: false });
+  expect(frame(middle).players[0]).toEqual({ ...first, position: { x: 20, y: 15 } });
+  expect(frame(middle).motion?.get("wren")?.uncertain).toBe(true);
+});
+
 it.each([
-  { description: "into a death", from: first, to: { ...next, alive: false } },
   { description: "from a death", from: { ...first, alive: false }, to: next },
   { description: "with unknown alive status", from: first, to: { ...next, alive: null } },
   { description: "into a missing position", from: first, to: { ...next, position: null } },
@@ -161,4 +175,26 @@ it.each([
   const frame = fromSamples(from, to);
   expect(frame(middle).players[0]).toBe(from);
   expect(frame(next.at).players[0]).toBe(to);
+});
+
+it("moves a revived player on from where they were revived", () => {
+  // Invented round: Wren dies at A at 0:10, is revived there at 0:12 and is recorded six metres away at 0:16.
+  const at = (s: number) => `2030-01-01T11:00:${String(s).padStart(2, "0")}Z`;
+  const start = { ...first, at: at(0) };
+  const dead = { ...start, at: at(10), previous_event_at: at(0), alive: false };
+  const revived = { ...dead, at: at(12), previous_event_at: at(10), alive: true };
+  const moved = { ...revived, at: at(16), previous_event_at: at(12), position: { x: 630, y: 10 } };
+  const frame = fromSamples(start, dead, revived, moved);
+
+  expect(frame(at(11)).players[0]).toBe(dead);
+  expect(frame(at(12)).players[0].position).toEqual(first.position);
+  const walking = frame(at(14));
+  expect(walking.players[0].position!.x).toBeGreaterThan(200);
+  expect(walking.players[0].position!.x).toBeLessThan(500);
+  expect(walking.motion?.get("wren")?.uncertain).toBe(false);
+  // Recorded spots and Routes keep one trail place for the place of death and revival.
+  for (const movement of ["recorded", "routes"] as const) {
+    expect(frame(at(14), movement).players[0]).toBe(revived);
+    expect(frame(at(16), movement).motion?.get("wren")?.trail.map(spot => spot.position)).toEqual([first.position]);
+  }
 });

@@ -113,7 +113,7 @@ export function shownOf(data: HeatStats | null, state: Pick<HeatmapState, "teamI
 }
 
 /** Names one drawn picture, so a change of filter, team, player or layer cross-fades. */
-export function pictureKey(data: HeatStats | null, state: HeatmapState, extra = "") {
+export function pictureKey(data: HeatStats | null, state: Pick<HeatmapState, "teamId" | "playerId" | "kind">, extra = "") {
   return JSON.stringify([data?.game_ids, data?.filters, state.teamId, state.playerId, state.kind, extra]);
 }
 
@@ -138,9 +138,9 @@ export function isThin(layer: HeatLayer | null) {
 
 /**
  * The small map of each player, all on one scale, so the same count is as bright on every small map: the faintest of
- * the players' own scales, which brings the brightest place of any small map to the peak. A thin player is marked
- * "Too few" by the screen (DECISIONS D-035), never drawn on a scale of its own, which would make its few moments look
- * as bright as another player's many.
+ * the players' own scales, which brings the brightest place of any small map to the peak. A thin player's small map says so
+ * in its label and hover text (DECISIONS D-035) and is never drawn on a scale of its own, which would make its few
+ * moments look as bright as another player's many.
  */
 export function miniPictures(players: HeatPlayer[], kind: HeatKind, cellSize: number, project: Project, cellSide: number) {
   const options = { thin: false, radiusScale: 1.2 };

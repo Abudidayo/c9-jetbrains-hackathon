@@ -159,8 +159,12 @@ const take = (...args: Parameters<typeof snapshotOf>) => {
 
 describe("titles", () => {
   const heatmap = { team_id: "a", player_id: null, side: "attacker" as const, part: null, kind: "positions" as const, rounds: null, other_games: [] };
+  const utility = {
+    side: "attacker" as const, part: null, team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: null,
+  };
   const now: ReviewNow = {
     heatmap,
+    utility: { choice: utility, words: "Cy's Dark Cover on attack", choiceWords: "Cy's abilities on attack" },
     moment: { round_number: 7, seconds: 32.6 },
     map: { mapName: "Ascent", viewFrom: "attacker", unit: 1, drawings: [], shows: { kind: "replay_map", round_number: 7, seconds: 32.6 } },
   };
@@ -168,7 +172,7 @@ describe("titles", () => {
   it("names a box by the place in it, with the round and the moment", () => {
     const taken = take({ part: "map", box: { x: 0, y: 0, width: 1024, height: 1024 } }, now);
     expect(taken.title).toMatch(/^Map - [A-Z].*, round 7, 0:32$/);
-    expect(take({ part: "map" }, now).title).toBe("Map - Ascent, round 7, 0:32");
+    expect(take({ part: "map" }, now).title).toBe("Map - Whole map, round 7, 0:32");
   });
 
   it("says what a heat map shows in a coach's words, with no count", () => {
@@ -193,6 +197,41 @@ describe("titles", () => {
     expect(heatWords({ ...heatmap, other_games: ["g2", "g3"] }, "North")).toBe("where North were on attack, this game and 2 more");
     expect(take({ part: "heat_player", playerId: "ana", name: "Ana" }, { ...now, heatmap: { ...heatmap, rounds: [3] } }).title)
       .toBe("Heatmap - Ana, positions on attack, round 3");
+  });
+
+  it("names each panel taken whole in the screen's words, with where it came from and no count", () => {
+    const moment = { round_number: 7, seconds: 32.6 };
+    expect(take({ part: "utility_choice" }, now)).toEqual({
+      title: "Utility - Cy's abilities on attack", view: { kind: "utility_choice", utility, moment },
+    });
+    expect(take({ part: "utility_places" }, now)).toEqual({
+      title: "Utility - Cy's Dark Cover on attack, by place", view: { kind: "utility_places", utility, moment },
+    });
+    expect(take({ part: "duels_table", name: "North vs South" }, now)).toEqual({
+      title: "Duels - North vs South, all players", view: { kind: "duels_table", moment },
+    });
+    expect(take({ part: "economy_chart", name: "North and South" }, now)).toEqual({
+      title: "Economy - North and South loadouts by round", view: { kind: "economy_chart", moment },
+    });
+    expect(take({ part: "economy_player", teamId: "b", playerId: "cy", round: 7, name: "Cy" }, now)).toEqual({
+      title: "Economy - Cy's loadout, round 7",
+      view: { kind: "economy_player", team_id: "b", player_id: "cy", round_number: 7, moment },
+    });
+    // A row of another round than the round bar's keeps no moment, as a team's buy does.
+    expect(take({ part: "economy_player", teamId: "b", playerId: "cy", round: 4, name: "Cy" }, now).view)
+      .toMatchObject({ round_number: 4, moment: null });
+    expect(take({ part: "heat_players", name: "North" }, now)).toEqual({
+      title: "Heatmap - each North player, positions on attack", view: { kind: "heat_players", heatmap, moment },
+    });
+    expect(take({ part: "heat_notes", name: "North" }, { ...now, heatmap: { ...heatmap, rounds: [3] } })).toEqual({
+      title: "Heatmap - key and notes, where North were on attack, round 3",
+      view: { kind: "heat_notes", heatmap: { ...heatmap, rounds: [3] }, moment },
+    });
+    expect(take({ part: "round_team", teamId: "a", name: "North" }, now)).toEqual({
+      title: "Replay - North, round 7, 0:32", view: { kind: "round_team", team_id: "a", round_number: 7, seconds: 32.6 },
+    });
+    expect(snapshotOf({ part: "round_team", teamId: "a", name: "North" }, { ...now, moment: null }))
+      .toEqual({ why: "No round of this game is on record, so the round has nothing to show in a snapshot." });
   });
 
   it("says why the map can't be taken: no picture of the map, no map name, or no round to show", () => {

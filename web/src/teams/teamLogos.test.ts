@@ -66,6 +66,7 @@ describe("finding a team by name", () => {
 
   it("matches an alias", () => {
     expect(findTeamLogo("C9")?.name).toBe("Cloud9");
+    expect(findTeamLogo("C9 GC")?.name).toBe("Cloud9");
     expect(findTeamLogo("Liquid")?.name).toBe("Team Liquid");
     expect(findTeamLogo("Guangzhou Huadu Bilibili Gaming")?.name).toBe("Bilibili Gaming");
   });

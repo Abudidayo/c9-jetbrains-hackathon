@@ -1,6 +1,6 @@
-import { calloutDisplayName } from "./callouts";
+import type { MainArea } from "./callouts";
 import { MAP_SIZE } from "./projection";
-import type { Callout, GamePoint } from "./types";
+import type { GamePoint } from "./types";
 
 type Project = (point: GamePoint) => { x: number; y: number };
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
@@ -8,88 +8,65 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 // Positions and portraits share SVG units, so this distance scales with the rendered map. It is the medium icon size.
 export const PORTRAIT_SIZE = 48;
 
-type Marker<T> = { player: T; anchor: GamePoint; x: number; y: number };
-
 const anchorClearance = (size: number) => size / 2 + 5;
 // Leave room for the spike badge and focus outline as well as the face.
 export const boardMargin = (size: number) => size / 2 + 8;
-const distance = (a: GamePoint, b: GamePoint) => Math.hypot(a.x - b.x, a.y - b.y);
+// Enough rounds of pushing apart for the ten players of a round standing on one spot.
+const SPREAD_ROUNDS = 60;
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
-function fanOut<T>(group: Marker<T>[], size: number) {
+/**
+ * Where to draw each player's icon: on their place on the map (`anchor`), or pushed aside just enough to keep icons
+ * apart, inside the map and off other players' places. Icons push each other apart in proportion to how much they
+ * overlap, so as players move the icons move with them a little at a time. They never regroup or swap all at once.
+ */
+export function playerMarkers<T extends { position: GamePoint | null }>(players: T[], project: Project, size = PORTRAIT_SIZE) {
   const spacing = size + 8;
   const clearance = anchorClearance(size);
   const margin = boardMargin(size);
-  const centre = {
-    x: group.reduce((sum, marker) => sum + marker.anchor.x, 0) / group.length,
-    y: group.reduce((sum, marker) => sum + marker.anchor.y, 0) / group.length,
-  };
-  const spread = Math.max(...group.map(marker => distance(centre, marker.anchor)));
-  // Leave room between neighbouring faces and keep the entire recorded cluster inside the ring.
-  const radius = Math.max(spacing / (2 * Math.sin(Math.PI / group.length)), spread + clearance);
-  const first = group[0].anchor;
-  const start = Math.atan2(first.y - centre.y, first.x - centre.x);
-  let slots = group.map((_, i) => {
-    const angle = start + 2 * Math.PI * i / group.length;
-    return { x: centre.x + radius * Math.cos(angle), y: centre.y + radius * Math.sin(angle) };
-  });
-
-  if (slots.some(p => p.x < margin || p.y < margin || p.x > MAP_SIZE - margin || p.y > MAP_SIZE - margin)) {
-    // At the map edge a full ring may not fit. Choose the nearest spaced slots inside the board
-    // that leave the recorded dots clear. The board fits far more slots than a round has players.
-    const available: GamePoint[] = [];
-    for (let x = margin; x <= MAP_SIZE - margin; x += spacing) {
-      for (let y = margin; y <= MAP_SIZE - margin; y += spacing) {
-        const point = { x, y };
-        if (group.every(marker => distance(point, marker.anchor) >= clearance)) available.push(point);
-      }
-    }
-    available.sort((a, b) => distance(a, centre) - distance(b, centre));
-    slots = available.slice(0, group.length);
-  }
-
-  // Put each portrait on the side nearest its own recorded position.
-  for (const marker of group) {
-    const closest = slots.reduce((best, slot) =>
-      distance(slot, marker.anchor) < distance(best, marker.anchor) ? slot : best,
-    );
-    marker.x = closest.x;
-    marker.y = closest.y;
-    slots.splice(slots.indexOf(closest), 1);
-  }
-}
-
-// When a portrait must move, leave enough space to see the dot and its leader line.
-function insetPortrait(value: number, size: number) {
-  const margin = boardMargin(size);
-  if (value < margin) return Math.max(margin, value + anchorClearance(size));
-  if (value > MAP_SIZE - margin) return Math.min(MAP_SIZE - margin, value - anchorClearance(size));
-  return value;
-}
-
-export function playerMarkers<T extends { position: GamePoint | null }>(players: T[], project: Project, size = PORTRAIT_SIZE) {
-  const clearance = anchorClearance(size);
+  const inside = (value: number) => clamp(value, margin, MAP_SIZE - margin);
   const markers = players.flatMap(player => {
     if (!player.position) return [];
     const anchor = project(player.position);
-    return [{ player, anchor, x: insetPortrait(anchor.x, size), y: insetPortrait(anchor.y, size) }];
+    return [{ player, anchor, x: anchor.x, y: anchor.y }];
   });
-
-  const groups: Marker<T>[][] = [];
   for (const marker of markers) {
-    let group = [marker];
-    // A join can bridge two groups, or the expanded fan can reach another portrait.
-    // Recheck after each join, preserving each player's recorded anchor for the leader lines.
-    for (;;) {
-      const index = groups.findIndex(other => other.some(a =>
-        group.some(b => distance(a.anchor, b.anchor) < size || distance(a, b) < size
-          || distance(a, b.anchor) < clearance || distance(b, a.anchor) < clearance),
-      ));
-      if (index === -1) break;
-      const [neighbour] = groups.splice(index, 1);
-      group = [...neighbour, ...group];
-      fanOut(group, size);
+    marker.x = inside(marker.x);
+    marker.y = inside(marker.y);
+  }
+  for (let round = 0; markers.length > 1 && round < SPREAD_ROUNDS; round++) {
+    for (const [index, a] of markers.entries()) {
+      for (const [offset, b] of markers.slice(index + 1).entries()) {
+        let dx = a.x - b.x;
+        let dy = a.y - b.y;
+        let gap = Math.hypot(dx, dy);
+        if (gap >= spacing) continue;
+        if (gap === 0) {
+          // Players on one spot part each in their own direction.
+          const angle = (index + offset + 1) * GOLDEN_ANGLE;
+          [dx, dy, gap] = [Math.cos(angle), Math.sin(angle), 1];
+        }
+        const push = (spacing - gap) / 2 / gap;
+        a.x += dx * push;
+        a.y += dy * push;
+        b.x -= dx * push;
+        b.y -= dy * push;
+      }
     }
-    groups.push(group);
+    for (const marker of markers) {
+      for (const other of markers) {
+        if (other === marker) continue;
+        const dx = marker.x - other.anchor.x;
+        const dy = marker.y - other.anchor.y;
+        const gap = Math.hypot(dx, dy);
+        if (gap > 0 && gap < clearance) {
+          marker.x += dx * (clearance - gap) / gap;
+          marker.y += dy * (clearance - gap) / gap;
+        }
+      }
+      marker.x = inside(marker.x);
+      marker.y = inside(marker.y);
+    }
   }
   return markers;
 }
@@ -108,20 +85,23 @@ export function nameplate(name: string, { x, y }: GamePoint, portraitSize: numbe
   };
 }
 
-export function areaLabels(callouts: readonly Callout[], project: Project) {
-  const labels: { name: string; site: boolean; x: number; y: number; width: number }[] = [];
-  for (const callout of callouts) {
-    const name = calloutDisplayName(callout);
-    const site = callout.region === "Site";
-    const width = name.length * (site ? 15 : 11) + 8;
-    const point = project(callout);
-    const x = clamp(point.x, width / 2, MAP_SIZE - width / 2);
-    // Try the recorded location first, then alternate below and above it in text-height steps.
-    for (let row = 0; row < 2 * Math.ceil(MAP_SIZE / 30); row++) {
-      const offset = Math.ceil(row / 2) * (row % 2 ? 30 : -30);
-      const y = clamp(point.y + offset, 15, MAP_SIZE - 15);
-      if (labels.some(label => Math.abs(x - label.x) < (width + label.width) / 2 && Math.abs(y - label.y) < 28)) continue;
-      labels.push({ name, site, x, y, width });
+/**
+ * Where to write the map's area names: on their spot, or the nearest free row below or above it, so no two names
+ * overlap. `size` is the names' height in map units. The width of a name is the board's: 11 of its 15 units a letter.
+ */
+export function areaLabels(areas: readonly MainArea[], project: Project, size: number) {
+  const labels: { name: string; x: number; y: number; width: number }[] = [];
+  const row = 2 * size;
+  for (const { name, point } of areas) {
+    const width = (name.length * 11 + 10) * size / 15;
+    const spot = project(point);
+    const x = clamp(spot.x, width / 2, MAP_SIZE - width / 2);
+    // Try the area's own spot first, then alternate below and above it a row at a time.
+    for (let step = 0; step < 2 * Math.ceil(MAP_SIZE / row); step++) {
+      const offset = Math.ceil(step / 2) * (step % 2 ? row : -row);
+      const y = clamp(spot.y + offset, size, MAP_SIZE - size);
+      if (labels.some(label => Math.abs(x - label.x) < (width + label.width) / 2 && Math.abs(y - label.y) < row - 2)) continue;
+      labels.push({ name, x, y, width });
       break;
     }
   }

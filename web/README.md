@@ -119,8 +119,8 @@ local service, including its Library, coach-work and sign-in routes.
 
 Import `MapView` and the optional `MapLayer` type from `src/map`. Pass `game.map` from `getGame`, the
 timeline from `getRound`, the coach's team ID and an ISO timestamp on the same clock as the samples.
-The default view puts the attacker spawn at the bottom. Put the map inside an `AppearanceContext` to turn it around,
-or to change its icons, its names or the area names. The game review does this with the coach's choices.
+The default view shows the map picture as it comes (Attacker side). Put the map inside an `AppearanceContext` to turn
+it half round (Defender side), or to change its icons, its names or the area names. The game review does this with the coach's choices.
 The map fits a sized container and holds each player at the most recent recorded position.
 
 Layers return SVG elements. Every slot receives the same `project` function as the player markers.
@@ -142,8 +142,9 @@ Run the dev server and open `/src/map/demo.html` for the invented practice round
 a player to inspect their recorded state. The production entry does not import the demo.
 
 Run `npm run fetch:assets` from `web/` once before starting Vite or building the app. It downloads every
-available public minimap, map card picture, playable agent portrait and ability icon, plus the full map metadata, into
-the git-ignored `src/map/game-assets/` folder. It also downloads the logo of every team in `src/teams/team-logos.json`
+available public minimap, map card picture, playable agent portrait, ability icon and gun kill-feed picture, plus the
+full map metadata, into the git-ignored `src/map/game-assets/` folder. Gun prices are not downloaded: they are a fixed
+table in `src/review/stats/guns.ts`. It also downloads the logo of every team in `src/teams/team-logos.json`
 into `src/map/game-assets/team-logo/`. The command takes no game input. If one picture fails,
 setup lists it in the console, marks it missing and continues with the rest of the catalog. A team whose logo
 failed shows its initials. Rerun the
@@ -153,8 +154,9 @@ console shows the setup command.
 
 All screens can import `mapImageUrl(name)` for a minimap, `mapImageUrl(name, "card")` for card art and
 `agentPortraitUrl(agent)` for a portrait from `src/map`. These return local asset URLs or `undefined`.
-`abilityInfo(agent, abilityId)` finds an ability's name and icon by its name in the agent's abilities; without
-an installed icon, show the name instead.
+`abilityInfo(agent, abilityId)` finds an ability's name and icon by its name in the agent's abilities, and
+`gunPictureUrl(name)` (from `src/map/mapImages`) a gun's picture by its name; without an installed picture, show the
+name instead.
 Use `VITE_MAP_IMAGES=off` to hide map pictures.
 
 The timeline supplies no initial spike carrier or spike coordinates. Recorded spike actions identify a carrier

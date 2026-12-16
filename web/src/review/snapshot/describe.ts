@@ -1,4 +1,4 @@
-import { getMapByName } from "../../map";
+import { getMapByName, type BoardBox } from "../../map";
 import type { Side } from "../../map/orientation";
 import { mapProjection } from "../../map/projection";
 import type { Drawing } from "../draw/drawings";
@@ -33,23 +33,29 @@ export interface MapNow {
 /** What the review shows when the camera is used, as far as a snapshot needs it. */
 export interface ReviewNow {
   map: MapNow | null;
-  /** The Heatmap tab's filters, for a player's small map. */
+  /** The Heatmap tab's filters, for a player's small map and the panels of the Heatmap tab. */
   heatmap: HeatChoice;
+  /** The Utility tab's choices and what they show in words, for the panels of the Utility tab. */
+  utility: UtilityNow;
   /** Where the round bar is, so Open in review goes back to it. Null when the game has no rounds. */
   moment: RoundMoment | null;
 }
 
-/** The Heatmap tab's filters as a snapshot keeps them. */
-export function heatChoiceOf(state: Pick<HeatmapState,
-  "teamId" | "playerId" | "side" | "part" | "kind" | "picking" | "picked" | "otherGames">): HeatChoice {
+/**
+ * The Heatmap tab's filters as a snapshot keeps them: those of the picture on screen. While the answer for new filters
+ * is counted, the last answer is still drawn, so its side, part, rounds and games are kept, not the ones asked for.
+ * The team, player and layer are drawn at once from whichever answer is on screen.
+ */
+export function heatChoiceOf(state: Pick<HeatmapState, "teamId" | "playerId" | "kind" | "drawn">): HeatChoice {
+  const { drawn } = state;
   return {
     team_id: state.teamId ?? null,
     player_id: state.playerId,
-    side: state.side,
-    part: state.part === "whole" ? null : state.part,
+    side: drawn.side,
+    part: drawn.part === "whole" ? null : drawn.part,
     kind: state.kind,
-    rounds: state.picking ? state.picked : null,
-    other_games: state.otherGames,
+    rounds: drawn.rounds,
+    other_games: drawn.otherGames,
   };
 }
 
@@ -78,11 +84,20 @@ export function heatWords(choice: HeatChoice, who: string) {
   return `${what}${heatScopeWords(choice)}`;
 }
 
+/** The Utility tab's choices as a snapshot keeps them, and what they show in words. */
+export interface UtilityNow {
+  choice: UtilityChoice;
+  /** The ability on screen: "Cy's Dark Cover on attack". */
+  words: string;
+  /** The player's abilities on screen: "Cy's abilities on attack". */
+  choiceWords: string;
+}
+
 /**
  * The Utility tab's choices as a snapshot keeps them: the team, player and ability on screen, which are the coach's
  * choices or the first ones the tab made, so the picture shows what the coach saw.
  */
-export function utilityChoiceOf(state: UtilityState, firstTeamId: string | undefined) {
+export function utilityChoiceOf(state: UtilityState, firstTeamId: string | undefined): UtilityNow {
   const view = state.shown ? utilityView(state.shown, state, firstTeamId) : undefined;
   const player = view?.player;
   const ability = view?.ability;
@@ -102,7 +117,17 @@ export function utilityChoiceOf(state: UtilityState, firstTeamId: string | undef
   // The side and part the uses were counted for, as the Utility tab's filters name them.
   const side = choice.side ? ` on ${sideWords[choice.side]}` : "";
   const part = choice.part ? ` ${partWords[choice.part]}` : "";
-  return { choice, words: `${what}${side}${part}` };
+  return { choice, words: `${what}${side}${part}`, choiceWords: `${name ? `${name}'s` : "the"} abilities${side}${part}` };
+}
+
+/**
+ * The name of the map or of a box on it, as the screen gives it: the whole map is "Whole map", as on the board, and a
+ * box is named by the place nearest its middle.
+ */
+export function mapPlace(map: MapNow, box: BoardBox | undefined): string {
+  if (!box) return "Whole map";
+  const info = getMapByName(map.mapName);
+  return (info && placeName(info, box, mapProjection(info, map.viewFrom))) ?? "Part of the map";
 }
 
 /** Why what was picked can't be taken, in plain words. */
@@ -138,6 +163,48 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
         },
         title: `Economy - ${target.name} bought, round ${target.round}`,
       };
+    case "utility_choice":
+      return {
+        view: { kind: "utility_choice", utility: now.utility.choice, moment: now.moment },
+        title: `Utility - ${now.utility.choiceWords}`,
+      };
+    case "utility_places":
+      return {
+        view: { kind: "utility_places", utility: now.utility.choice, moment: now.moment },
+        title: `Utility - ${now.utility.words}, by place`,
+      };
+    case "duels_table":
+      return { view: { kind: "duels_table", moment: now.moment }, title: `Duels - ${target.name}, all players` };
+    case "economy_chart":
+      return { view: { kind: "economy_chart", moment: now.moment }, title: `Economy - ${target.name} loadouts by round` };
+    case "economy_player":
+      return {
+        view: {
+          kind: "economy_player", team_id: target.teamId, player_id: target.playerId, round_number: target.round,
+          moment: now.moment?.round_number === target.round ? now.moment : null,
+        },
+        title: `Economy - ${target.name}'s loadout, round ${target.round}`,
+      };
+    case "heat_players": {
+      const { heatmap } = now;
+      return {
+        view: { kind: "heat_players", heatmap, moment: now.moment },
+        title: `Heatmap - each ${target.name} player, ${kindWords[heatmap.kind]} on ${sideWords[heatmap.side]}${heatScopeWords(heatmap)}`,
+      };
+    }
+    case "heat_notes":
+      return {
+        view: { kind: "heat_notes", heatmap: now.heatmap, moment: now.moment },
+        title: `Heatmap - key and notes, ${heatWords(now.heatmap, target.name)}`,
+      };
+    case "round_team": {
+      const moment = now.moment;
+      if (!moment) return { why: "No round of this game is on record, so the round has nothing to show in a snapshot." };
+      return {
+        view: { kind: "round_team", team_id: target.teamId, round_number: moment.round_number, seconds: moment.seconds },
+        title: `Replay - ${target.name}, round ${moment.round_number}, ${clockLabel(moment.seconds)}`,
+      };
+    }
     case "map": {
       const map = now.map;
       if (!map) return { why: "No round of this game is on record, so the map has nothing to show in a snapshot." };
@@ -156,7 +223,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
       const box = target.box;
       const region = box ? regionOf(box, projection) : null;
       const drawings = drawingsIn(map.drawings, box, projection, map.unit);
-      const place = box ? placeName(info, box, projection) ?? "Part of the map" : info.name;
+      const place = mapPlace(map, box);
       const shows = map.shows;
       const base = { region, drawings };
       const moment = now.moment;

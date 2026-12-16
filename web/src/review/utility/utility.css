@@ -259,3 +259,8 @@
   .utility-teams button, .utility-seg button, .utility-face, .utility-ability, .utility-mark, .utility-shown,
   .utility-marks { transition: none; }
 }
+
+/* Utility placed from afar (Astra's stars, Brimstone's and Omen's smokes): the mark is where the player stood only,
+   dashed as its tag is in the Replay. */
+.utility-marks[data-afar] .utility-mark { border-style: dashed; }
+.utility-afar { margin: 0 0 6px; font-size: 12.5px; }

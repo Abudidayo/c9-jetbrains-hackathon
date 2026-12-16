@@ -10,11 +10,14 @@ from typing import get_args
 import orjson
 from pydantic import ValidationError
 
+from .agents import agent_name
 from .catalog import Entry
 from .models import (
+    Ability,
     Cast,
     GameDetail,
     Kill,
+    PlayerLoadout,
     PlayerSample,
     Position,
     ReplayPlayer,
@@ -27,7 +30,7 @@ from .models import (
 )
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .score import running_score
-from .weapons import SIDEARMS, carried_gun
+from .weapons import SIDEARMS, carried_gun, carried_guns
 
 
 def records(path: Path):
@@ -80,14 +83,28 @@ def state_team_id(state):
     return team_id if isinstance(team_id, str) and team_id.strip() else None
 
 
-def supplement_casts(entry: Entry) -> dict:
+@dataclass(frozen=True, slots=True)
+class CastSample:
+    point: Position | None = None
+    consumed: int | None = None
+    direction: Position | None = None
+
+
+def cast_sample(cast: dict) -> CastSample:
+    sample = cast.get("interpolated") or {}
+    point = position(sample.get("position"))
+    # Only a bracketed aim sample belongs with this cast. Ignore velocity and reject vertical or invalid vectors.
+    view = own_position(sample.get("view")) if point and cast.get("quality") == "ok" else None
+    if view and not 1e-8 < view.x * view.x + view.y * view.y <= 1.0001:
+        view = None
+    return CastSample(point, charge_count(cast.get("charges_consumed")), view)
+
+
+def supplement_casts(entry: Entry) -> dict[str, CastSample]:
     if not entry.supplement:
         return {}
     return {
-        cast["grid_event_id"]: (
-            position((cast.get("interpolated") or {}).get("position")),
-            charge_count(cast.get("charges_consumed")),
-        )
+        cast["grid_event_id"]: cast_sample(cast)
         for cast in records(entry.supplement)
         if cast["game_id"] == entry.grid_id and cast.get("in_grid")
     }
@@ -136,9 +153,9 @@ def reported_event(event, at, supplement, time_recorded):
     actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind == "player-used-ability":
         state = event_object(event, "actor", "state")
-        precise, _ = supplement.get(text_id(event), (None, None))
+        sample = supplement.get(text_id(event), CastSample())
         in_game = as_object(state.get("game"))
-        point = precise or own_position(state.get("position")) or own_position(in_game.get("position"))
+        point = sample.point or own_position(state.get("position")) or own_position(in_game.get("position"))
         return Cast(
             at=at,
             time_recorded=time_recorded,
@@ -146,14 +163,18 @@ def reported_event(event, at, supplement, time_recorded):
             ability_id=target["id"],
             charges_left=charge_count(event_object(event, "target", "state").get("charges")),
             cast_position=point,
-            position_source="supplement" if precise else "feed" if point else None,
+            cast_direction=sample.direction,
+            position_source="supplement" if sample.point else "feed" if point else None,
         )
     if kind in KILL_EVENTS:
         return Kill(
             at=at, time_recorded=time_recorded, killer_id=actor["id"], victim_id=target["id"], label=KILL_EVENTS[kind]
         )
-    if "Bomb" in kind:
+    if "bomb" in kind.lower():
+        state = event_object(event, "actor", "state") if actor.get("type") == "player" else {}
+        point = own_position(state.get("position")) or own_position(as_object(state.get("game")).get("position"))
         return Spike(
+            actor_position=point,
             at=at,
             time_recorded=time_recorded,
             action=kind,
@@ -401,6 +422,51 @@ def listed_items(record) -> list | None:
     return items if isinstance(items, list) else None
 
 
+def held_abilities(abilities) -> list[Ability] | None:
+    """The abilities a record says its player holds. An empty list holds none. A list with an entry that doesn't name
+    its ability can't say what the player holds, so it counts as not recorded, never as fewer abilities."""
+    if not isinstance(abilities, list):
+        return None
+    held = []
+    for item in abilities:
+        if not isinstance(item, dict) or not text_id(item):
+            return None
+        held.append(Ability(id=item["id"], charges=charge_count(item.get("charges"))))
+    return held
+
+
+def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
+    """What each player held at barrier drop. Neither later pickups nor earlier purchases count."""
+    players = {}
+    ambiguous = set()
+    for player_id, (team_id, player) in team_players(teams):
+        if player_id in players:
+            ambiguous.add(player_id)
+        players[player_id] = (team_id, player)
+
+    result = {}
+    for player_id, (team_id, player) in players.items():
+        if player_id in ambiguous:
+            continue
+        character = as_object(player.get("character"))
+        agent = character.get("name") or character.get("id")
+        abilities = player.get("abilities")
+        items = listed_items(player)
+        # A recorded inventory with no recognised gun is an empty list, not a missing one.
+        loadout = PlayerLoadout(
+            player_id=player_id,
+            name=player["name"] if isinstance(player.get("name"), str) else None,
+            agent=agent_name(agent) if isinstance(agent, str) else None,
+            guns=carried_guns(items) if items is not None else None,
+            armor=charge_count(player.get("currentArmor")),
+            credits=charge_count(player.get("money")),
+            loadout_value=charge_count(player.get("loadoutValue")),
+            abilities=held_abilities(abilities),
+        )
+        result.setdefault(team_id, []).append(loadout)
+    return result
+
+
 def reported_guns(event, full_reports) -> dict[str, str | None]:
     """The gun each player carries after an event that lists everything they carry.
 
@@ -446,7 +512,7 @@ def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | No
 
 
 def measured_cast_change(event, supplement) -> int | None:
-    _, consumed = supplement.get(text_id(event), (None, None))
+    consumed = supplement.get(text_id(event), CastSample()).consumed
     if consumed is not None:
         return -consumed
     return charge_change(event_object(event, "target", "stateDelta").get("charges"))
@@ -607,8 +673,14 @@ class RoundData:
         elif kind == "round-ended-freezetime":
             self.barriers_dropped_at = moment if recorded_at is not None else None
             if full:
+                loadouts = player_loadouts(teams)
                 self.economy = {
-                    t["id"]: {"money": t.get("money"), "loadoutValue": t.get("loadoutValue")} for t in teams
+                    t["id"]: {
+                        "money": t.get("money"),
+                        "loadoutValue": t.get("loadoutValue"),
+                        "players": loadouts.get(t["id"]),
+                    }
+                    for t in teams
                 }
         for team in delta_teams if isinstance(delta_teams, list) else []:
             # A list of changes can give a side too. One that is not attacker or defender can't be read, so it changes

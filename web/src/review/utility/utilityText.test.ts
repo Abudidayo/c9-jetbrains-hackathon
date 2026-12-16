@@ -128,6 +128,8 @@ it("counts a place over the rounds where it is known", () => {
   expect(placeCountLabel(place, count(2, 4))).toBe("used here in 2 of 4 rounds, 3 uses");
   expect(placeCountText(place, count(2, 4, [4]))).toBe("2 of 3 known");
   expect(placeCountLabel(place, count(2, 4, [4]))).toBe("used here in 2 of 3 known rounds, 3 uses");
+  // Utility placed from afar, such as Astra's stars, was only cast from the place.
+  expect(placeCountLabel(place, count(2, 4), true)).toBe("cast from here in 2 of 4 rounds, 3 uses");
 });
 
 it("labels a place honestly", () => {

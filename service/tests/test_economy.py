@@ -7,6 +7,7 @@ from auth_helpers import signed_in_client
 
 from scouter.catalog import SAMPLE
 from scouter.economy import buy_kind, economy
+from scouter.feed import player_loadouts
 from scouter.models import GameDetail
 
 ECONOMY = "/games/practice.1.ascent/stats/economy"
@@ -68,6 +69,10 @@ def test_pistol_round_is_named_by_its_number(client):
         (1, "red", "pistol"),
     ]
     first = body["buys"][0]
+    player = first.pop("players")[0]
+    assert (player["name"], player["agent"], player["guns"]) == ("Kite", "Jett", ["Classic"])
+    assert player["abilities"] == [{"id": "cloudburst", "charges": 2, "missing": {}}]
+    assert set(player["missing"]) == {"armor", "loadout_value", "credits"}
     assert first == {
         "round_number": 1,
         "team_id": "blue",
@@ -77,6 +82,48 @@ def test_pistol_round_is_named_by_its_number(client):
         "kind": "pistol",
         "missing": {},
     }
+
+
+def test_loadouts_keep_the_main_gun_and_sidearm_and_distinguish_zero_from_missing():
+    player = {
+        "id": "quill",
+        "inventory": {"items": [{"id": "ghost"}, {"id": "operator", "quantity": 0}, {"name": "Vandal"}]},
+        "currentArmor": 30,
+        "money": 0,
+        "loadoutValue": 4250,
+        "abilities": [{"id": "flash", "charges": 0}],
+    }
+    blue = {"id": "blue", "players": [player, {"id": "jay", "money": False}]}
+    quill, jay = player_loadouts([blue])["blue"]
+    assert quill.guns == ["Vandal", "Ghost"]
+    assert (quill.armor, quill.credits, quill.loadout_value) == (30, 0, 4250)
+    assert quill.abilities[0].charges == 0
+    assert jay.guns is jay.credits is jay.armor is jay.abilities is None
+    # A duplicate player cannot safely be credited to either team.
+    assert player_loadouts([blue, {"id": "red", "players": [player]}]) == {"blue": [jay]}
+
+
+def test_loadouts_tell_an_empty_record_from_a_missing_one():
+    # Invented: Wren's inventory and abilities were recorded and hold nothing; Moth has neither recorded.
+    wren = {"id": "wren", "inventory": {"items": [{"id": "spike"}]}, "abilities": []}
+    blue = {"id": "blue", "players": [wren, {"id": "moth"}]}
+    recorded, missing = player_loadouts([blue])["blue"]
+    assert (recorded.guns, recorded.abilities) == ([], [])
+    assert "guns" not in recorded.missing and "abilities" not in recorded.missing
+    assert missing.guns is missing.abilities is None
+    assert missing.missing["guns"] == "The player's inventory was not recorded."
+    assert missing.missing["abilities"] == "The player's ability inventory was not recorded."
+
+
+@pytest.mark.parametrize("unreadable", [{"charges": 2}, {"id": 7, "charges": 2}, "flash", None])
+def test_an_ability_inventory_with_an_entry_that_cannot_be_read_is_not_recorded_rather_than_empty(unreadable):
+    # Invented: the buy-phase record lists a charge but no ability it belongs to, so what Wren holds is unknown.
+    wren = {"id": "wren", "abilities": [unreadable]}
+    kite = {"id": "kite", "abilities": [{"id": "flash", "charges": 1}, unreadable]}
+    loadouts = player_loadouts([{"id": "blue", "players": [wren, kite]}])["blue"]
+    for loadout in loadouts:
+        assert loadout.abilities is None
+        assert loadout.missing["abilities"] == "The player's ability inventory was not recorded."
 
 
 def test_second_half_pistol_round_is_round_thirteen_only(tmp_path, monkeypatch):
@@ -160,7 +207,7 @@ def test_game_without_round_records_has_missing_buys_not_an_empty_list(client):
     detail = GameDetail.model_validate(client.get("/games/practice.1.ascent").json()).model_copy(
         update={"rounds": None}
     )
-    body = economy(detail, {"eco"})
+    body = economy(detail, {"eco"}, rounds={})
     assert body.buys is None
     assert set(body.missing) == {"buys"}
 

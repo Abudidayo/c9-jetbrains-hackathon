@@ -65,6 +65,8 @@ chosen tab) stays Cloud9 blue.
 
 Changed by Abudi on 2026-12-11: the coach's team was Cloud9 blue and is now the prototype's teal.
 
+Which team is the coach's in this build: D-041.
+
 ## D-028 The Library includes original and added games - Accepted
 
 Decided by Abudi on 2026-12-08 (C9-62). Every game in the configured match collection appears automatically. A coach
@@ -118,6 +120,9 @@ The thresholds are in that file and in the `rule` object of every economy respon
 - **Never tied to who won:** the economy response carries no round winner and no win rate by kind of round.
 - **Like for like:** little homie finds rounds by this kind and the same definition applies in every game
   (`docs/research/assistant-harness.md`).
+- **"Bought", as on the board (Abudi, 2026-12-15):** each team's block for the chosen round is headed "<team> bought"
+  and its player rows have no heading row on screen, as on the prototype. The column names stay for screen readers. A
+  row still holds saved and gifted gear, which the value's hover says, as the data doesn't say who paid.
 
 ## D-033 Parts of a round - Accepted
 
@@ -164,7 +169,8 @@ and nothing else may repeat it.
 - **Main map:** a thin picture is drawn fainter, with a plain warning that says what it is built from and what a clear
   picture needs.
 - **Small maps:** every player's small map is drawn on one scale, so the same count is as bright on every small map. A
-  thin player's small map is marked "Too few", never drawn on a scale of its own.
+  thin player's small map is never drawn on a scale of its own. It carries no badge over its picture, as on the
+  board (Abudi, 2026-12-15): its label and hover text say it is too few to read much into.
 - **Heat only on the map picture:** heat is kept to the floor the map picture shows. With no picture (pictures turned
   off or missing) no heat is drawn on the main map or the small maps, and the screen says "Heat needs the map
   picture". The counts, the busiest places and the text summary are still shown.
@@ -208,6 +214,9 @@ Proposed on 2026-12-11 (C9-54) and decided by Abudi on 2026-12-14.
   The Stats tab's map keeps its view (Duels or Economy) and the Duels cell whose fights it showed. It
   keeps no picture and no number. Each time the evaluation opens, the picture is drawn again from the service's match
   data, the same way the review draws it. So the evaluation still holds no match data (D-036), and it stays small.
+- **Panels are parts too (2026-12-15):** the map is clicked for the whole map, with no Whole map button, and each
+  panel can be taken whole: `utility_choice`, `utility_places`, `duels_table`, `economy_chart`, `economy_player`,
+  `heat_players`, `heat_notes` and `round_team`, each drawn again by the panel's own code.
 - **Box in game units:** a box on the map is kept in the map's own coordinates, as the drawings are, so it is the same
   place whichever way the map is turned. The coach's drawings that show in the box (any part of a line, an arrowhead,
   a ring or a label's plate) are copied into the snapshot as they were, up to 200,000 characters of them written as
@@ -313,3 +322,43 @@ fights between two opposing players and who won them (C9-63, C9-44), and the Hea
   other team, a side word is that team's side: over Cloud9's defense rounds, Team Liquid was on attack. A count with
   no area in it backs no claim. The words for weapons, the spike, abilities, what players did and players not named
   are lists of common wordings, as Jessica accepted for the checker's word lists on 2026-12-15.
+
+## D-041 Cloud9 is the home team in this build - Accepted
+
+Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams").
+
+- **Why:** the hackathon build is for Cloud9's coaches, so Cloud9 is their team wherever it appears.
+- **How:** Cloud9 is found by name in one place, `cloud9In` in `web/src/teams/cloud9.ts`, matching "Cloud9" or "C9"
+  the way logos are matched (D-039). `homeTeamIn` in the same file picks the coach's team among a game's teams:
+  Cloud9 when it played, otherwise the saved team.
+- **What it overrides:** a saved team. When Cloud9 is in the Library, My team opens on Cloud9 and the coach can browse
+  other teams but not make one of them their team. In a game Cloud9 played, Cloud9 takes the coach's colour (D-027)
+  even when another team is saved. In a game without Cloud9 the saved team still applies.
+- **Undo later:** for a build for any team, drop the Cloud9 lookup from `homeTeamIn` and from My team, so the saved
+  team decides everywhere, and remove this entry's override.
+
+## D-042 Home rosters and evaluation sharing - Accepted
+
+- When both Cloud9 and Cloud9 GC are available, My team offers both rosters. A switch changes the current
+  view without overwriting the coach's saved team. A game with either roster treats that roster as home.
+- Copy public link shows the coach a checklist of heading and body text. The selected text goes into
+  a read-only URL fragment. The reader has no connection to the local service. It neither loads a game nor
+  accepts writes. Snapshot titles, images, notes on snapshots, match references, status, team IDs and assistant
+  blocks are excluded. Coaches must exclude private or restricted text before copying.
+- The saved evaluation title never goes into the link (2026-12-15): one saved before D-036 can hold the match, so the
+  dialog has its own Public title, empty each time, that only the coach types.
+- The link is a fixed copy. It cannot be revoked. Deploy only the standalone reader in
+  `web/public/evaluation/` to the viewer host. Do not upload the checkout or the local data directory.
+
+## D-043 How the map is turned and named (Appearance, C9-57) - Accepted
+
+Decided by Abudi on 2026-12-16 ("match the board"): the map follows the prototype's board.
+
+- **View from:** Attacker side shows the map picture as it comes, and Defender side turns it half round, on every map.
+  This replaces the earlier rule that turned each map so the chosen side's spawn was at the bottom, which left Ascent a
+  quarter turn off the board. Drawings, snapshot boxes and highlights are kept in game units, so they stay on the same
+  map spots whichever way the map is turned.
+- **Area names:** the map names only its main areas, in short words, as the board does on Ascent: each site with its
+  Main (or its Long and Short when it has no Main) and its Lobby, Mid once, and both spawns, plus Market on Ascent. They
+  are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
+  a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.

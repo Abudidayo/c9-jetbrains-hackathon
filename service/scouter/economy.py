@@ -3,7 +3,8 @@
 from collections.abc import Callable, Set
 from typing import get_args
 
-from .models import BuyKind, BuyRule, Economy, GameDetail, TeamBuy
+from .feed import RoundData
+from .models import BuyKind, BuyRule, Economy, GameDetail, PlayerLoadout, TeamBuy
 
 PISTOL_ROUNDS = (1, 13)  # The first round of each half. Overtime rounds are never pistol rounds.
 FULL_BUY_FROM = 17_500  # Team loadout value at the end of the buy phase.
@@ -36,11 +37,19 @@ def buy_kind(round_number: int, loadout_value: int | None) -> BuyKind | None:
     return "eco"
 
 
+def _players(rounds: dict[int, RoundData] | None, round_number: int, team_id: str) -> list[PlayerLoadout] | None:
+    """Each player's loadout in a round. Without the round records it is unknown (None), never an empty list."""
+    if rounds is None:
+        return None
+    return rounds[round_number].economy.get(team_id, {}).get("players")
+
+
 def economy(
     detail: GameDetail,
     kinds: set[BuyKind] | None = None,
     team_id: str | None = None,
     *,
+    rounds: dict[int, RoundData] | None = None,
     round_numbers: Set[int] | None = None,
     check_time: Callable[[], None] | None = None,
 ) -> Economy:
@@ -60,6 +69,7 @@ def economy(
                     side=team.side,
                     credits=team.credits,
                     loadout_value=team.loadout_value,
+                    players=_players(rounds, round_.number, team.team_id),
                     kind=buy_kind(round_.number, team.loadout_value),
                 )
                 for team in round_.teams

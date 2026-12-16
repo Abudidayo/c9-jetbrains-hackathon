@@ -16,6 +16,7 @@ from .models import (
     GameDetail,
     HeatBounds,
     HeatCell,
+    HeatDeath,
     HeatExcludedRound,
     HeatFilters,
     HeatGameScope,
@@ -79,6 +80,7 @@ class Reading:
 
     at: float
     cell: Cell | None
+    position: Position | None = field(default=None, kw_only=True)
     order: int = 0  # The feed frame it was recorded in, which orders readings and kills within one instant.
 
 
@@ -89,6 +91,7 @@ class Strike:
     at: float
     player_id: str
     cell: Cell | None
+    death: HeatDeath | None = None
 
 
 @dataclass(slots=True)
@@ -123,12 +126,12 @@ def shared_map(games: Iterable[GameHeat]) -> str:
     return maps.pop()
 
 
-def last_cell(series: list[Reading] | None, at: float, order: int) -> Cell | None:
-    """The cell of the latest reading at or before the feed frame `order` at `at`, or None when there was none yet.
+def last_reading(series: list[Reading] | None, at: float, order: int) -> Reading | None:
+    """The latest reading at or before the feed frame `order` at `at`, or None when there was none yet.
 
     A reading recorded after the kill in the same instant comes later in the feed, so it is not used."""
     index = bisect_right(series or (), (at, order), key=lambda reading: (reading.at, reading.order))
-    return series[index - 1].cell if series and index else None
+    return series[index - 1] if series and index else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +216,7 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
             if cell is not None:
                 low_x, high_x, low_y, high_y = extent or (cell[0], cell[0], cell[1], cell[1])
                 extent = (min(low_x, cell[0]), max(high_x, cell[0]), min(low_y, cell[1]), max(high_y, cell[1]))
-            reading = Reading(at, cell, order)
+            reading = Reading(at, cell, order, position=sample.position)
             trail.setdefault(sample.player_id, []).append(reading)
             point = (sample.position.x, sample.position.y) if sample.position else None
             sightings.append(Sighting(sample.player_id, reading, point, sample.alive is not False))
@@ -223,10 +226,41 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
             if isinstance(event, Kill):
                 at = event.at.timestamp()
                 if event.label == "kill":  # Teamkills and self-kills are deaths but not kills (D-031).
-                    heat.kills.append(Strike(at, event.killer_id, last_cell(trail.get(event.killer_id), at, order)))
-                heat.deaths.append(Strike(at, event.victim_id, last_cell(trail.get(event.victim_id), at, order)))
+                    killer = last_reading(trail.get(event.killer_id), at, order)
+                    heat.kills.append(Strike(at, event.killer_id, killer.cell if killer else None))
+                victim = last_reading(trail.get(event.victim_id), at, order)
+                death = death_detail(evidence, heat, event, victim)
+                heat.deaths.append(Strike(at, event.victim_id, victim.cell if victim else None, death))
     evidence.extent = extent
     return evidence
+
+
+def death_detail(game: GameHeat, heat: RoundHeat, event: Kill, reading: Reading | None) -> HeatDeath | None:
+    if not reading or not reading.position or reading.cell is None:
+        return None
+    team = heat.teams[event.victim_id]
+    victim, victim_agent = game.roster[team, event.victim_id]
+    killer_team = heat.teams.get(event.killer_id)
+    killer, killer_agent = game.roster[killer_team, event.killer_id] if killer_team is not None else (None, None)
+    at = event.at.timestamp()
+    drop = heat.live_from + LEAD_SECONDS if heat.live_from is not None else None
+    return HeatDeath(
+        game_id=game.game_id,
+        round_number=heat.number,
+        seconds_from_drop=int(at - drop) if drop is not None else None,
+        side=heat.sides.get(team),
+        part=round_part(at, heat.plant_at),
+        team_id=team,
+        victim_id=event.victim_id,
+        victim=victim,
+        victim_agent=victim_agent,
+        killer=killer,
+        killer_agent=killer_agent,
+        label=event.label,
+        cell_x=reading.cell[0],
+        cell_y=reading.cell[1],
+        position=reading.position,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,6 +390,7 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
     chosen = set(query.player_ids)
     tallies: dict[tuple[str, str], Tally] = {}
     excluded: list[HeatExcludedRound] = []
+    death_details: list[HeatDeath] = []
     # Kills and deaths of a player with no recorded team in the round, by kind, with the rounds they happened in.
     unassigned: Counter[str] = Counter()
     unassigned_rounds: dict[str, Rounds] = {"kills": {}, "deaths": {}}
@@ -417,6 +452,8 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
                         continue
                     if strike.player_id in admitted:
                         tallies[admitted[strike.player_id], strike.player_id].layers[kind].add(strike.cell)
+                        if strike.death is not None:
+                            death_details.append(strike.death)
                     elif strike.player_id not in heat.teams and (not chosen or strike.player_id in chosen):
                         # The player has no recorded team in this round, so no side or team to place it on.
                         unassigned[kind] += 1
@@ -488,6 +525,7 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
             if unassigned[kind]
         ],
         teams=teams,
+        death_details=death_details,
     )
 
 

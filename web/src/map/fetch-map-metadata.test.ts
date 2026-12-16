@@ -117,11 +117,18 @@ it("installs the whole public catalog, including card art for a map without a mi
   const download = vi.fn(async () => new Response(png));
   vi.stubGlobal("fetch", download);
   try {
-    await installAssets(output, maps, [rawAgent], "2030-01-01");
+    // Invented guns: one with a kill-feed picture, one without.
+    const weapons = [
+      { uuid: "w1", displayName: "Practice Rifle", killStreamIcon: "https://media.valorant-api.com/weapons/w1/killstreamicon.png" },
+      { uuid: "w2", displayName: "Practice Knife", killStreamIcon: null },
+    ];
+    await installAssets(output, maps, [rawAgent], "2030-01-01", weapons);
     const [ultimate, , grenade] = rawAgent.abilities;
     expect(download.mock.calls).toEqual([
       [maps[0].displayIcon], [card], [splash], [rawAgent.displayIcon], [grenade.displayIcon], [ultimate.displayIcon],
+      [weapons[0].killStreamIcon],
     ]);
+    expect(readdirSync(join(output, "weapon"))).toEqual(["w1.png"]);
     expect(readdirSync(join(output, "card")).sort()).toEqual(["m1.png", "m2.png"]);
     expect(readdirSync(join(output, "minimap"))).toEqual(["m1.png"]);
     expect(readdirSync(join(output, "portrait"))).toEqual(["a1.png"]);
@@ -130,7 +137,8 @@ it("installs the whole public catalog, including card art for a map without a mi
     expect(JSON.parse(readFileSync(join(output, "maps.json"), "utf8"))).toEqual(maps);
     const manifest = JSON.parse(readFileSync(join(output, "catalog.json"), "utf8"));
     expect(manifest.mapPictures).toHaveLength(2);
-    expect(manifest.missingImages).toEqual(["minimap/m2.png", "ability/a1-passive.png"]);
+    expect(manifest.missingImages).toEqual(["minimap/m2.png", "ability/a1-passive.png", "weapon/w2.png"]);
+    expect(manifest.weapons).toEqual([{ id: "w1", name: "Practice Rifle" }, { id: "w2", name: "Practice Knife" }]);
     expect(manifest.agents).toEqual([{
       id: "a1",
       name: "KAY/O",

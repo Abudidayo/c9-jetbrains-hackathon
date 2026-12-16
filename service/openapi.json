@@ -59,6 +59,17 @@
             "title": "At",
             "type": "string"
           },
+          "cast_direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No reliable horizontal cast direction."
+          },
           "cast_position": {
             "anyOf": [
               {
@@ -262,6 +273,17 @@
             "format": "date-time",
             "title": "At",
             "type": "string"
+          },
+          "cast_direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No reliable horizontal cast direction."
           },
           "cast_position": {
             "anyOf": [
@@ -759,6 +781,34 @@
         "title": "DuelView",
         "type": "object"
       },
+      "DuelsTableView": {
+        "additionalProperties": false,
+        "description": "The whole Duels table: every player of the coach's team against every opponent.",
+        "properties": {
+          "kind": {
+            "const": "duels_table",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          }
+        },
+        "required": [
+          "kind",
+          "moment"
+        ],
+        "title": "DuelsTableView",
+        "type": "object"
+      },
       "Economy": {
         "properties": {
           "buys": {
@@ -823,6 +873,74 @@
           "missing"
         ],
         "title": "Economy",
+        "type": "object"
+      },
+      "EconomyChartView": {
+        "additionalProperties": false,
+        "description": "The whole Economy chart, with the round the round bar was on chosen.",
+        "properties": {
+          "kind": {
+            "const": "economy_chart",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds. It names the round chosen on the chart."
+          }
+        },
+        "required": [
+          "kind",
+          "moment"
+        ],
+        "title": "EconomyChartView",
+        "type": "object"
+      },
+      "EconomyPlayerView": {
+        "additionalProperties": false,
+        "description": "One player's loadout in one round, a row of a team's loadouts on the Economy view.",
+        "properties": {
+          "kind": {
+            "const": "economy_player",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
+          "player_id": {
+            "$ref": "#/components/schemas/ViewId"
+          },
+          "round_number": {
+            "$ref": "#/components/schemas/RoundNumber"
+          },
+          "team_id": {
+            "$ref": "#/components/schemas/ViewId"
+          }
+        },
+        "required": [
+          "kind",
+          "team_id",
+          "player_id",
+          "round_number",
+          "moment"
+        ],
+        "title": "EconomyPlayerView",
         "type": "object"
       },
       "EconomyTeamView": {
@@ -1417,6 +1535,150 @@
         "title": "HeatChoice",
         "type": "object"
       },
+      "HeatDeath": {
+        "description": "One placed death, using the same last recorded position as the heat cell.",
+        "properties": {
+          "cell_x": {
+            "title": "Cell X",
+            "type": "integer"
+          },
+          "cell_y": {
+            "title": "Cell Y",
+            "type": "integer"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "killer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Killer"
+          },
+          "killer_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Killer Agent"
+          },
+          "label": {
+            "enum": [
+              "kill",
+              "teamkill",
+              "selfkill"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "part": {
+            "enum": [
+              "before_plant",
+              "after_plant"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "seconds_from_drop": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The barrier drop was not recorded.",
+            "title": "Seconds From Drop"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          },
+          "victim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Victim"
+          },
+          "victim_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Victim Agent"
+          },
+          "victim_id": {
+            "title": "Victim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "seconds_from_drop",
+          "side",
+          "part",
+          "team_id",
+          "victim_id",
+          "victim",
+          "victim_agent",
+          "killer",
+          "killer_agent",
+          "label",
+          "cell_x",
+          "cell_y",
+          "position",
+          "missing"
+        ],
+        "title": "HeatDeath",
+        "type": "object"
+      },
       "HeatExcludedRound": {
         "properties": {
           "game_id": {
@@ -1725,6 +1987,38 @@
         "title": "HeatMapView",
         "type": "object"
       },
+      "HeatNotesView": {
+        "additionalProperties": false,
+        "description": "The Heatmap's legend and notes under the map: what the heat is built from and what it leaves out.",
+        "properties": {
+          "heatmap": {
+            "$ref": "#/components/schemas/HeatChoice"
+          },
+          "kind": {
+            "const": "heat_notes",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          }
+        },
+        "required": [
+          "kind",
+          "heatmap",
+          "moment"
+        ],
+        "title": "HeatNotesView",
+        "type": "object"
+      },
       "HeatPlayer": {
         "properties": {
           "agent": {
@@ -1848,6 +2142,38 @@
         "title": "HeatPlayerView",
         "type": "object"
       },
+      "HeatPlayersView": {
+        "additionalProperties": false,
+        "description": "The Heatmap panel's Each player list: a small map for every player of the team shown.",
+        "properties": {
+          "heatmap": {
+            "$ref": "#/components/schemas/HeatChoice"
+          },
+          "kind": {
+            "const": "heat_players",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          }
+        },
+        "required": [
+          "kind",
+          "heatmap",
+          "moment"
+        ],
+        "title": "HeatPlayersView",
+        "type": "object"
+      },
       "HeatRule": {
         "description": "What a heat count is, and how the map is cut into cells.",
         "properties": {
@@ -1903,6 +2229,13 @@
         "properties": {
           "counted_over": {
             "$ref": "#/components/schemas/HeatScope"
+          },
+          "death_details": {
+            "items": {
+              "$ref": "#/components/schemas/HeatDeath"
+            },
+            "title": "Death Details",
+            "type": "array"
           },
           "excluded_rounds": {
             "items": {
@@ -2506,8 +2839,7 @@
       "Outcome": {
         "enum": [
           "win",
-          "loss",
-          "draw"
+          "loss"
         ],
         "type": "string"
       },
@@ -2647,6 +2979,124 @@
           "rounds_used"
         ],
         "title": "PlaceUsage",
+        "type": "object"
+      },
+      "PlayerLoadout": {
+        "description": "Equipment held at the end of the buy phase, including anything saved or received.",
+        "properties": {
+          "abilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Ability"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's ability inventory was not recorded.",
+            "title": "Abilities"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "armor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's armor points were not recorded.",
+            "title": "Armor"
+          },
+          "credits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's remaining credits were not recorded.",
+            "title": "Credits"
+          },
+          "guns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's inventory was not recorded.",
+            "title": "Guns"
+          },
+          "loadout_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's loadout value was not recorded.",
+            "title": "Loadout Value"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player_id",
+          "name",
+          "agent",
+          "guns",
+          "armor",
+          "abilities",
+          "credits",
+          "loadout_value",
+          "missing"
+        ],
+        "title": "PlayerLoadout",
         "type": "object"
       },
       "PlayerRatio": {
@@ -3216,6 +3666,35 @@
         "title": "RoundTeam",
         "type": "object"
       },
+      "RoundTeamView": {
+        "additionalProperties": false,
+        "description": "One team's block in the Replay's round roster, at a moment of a round.",
+        "properties": {
+          "kind": {
+            "const": "round_team",
+            "title": "Kind",
+            "type": "string"
+          },
+          "round_number": {
+            "$ref": "#/components/schemas/RoundNumber"
+          },
+          "seconds": {
+            "$ref": "#/components/schemas/Seconds",
+            "description": "Seconds from the start of the round."
+          },
+          "team_id": {
+            "$ref": "#/components/schemas/ViewId"
+          }
+        },
+        "required": [
+          "kind",
+          "team_id",
+          "round_number",
+          "seconds"
+        ],
+        "title": "RoundTeamView",
+        "type": "object"
+      },
       "Seconds": {
         "maximum": 36000.0,
         "minimum": 0.0,
@@ -3351,12 +3830,20 @@
         "discriminator": {
           "mapping": {
             "duel": "#/components/schemas/DuelView",
+            "duels_table": "#/components/schemas/DuelsTableView",
+            "economy_chart": "#/components/schemas/EconomyChartView",
+            "economy_player": "#/components/schemas/EconomyPlayerView",
             "economy_team": "#/components/schemas/EconomyTeamView",
             "heat_map": "#/components/schemas/HeatMapView",
+            "heat_notes": "#/components/schemas/HeatNotesView",
             "heat_player": "#/components/schemas/HeatPlayerView",
+            "heat_players": "#/components/schemas/HeatPlayersView",
             "replay_map": "#/components/schemas/ReplayMapView",
+            "round_team": "#/components/schemas/RoundTeamView",
             "stats_map": "#/components/schemas/StatsMapView",
-            "utility_map": "#/components/schemas/UtilityMapView"
+            "utility_choice": "#/components/schemas/UtilityChoiceView",
+            "utility_map": "#/components/schemas/UtilityMapView",
+            "utility_places": "#/components/schemas/UtilityPlacesView"
           },
           "propertyName": "kind"
         },
@@ -3381,6 +3868,30 @@
           },
           {
             "$ref": "#/components/schemas/StatsMapView"
+          },
+          {
+            "$ref": "#/components/schemas/UtilityChoiceView"
+          },
+          {
+            "$ref": "#/components/schemas/UtilityPlacesView"
+          },
+          {
+            "$ref": "#/components/schemas/DuelsTableView"
+          },
+          {
+            "$ref": "#/components/schemas/EconomyChartView"
+          },
+          {
+            "$ref": "#/components/schemas/EconomyPlayerView"
+          },
+          {
+            "$ref": "#/components/schemas/HeatPlayersView"
+          },
+          {
+            "$ref": "#/components/schemas/HeatNotesView"
+          },
+          {
+            "$ref": "#/components/schemas/RoundTeamView"
           }
         ]
       },
@@ -3396,6 +3907,17 @@
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "actor_position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's position at the spike action was not recorded."
           },
           "at": {
             "format": "date-time",
@@ -3621,6 +4143,21 @@
             "title": "Missing",
             "type": "object"
           },
+          "players": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlayerLoadout"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Player loadouts were not recorded at the end of the buy phase.",
+            "title": "Players"
+          },
           "round_number": {
             "title": "Round Number",
             "type": "integer"
@@ -3646,6 +4183,7 @@
           "side",
           "credits",
           "loadout_value",
+          "players",
           "round_number",
           "kind",
           "missing"
@@ -3786,6 +4324,16 @@
           "game_list": {
             "$ref": "#/components/schemas/TeamGames"
           },
+          "games_checked": {
+            "description": "The team's newest games whose records were checked for players. Fewer than the team's games while the rest are still to be read: ask again to read on.",
+            "title": "Games Checked",
+            "type": "integer"
+          },
+          "games_unreadable": {
+            "description": "Games checked whose records could not be read, so their players are unknown rather than none. Counted within games_checked.",
+            "title": "Games Unreadable",
+            "type": "integer"
+          },
           "games_with_players": {
             "title": "Games With Players",
             "type": "integer"
@@ -3824,7 +4372,7 @@
                 "type": "null"
               }
             ],
-            "description": "No players could be read from this team's games.",
+            "description": "No players were recorded in the games checked for players.",
             "title": "Players"
           },
           "recent": {
@@ -3843,6 +4391,8 @@
           "recent",
           "players",
           "games_with_players",
+          "games_checked",
+          "games_unreadable",
           "opponents",
           "maps",
           "game_list",
@@ -3938,18 +4488,6 @@
       },
       "TeamRecord": {
         "properties": {
-          "draws": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "None of this team's Library games has a recorded final score.",
-            "title": "Draws"
-          },
           "losses": {
             "anyOf": [
               {
@@ -3959,7 +4497,7 @@
                 "type": "null"
               }
             ],
-            "description": "None of this team's Library games has a recorded final score.",
+            "description": "None of this team's Library games was decided: each score is level or missing.",
             "title": "Losses"
           },
           "missing": {
@@ -3971,6 +4509,7 @@
             "type": "object"
           },
           "scored_games": {
+            "description": "Decided games: games with two different final scores. A level or missing score is not counted.",
             "title": "Scored Games",
             "type": "integer"
           },
@@ -3983,14 +4522,13 @@
                 "type": "null"
               }
             ],
-            "description": "None of this team's Library games has a recorded final score.",
+            "description": "None of this team's Library games was decided: each score is level or missing.",
             "title": "Wins"
           }
         },
         "required": [
           "wins",
           "losses",
-          "draws",
           "scored_games",
           "missing"
         ],
@@ -4336,6 +4874,38 @@
         "title": "UtilityChoice",
         "type": "object"
       },
+      "UtilityChoiceView": {
+        "additionalProperties": false,
+        "description": "The Utility panel's choice of team, player and ability.",
+        "properties": {
+          "kind": {
+            "const": "utility_choice",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
+          "utility": {
+            "$ref": "#/components/schemas/UtilityChoice"
+          }
+        },
+        "required": [
+          "kind",
+          "utility",
+          "moment"
+        ],
+        "title": "UtilityChoiceView",
+        "type": "object"
+      },
       "UtilityCount": {
         "description": "The count a screen shows for one ability: over the rounds the filters select.\n\nWithout a side filter it is over every round the player played on this agent, also rounds with no recorded side.\nWith `part` set to `after_plant` it is over the rounds with a plant (D-033).",
         "properties": {
@@ -4632,6 +5202,38 @@
           "moment"
         ],
         "title": "UtilityMapView",
+        "type": "object"
+      },
+      "UtilityPlacesView": {
+        "additionalProperties": false,
+        "description": "The Utility panel's ability with its list of places and uses.",
+        "properties": {
+          "kind": {
+            "const": "utility_places",
+            "title": "Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the round bar was on, or null when the game has no rounds."
+          },
+          "utility": {
+            "$ref": "#/components/schemas/UtilityChoice"
+          }
+        },
+        "required": [
+          "kind",
+          "utility",
+          "moment"
+        ],
+        "title": "UtilityPlacesView",
         "type": "object"
       },
       "UtilityPlayer": {
@@ -6832,8 +7434,7 @@
               "enum": [
                 "all",
                 "win",
-                "loss",
-                "draw"
+                "loss"
               ],
               "title": "Result",
               "type": "string"
@@ -6851,6 +7452,35 @@
               ],
               "title": "Order",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
             }
           }
         ],
@@ -6899,6 +7529,94 @@
         "summary": "List Games"
       }
     },
+    "/teams/lineups": {
+      "get": {
+        "operationId": "getTeamLineups",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "enum": [
+                "invented",
+                "local"
+              ],
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "map_name",
+            "required": true,
+            "schema": {
+              "title": "Map Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Getteamlineups",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Lineups"
+      }
+    },
     "/teams/overview": {
       "get": {
         "operationId": "getTeamOverview",
@@ -6923,6 +7641,34 @@
               ],
               "title": "Source",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_players",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Players",
+              "type": "boolean"
             }
           }
         ],

@@ -1,7 +1,12 @@
+import type { components } from "../api/schema";
+import { timestampMicros } from "../api/timestamps";
 import { getAgentByName } from "./catalog";
 import snapshot from "./data/map-metadata.json";
 import { installedCatalog } from "./installedAssets";
 import { abilityIconUrl } from "./mapImages";
+import type { Timeline } from "./frame";
+
+type Cast = components["schemas"]["Cast"];
 
 // The keys a player presses for them: C, Q, E, then X.
 const keyOrder = ["Grenade", "Ability1", "Ability2", "Ultimate"];
@@ -68,4 +73,73 @@ export function abilitiesWithoutRecord(agent: string | null, recordedIds: readon
     .filter((ability) => keyOrder.includes(ability.slot) && !recorded.has(key(ability.name)))
     .sort((a, b) => keyOrder.indexOf(a.slot) - keyOrder.indexOf(b.slot))
     .map((ability) => ability.name);
+}
+
+export const isToxicScreen = (id: string) => key(id) === "toxicscreen";
+
+/**
+ * Utility a player places from afar, from a map view or Astra's Astral Form, instead of throwing it from where they
+ * stand. The feed records only where the player stood, which says nothing of where it acted: Astra's stars sit
+ * anywhere on the map and are turned into a smoke, a pulse or a pull later, often from across the map.
+ */
+const placedFromAfar = new Set([
+  "astralform", "gravitywell", "novapulse", "nebula", "dissipate", "cosmicdivide", // Astra
+  "skysmoke", "orbitalstrike", // Brimstone
+  "darkcover", "fromtheshadows", // Omen
+  "ruse", // Clove
+  "guidedsalvo", "armageddon", // Tejo
+]);
+
+/** True when the ability is placed from afar (`placedFromAfar`). */
+export const isPlacedFromAfar = (id: string) => placedFromAfar.has(key(id));
+
+/**
+ * Utility put down at a spot the player aims at, a few metres off or through a wall, instead of thrown, fired or sent
+ * out from where they stand: Vyse's Arc Rose and Shear, Cypher's Trapwire and Spycam, Killjoy's Turret, Alarmbot and
+ * Lockdown, Chamber's Trademark and Rendezvous, Deadlock's Sonic Sensor and Sage's Barrier Orb.
+ */
+const placedAtAim = new Set([
+  "arcrose", "shear", "trapwire", "spycam", "turret", "alarmbot", "lockdown", "trademark", "rendezvous", "sonicsensor",
+  "barrierorb",
+]);
+
+/**
+ * True when the ability acts away from where the player stood: placed from afar or at a spot they aimed at. The feed
+ * records only where the player stood, so Replay never marks that spot as where it was placed.
+ */
+export const isPlacedAway = (id: string) => placedFromAfar.has(key(id)) || placedAtAim.has(key(id));
+
+/**
+ * The uses that sent a Toxic Screen out, each kept as a mark for the round: Viper sends its line of emitters forward
+ * from where she stands, so that spot is where the wall starts, though not how far it reaches. Every other utility that
+ * stays is placed or lands somewhere the feed does not record, so a mark at the caster for the round would read as the
+ * utility being there.
+ *
+ * The feed records sending the screen out and switching it on again alike, as a use of the ability, and a switch-on is
+ * recorded wherever she is then. She has one screen a round, so her first recorded use in the round sends it out,
+ * unless her inventory before that use already showed it spent: then the use that sent it out was not recorded. Only
+ * that use, with its own recorded position and time, gives a mark; a later switch-on is never taken for it.
+ */
+export function screenDeploys(timeline: Timeline): ReadonlySet<Cast> {
+  const deploys = new Set<Cast>();
+  const handled = new Set<string>();
+  const uses = (timeline.events ?? []).filter((event): event is Cast => event.kind === "cast"
+    && isToxicScreen(event.ability_id)).sort((a, b) => timestampMicros(a.at) - timestampMicros(b.at));
+  for (const use of uses) {
+    if (handled.has(use.player_id)) continue;
+    handled.add(use.player_id);
+    if (use.cast_position && use.time_recorded && !spentBefore(timeline, use)) deploys.add(use);
+  }
+  return deploys;
+}
+
+/** The player's last recorded inventory before the use showed no Toxic Screen left. */
+function spentBefore(timeline: Timeline, cast: Cast) {
+  const time = timestampMicros(cast.at);
+  let charges: number | null | undefined;
+  for (const sample of timeline.players ?? []) {
+    if (sample.player_id !== cast.player_id || timestampMicros(sample.at) >= time) continue;
+    charges = sample.abilities?.find(ability => isToxicScreen(ability.id))?.charges;
+  }
+  return charges === 0;
 }
