@@ -346,8 +346,8 @@ FIGHT_VERBS = (
 RESULT_THROUGH = (
     r"(?:win|wins|won|winning|lose|loses|lost|losing|take|takes|took|taking|hold|holds|held|holding|retake|retakes|"
     rf"retook|retaking|secure|secures|secured|securing|keep|keeps|kept|keeping|{FIGHT_VERBS})"
-    rf"(?:[\s,]+[\w'%:-]+)*?[\s,]+{MEANS}|"
-    rf"{MEANS}(?:[\s,]+[\w'%:-]+){{0,5}}?[\s,]+"
+    rf"(?:[\s,()]+[\w'%:-]+)*?[\s,()]+{MEANS}|"
+    rf"{MEANS}(?:[\s,()]+[\w'%:-]+){{0,5}}?[\s,()]+"
     rf"(?:won|wins?|lost|loses?|took|takes?|held|holds?|secured|secures?|kept|keeps?|retook|retakes?|{FIGHT_VERBS})"
 )
 DECIDED_RESULT = r"(?:wins?|loss(?:es)?|victor(?:y|ies)|outcomes?|round\s+results?)"
@@ -608,8 +608,18 @@ HEAT_PERCENTAGE = _whole(
 ROUND_SEPARATOR = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s*[&-]\s*|\s+(?:and|or|to|through|thru)\s+)"
 # "Rounds 1 to 4" names rounds 2 and 3 too.
 ROUND_RANGE = re.compile(r"\s*-\s*|\s+(?:to|through|thru)\s+", re.IGNORECASE)
+# Counts are over rounds, except for the fight counts on Duels.
+COUNTED_THINGS = (
+    r"rounds?|games?|maps?|match(?:es)?|series|halves|times|fights?|duels?|engagements?|attempts?|tries|casts?|uses|"
+    r"kills?|deaths?|plants?|defuses?|retakes?|executes?|pushes|entries|trades?|buys?|ecos?|opportunities|chances|"
+    r"instances|occasions|situations|cases|setups?|scenarios|players|sites|moments?|positions?|squares?|spots?|areas?|"
+    r"places?|locations?"
+)
+# A number after a list of rounds that a count's words follow is the count, not a round: "in round 2, 1 fight in total"
+# or "round 2, 5 of 12 rounds".
+NOT_A_COUNT = rf"(?!\s+(?:(?:out\s+)?of\s+(?:(?:the|those|these|their|its)\s+)?{NUM}|(?:{COUNTED_THINGS}))(?![\w-]))"
 ROUND = _whole(
-    rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:{ROUND_SEPARATOR}{NUM})*)|"
+    rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:{ROUND_SEPARATOR}{NUM}{NOT_A_COUNT})*)|"
     rf"(?P<ordinal>\d+(?:st|nd|rd|th)|{ORDINAL_WORD})\s+round"
 )
 UNNUMBERED_ROUND = _whole(r"(?:last|final|closing|opening)\s+round")
@@ -618,13 +628,6 @@ ROUND_VALUES = _whole(NUM)
 UNIT_MODIFIERS = (
     r"(?:(?!(?:in|on|at|across|over|from|of|for|both|all|the|those|these|their|its|and|or|to|with|by|"
     r"rounds?|games?|maps?|match(?:es)?)\s)[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
-)
-# Counts are over rounds, except for the fight counts on Duels.
-COUNTED_THINGS = (
-    r"rounds?|games?|maps?|match(?:es)?|series|halves|times|fights?|duels?|engagements?|attempts?|tries|casts?|uses|"
-    r"kills?|deaths?|plants?|defuses?|retakes?|executes?|pushes|entries|trades?|buys?|ecos?|opportunities|chances|"
-    r"instances|occasions|situations|cases|setups?|scenarios|players|sites|moments?|positions?|squares?|spots?|areas?|"
-    r"places?|locations?"
 )
 PAIR = _whole(
     rf"({NUM})\s+(?:(?:rounds?\s+)?out\s+of|of|in)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})"
@@ -1993,6 +1996,8 @@ WHEN_WORDS = r"in|of|during|per|before|after|across|over|from|at|for|on|througho
 JOINERS = r"and|&|plus|\+|/|then|with|besides|as\s+well\s+as|too|also"
 # A joining word right before a numbered round, the open game or a map: "and round 2", "plus the 2nd round".
 JOINED_BEFORE = re.compile(rf"(?<![\w'-])(?:{JOINERS})\s*,?\s*(?:(?:the|that|this)\s+)?$", re.IGNORECASE)
+# The same word after it, as in "round 2, this game too", unless a word such as "in" says when: "in round 2 too".
+JOINED_AFTER = re.compile(r"\s*,?\s*(?:too|also|as\s+well)(?![\w'-])", re.IGNORECASE)
 HEAT_FIGHT_LOST = _whole(rf"lost\s+(?:(?:a|{NUM})\s+fights?|fights)")
 HEAT_KILLS = _whole(r"kill(?:s|ed|ing)?|frag(?:s|ged|ging)?|eliminat\w*")
 HEAT_DEATHS = _whole(
@@ -3438,8 +3443,14 @@ def _check_claim(
         joined += [
             match
             for match in scopes
-            if (joiner := JOINED_BEFORE.search(scanned, 0, match.start()))
-            and (match.re is not ROUND or len(scanned[: joiner.start()].rstrip(" ,")) not in round_ends)
+            if (
+                (joiner := JOINED_BEFORE.search(scanned, 0, match.start()))
+                and (match.re is not ROUND or len(scanned[: joiner.start()].rstrip(" ,")) not in round_ends)
+            )
+            or (
+                JOINED_AFTER.match(scanned, match.end())
+                and not re.search(rf"(?<![\w'-])(?:{WHEN_WORDS})\s+$", scanned[: match.start()], re.IGNORECASE)
+            )
         ]
         for match in joined:
             report_text(1, f"Remove '{match[0]}'. The cited result counts {facts.unit}, not who won a round or game.")

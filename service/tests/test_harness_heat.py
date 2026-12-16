@@ -589,6 +589,8 @@ def test_heatmap_fight_wording_gives_kills_or_deaths_over_rounds(runner, three_a
         ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and, round 2.", "'round 2'"),
         ("Fern won a fight at B Site before the plant in round 2, then this game.", "'this game'"),
         ("Fern won a fight at B Site before the plant in round 2 and Ascent.", "'Ascent'"),
+        ("Fern won a fight at B Site before the plant in round 2, this game too.", "'this game'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, in round 2 too.", None),
         ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, including round 2.", None),
         ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, the second round.", None),
         ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds this game.", None),
@@ -630,6 +632,9 @@ def test_heatmap_kill_wording_gives_no_round_or_game_won(runner, three_areas, te
         "Fern won a fight at B Site before the plant in {count} of {out_of} rounds, by baiting, only a few rounds.",
         "Fern won a fight at B Site before the plant in {count} of {out_of} rounds, including round 2, by baiting, "
         "only a few rounds.",
+        # Brackets between them.
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds (round 2) by baiting, only a few "
+        "rounds.",
     ],
 )
 def test_heatmap_kill_wording_gives_no_cause(runner, three_areas, template):

@@ -377,13 +377,16 @@ Decided by Jessica on 2026-12-16 (C9-39, part 3c).
   count is over all the rounds counted, not only that round. The sentence has a fixed shape: the two players and
   the result, then only its counts ("2 of 3 fights", "over 12 rounds"), the rounds it was in ("including round 2",
   "in the second round"), the open game ("in this game") and "only a few rounds". Anything else after the result
-  could read as won too, as in "won 2 of 3 fights against Kite and the round", so it is turned down. A claim with a fight result says nothing else, so
-  a next sentence such as "Round 1." or "At 0:09." cannot be read with it. Without a winner, a claim can give the
-  pair's fight total or the number of rounds with a fight, but no count word such as "always": the total is all of
-  their fights.
-- **Whole rounds:** `duels` counts over whole rounds, so a claim on it names no place, part of the round, time,
-  weapon, the spike, an ability or what the players did, as in "fought at B Site" or "killed Kite with an
-  Operator". A fight in an area is a `count_kills` claim.
+  could read as won too, as in "won 2 of 3 fights against Kite and the round", so it is turned down. A claim with
+  a fight result says nothing else, so a next sentence such as "Round 1." or "At 0:09." cannot be read with it.
+- **Without a winner:** a claim can give the pair's fight total or the number of rounds with a fight. The fight
+  total takes no count word such as "always", since it is all of their fights. The rounds with a fight take one as
+  any count of rounds does: "Fern and Kite always fought, 4 of 4 rounds". A clock time names a fight the row gives
+  at that time, as in "Fern and Kite fought at 0:15 in round 2"; a sentence with a winner gives none, since the
+  fight at that time may be the other player's.
+- **Whole rounds:** `duels` counts over whole rounds, so a claim on it names no place, part of the round, time in
+  the round such as "in the first 30 seconds", weapon, the spike, an ability or what the players did, as in "fought
+  at B Site" or "killed Kite with an Operator". A fight in an area is a `count_kills` claim.
 - **Fight wording on the Heatmap:** on `count_kills`, "won a fight" describes a kill in the area: the Heatmap's
   kills leave out self-kills and teamkills (D-031). Its deaths include them, so "lost a fight" is turned down and a
   claim says died or deaths. A kill or death claim names no round, half, game or map that no word such as "in",

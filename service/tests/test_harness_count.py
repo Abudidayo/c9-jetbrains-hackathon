@@ -9,6 +9,7 @@ from scouter import economy as panel_economy
 from scouter.catalog import Catalog
 from scouter.duels import collect_duel_evidence, count_duels
 from scouter.economy import RULE, economy
+from scouter.harness import checker
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
 from scouter.harness.results import CountResult, CountRow, Sample
@@ -1296,6 +1297,11 @@ def duel_claim_evidence():
         ("Fern killed Kite 2 times over 2 rounds in round 2", "Say 'including round 2'"),
         ("Fern and Kite had 3 fights over 2 rounds in round 2", "Say 'including round 2'"),
         ("Fern and Kite fought over 2 rounds", "says how often"),
+        # A count after a round is a count: the pair fought 3 times.
+        ("Fern and Kite fought in round 2, 1 fight in total", "the pair's fight total"),
+        # A clock time without a winner names a fight the row gives at that time.
+        ("Fern and Kite fought at 0:15 in round 2", None),
+        ("Fern and Kite fought at 0:09 in round 2", "a time the cited result gives"),
         # How a fight was won is a cause, with or without a comma.
         ("Fern killed Kite 2 times over 2 rounds, by baiting him", "words of cause"),
         # A time isn't tied to the winner.
@@ -1369,6 +1375,19 @@ def test_duel_count_words_use_wins_out_of_fights(duel_claim_evidence, text, unba
         assert verdict.passed, verdict.problems
     else:
         assert [(p.rule, p.reason.split("' needs")[0]) for p in verdict.problems] == [(1, f"'{unbacked}")]
+
+
+@pytest.mark.parametrize(
+    ("text", "rounds"),
+    [
+        ("in round 2, 1 fight in total", "round 2"),
+        ("in round 2, 5 of 12 rounds", "round 2"),
+        ("in rounds 1, 2 and 3 of the game", "rounds 1, 2 and 3"),
+        ("in rounds 1 and 2", "rounds 1 and 2"),
+    ],
+)
+def test_a_list_of_rounds_stops_before_a_count(text, rounds):
+    assert checker.ROUND.search(text)[0] == rounds
 
 
 @pytest.mark.parametrize(
