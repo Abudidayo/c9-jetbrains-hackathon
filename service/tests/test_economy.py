@@ -207,7 +207,7 @@ def test_game_without_round_records_has_missing_buys_not_an_empty_list(client):
     detail = GameDetail.model_validate(client.get("/games/practice.1.ascent").json()).model_copy(
         update={"rounds": None}
     )
-    body = economy(detail, {}, {"eco"})
+    body = economy(detail, {"eco"}, rounds={})
     assert body.buys is None
     assert set(body.missing) == {"buys"}
 

@@ -1337,7 +1337,7 @@ it.each([
   });
 });
 
-// D-040: Cloud9 is home only in its own games. A game between two other teams still colours the saved team.
+// D-041: Cloud9 is home only in its own games. A game between two other teams still colours the saved team.
 it("colours the saved team on a Library card of a game without Cloud9", async () => {
   const cloud9 = { id: "invented-c9", name: "Cloud9", missing: {} } satisfies LibraryTeam;
   const cloud9Game: Game = { ...inventedGame, id: "invented-c9-game", teams: [

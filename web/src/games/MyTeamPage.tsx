@@ -457,7 +457,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const [saveError, setSaveError] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const teams = directory.data?.teams ?? [];
-  // Cloud9 is home in this build and the saved team only when Cloud9 isn't in the Library (D-040). The saved team is
+  // Cloud9 is home in this build and the saved team only when Cloud9 isn't in the Library (D-041). The saved team is
   // kept even when it has left the Library, so the page can say so.
   const mainRoster = cloud9In(teams);
   const gcRoster = cloud9GcIn(teams);

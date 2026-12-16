@@ -43,6 +43,8 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
 - `scripts/check_no_restricted_data.py`, the pre-commit hook and the CI job that keep data out of the repo.
 - The local service reads the starter indexes and feeds directly, with an invented sample for demos and tests. See
   [the API contract](API_CONTRACT.md).
+- Over named round sets, the harness counts buy levels with `economy`, player matchups with `duels`, kills and deaths
+  by area with `count_kills`, and recorded positions by area with `position_heat`.
 
 ## Principles
 

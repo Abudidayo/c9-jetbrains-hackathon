@@ -3,7 +3,7 @@
 import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, Field, SerializeAsAny, computed_field, model_validator
 
 from ..models import BuyKind, Observation, RoundRef, Side
 
@@ -97,6 +97,8 @@ class RoundSet(BaseModel):
     name: str
     game_set: str
     definition: str
+    team_id: str | None = None
+    team_label: str | None = None
     side: Side | None = Field(None, description="Rounds of either side.")
     buy_level: BuyKind | None = Field(None, description="Rounds of every buy level.")
     pistol: bool | None = Field(None, description="Pistol and other rounds alike.")
@@ -146,3 +148,48 @@ class Coverage(BaseModel):
     does_not_have: list[str]
     excluded_rounds: list[ExcludedRound]
     unavailable_games: list[ExcludedGame]
+
+
+class CountRow(Observation):
+    """Rounds where something happened, out of the rounds where it could be counted."""
+
+    label: str
+    names: list[str] = Field(
+        description="The words that name this row in prose, such as the team and the buy level. A claim that uses "
+        "all of them is about this row and no other, and gives this row's count."
+    )
+    count: int | None = Field(description="No round was available to count.")
+    out_of: int
+    rounds: list[RoundMention]
+    left_out: list[ExcludedRound]
+    sample: Sample
+
+
+class CountByGame(BaseModel):
+    game: GameLabel
+    rows: list[SerializeAsAny[CountRow]]
+
+
+class CountByOpponent(BaseModel):
+    opponent: str
+    game_ids: list[str]
+    rows: list[SerializeAsAny[CountRow]]
+
+
+class CountResult(BaseModel):
+    name: str
+    tool: str
+    round_set: str
+    definition: str
+    filters: dict[str, object]
+    games: list[GameLabel]
+    rows: list[SerializeAsAny[CountRow]]
+    by_game: list[CountByGame]
+    by_opponent: list[CountByOpponent]
+    games_without_opponent: list[ExcludedGame] = Field(
+        description="The games of by_game that no split in by_opponent has, each with the reason, such as an "
+        "opponent recorded with neither an ID nor a name."
+    )
+    sample: Sample
+    excluded_rounds: list[ExcludedRound]
+    opens_in: Literal["Duels", "Economy", "Utility", "Heatmap", "Replay", "chat"]

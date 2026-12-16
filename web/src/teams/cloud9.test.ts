@@ -6,7 +6,7 @@ const cloud9 = { id: "invented-c9", name: "Cloud9" };
 const liquid = { id: "invented-tl", name: "Team Liquid" };
 const sentinels = { id: "invented-sen", name: "Sentinels" };
 
-describe("homeTeamIn (D-040)", () => {
+describe("homeTeamIn (D-041)", () => {
   it("picks Cloud9 over a saved team when Cloud9 is one of the teams", () => {
     expect(homeTeamIn([liquid, cloud9], liquid.id)).toBe(cloud9);
     expect(homeTeamIn([liquid, { id: "invented-c9-short", name: "C9" }], liquid.id)?.name).toBe("C9");

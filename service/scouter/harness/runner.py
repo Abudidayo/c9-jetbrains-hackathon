@@ -1,18 +1,20 @@
 """Run the permitted read-only tools with one budget per question."""
 
 from collections.abc import Callable
+from functools import partial
 from threading import Lock, Thread
 from time import monotonic
 
+from .count import CountTools
 from .find import FindTools
 from .reference import MapAreas, map_areas
-from .results import Coverage, GameSet, RoundSet
+from .results import CountResult, Coverage, GameSet, RoundSet
 from .source import GameSource
 
 MAX_TOOL_CALLS = 12
 QUESTION_SECONDS = 60
 
-type ToolResult = GameSet | RoundSet | Coverage | MapAreas
+type ToolResult = GameSet | RoundSet | Coverage | CountResult | MapAreas
 
 
 class LimitReached(Exception):
@@ -49,14 +51,19 @@ class ToolRunner:
         self._deadline = clock() + seconds
         self._calls = 0
         self._results: list[ToolResult] = []
-        self._sets: dict[str, GameSet | RoundSet | Coverage] = {}
-        self._next_number = {"G": 1, "R": 1, "V": 1}
+        self._sets: dict[str, GameSet | RoundSet] = {}
+        self._next_number = {"G": 1, "R": 1, "V": 1, "C": 1}
         self._lock = Lock()
         tools = FindTools(source, open_game_id, self._check_time)
+        counts = CountTools(tools)
         self._tools = {
             "check_coverage": ("V", tools.check_coverage),
             "find_games": ("G", tools.find_games),
             "find_rounds": ("R", self._find_rounds),
+            "economy": ("C", partial(self._count_rounds, counts.economy)),
+            "duels": ("C", partial(self._count_rounds, counts.duels)),
+            "count_kills": ("C", partial(self._count_rounds, counts.count_kills)),
+            "position_heat": ("C", partial(self._count_rounds, counts.position_heat)),
             "map_areas": (None, map_areas),
         }
         self._find = tools
@@ -94,6 +101,12 @@ class ToolRunner:
             raise ValueError(f"Unknown game set: {game_set!r}.")
         return self._find.find_rounds(name, games, **filters)
 
+    def _count_rounds(self, tool: Callable[..., CountResult], name: str, /, *, round_set: object = None, **filters):
+        rounds = self._sets.get(round_set) if isinstance(round_set, str) else None
+        if not isinstance(rounds, RoundSet):
+            raise ValueError(f"Unknown round set: {round_set!r}.")
+        return tool(name, rounds, **filters)
+
     def run(self, tool_name: str, /, **arguments) -> ToolResult:
         with self._lock:
             if self._calls >= MAX_TOOL_CALLS:
@@ -108,8 +121,9 @@ class ToolRunner:
             else:
                 name = f"{prefix}{self._next_number[prefix]}"
                 result = self._within_time(lambda: tool(name, **arguments))
-            if isinstance(result, (GameSet, RoundSet, Coverage)):
+            if isinstance(result, (GameSet, RoundSet)):
                 self._sets[result.name] = result
+            if prefix is not None:
                 self._next_number[prefix] += 1
             self._results.append(result)
             self._check_time()

@@ -443,6 +443,16 @@ def test_duplicate_player_filters_return_422():
     assert error["loc"] == ["query", "player_id"]
 
 
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_player_filter_returns_422(blank):
+    # A blank player ID names no player, so it is never one of a pair.
+    client = signed_in_client(SAMPLE)
+    response = client.get(MULTI_PATH, params={"game_id": GAME, "player_id": [blank, "kite"]})
+    assert response.status_code == 422
+    (error,) = response.json()["detail"]
+    assert error["loc"] == ["query", "player_id"]
+
+
 def test_a_player_on_both_teams_in_one_snapshot_is_ambiguous(starter):
     root, envelopes = starter
     # Fern appears in one snapshot only, the start of round 2, listed for blue and for red. She kills Kite there.

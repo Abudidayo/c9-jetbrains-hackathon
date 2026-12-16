@@ -65,7 +65,7 @@ chosen tab) stays Cloud9 blue.
 
 Changed by Abudi on 2026-12-11: the coach's team was Cloud9 blue and is now the prototype's teal.
 
-Which team is the coach's in this build: D-040.
+Which team is the coach's in this build: D-041.
 
 ## D-028 The Library includes original and added games - Accepted
 
@@ -289,7 +289,41 @@ Decided by Abudi on 2026-12-14. The match data has no team logos, and the protot
 - **Risk, accepted by Abudi:** vlr.gg's terms (https://www.vlr.gg/terms) forbid scrapers and data-gathering tools, and
   team logos are their owners' trademarks.
 
-## D-040 Cloud9 is the home team in this build - Accepted
+## D-040 Kills in an area are counted on the Heatmap - Accepted
+
+Decided by Jessica on 2026-12-16 (C9-39, part 3b). None of the issues asked Duels to count by place: Duels counts
+fights between two opposing players and who won them (C9-63, C9-44), and the Heatmap shows where players were
+(C9-66, C9-50), with layers for kills and deaths.
+
+- **`count_kills` counts with the Heatmap:** it counts kills and deaths with the Heatmap's kills and deaths layers
+  and opens in the Heatmap, not Duels, so a number in an answer and the number on the Heatmap agree. The spec's
+  table and the Harness board say so.
+- **Areas:** `count_kills` and `position_heat` name each square of the Heatmap by the named place nearest its
+  centre, as the Heatmap names its squares (`busiestPlaces` in `web/src/review/heatmap/heatDrawing.ts`). An area's
+  count adds up its squares.
+- **No weapon yet:** the app's kills carry no weapon, so `count_kills` doesn't split by weapon. GRID's state keeps
+  each player's kills per weapon (`weaponKills`), which a kill may change. Abudi checks the real feed before
+  `weapon_use` is built.
+- **Time in the round:** the part of the round, before or after the plant (D-033). No seconds windows.
+- **What the Heatmap doesn't draw:** a moment, kill or death with no recorded place, or a kill or death with no
+  recorded team, isn't drawn on the Heatmap, which draws the rest of the round and says how many it left out. On a
+  player's count, a kill or death with a blank player ID may be the player's too. So a round with one counts for the
+  areas where the rest was drawn, and is left out of the other areas, with the reason: it may have been there. No
+  area's count of moments, kills or deaths, their total or an area's share is known then, so none is given.
+- **What a claim can say:** a count is about its team or player alone. The checker turns down a claim on one of
+  these counts that names another player, or points at players without naming them, such as "opposing players" or
+  "a teammate"; an agent other than the one the records give the counted player in every game of the count the claim
+  gives, or one that isn't right after the player, as in "Kite (Sova)", since "killed a Sova" may be another
+  player's; a weapon, the spike, an ability, or what the players did there, such as "held" or "lurked". Any other
+  team, the round set's team too, or words such as "the other team", come only after "against" or "vs", at the end
+  of their sentence. A count is over rounds, not moments, places or any other word. A share is of the counted team's
+  or player's own moments, kills or deaths, not of everything in the area, and "his", "its" or "their" is of the team
+  or player named last before it; a player's share isn't the team's ("for the team"). On a count of the round set's
+  other team, a side word is that team's side: over Cloud9's defense rounds, Team Liquid was on attack. A count with
+  no area in it backs no claim. The words for weapons, the spike, abilities, what players did and players not named
+  are lists of common wordings, as Jessica accepted for the checker's word lists on 2026-12-15.
+
+## D-041 Cloud9 is the home team in this build - Accepted
 
 Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams").
 
@@ -303,7 +337,7 @@ Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams
 - **Undo later:** for a build for any team, drop the Cloud9 lookup from `homeTeamIn` and from My team, so the saved
   team decides everywhere, and remove this entry's override.
 
-## D-041 Home rosters and evaluation sharing - Accepted
+## D-042 Home rosters and evaluation sharing - Accepted
 
 - When both Cloud9 and Cloud9 GC are available, My team offers both rosters. A switch changes the current
   view without overwriting the coach's saved team. A game with either roster treats that roster as home.
@@ -316,7 +350,7 @@ Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams
 - The link is a fixed copy. It cannot be revoked. Deploy only the standalone reader in
   `web/public/evaluation/` to the viewer host. Do not upload the checkout or the local data directory.
 
-## D-042 How the map is turned and named (Appearance, C9-57) - Accepted
+## D-043 How the map is turned and named (Appearance, C9-57) - Accepted
 
 Decided by Abudi on 2026-12-16 ("match the board"): the map follows the prototype's board.
 

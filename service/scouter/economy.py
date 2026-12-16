@@ -1,9 +1,10 @@
 """What each team bought each round, and the one rule that names the kind of round (DECISIONS D-032)."""
 
+from collections.abc import Callable, Set
 from typing import get_args
 
 from .feed import RoundData
-from .models import BuyKind, BuyRule, Economy, GameDetail, TeamBuy
+from .models import BuyKind, BuyRule, Economy, GameDetail, PlayerLoadout, TeamBuy
 
 PISTOL_ROUNDS = (1, 13)  # The first round of each half. Overtime rounds are never pistol rounds.
 FULL_BUY_FROM = 17_500  # Team loadout value at the end of the buy phase.
@@ -36,26 +37,44 @@ def buy_kind(round_number: int, loadout_value: int | None) -> BuyKind | None:
     return "eco"
 
 
+def _players(rounds: dict[int, RoundData] | None, round_number: int, team_id: str) -> list[PlayerLoadout] | None:
+    """Each player's loadout in a round. Without the round records it is unknown (None), never an empty list."""
+    if rounds is None:
+        return None
+    return rounds[round_number].economy.get(team_id, {}).get("players")
+
+
 def economy(
-    detail: GameDetail, rounds: dict[int, RoundData], kinds: set[BuyKind] | None = None, team_id: str | None = None
+    detail: GameDetail,
+    kinds: set[BuyKind] | None = None,
+    team_id: str | None = None,
+    *,
+    rounds: dict[int, RoundData] | None = None,
+    round_numbers: Set[int] | None = None,
+    check_time: Callable[[], None] | None = None,
 ) -> Economy:
-    """Each team's buy in each round, optionally only the given kinds of round and one team."""
+    """Each team's buy, optionally limited by round number, buy kind or team."""
     buys = None
     if detail.rounds is not None:
-        buys = [
-            TeamBuy(
-                round_number=round_.number,
-                team_id=team.team_id,
-                side=team.side,
-                credits=team.credits,
-                loadout_value=team.loadout_value,
-                players=rounds[round_.number].economy.get(team.team_id, {}).get("players"),
-                kind=buy_kind(round_.number, team.loadout_value),
+        buys = []
+        for round_ in detail.rounds:
+            if check_time is not None:
+                check_time()
+            if round_numbers is not None and round_.number not in round_numbers:
+                continue
+            buys.extend(
+                TeamBuy(
+                    round_number=round_.number,
+                    team_id=team.team_id,
+                    side=team.side,
+                    credits=team.credits,
+                    loadout_value=team.loadout_value,
+                    players=_players(rounds, round_.number, team.team_id),
+                    kind=buy_kind(round_.number, team.loadout_value),
+                )
+                for team in round_.teams
+                if team_id in (None, team.team_id)
             )
-            for round_ in detail.rounds
-            for team in round_.teams
-            if team_id in (None, team.team_id)
-        ]
         if kinds:
             buys = [buy for buy in buys if buy.kind in kinds]
     return Economy(

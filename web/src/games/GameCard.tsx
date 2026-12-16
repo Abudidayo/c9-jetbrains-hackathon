@@ -12,7 +12,7 @@ import "./games.css";
 interface GameCardProps {
   game: components["schemas"]["Game"];
   status: components["schemas"]["EvaluationStatus"] | null;
-  // The coach's saved team. Each card colours Cloud9 instead when Cloud9 played in that game (D-040).
+  // The coach's saved team. Each card colours Cloud9 instead when Cloud9 played in that game (D-041).
   coachTeamId: string | null;
   outcome?: components["schemas"]["TeamGameResult"]["outcome"];
   // What the page calls a team. Without it, the card shows the name this game recorded.

@@ -381,7 +381,7 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
   const full = blocks.length >= blockLimit;
   // The title shows the match until the coach writes one, as on the board. The match is only ever shown in the box's
   // place, never put in it as text: the box holds just what the coach types, so the saved evaluation can never hold
-  // the match (D-036). The public link never takes this title (D-041). A title the coach clears shows the match quietly.
+  // the match (D-036). The public link never takes this title (D-042). A title the coach clears shows the match quietly.
   const [titleEdited, setTitleEdited] = useState(false);
   const matchShown = !evaluation.title && !titleEdited && Boolean(matchTitle);
   const [removed, setRemoved] = useState<RemovedBlock | null>(null);
