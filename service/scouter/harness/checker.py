@@ -42,9 +42,10 @@ and no time band. Position heat counts recorded moments. Kill and death counts n
 passive "was killed" for deaths. None of these counts tells who won the round. A share of moments, kills or deaths
 gives the rounds the share is over, and must come from the area row the claim names. A Heatmap count is about its team
 or player alone, so a claim can't name another player the result lists, an agent the counted player didn't play in
-the games of the count it gives, or another team, the round set's team too, but after "against" or "vs" at the end of
-its sentence. It can't name a weapon, the spike, an ability, or what the players did there, such as "held" or
-"lurked": the words for these are lists of common wordings.
+the games of the count it gives, or another team, the round set's team too, or words such as "the other team", but
+after "against" or "vs" at the end of its sentence. It can't name a weapon, the spike, an ability, or what the players
+did there, such as "held" or "lurked": the words for these are lists of common wordings. Its counts are over rounds,
+whatever word follows them, and "his", "its" or "their" share is of the team or player named last before it.
 
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
@@ -611,6 +612,17 @@ PAIR = _whole(
     rf"({NUM})\s+(?:(?:rounds?\s+)?out\s+of|of|in)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})"
     rf"(?:\s+{UNIT_MODIFIERS}(?P<unit>{COUNTED_THINGS}))?"
 )
+# The words right after a count, up to the first that can't be part of what it counts, such as "in" or "was".
+PAIR_STOP = (
+    r"(?:in|on|at|across|over|from|of|for|and|or|but|to|with|by|before|after|during|against|vs|versus|when|while|"
+    r"where|as|so|then|this|that|these|those|the|a|an|only|each|both|all|was|were|is|are|had|has|it|they|he|she|"
+    r"their|his|her|its|games?|maps?|match(?:es)?)(?![\w-])"
+)
+PAIR_WORDS = re.compile(
+    rf"\s+((?:(?!{PAIR_STOP})[^\W\d_]+(?:-[^\W\d_]+)*\s+){{0,3}}(?!{PAIR_STOP})[^\W\d_]+(?:-[^\W\d_]+)*)",
+    re.IGNORECASE,
+)
+ROUND_WORD = re.compile(r"rounds?", re.IGNORECASE)
 GAME_COUNT = _whole(rf"(?:across|in|over|from)\s+({NUM})\s+{MODIFIERS}games?")
 # Which games a claim says it is about: "in this game" is the open game, "in their other games" the rest.
 THIS_GAME = _whole(r"(?:this|today's|the\s+open|the\s+current)\s+(?:game|match)|today")
@@ -2036,6 +2048,14 @@ def _check_heat_words(
         ):
             continue
         faced.append(match[0])
+    # So is a team the claim doesn't name: "died to the other team".
+    for match in UNNAMED_TEAM.finditer(blanked):
+        end = next((stop.start() for stop in SENTENCE_BREAK.finditer(blanked, match.end())), len(blanked))
+        if not (
+            LAST_TEAM.search(blanked, max(0, match.start() - 200), match.start())
+            and _heat_closes(blanked[match.end() : end], facts)
+        ):
+            faced.append(match[0])
     for team in dict.fromkeys(faced):
         report(
             1,
@@ -2235,10 +2255,20 @@ class _ClaimNumbers:
                     if unit.rstrip("s") != (facts.unit or "").rstrip("s"):
                         report(1, f"Give the share of {facts.unit} in the area and the rounds it was counted over.")
                         continue
-                    if match["whose"] == "'s" and named is not None:
+                    if match["whose"] and named is not None:
                         owner = original[: match.start("whose")].rstrip()
                         subjects = {name for row in named.rows for name in row.names if name != row.area}
-                        if not any(owner.endswith(subject) for subject in subjects):
+                        if match["whose"] == "'s":
+                            others = not any(owner.endswith(subject) for subject in subjects)
+                        else:
+                            # "His", "its" or "their" is of the team or player named last before it.
+                            lower = owner.casefold()
+                            names = {*facts.player_names, *facts.counted_teams, *(facts.opponents or ())}
+                            other = {name.casefold() for name in names} - {name.casefold() for name in subjects}
+                            others = max(map(lower.rfind, other), default=-1) > max(
+                                (lower.rfind(name.casefold()) for name in subjects), default=-1
+                            )
+                        if others:
                             subject = " or ".join(sorted(subjects))
                             report(
                                 1,
@@ -2270,6 +2300,10 @@ class _ClaimNumbers:
                 if shown:
                     found.pair_rows.append((match, own))
                 unit = match["unit"]
+                if unit is None and facts.tool in HEAT_TOOLS and (words := PAIR_WORDS.match(text, match.end())):
+                    # A Heatmap count is over rounds: "1 of 3 snapshots" isn't, whatever the word.
+                    if not any(ROUND_WORD.fullmatch(word) for word in words[1].split()):
+                        unit = words[1]
                 if rows and unit is not None and not unit.lower().startswith("round"):
                     report(1, f"Say rounds, not {unit}, in '{match[0]}'. The count is over rounds.")
                 if not shown and named is not None:

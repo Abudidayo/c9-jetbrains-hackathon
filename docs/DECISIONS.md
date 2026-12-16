@@ -297,15 +297,16 @@ fights between two opposing players and who won them (C9-63, C9-44), and the Hea
   `weapon_use` is built.
 - **Time in the round:** the part of the round, before or after the plant (D-033). No seconds windows.
 - **What the Heatmap doesn't draw:** a moment, kill or death with no recorded place, or a kill or death with no
-  recorded team, isn't drawn on the Heatmap, which draws the rest of the round and says how many it left out. So a
-  round with one counts for the areas where the rest was drawn, and is left out of the other areas, with the reason:
-  it may have been there. No area's count of moments, kills or deaths, their total or an area's share is known then,
-  so none is given.
+  recorded team, isn't drawn on the Heatmap, which draws the rest of the round and says how many it left out. On a
+  player's count, a kill or death with a blank player ID may be the player's too. So a round with one counts for the
+  areas where the rest was drawn, and is left out of the other areas, with the reason: it may have been there. No
+  area's count of moments, kills or deaths, their total or an area's share is known then, so none is given.
 - **What a claim can say:** a count is about its team or player alone. The checker turns down a claim on one of
   these counts that names another player, an agent other than the one the records give the counted player in every
   game of the count the claim gives, a weapon, the spike, an ability, or what the players did there, such as "held"
-  or "lurked". Any other team, the round set's team too, is named only after "against" or "vs", at the end of its
-  sentence. A count is over rounds, not moments or places. A share is of the counted team's or player's own
-  moments, kills or deaths, not of everything in the area. A count with no area in it backs no claim. The words for
-  weapons, the spike, abilities and what players did are lists of common wordings, as Jessica accepted for the
-  checker's word lists on 2026-12-15.
+  or "lurked". Any other team, the round set's team too, or words such as "the other team", come only after
+  "against" or "vs", at the end of their sentence. A count is over rounds, not moments, places or any other word. A
+  share is of the counted team's or player's own moments, kills or deaths, not of everything in the area, and "his",
+  "its" or "their" is of the team or player named last before it. A count with no area in it backs no claim. The
+  words for weapons, the spike, abilities and what players did are lists of common wordings, as Jessica accepted for
+  the checker's word lists on 2026-12-15.

@@ -15,7 +15,7 @@ from ..heatmap import RULE as HEAT_RULE
 from ..heatmap import UNITS, Cell, GameHeat, HeatQuery, collect_heat_evidence, count_heat
 from ..models import BuyKind, DuelFight, Game, HeatLayerKind, RoundRef, Team, TeamBuy
 from ..places import MapPlace, known_maps, places_for_map
-from ..round_parts import RoundPart
+from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
 from ..utility import seconds_since, shown
 from .find import FindTools, exclude, game_label, round_ref, team_name
@@ -221,6 +221,15 @@ def heat_in_round(
         return cells, f"some {UNITS[layer]} have no recorded place", None
     if player_id is None and any(loss.kind == layer for loss in stats.unassigned_by_kind):
         return cells, f"some {UNITS[layer]} have no recorded team", None
+    # A kill or death with a blank player ID may be the player's, though the Heatmap counts it for no one.
+    heat = game.rounds.get(number)
+    if player_id is not None and heat is not None and layer != "positions":
+        strikes = heat.kills if layer == "kills" else heat.deaths
+        if any(
+            not names_a_player(strike.player_id or "") and part in (None, round_part(strike.at, heat.plant_at))
+            for strike in strikes
+        ):
+            return cells, f"some {UNITS[layer]} have no recorded player", None
     return cells, None, None
 
 
@@ -421,7 +430,6 @@ class CountTools:
                     hits[place].append(mention(ref))
             total = totals.total()
             areas = [area] if area is not None else sorted(totals, key=lambda p: (-len(hits[p]), -totals[p], p))
-            members = [member for member in players if member.game_id in game_ids]
             team_ids = {selected_teams[g].id for g in game_ids if g in selected_teams}
             team_id = next(iter(team_ids)) if len(team_ids) == 1 else None
             # When the Heatmap doesn't draw some of the moments, kills or deaths, they may have been in any area, so no
@@ -433,6 +441,8 @@ class CountTools:
                 # out of the others: it may have been there.
                 left_out = [ref for ref in sample.rounds if ref in unsure and place not in round_areas[ref]]
                 over = Sample(rounds=[ref for ref in sample.rounds if ref not in left_out], game_ids=[])
+                # The players of the games the row counted rounds in, with the agents they played there.
+                members = [member for member in players if member.game_id in over.game_ids]
                 rows.append(
                     HeatRow(
                         label=f"{label}, {place}",
