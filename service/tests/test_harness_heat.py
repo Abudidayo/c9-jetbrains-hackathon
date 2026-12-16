@@ -540,8 +540,8 @@ def test_checker_accepts_true_position_kill_and_death_claims(runner, three_areas
         ("kills", "lost a fight", "The cited result counts kills"),
         ("kills", "won 3 fights", "Say rounds, not fights"),
         ("kills", "won round 2 and got a kill", "Remove 'won'"),
-        ("kills", "won a fight and the round", "joined on after 'won a fight'"),
-        ("kills", "won a fight and round 2", "joined on after 'won a fight'"),
+        ("kills", "won a fight and the round", "Remove 'the round'"),
+        ("kills", "won a fight and round 2", "Remove 'round 2'"),
         ("kills", "won a fight against Kite", "doesn't say who else was there"),
     ],
 )
@@ -562,6 +562,49 @@ def test_heatmap_fight_wording_gives_kills_or_deaths_over_rounds(runner, three_a
         assert verdict.passed, verdict.problems
     else:
         assert any(problem.rule == 1 and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("template", "reason"),
+    [
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and the round.", "'the round'"),
+        ("Fern won a fight at B Site and the round before the plant in {count} of {out_of} rounds.", "'the round'"),
+        ("Fern won a fight, the round too, at B Site before the plant in {count} of {out_of} rounds.", "'the round'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds, then the round.", "'the round'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds with the round.", "'the round'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds. And the round.", "'the round'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds and the round.", "'the round'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds and both maps.", "'both maps'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds and round 2.", "'round 2'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, plus round 2.", "'round 2'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, including round 2.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, round 2.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds of the game.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds over the game.", None),
+    ],
+)
+def test_heatmap_kill_wording_gives_no_round_or_game_won(runner, three_areas, template, reason):
+    result = count_in(
+        runner, "count_kills", kind="kills", player="Fern", team="red", area="B Site", part="before_plant"
+    )
+    (row,) = result.rows
+    text = template.format(count=row.count, out_of=row.out_of)
+    if "{count} of {out_of} rounds" in template:
+        text = text.removesuffix(".") + ", only a few rounds."
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    if reason is None:
+        assert verdict.passed, (text, verdict.problems)
+    else:
+        assert any(problem.rule == 1 and f"Remove {reason}" in problem.reason for problem in verdict.problems), (
+            text,
+            verdict.problems,
+        )
 
 
 @pytest.mark.parametrize("words", ["got a kill by baiting", "won a fight by baiting"])

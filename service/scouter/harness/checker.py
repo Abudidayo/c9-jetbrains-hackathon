@@ -34,8 +34,9 @@ those counts, and the text names no round, not even as "that round": "They did n
 Count result names its tool in tool. Economy counts each round's buy level. Duels counts rounds with a fight, fights
 between the pair, and each player's wins. A fight result names both players and makes the winner clear, as in
 "Fern won 2 of 3 fights against Kite" or "Kite died to Fern 2 times". Its counts and count words use fights, and each
-round it names must contain a fight with that winner. Nothing is joined on after it with "and" or "with", and it gives
-no clock time. A fight count without a winner gives the pair's fight total.
+round it names must contain a fight with that winner. The sentence has a fixed shape: the two players and the result,
+then only its counts, rounds and "only a few rounds". A claim with a fight result says nothing else. A fight count
+without a winner gives the pair's fight total.
 Duels counts over whole rounds, so a claim on it names no place, part of the round, time, weapon, the spike, ability
 or what the players did.
 Economy, Duels and both Heatmap counts turn down round results. A name that is also a word for an outcome, such as
@@ -45,7 +46,8 @@ Heatmap rows name their area, which is read case-insensitively except for a capi
 only that area. A Heatmap result gives its part even for a whole-round count, and the claim must use the same part
 and no time band. Position heat counts recorded moments. Kill and death counts name their own unit, including the
 passive "was killed" for deaths. "Won a fight" and "won a duel" describe a kill. A death can be a self-kill or a
-teamkill, so "lost a fight" is turned down.
+teamkill, so "lost a fight" is turned down. A kill or death claim names no round, game or map that no word such as "in"
+or "of" ties to the count, as in "won a fight and the round".
 "Won a fight" still counts over rounds. A share of moments, kills or deaths gives the rounds it was counted over
 and must come from the area row the claim names. A Heatmap count is about its team or player alone, so a claim can't
 name another player the result lists or an agent the counted player didn't play in the games of the count it gives.
@@ -1975,7 +1977,13 @@ DUEL_REPAIR = (
     "Say who won and against whom, such as 'Fern won 2 of 3 fights against Kite' or 'Kite died to Fern 2 times'."
 )
 HEAT_FIGHT_WON = _whole(rf"won\s+(?:(?:a|an|{NUM})\s+{FIGHT_UNITS}|fights|duels)")
-FIGHT_JOINED = re.compile(r"\s*,?\s*(?:&|(?:and|or|plus|as\s+well\s+as)(?![\w'-]))", re.IGNORECASE)
+# A round, game or map named without a number, and the words that tie one to a count instead of to a result.
+RESULT_OBJECT = _whole(
+    r"(?:the|that|this|those|these|both|all|every|each|a|an)\s+(?:[^\W\d_]+\s+)?(?:rounds?|games?|maps?|"
+    r"match(?:es)?|series)"
+)
+WHEN_WORDS = r"in|of|during|per|before|after|across|over|from|at|for|on|throughout|within|into|by|to|including|out\s+of"
+JOINERS = r"and|&|plus|\+|/|then|with|besides|as\s+well\s+as|too|also"
 HEAT_FIGHT_LOST = _whole(rf"lost\s+(?:(?:a|{NUM})\s+fights?|fights)")
 HEAT_KILLS = _whole(r"kill(?:s|ed|ing)?|frag(?:s|ged|ging)?|eliminat\w*")
 HEAT_DEATHS = _whole(
@@ -2343,8 +2351,18 @@ class _DuelOutcome:
         return row.duel.ids[row.names.index(self.winner)], row.duel.ids[row.names.index(self.loser)]
 
 
-JOINED_ON = re.compile(
-    r"&|(?<![\w'-])(?:and|or|but|plus|also|too|as\s+well|with|alongside|together|while|then|so)(?![\w'-])",
+# What may follow a fight result in its sentence: its counts ("2 of 3 fights", "2 times", "in 2 of 2 rounds"), its
+# rounds ("including round 2", "in rounds 1 and 2", blanked to \x00), times (blanked to \x01), the games and "only a
+# few rounds". Counts of rounds and times are turned down after, with a message that says why.
+FIGHT_RESULT_TAIL = re.compile(
+    rf"(?:\s*,?\s*(?:"
+    rf"(?:in\s+)?{NUM}\s+(?:(?:rounds?\s+)?out\s+of|of)\s+{NUM}\s+(?:[^\W\d_]+\s+){{0,2}}?(?:rounds?|{FIGHT_UNITS})|"
+    rf"(?:in\s+)?{NUM}\s+(?:times|kills?|rounds?|{FIGHT_UNITS})|"
+    r"(?:(?:in|including|during)\s+)?\x00+(?:\s*,?\s*(?:and|or)\s+\x00+)*|"
+    r"(?:at\s+)?\x01+|"
+    rf"(?:across|in)\s+{NUM}\s+games?|"
+    r"only\s+a\s+few\s+rounds"
+    r"))*\s*,?\s*",
     re.IGNORECASE,
 )
 
@@ -2381,12 +2399,11 @@ def _duel_outcomes(original: str, text: str, named: _Named | None) -> dict[int, 
         loser_first = group == "passive" or match["contest"] == "lost"
         if group == "contest" and (match["direction"] == "to") != loser_first:
             continue
-        # Nothing is joined on after the result, which would be won or lost too: "won 2 of 3 fights against Kite and
-        # the round", "and round 2", "and Wren". A list of rounds is one reference: "in rounds 1 and 2".
+        # The rest of the sentence gives only counts, rounds, times and "only a few rounds", which the checks after
+        # this read. Anything else may be won or lost too: "and the round", ", Wren", "/Wren", "including the round".
         stop = next((end.start() for end in SENTENCE_BREAK.finditer(text, match.end())), len(text))
-        rest = _blank(ROUND, original[match.end() : stop], "\x00")
-        rest = re.sub(r"\x00+(?:\s*,?\s*(?:and|or)\s+\x00+)+", "\x00", rest)
-        if JOINED_ON.search(rest):
+        rest = _blank(TIME, _blank(ROUND, original[match.end() : stop], "\x00"), "\x01")
+        if not FIGHT_RESULT_TAIL.fullmatch(rest):
             continue
         subject, other = names[match["subject"]], names[match["other"]]
         winner, loser = (other, subject) if loser_first else (subject, other)
@@ -2410,18 +2427,6 @@ def _fight_numbers(
         if count == wins and (not is_pair or total == duel.total):
             supported.append((row, (wins, duel.total)))
     return supported
-
-
-def _outcome_at(numbers: _ClaimNumbers, text: str, position: int) -> _DuelOutcome | None:
-    """The fight result a round at this position is about: its sentence's, or else, for a sentence with no count of
-    its own, as in "Fern beat Kite 2 times. Round 1", the one before it."""
-    outcomes = numbers.duel_outcomes
-    sentence = _sentence(text, position)
-    if not outcomes or sentence in outcomes:
-        return outcomes.get(sentence)
-    if any(_sentence(text, count.start()) == sentence for count in chain(numbers.pairs, numbers.fight_counts)):
-        return None
-    return outcomes[max(earlier)] if (earlier := [other for other in outcomes if other < sentence]) else None
 
 
 @dataclass
@@ -3115,7 +3120,7 @@ def _check_rounds(
         # of the count nearest it that has some of theirs, as in "1 of 1 rounds against Team Liquid, including round 2,
         # then 1 of 1 rounds against Sentinels". When no count has, the opponents played none of the games the claim
         # is about, which the game check says.
-        outcome = _outcome_at(numbers, text, match.start())
+        outcome = numbers.duel_outcomes.get(_sentence(text, match.start())) if numbers.duel_outcomes else None
         their_games, against = opponents.get(match, (frozenset(), ""))
         theirs = [count for count in chosen if their_games & chosen[count].games]
         nearest = _nearest_count(text, match, theirs or chosen)
@@ -3332,6 +3337,19 @@ def _check_claim(
         report_text(1, f"Replace '{word}' with a count from the cited result, such as 5 of 12 rounds.")
     original = claim.text.translate(QUOTES)
     duel_outcomes = _duel_outcomes(original, text, named) if facts.tool == "duels" else {}
+    # A claim with a fight result says nothing else, so no other sentence can name a round, a time or a result the row
+    # doesn't back: "Fern beat Kite 2 times. Round 1", "...; and the round".
+    if duel_outcomes:
+        starts = [0, *(end.end() for end in SENTENCE_BREAK.finditer(text))]
+        stops = [*(end.start() for end in SENTENCE_BREAK.finditer(text)), len(text)]
+        for sentence, (start, stop) in enumerate(zip(starts, stops, strict=True)):
+            if sentence not in duel_outcomes and _blank(FEW_ROUNDS, original[start:stop]).strip(" ,"):
+                report_text(
+                    1,
+                    "Say only the fight result in this claim, one per sentence, as in 'Fern won 2 of 3 fights against "
+                    "Kite, including round 2'. Give other facts in a claim of their own.",
+                )
+                break
     fight_beats = {outcome.verb.start() for outcome in duel_outcomes.values() if outcome.verb[0] == "beat"}
     if causes := _cause_words(text, fight_beats):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
@@ -3357,14 +3375,22 @@ def _check_claim(
         scanned = _blank(_areas_pattern(_heat_areas(facts)), scanned)
     heat_text = scanned
     if facts.tool == "count_kills":
-        # "Won a fight and the round" or "and round 2" says they won those too.
-        for fight in HEAT_FIGHT_WON.finditer(scanned):
-            if FIGHT_JOINED.match(scanned, fight.end()):
-                report_text(
-                    1,
-                    f"Remove what is joined on after '{fight[0]}'. The cited result counts kills, not who won the "
-                    "round.",
-                )
+        # A round, game or map that no word such as "in" or "of" ties to the count reads as one they won or lost:
+        # "won a fight and the round", "got a kill, the round too", "won a fight and round 2". "In that round", "of
+        # those rounds", "including round 2" and "rounds 1 and 2" say when.
+        joined = [
+            match
+            for match in RESULT_OBJECT.finditer(_blank(FEW_ROUNDS, scanned))
+            if not re.search(rf"(?<![\w'-])(?:{WHEN_WORDS})\s+$", scanned[: match.start()], re.IGNORECASE)
+        ]
+        joined += [
+            match
+            for match in ROUND.finditer(scanned)
+            if re.search(rf"(?<![\w'-])(?:{JOINERS})\s*$", scanned[: match.start()], re.IGNORECASE)
+            and not re.search(rf"\d\s*,?\s*(?:{JOINERS})\s*$", scanned[: match.start()], re.IGNORECASE)
+        ]
+        for match in joined:
+            report_text(1, f"Remove '{match[0]}'. The cited result counts {facts.unit}, not who won a round or game.")
         # The Heatmap's deaths include self-kills and teamkills (D-031), which are no fights lost.
         if facts.unit == "deaths" and (fight := HEAT_FIGHT_LOST.search(scanned)):
             report_text(

@@ -1262,16 +1262,23 @@ def duel_claim_evidence():
         ("Fern killed Kite in 2 rounds out of 3 fights", "Give fights"),
         ("Fern won 2 of 3 fights against Kite and won the round", "Remove 'won'"),
         ("Fern won 2 of 3 fights against Kite at B Main", "come from count_kills"),
-        # Nothing is joined on after the result, which would be won too.
+        # After the result come only its counts, rounds and times: anything else may be won too.
         ("Fern won 2 of 3 fights against Kite and the round", "Say who won and against whom"),
         ("Fern won 2 of 3 fights against Kite and round 2", "Say who won and against whom"),
         ("Fern won 2 of 3 fights against Kite and Wren", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite, Wren", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite/Wren", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite, including the round", "Say who won and against whom"),
         ("Fern killed Kite 2 times, and Wren too", "Say who won and against whom"),
         ("Fern won a fight against Kite in rounds 1 and 2", "round where Fern won a fight"),
-        # A round in a sentence with no count of its own goes on about the result before it.
-        ("Fern beat Kite 2 times; rounds 1 and 2", "round where Fern won a fight"),
-        ("Fern beat Kite 2 times. Round 1", "round where Fern won a fight"),
-        ("Fern beat Kite 2 times. Round 2", None),
+        # A claim with a fight result says nothing else, in any sentence.
+        ("Fern beat Kite 2 times; rounds 1 and 2", "Say only the fight result"),
+        ("Fern beat Kite 2 times. Round 1", "Say only the fight result"),
+        ("Fern beat Kite 2 times. Round 2", "Say only the fight result"),
+        ("Fern beat Kite 2 times; in 2 of 2 rounds", "Say only the fight result"),
+        ("Fern killed Kite 2 times. At 0:09", "Say only the fight result"),
+        ("Fern won 2 of 3 fights against Kite. And the round", "Say only the fight result"),
+        ("Round 1. Fern beat Kite 2 times", "Say only the fight result"),
         # A time isn't tied to the winner.
         ("Fern killed Kite 2 times, at 0:09", "Give fights instead of '0:09'"),
     ],
@@ -1321,7 +1328,6 @@ def test_duels_claims_do_not_say_where_when_or_with_what(duel_claim_evidence, te
         ("Fern won every fight against Kite, 2 of 3 fights", "every"),
         ("Fern won all fights against Kite, 2 of 3 fights", "all"),
         ("Fern never beat Kite, 2 of 3 fights", "never"),
-        ("Fern beat Kite, 2 of 3 fights. They fought in every round, 2 of 4 rounds", "every"),
         # Without a winner a fight count is all of the pair's fights, which backs no count word.
         ("Fern and Kite always fought, 3 times", "always"),
         ("Fern and Kite usually fought, 3 times", "usually"),

@@ -372,18 +372,21 @@ Decided by Jessica on 2026-12-16 (C9-39, part 3c).
   each player won. A fight is one kill between the players.
 - **Fight wording on Duels:** a claim names both players and makes the winner clear, as in "Fern won 2 of 3 fights
   against Kite" or "Kite died to Fern 2 times". Fight counts use the player's wins and the pair's fight total. A
-  round named with a winner, or in a short sentence right after, as in "Round 2.", must contain a fight that player
-  won against the other. Nothing is joined on after the result with "and" or "with", since that would be won too
-  ("won 2 of 3 fights against Kite and the round"), and the sentence gives no clock time. Without a winner, a claim
-  can give the pair's fight total or the number of rounds with a fight, but no count word such as "always": the
-  total is all of their fights.
+  round named with a winner must contain a fight that player won against the other. The sentence has a fixed shape:
+  the two players and the result, then only its counts ("2 of 3 fights", "in 2 of 2 rounds"), the rounds it was in
+  ("including round 2") and "only a few rounds". Anything else after the result could read as won too, as in "won 2
+  of 3 fights against Kite and the round", so it is turned down. A claim with a fight result says nothing else, so
+  a next sentence such as "Round 1." or "At 0:09." cannot be read with it. Without a winner, a claim can give the
+  pair's fight total or the number of rounds with a fight, but no count word such as "always": the total is all of
+  their fights.
 - **Whole rounds:** `duels` counts over whole rounds, so a claim on it names no place, part of the round, time,
   weapon, the spike, an ability or what the players did, as in "fought at B Site" or "killed Kite with an
   Operator". A fight in an area is a `count_kills` claim.
 - **Fight wording on the Heatmap:** on `count_kills`, "won a fight" describes a kill in the area: the Heatmap's
   kills leave out self-kills and teamkills (D-031). Its deaths include them, so "lost a fight" is turned down and a
-  claim says died or deaths. Nothing is joined on after "won a fight", as in "and the round". The count is still
-  over rounds and is about the chosen team or player (D-040).
+  claim says died or deaths. A kill or death claim names no round, game or map that no word such as "in", "of" or
+  "including" ties to the count, as in "won a fight and the round" or "got a kill, the round too", since that reads
+  as won. The count is still over rounds and is about the chosen team or player (D-040).
 - **What brought it about:** a fight result with how it came about, as in "killed Kite 2 times by baiting him", is
   turned down as a word of cause (rule 5), as a round result already was.
 - **Round results:** the checker turns these down on `economy`, `duels`, `position_heat` and `count_kills`. The
