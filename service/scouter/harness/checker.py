@@ -35,8 +35,8 @@ Count result names its tool in tool. Economy counts each round's buy level. Duel
 between the pair, and each player's wins. A fight result names both players and makes the winner clear, as in
 "Fern won 2 of 3 fights against Kite" or "Kite died to Fern 2 times". Its counts and count words use fights, and each
 round it names must contain a fight with that winner. The sentence has a fixed shape: the two players and the result,
-then only its counts, rounds and "only a few rounds". A claim with a fight result says nothing else. A fight count
-without a winner gives the pair's fight total.
+then only its counts, rounds, the open game and "only a few rounds". A claim with a fight result says nothing else. A
+fight count without a winner gives the pair's fight total.
 Duels counts over whole rounds, so a claim on it names no place, part of the round, time, weapon, the spike, ability
 or what the players did.
 Economy, Duels and both Heatmap counts turn down round results. A name that is also a word for an outcome, such as
@@ -46,8 +46,9 @@ Heatmap rows name their area, which is read case-insensitively except for a capi
 only that area. A Heatmap result gives its part even for a whole-round count, and the claim must use the same part
 and no time band. Position heat counts recorded moments. Kill and death counts name their own unit, including the
 passive "was killed" for deaths. "Won a fight" and "won a duel" describe a kill. A death can be a self-kill or a
-teamkill, so "lost a fight" is turned down. A kill or death claim names no round, game or map that no word such as "in"
-or "of" ties to the count, as in "won a fight and the round".
+teamkill, so "lost a fight" is turned down. A kill or death claim names no round, half, game or map that no word such
+as "in" or "of" ties to the count, and no numbered round, open game or map right after "and", as in "won a fight and
+the round" or "and round 2".
 "Won a fight" still counts over rounds. A share of moments, kills or deaths gives the rounds it was counted over
 and must come from the area row the claim names. A Heatmap count is about its team or player alone, so a claim can't
 name another player the result lists or an agent the counted player didn't play in the games of the count it gives.
@@ -1977,13 +1978,15 @@ DUEL_REPAIR = (
     "Say who won and against whom, such as 'Fern won 2 of 3 fights against Kite' or 'Kite died to Fern 2 times'."
 )
 HEAT_FIGHT_WON = _whole(rf"won\s+(?:(?:a|an|{NUM})\s+{FIGHT_UNITS}|fights|duels)")
-# A round, game or map named without a number, and the words that tie one to a count instead of to a result.
-RESULT_OBJECT = _whole(
-    r"(?:the|that|this|those|these|both|all|every|each|a|an)\s+(?:[^\W\d_]+\s+)?(?:rounds?|games?|maps?|"
-    r"match(?:es)?|series)"
+# A round, half, game or map named without a number, and the words that tie one to a count instead of to a result.
+UNTIED_SCOPE = _whole(
+    r"(?:the|that|this|those|these|both|all|every|each|a|an)\s+(?:[^\W\d_]+\s+)?(?:rounds?|halves|half|overtime|"
+    r"games?|maps?|match(?:es)?|series)"
 )
 WHEN_WORDS = r"in|of|during|per|before|after|across|over|from|at|for|on|throughout|within|into|by|to|including|out\s+of"
 JOINERS = r"and|&|plus|\+|/|then|with|besides|as\s+well\s+as|too|also"
+# A joining word right before a numbered round, the open game or a map: "and round 2", "plus the 2nd round".
+JOINED_BEFORE = re.compile(rf"(?<![\w'-])(?:{JOINERS})\s*,?\s*(?:(?:the|that|this)\s+)?$", re.IGNORECASE)
 HEAT_FIGHT_LOST = _whole(rf"lost\s+(?:(?:a|{NUM})\s+fights?|fights)")
 HEAT_KILLS = _whole(r"kill(?:s|ed|ing)?|frag(?:s|ged|ging)?|eliminat\w*")
 HEAT_DEATHS = _whole(
@@ -2352,14 +2355,17 @@ class _DuelOutcome:
 
 
 # What may follow a fight result in its sentence: its counts ("2 of 3 fights", "2 times", "in 2 of 2 rounds"), its
-# rounds ("including round 2", "in rounds 1 and 2", blanked to \x00), times (blanked to \x01), the games and "only a
-# few rounds". Counts of rounds and times are turned down after, with a message that says why.
+# rounds ("including round 2", "in the second round", blanked to \x00), times (blanked to \x01), the open game ("in
+# this game", blanked to \x02), the games and "only a few rounds". Counts of rounds and times are turned down after,
+# with a message that says why.
 FIGHT_RESULT_TAIL = re.compile(
     rf"(?:\s*,?\s*(?:"
     rf"(?:in\s+)?{NUM}\s+(?:(?:rounds?\s+)?out\s+of|of)\s+{NUM}\s+(?:[^\W\d_]+\s+){{0,2}}?(?:rounds?|{FIGHT_UNITS})|"
     rf"(?:in\s+)?{NUM}\s+(?:times|kills?|rounds?|{FIGHT_UNITS})|"
-    r"(?:(?:in|including|during)\s+)?\x00+(?:\s*,?\s*(?:and|or)\s+\x00+)*|"
+    r"(?:(?:in|including|during)\s+)?(?:the\s+)?\x00+(?:\s*,?\s*(?:and|or)\s+(?:the\s+)?\x00+)*|"
+    r"\(\s*\x00+\s*\)|"
     r"(?:at\s+)?\x01+|"
+    r"(?:(?:in|during|over)\s+)?\x02+|"
     rf"(?:across|in)\s+{NUM}\s+games?|"
     r"only\s+a\s+few\s+rounds"
     r"))*\s*,?\s*",
@@ -2402,7 +2408,7 @@ def _duel_outcomes(original: str, text: str, named: _Named | None) -> dict[int, 
         # The rest of the sentence gives only counts, rounds, times and "only a few rounds", which the checks after
         # this read. Anything else may be won or lost too: "and the round", ", Wren", "/Wren", "including the round".
         stop = next((end.start() for end in SENTENCE_BREAK.finditer(text, match.end())), len(text))
-        rest = _blank(TIME, _blank(ROUND, original[match.end() : stop], "\x00"), "\x01")
+        rest = _blank(THIS_GAME, _blank(TIME, _blank(ROUND, original[match.end() : stop], "\x00"), "\x01"), "\x02")
         if not FIGHT_RESULT_TAIL.fullmatch(rest):
             continue
         subject, other = names[match["subject"]], names[match["other"]]
@@ -3378,16 +3384,21 @@ def _check_claim(
         # A round, game or map that no word such as "in" or "of" ties to the count reads as one they won or lost:
         # "won a fight and the round", "got a kill, the round too", "won a fight and round 2". "In that round", "of
         # those rounds", "including round 2" and "rounds 1 and 2" say when.
+        # A numbered round, the open game or a map reads that way only after a joining word, unless a round comes
+        # right before it: "round 1 and round 2". "The second round" and "this game" are read with them.
+        untied = _blank(THIS_GAME, _blank(ROUND, _blank(FEW_ROUNDS, scanned)))
         joined = [
             match
-            for match in RESULT_OBJECT.finditer(_blank(FEW_ROUNDS, scanned))
-            if not re.search(rf"(?<![\w'-])(?:{WHEN_WORDS})\s+$", scanned[: match.start()], re.IGNORECASE)
+            for match in UNTIED_SCOPE.finditer(untied)
+            if not re.search(rf"(?<![\w'-])(?:{WHEN_WORDS})\s+$", untied[: match.start()], re.IGNORECASE)
         ]
+        round_ends = {match.end() for match in ROUND.finditer(scanned)}
+        scopes = chain(ROUND.finditer(scanned), THIS_GAME.finditer(scanned), maps)
         joined += [
             match
-            for match in ROUND.finditer(scanned)
-            if re.search(rf"(?<![\w'-])(?:{JOINERS})\s*$", scanned[: match.start()], re.IGNORECASE)
-            and not re.search(rf"\d\s*,?\s*(?:{JOINERS})\s*$", scanned[: match.start()], re.IGNORECASE)
+            for match in scopes
+            if (joiner := JOINED_BEFORE.search(scanned, 0, match.start()))
+            and len(scanned[: joiner.start()].rstrip(" ,")) not in round_ends
         ]
         for match in joined:
             report_text(1, f"Remove '{match[0]}'. The cited result counts {facts.unit}, not who won a round or game.")

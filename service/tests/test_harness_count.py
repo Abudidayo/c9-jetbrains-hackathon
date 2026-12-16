@@ -1279,6 +1279,11 @@ def duel_claim_evidence():
         ("Fern killed Kite 2 times. At 0:09", "Say only the fight result"),
         ("Fern won 2 of 3 fights against Kite. And the round", "Say only the fight result"),
         ("Round 1. Fern beat Kite 2 times", "Say only the fight result"),
+        # The open game, a round named as a word or in brackets.
+        ("Fern won 2 of 3 fights against Kite in this game", None),
+        ("Kite died to Fern 2 times in the second round", None),
+        ("Fern beat Kite 2 times (round 2)", None),
+        ("Kite died to Fern 2 times in the first round", "round where Fern won a fight"),
         # A time isn't tied to the winner.
         ("Fern killed Kite 2 times, at 0:09", "Give fights instead of '0:09'"),
     ],
