@@ -2,7 +2,7 @@ import { useContext, useMemo } from "react";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
 import { getMapByName, MapView } from "../map";
-import type { BoardBox, MapLayer } from "../map";
+import type { BoardBox, MapKeySlot, MapLayer } from "../map";
 import { AppearanceContext } from "../map/appearance";
 import type { Movement } from "../map/movement";
 import type { RoundFrame, Timeline } from "../map/frame";
@@ -27,11 +27,15 @@ interface ReplayMapProps {
   children?: MapLayer;
   /** Only this part of the map (a snapshot of a box on it). */
   region?: BoardBox;
+  /** The live map's key goes here (the Appearance menu's Map key), so the map takes the room above it. Without it, as
+   *  in a snapshot picture, the key is a line on the map. */
+  keySlot?: MapKeySlot;
 }
 
 const teamName = (team?: Team) => team?.name?.trim() || "Team unknown";
 
-export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, request, blueTeamId, children, region }: ReplayMapProps) {
+export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, request, blueTeamId, children, region,
+  keySlot }: ReplayMapProps) {
   const number = round?.number;
   const { loading, error, data } = request;
   const noPositions = useMemo(
@@ -58,9 +62,12 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       afar: drawn.some(cast => isPlacedAway(cast.ability_id)),
     };
   }, [data]);
-  const key = `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
-    + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}. X marks a death.`
-    + (casts.any ? " Ability tags mark where a player cast, not where it landed." : "");
+  const key = [
+    `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
+      + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}.`,
+    "X marks a death.",
+    casts.any && "Ability tags mark where a player cast, not where it landed.",
+  ].filter((line): line is string => Boolean(line));
   const explanations = [
     casts.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
     casts.aimed && "Green arrows estimate the way a Toxic Screen was cast, not how far it reached.",
@@ -71,8 +78,8 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     <div className="review-map-content">
       {map && <MapView mapName={game.map} frame={shown} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
-        notices={showPlayers && <span className="review-map-key">{key}</span>}
-        explanations={showPlayers ? explanations : undefined}
+        notices={showPlayers && !keySlot && <span className="review-map-key">{key.join(" ")}</span>}
+        explanations={showPlayers ? keySlot ? [...key, ...explanations] : explanations : undefined} keySlot={keySlot}
         belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (
           <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
             view={view} icons={icons} />

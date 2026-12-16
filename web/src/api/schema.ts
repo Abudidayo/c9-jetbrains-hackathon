@@ -668,6 +668,31 @@ export interface components {
              */
             time_recorded: boolean;
         };
+        /** @enum {string} */
+        ClockShows: "buy_phase" | "round" | "spike" | "spike_defused" | "spike_detonated" | "round_over";
+        /**
+         * ClockStretch
+         * @description What the in-game clock shows from `starts` until the next stretch starts: the buy phase counting down to the
+         *     barrier drop, the round time, the spike's time after the plant, or what ended the spike or the round.
+         */
+        ClockStretch: {
+            shows: components["schemas"]["ClockShows"];
+            /**
+             * Starts
+             * @description Seconds from the start of the round, as on the Replay's round clock.
+             */
+            starts: number;
+            /**
+             * Unknown
+             * @description Why this clock's time left can't be told, in plain words. Null when it can, or when there is no clock to tell.
+             */
+            unknown: string | null;
+            /**
+             * Zero At
+             * @description When this clock reaches 0:00, in seconds from the start of the round. Null once the spike or the round has ended, or when `unknown` says why the time left can't be told.
+             */
+            zero_at: number | null;
+        };
         /** Coach */
         Coach: {
             /** Email */
@@ -1774,6 +1799,8 @@ export interface components {
         };
         /** Round */
         Round: {
+            /** @description The round's start was not recorded, so the time left can't be told. */
+            clock?: components["schemas"]["RoundClock"] | null;
             /** End Reason */
             end_reason: string | null;
             /** Ended At */
@@ -1795,6 +1822,25 @@ export interface components {
             teams: components["schemas"]["RoundTeam"][];
             /** Winner Team Id */
             winner_team_id: string | null;
+        };
+        /**
+         * RoundClock
+         * @description The in-game clock through the round, from the recorded barrier drop, plant, defuse, detonation and round end,
+         *     and the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it.
+         */
+        RoundClock: {
+            /**
+             * Round Seconds
+             * @description The round time after the barriers drop, a rule of the game.
+             */
+            round_seconds: number;
+            /**
+             * Spike Seconds
+             * @description The spike's time from the plant to the detonation, a rule of the game.
+             */
+            spike_seconds: number;
+            /** Stretches */
+            stretches: components["schemas"]["ClockStretch"][];
         };
         RoundEvent: components["schemas"]["Cast"] | components["schemas"]["Kill"] | components["schemas"]["Spike"];
         /**

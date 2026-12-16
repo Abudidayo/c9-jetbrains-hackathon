@@ -369,6 +369,12 @@ function scrubber() {
   return screen.getByRole<HTMLInputElement>("slider", { name: "Time in round" });
 }
 
+/** The replay keeps its key and notes in the Appearance menu's Map key, not above the map. */
+function openMapKey() {
+  fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+  return within(screen.getByRole("region", { name: "Map key" }));
+}
+
 function playbackButton(name: "Play" | "Pause") {
   return screen.getByRole("button", { name });
 }
@@ -954,15 +960,16 @@ it("updates the map and roster together while scrubbing and labels the events in
     .toEqual(["0:04 Lark killed Fern", "0:05 Spike planted", "0:05 Fern killed Unknown player", "0:08 Spike defused",
       "0:10 Round over, spike exploded"]);
 
+  const key = openMapKey();
   fireEvent.change(slider, { target: { value: 9 } });
-  expect(map.getByText("Spike defused")).toBeVisible();
+  expect(key.getByText("Spike defused")).toBeVisible();
   fireEvent.change(slider, { target: { value: 10 } });
-  expect(map.queryByText("Spike defused")).not.toBeInTheDocument();
-  expect(map.getByText("Spike exploded")).toBeVisible();
+  expect(key.queryByText("Spike defused")).not.toBeInTheDocument();
+  expect(key.getByText("Spike exploded")).toBeVisible();
   expect(load.mock.calls).toEqual([[round.number]]);
 });
 
-it("draws a kill over the area names and under the players, and says above the map whose colour is whose", async () => {
+it("draws a kill over the area names and under the players, and says in the Map key whose colour is whose", async () => {
   // Invented: Lark kills Fern at 0:04. The match data has no name for Lark's team.
   const at = (second: number) => `2030-01-01T12:00:0${second}Z`;
   const [north, south] = detail.game.teams;
@@ -979,13 +986,22 @@ it("draws a kill over the area names and under the players, and says above the m
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });
   const player = await within(map).findByRole("button", { name: /^Lark/ });
-  expect(within(map).getByText("Teal: Team unknown. Red: North. X marks a death.")).toBeVisible();
+  // Nothing is written above the map but art that is not installed: the key is in the Appearance menu, one line per
+  // fact.
+  const above = [...map.querySelector(".map-notices")!.children].map(note => note.textContent);
+  expect(above.filter(note => !note?.endsWith("not installed yet."))).toEqual([]);
+  const key = openMapKey();
+  expect(key.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+    "Teal: Team unknown. Red: North.", "X marks a death.", "Movement between recorded spots is estimated",
+    "Arrow on a face: the way the player is moving, not where they look", "Spike carrier unknown",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(within(map).queryByRole("img")).not.toBeInTheDocument();
   fireEvent.change(scrubber(), { target: { value: 4 } });
   const line = within(map).getByRole("img", { name: "Lark killed Fern" });
   expect(line).toHaveAttribute("data-team", "coach");
-  // Its head ends just before Fern's icon, which is 48 map units wide.
-  expect(line.querySelector(".review-kill-head")).toHaveAttribute("transform", expect.stringMatching(/^translate\(-25\D/));
+  // Its head ends just before Fern's icon, which is 36 map units wide.
+  expect(line.querySelector(".review-kill-head")).toHaveAttribute("transform", expect.stringMatching(/^translate\(-19\D/));
   expect(map.querySelector(".map-areas")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(line.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -993,7 +1009,9 @@ it("draws a kill over the area names and under the players, and says above the m
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   const statsMap = within(screen.getByRole("region", { name: "Stats map" }));
   expect(statsMap.queryByRole("img", { name: "Lark killed Fern" })).not.toBeInTheDocument();
-  expect(statsMap.queryByText("Teal: Team unknown. Red: North. X marks a death.")).not.toBeInTheDocument();
+  expect(statsMap.queryByText(/^Teal: /)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+  expect(screen.queryByRole("region", { name: "Map key" })).not.toBeInTheDocument();
 });
 
 it.each([
@@ -1016,7 +1034,7 @@ it.each([
   } satisfies components["schemas"]["Timeline"]));
   await screen.findByRole("button", { name: /^Lark/ });
   const roster = within(screen.getByRole("complementary", { name: "Round details" }));
-  const map = within(screen.getByRole("region", { name: "Replay map" }));
+  const map = openMapKey();
   const slider = scrubber();
 
   fireEvent.change(slider, { target: { value: 89 } });
@@ -1242,9 +1260,8 @@ it("names a player whose team isn't known on a kill mark without a team colour",
   expect(await screen.findByTitle("0:20 Fern killed Kite")).not.toHaveAttribute("data-team");
 });
 
-it("puts crowded portraits in place at once when the coach goes to another time while playing", async () => {
-  // Invented: Moth steps next to Wren by 0:02, so their portraits are pushed apart from then on. Moving smoothly, Moth
-  // gets close enough at 0:01.
+it("keeps each face on its player's place, close to another or not, whatever time the coach goes to while playing", async () => {
+  // Invented: Moth stands right next to Wren, closer than a face is wide, and steps closer by 0:02.
   const view = mapProjection(getMapByName("Ascent")!, "attacker");
   const sample = (name: string, second: number, x: number) => ({
     player_id: name.toLowerCase(), name, agent: "Sage", team_id: "a", alive: true, weapon: null, abilities: [], missing: {},
@@ -1253,44 +1270,26 @@ it("puts crowded portraits in place at once when the coach goes to another time 
   });
   openReview(Response.json({ ...detail, rounds: [detail.rounds[0]] }), undefined, number => Response.json({
     game_id: inventedGame.id, round_number: number, events: [], missing: {},
-    players: [sample("Wren", 0, 300), sample("Moth", 0, 349), sample("Moth", 2, 347)],
+    players: [sample("Wren", 0, 300), sample("Moth", 0, 320), sample("Moth", 2, 310)],
   } satisfies components["schemas"]["Timeline"]));
   await screen.findByRole("button", { name: /^Wren/ });
-  const place = () => screen.getByRole("button", { name: /^Wren/ }).closest("g")!.getAttribute("transform");
+  const placeOf = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) }).closest("g")!
+    .getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
+  const onPlaces = (mothX: number) => {
+    expect(placeOf("Wren")).toEqual([expect.closeTo(300, 6), expect.closeTo(400, 6)]);
+    expect(placeOf("Moth")).toEqual([expect.closeTo(mothX, 6), expect.closeTo(400, 6)]);
+  };
   const frame = mockFrames();
-  const apart = place();
-  const x = (transform: string | null) => Number(transform?.slice(10).split(" ")[0]);
+  onPlaces(320);
   fireEvent.click(playbackButton("Play"));
   await frame();
   await frame(50);
-  // Moth comes a little closer, and Wren's portrait moves a little aside with it.
-  expect(Math.abs(x(place()) - x(apart))).toBeLessThan(1);
-
   for (let step = 0; step < 2; step++) fireEvent.keyDown(document.body, { key: "ArrowRight" });
   expect(scrubber()).toHaveValue("2.2");
-  const crowded = place();
-  expect(crowded).not.toBe(apart);
-  await frame(50);
-  expect(place()).toBe(crowded);
-
+  onPlaces(310);
   fireEvent.click(screen.getByRole("radio", { name: "Round 12, North" }));
   expect(scrubber()).toHaveValue("0");
-  expect(place()).toBe(apart);
-
-  // When the clock runs past the same moment by itself, the portraits ease apart instead.
-  fireEvent.change(scrubber(), { target: { value: .9 } });
-  await frame(50);
-  expect(scrubber()).toHaveValue("1.1");
-  expect([apart, crowded]).not.toContain(place());
-
-  // The clock runs to the end of the only round and stops. Play then starts that round again.
-  fireEvent.change(scrubber(), { target: { value: 89.9 } });
-  await frame(50);
-  expect(scrubber()).toHaveValue("90");
-  expect(place()).toBe(crowded);
-  fireEvent.click(playbackButton("Play"));
-  expect(scrubber()).toHaveValue("0");
-  expect(place()).toBe(apart);
+  onPlaces(320);
 });
 
 it("places marks with unrecorded times at their feed position and labels the missing time", async () => {
@@ -1583,7 +1582,7 @@ it("changes how the map looks from the Appearance panel, the same on every tab w
   expect(player.closest("g")).toHaveAttribute("transform", placeFrom("attacker"));
 
   await press("button", "Large");
-  expect(player.closest("foreignObject")).toHaveAttribute("width", "64");
+  expect(player.closest("foreignObject")).toHaveAttribute("width", "48");
   await press("button", "Solid");
   expect(map()).toHaveAttribute("data-icon-background", "solid");
   await press("button", "Defender side");

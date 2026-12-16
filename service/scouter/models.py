@@ -60,6 +60,34 @@ class TeamScore(BaseModel):
     rounds_won: int
 
 
+type ClockShows = Literal["buy_phase", "round", "spike", "spike_defused", "spike_detonated", "round_over"]
+
+
+class ClockStretch(BaseModel):
+    """What the in-game clock shows from `starts` until the next stretch starts: the buy phase counting down to the
+    barrier drop, the round time, the spike's time after the plant, or what ended the spike or the round."""
+
+    shows: ClockShows
+    starts: float = Field(description="Seconds from the start of the round, as on the Replay's round clock.")
+    zero_at: float | None = Field(
+        description="When this clock reaches 0:00, in seconds from the start of the round. Null once the spike or the "
+        "round has ended, or when `unknown` says why the time left can't be told."
+    )
+    unknown: str | None = Field(
+        description="Why this clock's time left can't be told, in plain words. Null when it can, or when there is no "
+        "clock to tell."
+    )
+
+
+class RoundClock(BaseModel):
+    """The in-game clock through the round, from the recorded barrier drop, plant, defuse, detonation and round end,
+    and the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it."""
+
+    round_seconds: int = Field(description="The round time after the barriers drop, a rule of the game.")
+    spike_seconds: int = Field(description="The spike's time from the plant to the detonation, a rule of the game.")
+    stretches: list[ClockStretch]
+
+
 class Round(Observation):
     number: int
     started_at: datetime | None
@@ -70,6 +98,9 @@ class Round(Observation):
     score_after: list[TeamScore] | None = Field(
         description="The score after this round cannot be counted: an earlier round, or the winner of this round or "
         "an earlier one, was not recorded."
+    )
+    clock: RoundClock | None = Field(
+        default=None, description="The round's start was not recorded, so the time left can't be told."
     )
 
 

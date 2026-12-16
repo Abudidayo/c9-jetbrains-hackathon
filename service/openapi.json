@@ -359,6 +359,62 @@
         "title": "Cast",
         "type": "object"
       },
+      "ClockShows": {
+        "enum": [
+          "buy_phase",
+          "round",
+          "spike",
+          "spike_defused",
+          "spike_detonated",
+          "round_over"
+        ],
+        "type": "string"
+      },
+      "ClockStretch": {
+        "description": "What the in-game clock shows from `starts` until the next stretch starts: the buy phase counting down to the\nbarrier drop, the round time, the spike's time after the plant, or what ended the spike or the round.",
+        "properties": {
+          "shows": {
+            "$ref": "#/components/schemas/ClockShows"
+          },
+          "starts": {
+            "description": "Seconds from the start of the round, as on the Replay's round clock.",
+            "title": "Starts",
+            "type": "number"
+          },
+          "unknown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this clock's time left can't be told, in plain words. Null when it can, or when there is no clock to tell.",
+            "title": "Unknown"
+          },
+          "zero_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When this clock reaches 0:00, in seconds from the start of the round. Null once the spike or the round has ended, or when `unknown` says why the time left can't be told.",
+            "title": "Zero At"
+          }
+        },
+        "required": [
+          "shows",
+          "starts",
+          "zero_at",
+          "unknown"
+        ],
+        "title": "ClockStretch",
+        "type": "object"
+      },
       "Coach": {
         "properties": {
           "email": {
@@ -3469,6 +3525,17 @@
       },
       "Round": {
         "properties": {
+          "clock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundClock"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round's start was not recorded, so the time left can't be told."
+          },
           "end_reason": {
             "anyOf": [
               {
@@ -3561,6 +3628,35 @@
           "missing"
         ],
         "title": "Round",
+        "type": "object"
+      },
+      "RoundClock": {
+        "description": "The in-game clock through the round, from the recorded barrier drop, plant, defuse, detonation and round end,\nand the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it.",
+        "properties": {
+          "round_seconds": {
+            "description": "The round time after the barriers drop, a rule of the game.",
+            "title": "Round Seconds",
+            "type": "integer"
+          },
+          "spike_seconds": {
+            "description": "The spike's time from the plant to the detonation, a rule of the game.",
+            "title": "Spike Seconds",
+            "type": "integer"
+          },
+          "stretches": {
+            "items": {
+              "$ref": "#/components/schemas/ClockStretch"
+            },
+            "title": "Stretches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "round_seconds",
+          "spike_seconds",
+          "stretches"
+        ],
+        "title": "RoundClock",
         "type": "object"
       },
       "RoundEvent": {

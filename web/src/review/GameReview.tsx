@@ -24,6 +24,7 @@ import { CoachDrawings } from "./draw/CoachDrawings";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
+import { sharedMatch } from "./evaluation/EvaluationShareMatch";
 import { AskDock } from "./ask/AskDock";
 import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
@@ -40,6 +41,7 @@ import { heatChoiceOf, heatWords, snapshotOf, utilityChoiceOf, type MapNow } fro
 import { SnapshotCamera, SnapshotToast } from "./snapshot/SnapshotCamera";
 import { SnapshotNote } from "./snapshot/SnapshotNote";
 import { SnapshotPicker } from "./snapshot/SnapshotPicker";
+import { SnapshotClock } from "./snapshot/SnapshotClock";
 import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
 import { newPictureCache } from "./snapshot/pictureData";
 import { mapSquare, pickedNow, SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
@@ -267,7 +269,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   }, [showAsk]);
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
-  const appearanceMenu = getMapByName(detail.game.map) && <AppearanceMenu change={setAppearance} />;
+  // The replay's key and notes sit in the Appearance menu, so the map has the room above it.
+  const [mapKey, setMapKey] = useState<HTMLElement | null>(null);
+  const appearanceMenu = getMapByName(detail.game.map)
+    && <AppearanceMenu change={setAppearance} keyList={tab === "Replay" ? setMapKey : undefined} />;
   // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
   const picking = tab === "Heatmap" && heat.picking;
   // The tab that gets the focus once it is on screen: the button that took the coach there is gone.
@@ -567,6 +572,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       takeSnapshot(target, element?.getBoundingClientRect() ?? onScreen(reviewBody.current), element, from);
     },
   };
+  const publicMatch = useMemo(() => sharedMatch(detail.game, matchTitle(detail), blueTeamId), [detail, blueTeamId]);
   const pictureGame: PictureGame = useMemo(() => ({ detail, coachTeamId: blueTeamId, colours, cache: pictureCache }),
     [detail, blueTeamId, colours, pictureCache]);
   const cameraButton = (
@@ -609,7 +615,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </UtilityMap>
           ) : (
             <ReplayMap game={detail.game} round={round} frame={frame} frameAt={playback.frameAt} start={start}
-              seconds={seconds} request={request} blueTeamId={blueTeamId} glide={playback.glide}>
+              seconds={seconds} request={request} blueTeamId={blueTeamId} glide={playback.glide} keySlot={{ element: mapKey }}>
               {drawingLayer}
             </ReplayMap>
           )}
@@ -645,10 +651,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
         showResult={showWinner} pick={picking ? heat : undefined} />
       </div>
       {covered && (
-        <EvaluationPage editor={evaluation} matchTitle={matchTitle(detail)} closing={evaluationView === "closing"}
-          close={closeEvaluation}
+        <EvaluationPage editor={evaluation} matchTitle={publicMatch.title} match={publicMatch}
+          closing={evaluationView === "closing"} close={closeEvaluation}
           snapshots={{
             picture: (view) => <SnapshotPicture view={view} game={pictureGame} />,
+            clock: (view) => <SnapshotClock view={view} rounds={detail.rounds} />,
             open: openSnapshot,
             take: startPicking,
           }} />
@@ -672,6 +679,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       {snapshot.step === "note" && (
         <SnapshotNote key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}
           bounds={() => onScreen(reviewBody.current)}
+          clock={<SnapshotClock view={snapshot.taken.view} rounds={detail.rounds} />}
           picture={<SnapshotPicture view={snapshot.taken.view} game={pictureGame} />}
           canSave={evaluation.load.state === "ready"} saving={snapshot.saving} failure={snapshot.failure}
           problem={evaluation.load.state === "failed" ? { message: evaluation.load.message, retry: evaluation.retryLoad } : null}

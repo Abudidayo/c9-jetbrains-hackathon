@@ -4,6 +4,8 @@ import { useFocusTrap } from "./useFocusTrap";
 
 interface SnapshotNoteProps {
   title: string;
+  /** What the in-game clock showed at the snapshot's moment, under the title, for a snapshot that draws one. */
+  clock?: ReactNode;
   /** The snapshot's picture, drawn from the match data. */
   picture: ReactNode;
   /** Where what was picked is on screen now. The note sits beside it and never over it. */
@@ -41,7 +43,7 @@ function CloseIcon() {
  * keyboard stays in the note until it closes. While it is saving it can't be cancelled, and says so.
  */
 export function SnapshotNote({
-  title, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel,
+  title, clock, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel,
 }: SnapshotNoteProps) {
   const [note, setNote] = useState("");
   const [place, setPlace] = useState<NotePlace | null>(null);
@@ -127,6 +129,7 @@ export function SnapshotNote({
           <div>
             <span className="snapshot-eyebrow">Snapshot</span>
             <b id={titleId} className="snapshot-note-title">{title}</b>
+            {clock}
           </div>
           <button type="button" className="snapshot-close" aria-label="Close" title={waitWords ?? "Close"}
             aria-disabled={saving || undefined} onClick={stop}>
