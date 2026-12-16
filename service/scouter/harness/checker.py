@@ -616,8 +616,11 @@ PAIR = _whole(
 PAIR_STOP = (
     r"(?:in|on|at|across|over|from|of|for|and|or|but|to|with|by|before|after|during|against|vs|versus|when|while|"
     r"where|as|so|then|this|that|these|those|the|a|an|only|each|both|all|was|were|is|are|had|has|it|they|he|she|"
-    r"their|his|her|its|games?|maps?|match(?:es)?)(?![\w-])"
+    r"their|his|her|its|games?|maps?|match(?:es)?|overall|total|altogether|combined|together|here|there|now|also|"
+    r"too|again|apiece)(?![\w-])"
 )
+# "2 of 3 of the snapshots": what the count is of comes after "of".
+PAIR_OF = re.compile(r"\s+of(?:\s+(?:the|those|these|their|his|her|its|all))?(?=\s)", re.IGNORECASE)
 PAIR_WORDS = re.compile(
     rf"\s+((?:(?!{PAIR_STOP})[^\W\d_]+(?:-[^\W\d_]+)*\s+){{0,3}}(?!{PAIR_STOP})[^\W\d_]+(?:-[^\W\d_]+)*)",
     re.IGNORECASE,
@@ -969,6 +972,19 @@ class _CountRow:
         return cls(row["out_of"], _game_ids(sample), excluded, **naming)
 
 
+def _last_name(text: str, names: Iterable[str]) -> int:
+    """Where the last of these names starts in the text, as a whole name in any case, or -1."""
+    return max(
+        (
+            found.start()
+            for name in names
+            if name.strip()
+            for found in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.IGNORECASE)
+        ),
+        default=-1,
+    )
+
+
 def _row_agents(row: dict) -> tuple[str, ...] | None:
     """The agent the row's player played in each of its games, "" where the records don't say."""
     if not isinstance(row.get("player_id"), str):
@@ -1044,8 +1060,9 @@ class _Evidence:
     part: str | None = None
     # The players the result names, on either team.
     player_names: set[str] = field(default_factory=set)
-    # On a Heatmap count, the counted team's names, in lowercase.
+    # On a Heatmap count, the counted team's names, and every team of the result's games, in lowercase.
     counted_teams: frozenset[str] = frozenset()
+    game_teams: set[str] = field(default_factory=set)
     # On a Count result with a split by opponent, the games of each opponent of the counted team, the counted team's
     # names and the rows' players, in lowercase: see _opponent_splits.
     opponents: dict[str, frozenset[str]] | None = None
@@ -1714,6 +1731,12 @@ def _read_results(results: Sequence[BaseModel]):
                 game_id = value.get("game_id")
                 if isinstance(game_id, str) and {"team_one", "team_two", "map", "date"} <= value.keys():
                     labels.setdefault(game_id, value)
+                    if facts is not None:
+                        facts.game_teams.update(
+                            _team_key(team)
+                            for team in (value["team_one"], value["team_two"])
+                            if isinstance(team, str) and team.strip()
+                        )
                 if "player_name" in value or "player_id" in value:
                     if isinstance(name := value.get("player_name"), str):
                         names.add(name)
@@ -2261,13 +2284,12 @@ class _ClaimNumbers:
                         if match["whose"] == "'s":
                             others = not any(owner.endswith(subject) for subject in subjects)
                         else:
-                            # "His", "its" or "their" is of the team or player named last before it.
-                            lower = owner.casefold()
-                            names = {*facts.player_names, *facts.counted_teams, *(facts.opponents or ())}
+                            # "His", "its" or "their" is of the team or player named last before it, or of the team
+                            # "the other team" names.
+                            names = {*facts.player_names, *facts.game_teams, *facts.counted_teams}
                             other = {name.casefold() for name in names} - {name.casefold() for name in subjects}
-                            others = max(map(lower.rfind, other), default=-1) > max(
-                                (lower.rfind(name.casefold()) for name in subjects), default=-1
-                            )
+                            unnamed = max((found.start() for found in UNNAMED_TEAM.finditer(owner)), default=-1)
+                            others = max(_last_name(owner, other), unnamed) > _last_name(owner, subjects)
                         if others:
                             subject = " or ".join(sorted(subjects))
                             report(
@@ -2300,11 +2322,18 @@ class _ClaimNumbers:
                 if shown:
                     found.pair_rows.append((match, own))
                 unit = match["unit"]
-                if unit is None and facts.tool in HEAT_TOOLS and (words := PAIR_WORDS.match(text, match.end())):
-                    # A Heatmap count is over rounds: "1 of 3 snapshots" isn't, whatever the word.
-                    if not any(ROUND_WORD.fullmatch(word) for word in words[1].split()):
+                if unit is not None and unit.lower().startswith("round"):
+                    unit = None
+                if facts.tool in HEAT_TOOLS:
+                    # A Heatmap count is over rounds: "1 of 3 snapshots", "1 of 3 round-end snapshots" or "1 of 3 of
+                    # the snapshots" isn't, whatever the word.
+                    # From the count itself, not from the unit the pair read, which can be the start of a word.
+                    after = of.end() if (of := PAIR_OF.match(text, match.end(2))) else match.end(2)
+                    if (words := PAIR_WORDS.match(text, after)) and not any(
+                        ROUND_WORD.fullmatch(word) for word in words[1].split()
+                    ):
                         unit = words[1]
-                if rows and unit is not None and not unit.lower().startswith("round"):
+                if rows and unit is not None:
                     report(1, f"Say rounds, not {unit}, in '{match[0]}'. The count is over rounds.")
                 if not shown and named is not None:
                     report(

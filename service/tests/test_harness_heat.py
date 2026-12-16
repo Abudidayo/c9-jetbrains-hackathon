@@ -701,8 +701,12 @@ def test_a_game_with_every_round_left_out_of_an_area_is_no_game_of_its_count(dri
         ("places", False),
         ("snapshots", False),
         ("recorded snapshots", False),
+        ("round-end snapshots", False),
+        ("of the snapshots", False),
         ("rounds", True),
         ("counted rounds", True),
+        ("of the rounds", True),
+        ("overall", True),
         ("", True),
     ],
 )
@@ -930,8 +934,36 @@ def test_checker_accepts_only_the_named_areas_share(runner, three_areas, tool, f
     pronoun = "his" if subject == "Kite" else "their"
     own = f"{subject} had {share}% of {pronoun} {unit} in {row.out_of} rounds in B Site, only a few rounds."
     assert judge(runner, result, own, row.rounds) == set(), own
+    # "Their" after the team faced, named or not, is that team's.
+    if subject == "Kite":
+        for faced in ("Team Liquid", "the other team"):
+            text = (
+                f"Kite was recorded in B Site in {row.count} of {row.out_of} rounds against {faced}. {share}% of "
+                f"their {unit} in {row.out_of} rounds were in B Site, only a few rounds."
+            )
+            assert 1 in judge(runner, result, text, row.rounds), text
+
     assert 1 in judge(runner, result, correct.replace(f"{subject}'s {unit} in ", ""), row.rounds)
     assert 1 in judge(runner, result, claim(99), row.rounds)
     other = next((r for r in result.rows if r.area != row.area and r.area_share != row.area_share), None)
     if other is not None:
         assert 1 in judge(runner, result, claim(round(other.area_share * 100)), row.rounds)
+
+
+def test_a_player_name_inside_a_word_is_no_owner_of_a_share(drill_replay, three_areas):
+    detail, data = drill_replay
+
+    def rename(player):
+        return player.model_copy(update={"name": "Red"}) if player.player_id == "fern" else player
+
+    runner = variant_runner(detail, {number: edit_replay(round_, rename) for number, round_ in data.items()})
+    runner.run("check_coverage", team="blue")
+    result = count_in(runner, "position_heat", player="Kite", area="B Site")
+    (row,) = result.rows
+    assert "Red" in {player.player_name for player in result.game_players}
+    share = round(row.area_share * 100)
+    text = (
+        f"Kite appeared in B Site in {row.count} of {row.out_of} rounds. {share}% of his recorded moments in "
+        f"{row.out_of} rounds were in B Site, only a few rounds."
+    )
+    assert judge(runner, result, text, row.rounds) == set(), text
