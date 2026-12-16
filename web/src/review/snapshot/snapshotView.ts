@@ -78,7 +78,10 @@ export function regionOf(box: BoardBox, projection: MapProjection): MapRegion {
   return { x_min: Math.min(a.x, b.x), y_min: Math.min(a.y, b.y), x_max: Math.max(a.x, b.x), y_max: Math.max(a.y, b.y) };
 }
 
-/** Where a saved region is on the board, kept on the board. The map is only ever turned half round. */
+/**
+ * Where a saved region is on the board, kept on the board. The map is only ever turned by quarter turns, so the
+ * region's corners still make a box with straight sides, whichever way the map is turned.
+ */
 export function boxOf(region: MapRegion, projection: MapProjection): BoardBox {
   const a = projection.project({ x: region.x_min, y: region.y_min });
   const b = projection.project({ x: region.x_max, y: region.y_max });

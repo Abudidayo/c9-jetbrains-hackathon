@@ -142,7 +142,9 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
 }
 
 // The small maps leave out the edges of the map picture. They show the same part of it however the map is turned.
-const smallMapFrame: Record<Rotation, string> = { 0: "96 96 900 800", 180: "28 128 900 800" };
+const smallMapFrame: Record<Rotation, string> = {
+  0: "96 96 900 800", 90: "128 96 800 900", 180: "28 128 900 800", 270: "96 28 800 900",
+};
 
 /** What a small map shows for one player, ready to draw: its numbers only when they can be shown. */
 export interface HeatMiniProps {

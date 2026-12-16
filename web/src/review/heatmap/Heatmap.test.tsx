@@ -767,7 +767,7 @@ it("turns the heat, the small maps and the square pointed at with the map", asyn
   const [before, anaBefore] = [spots(main), spots(ana)];
   expect(before).toHaveLength(3);
   expect(anaBefore).toHaveLength(2);
-  expect(ana.querySelector("svg")).toHaveAttribute("viewBox", "96 96 900 800");
+  expect(ana.querySelector("svg")).toHaveAttribute("viewBox", "128 96 800 900");
   const pointAtBusiest = ([{ x, y }]: ReturnType<typeof spots>) => fireEvent.pointerMove(board, { clientX: x, clientY: y });
   pointAtBusiest(before);
   expect(within(main).getByText(/^9 moments in this square/)).toBeInTheDocument();
@@ -781,7 +781,7 @@ it("turns the heat, the small maps and the square pointed at with the map", asyn
   expect(spots(main)).toEqual(turned(before));
   expect(spots(ana)).toEqual(turned(anaBefore));
   // Ana's small map leaves out the same edges of the map as before.
-  expect(ana.querySelector("svg")).toHaveAttribute("viewBox", "28 128 900 800");
+  expect(ana.querySelector("svg")).toHaveAttribute("viewBox", "96 28 800 900");
   // The heat is still kept to the floor of the picture as it is drawn now.
   const turn = (part: string) => main.querySelector(part)!.getAttribute("transform");
   expect(turn(".heat-spots mask image")).toBe(turn(".map-art"));

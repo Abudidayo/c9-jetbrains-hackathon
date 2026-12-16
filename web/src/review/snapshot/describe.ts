@@ -1,10 +1,11 @@
+import type { components } from "../../api/schema";
 import { getMapByName, type BoardBox } from "../../map";
 import type { Side } from "../../map/orientation";
 import { mapProjection } from "../../map/projection";
 import type { Drawing } from "../draw/drawings";
 import { partWords, sideWords } from "../heatmap/shown";
 import type { HeatmapState } from "../heatmap/useHeatmapState";
-import { clockLabel } from "../roundClock";
+import { clockWords, roundDuration, type ClockWords } from "../roundClock";
 import type { UtilityState } from "../utility/useUtilityState";
 import { utilityView } from "../utility/utilityView";
 import {
@@ -137,8 +138,9 @@ export interface NotTaken {
 
 /**
  * A snapshot of what the coach picked: where it came from, so it can be drawn again from the match data and opened
- * again in the review, and a title in the screen's words. The title never holds a number counted from the match. When
- * it can't be taken, it says why.
+ * again in the review, and a title in the screen's words. The title never holds a number counted from the match. A
+ * moment of the Replay is named by the time left on the in-game clock, which SnapshotClock shows under the title from
+ * the round's record each time, so it is not in the title. When it can't be taken, it says why.
  */
 export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken {
   switch (target.part) {
@@ -202,7 +204,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
       if (!moment) return { why: "No round of this game is on record, so the round has nothing to show in a snapshot." };
       return {
         view: { kind: "round_team", team_id: target.teamId, round_number: moment.round_number, seconds: moment.seconds },
-        title: `Replay - ${target.name}, round ${moment.round_number}, ${clockLabel(moment.seconds)}`,
+        title: `Replay - ${target.name}, round ${moment.round_number}`,
       };
     }
     case "map": {
@@ -231,7 +233,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
         case "replay_map":
           return {
             view: { kind: "replay_map", round_number: shows.round_number, seconds: shows.seconds, ...base },
-            title: `Map - ${place}, round ${shows.round_number}, ${clockLabel(shows.seconds)}`,
+            title: `Map - ${place}, round ${shows.round_number}`,
           };
         case "utility_map":
           return {
@@ -251,4 +253,31 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
       }
     }
   }
+}
+
+type Round = components["schemas"]["Round"];
+
+/**
+ * The moment of a round a snapshot draws, or null when it draws none. The Replay's map and round roster draw a moment;
+ * the other tabs keep where the round bar was only to go back to it, so their pictures have no clock.
+ */
+export function drawnMoment(view: SnapshotView | null | undefined) {
+  return view?.kind === "replay_map" || view?.kind === "round_team"
+    ? { round_number: view.round_number, seconds: view.seconds }
+    : null;
+}
+
+/**
+ * What the in-game clock showed at the snapshot's moment, worked out again from the round's record each time it is
+ * shown, as the picture is: the saved snapshot keeps only the moment (DECISIONS D-037). Null when the snapshot draws
+ * no moment, or its round is not in the record (the picture says so).
+ */
+export function snapshotClock(view: SnapshotView | null | undefined, rounds: Round[] | null | undefined): ClockWords | null {
+  const moment = drawnMoment(view);
+  const round = moment && rounds?.find((item) => item.number === moment.round_number);
+  if (!moment || !round) return null;
+  // The picture is drawn no later than the round's recorded end, so the clock is read there too.
+  const duration = roundDuration(round.started_at, round.ended_at);
+  const seconds = duration === null ? moment.seconds : Math.min(moment.seconds, duration);
+  return clockWords(round.clock, seconds, round.missing.clock);
 }

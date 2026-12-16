@@ -18,10 +18,16 @@ describe("onFloor", () => {
   });
 
   it("turns with the map, as the picture is turned", () => {
-    // Turned half round for the defender side, the picture's top-left corner is drawn at the bottom right.
+    // Turned a quarter clockwise, the picture's top-left corner is drawn at the top right.
+    expect(onFloor(topRight, floor, 90)).toBe(true);
+    expect(onFloor(topLeft, floor, 90)).toBe(false);
+    // Turned half round, at the bottom right; turned three quarters, at the bottom left.
     const bottomRight = { x: MAP_SIZE - quarter / 2, y: MAP_SIZE - quarter / 2 };
+    const bottomLeft = { x: quarter / 2, y: MAP_SIZE - quarter / 2 };
     expect(onFloor(bottomRight, floor, 180)).toBe(true);
     expect(onFloor(topLeft, floor, 180)).toBe(false);
+    expect(onFloor(bottomLeft, floor, 270)).toBe(true);
+    expect(onFloor(topRight, floor, 270)).toBe(false);
   });
 
   it("does not count a faint edge of the picture as floor", () => {

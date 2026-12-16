@@ -177,11 +177,26 @@ function isTeamScore(score: unknown) {
   return isRecord(score) && typeof score.team_id === "string" && Number.isInteger(score.rounds_won);
 }
 
+const clockShows = new Set<unknown>(["buy_phase", "round", "spike", "spike_defused", "spike_detonated", "round_over"]);
+const finite = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+
+function isClockStretch(stretch: unknown) {
+  return isRecord(stretch) && clockShows.has(stretch.shows) && finite(stretch.starts)
+    && (stretch.zero_at === null || finite(stretch.zero_at)) && nullableText(stretch.unknown);
+}
+
+// A service from before the clock sends none: the time left is then unknown.
+function isRoundClock(clock: unknown) {
+  return clock === undefined || clock === null || (isRecord(clock) && finite(clock.round_seconds)
+    && finite(clock.spike_seconds) && Array.isArray(clock.stretches) && clock.stretches.every(isClockStretch));
+}
+
 function isRound(round: unknown) {
   return isRecord(round) && Number.isInteger(round.number) && nullableDateTime(round.started_at)
     && nullableDateTime(round.ended_at) && nullableText(round.winner_team_id) && nullableText(round.end_reason)
     && Array.isArray(round.teams) && round.teams.every(isRoundTeam) && isMissingMap(round.missing)
-    && (round.score_after === null || (Array.isArray(round.score_after) && round.score_after.every(isTeamScore)));
+    && (round.score_after === null || (Array.isArray(round.score_after) && round.score_after.every(isTeamScore)))
+    && isRoundClock(round.clock);
 }
 
 function isLibraryAvailability(value: Record<string, unknown>) {

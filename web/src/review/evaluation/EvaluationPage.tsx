@@ -1,4 +1,5 @@
 import { EvaluationShare } from "./EvaluationShare";
+import { noMatch, type SharedMatch } from "./EvaluationShareMatch";
 import {
   useEffect, useId, useLayoutEffect, useRef, useState,
   type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TextareaHTMLAttributes,
@@ -107,6 +108,8 @@ function AddButtons({ add, full }: { add: (kind: NewBlockKind) => void; full: bo
 /** What the review gives the page for snapshots: their pictures, a way back to where each came from, and the camera. */
 export interface SnapshotTools {
   picture: (view: SnapshotView) => ReactNode;
+  /** What the in-game clock showed at a snapshot's moment, for one that draws a moment. */
+  clock?: (view: SnapshotView) => ReactNode;
   open: (view: SnapshotView) => void;
   take: () => void;
 }
@@ -312,6 +315,7 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
               <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
                 aria-label="Snapshot title" onChange={event => editor.setSnapshotTitle(block.id, event.target.value)} />
             ) : <b className="evaluation-snapshot-title">{block.title.trim() || "Snapshot"}</b>}
+            {snapshots && block.view && snapshots.clock?.(block.view)}
             {snapshots && (
               <div className="evaluation-snapshot-picture">
                 {/* Saved before the camera kept where it came from: the note is kept, the picture can't be drawn. */}
@@ -359,6 +363,8 @@ interface EvaluationPageProps {
   editor: EvaluationEditor;
   /** Fills the title until the coach writes one. It is only saved as the title once the coach edits it. */
   matchTitle: string;
+  /** What gives the match away, kept out of a public link. Without it only the whole match title is kept out. */
+  match?: SharedMatch;
   closing: boolean;
   close: () => void;
   /** Snapshots' pictures and ways back into the review. Without them a snapshot shows its title and note. */
@@ -366,7 +372,7 @@ interface EvaluationPageProps {
 }
 
 /** The coach's write-up of the game: a page that slides in under the review tabs, over the review. */
-export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }: EvaluationPageProps) {
+export function EvaluationPage({ editor, matchTitle, match, closing, close, snapshots }: EvaluationPageProps) {
   const { evaluation, load } = editor;
   const { blocks } = evaluation;
   const page = useRef<HTMLElement>(null);
@@ -381,7 +387,8 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
   const full = blocks.length >= blockLimit;
   // The title shows the match until the coach writes one, as on the board. The match is only ever shown in the box's
   // place, never put in it as text: the box holds just what the coach types, so the saved evaluation can never hold
-  // the match (D-036). The public link never takes this title (D-042). A title the coach clears shows the match quietly.
+  // the match (D-036). The public link starts with the saved title only when it does not name the match (D-042). A title
+  // the coach clears shows the match quietly.
   const [titleEdited, setTitleEdited] = useState(false);
   const matchShown = !evaluation.title && !titleEdited && Boolean(matchTitle);
   const [removed, setRemoved] = useState<RemovedBlock | null>(null);
@@ -581,7 +588,8 @@ export function EvaluationPage({ editor, matchTitle, closing, close, snapshots }
         {/* As on the board: the status, then Copy link and Close, at the right of the bar. */}
         <div className="evaluation-top">
           {load.state === "ready" && <StatusControl editor={editor} />}
-          {load.state === "ready" && <EvaluationShare evaluation={evaluation} matchTitle={matchTitle} />}
+          {load.state === "ready" && <EvaluationShare evaluation={evaluation}
+            match={match ?? { ...noMatch, title: matchTitle }} />}
           <button type="button" className="evaluation-button evaluation-close" onClick={close}>
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
               <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
