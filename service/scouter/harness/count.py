@@ -311,10 +311,12 @@ class CountTools:
         roster: list[DuelCountPlayer] = []
         game_players: list[DuelCountPlayer] = []
         excluded = []
+        unread = False
         for game_id, refs in refs_by_game.items():
             self.find.check_time()
             game = self._game(game_id)
             if game is None:
+                unread = True
                 excluded.extend(exclude(ref, "game no longer available") for ref in refs)
                 continue
             replay, problem = self.find.read(game_id)
@@ -342,6 +344,7 @@ class CountTools:
             selected = teams[0]
             selected_teams[game_id] = selected
             if replay is None:
+                unread = True
                 excluded.extend(exclude(ref, problem or "round records not available") for ref in refs)
                 continue
 
@@ -387,7 +390,21 @@ class CountTools:
             area = canonical
 
         # With no game read there is no roster to look the player up in, and nothing to count.
-        player_id = resolve_player(player, roster) if player is not None and roster else None
+        player_id = None
+        if player is not None and roster:
+            try:
+                player_id = resolve_player(player, roster)
+            except ValueError as error:
+                if not unread or not str(error).startswith("No player matches"):
+                    raise
+                # The player may have played only in a game that couldn't be read: nothing to count in the others.
+                excluded.extend(
+                    exclude(ref, "no player of that name was recorded in this game")
+                    for _, refs in evidence.values()
+                    for ref in refs
+                )
+                evidence = {}
+                roster = []
         players = [member for member in roster if player_id in (None, member.player_id)]
         selected = next(iter(selected_teams.values()), None)
         if player_id is not None:

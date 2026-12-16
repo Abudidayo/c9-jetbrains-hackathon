@@ -302,11 +302,14 @@ fights between two opposing players and who won them (C9-63, C9-44), and the Hea
   areas where the rest was drawn, and is left out of the other areas, with the reason: it may have been there. No
   area's count of moments, kills or deaths, their total or an area's share is known then, so none is given.
 - **What a claim can say:** a count is about its team or player alone. The checker turns down a claim on one of
-  these counts that names another player, an agent other than the one the records give the counted player in every
-  game of the count the claim gives, a weapon, the spike, an ability, or what the players did there, such as "held"
-  or "lurked". Any other team, the round set's team too, or words such as "the other team", come only after
-  "against" or "vs", at the end of their sentence. A count is over rounds, not moments, places or any other word. A
-  share is of the counted team's or player's own moments, kills or deaths, not of everything in the area, and "his",
-  "its" or "their" is of the team or player named last before it. A count with no area in it backs no claim. The
-  words for weapons, the spike, abilities and what players did are lists of common wordings, as Jessica accepted for
-  the checker's word lists on 2026-12-15.
+  these counts that names another player, or points at players without naming them, such as "opposing players" or
+  "a teammate"; an agent other than the one the records give the counted player in every game of the count the claim
+  gives, or one that isn't right after the player, as in "Kite (Sova)", since "killed a Sova" may be another
+  player's; a weapon, the spike, an ability, or what the players did there, such as "held" or "lurked". Any other
+  team, the round set's team too, or words such as "the other team", come only after "against" or "vs", at the end
+  of their sentence. A count is over rounds, not moments, places or any other word. A share is of the counted team's
+  or player's own moments, kills or deaths, not of everything in the area, and "his", "its" or "their" is of the team
+  or player named last before it; a player's share isn't the team's ("for the team"). On a count of the round set's
+  other team, a side word is that team's side: over Cloud9's defense rounds, Team Liquid was on attack. A count with
+  no area in it backs no claim. The words for weapons, the spike, abilities, what players did and players not named
+  are lists of common wordings, as Jessica accepted for the checker's word lists on 2026-12-15.

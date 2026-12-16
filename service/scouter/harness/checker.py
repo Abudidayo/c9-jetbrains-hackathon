@@ -617,7 +617,7 @@ PAIR_STOP = (
     r"(?:in|on|at|across|over|from|of|for|and|or|but|to|with|by|before|after|during|against|vs|versus|when|while|"
     r"where|as|so|then|this|that|these|those|the|a|an|only|each|both|all|was|were|is|are|had|has|it|they|he|she|"
     r"their|his|her|its|games?|maps?|match(?:es)?|overall|total|altogether|combined|together|here|there|now|also|"
-    r"too|again|apiece)(?![\w-])"
+    r"too|again|apiece|per|every)(?![\w-])"
 )
 # "2 of 3 of the snapshots": what the count is of comes after "of".
 PAIR_OF = re.compile(r"\s+of(?:\s+(?:the|those|these|their|his|her|its|all))?(?=\s)", re.IGNORECASE)
@@ -1925,7 +1925,8 @@ FIGHT_RESULT = (
 )
 HEAT_KILLS = _whole(r"kill(?:s|ed|ing)?|frag(?:s|ged|ging)?|eliminat\w*")
 HEAT_DEATHS = _whole(
-    r"died|dies|dying|deaths?|dead|(?:was|were|is|are|be|been|got)\s+(?:both\s+)?(?:killed|fragged|eliminated)|"
+    r"died|dies|dying|deaths?|dead|(?:was|were|is|are|be|been|got)\s+"
+    r"(?:(?:both|also|then|later|again|eventually|soon|first|finally|[^\W\d_]+ly)\s+)?(?:killed|fragged|eliminated)|"
     r"(?:killed|fragged|eliminated)\s+by"
 )
 OTHER_FIGHTS = (
@@ -1967,6 +1968,14 @@ HEAT_DOING = _whole(
     r"flank\w*|swung|swing\w*"
 )
 AGENT_KEYS = frozenset(name_key(name) for name in AGENT_NAMES.values())
+# Players a claim points at without naming them: "died to opposing players", "a teammate".
+HEAT_UNNAMED_PLAYERS = _whole(
+    r"(?:opposing|rival|other)\s+(?:players?|agents?|members?)|teammates?|team-?mates?|allies|someone|somebody"
+)
+# Words for a whole team, which a share of one player's moments isn't of: "for the team, 50% of its moments".
+TEAM_NOUNS = _whole(
+    r"(?:the|their|this|that|his|her|whole|entire)\s+(?:team|squad|roster|five|side)|everyone|everybody|all\s+five"
+)
 HEAT_TOOLS = frozenset({"position_heat", "count_kills"})
 NOT_COUNTED = {
     "economy": (
@@ -2085,6 +2094,13 @@ def _check_heat_words(
             f"Name '{team}' only after 'against' or 'vs', at the end of its sentence. The cited result counts "
             f"{subject} only, so it doesn't say who fought whom.",
         )
+    if unnamed := list(dict.fromkeys(match[0] for match in HEAT_UNNAMED_PLAYERS.finditer(blanked))):
+        quoted = ", ".join(f"'{word}'" for word in unnamed)
+        report(
+            1,
+            f"Remove {quoted}. The cited result counts {subject} only, so it doesn't say who else was there or who "
+            "fought whom.",
+        )
     what = "where players were recorded" if facts.unit == "moments" else f"{facts.unit} in an area"
     plain = text
     for pattern in HEAT_PARTS.values():
@@ -2124,9 +2140,12 @@ def _heat_closes(rest: str, facts: _Evidence) -> bool:
     return _closes(rest)
 
 
-def _check_heat_agents(facts: _Evidence, rows: Iterable[_CountRow], mentions: Sequence[str], report: Report) -> None:
+def _check_heat_agents(
+    facts: _Evidence, rows: Iterable[_CountRow], mentions: Sequence[str], text: str, report: Report
+) -> None:
     """On a Heatmap count, an agent the claim names is the one the counted player played in every game of the rows
-    the claim gives: the count it gives, or the rows of the games it cites. A team's row counts no agent."""
+    the claim gives: the count it gives, or the rows of the games it cites, and it comes right after the player, as in
+    "Kite (Sova)", so it isn't another player's: "killed a Sova". A team's row counts no agent."""
     rows = list(rows)
     subjects = {name for row in rows for name in row.names if name != row.area}
     subject = " or ".join(sorted(subjects)) or "the counted team or player"
@@ -2151,6 +2170,26 @@ def _check_heat_agents(facts: _Evidence, rows: Iterable[_CountRow], mentions: Se
             report(1, f"Remove {quoted}. The cited result gives no agent but the one {subject} played.")
         else:
             report(1, f"Remove {quoted}. The cited result counts {subject} as a team, not by agent.")
+    owners = "|".join(re.escape(name) for name in sorted(subjects, key=len, reverse=True))
+    attached = re.compile(rf"(?<!\w)(?:{owners})(?:'s\s+|\s*\(\s*|,?\s+(?:as|on|playing)\s+(?:the\s+)?)$")
+    loose = [
+        word
+        for word in dict.fromkeys(mentions)
+        if word not in facts.player_names
+        and word not in subjects
+        and name_key(word) in played
+        and owners
+        and any(
+            not attached.search(text, 0, found.start())
+            for found in re.finditer(rf"(?<!\w){re.escape(word)}(?!\w)", text)
+        )
+    ]
+    for word in loose:
+        report(
+            1,
+            f"Name '{word}' right after {subject}, as in '{subject} ({word})', or remove it. The cited result gives "
+            f"the agent {subject} played, not another player's.",
+        )
 
 
 def _says_what_happened(name: str) -> bool:
@@ -2289,6 +2328,9 @@ class _ClaimNumbers:
                             names = {*facts.player_names, *facts.game_teams, *facts.counted_teams}
                             other = {name.casefold() for name in names} - {name.casefold() for name in subjects}
                             unnamed = max((found.start() for found in UNNAMED_TEAM.finditer(owner)), default=-1)
+                            if any(row.agents is not None for row in named.rows):
+                                # A player's share isn't the team's: "for the team, 50% of its moments".
+                                unnamed = max([unnamed, *(found.start() for found in TEAM_NOUNS.finditer(owner))])
                             others = max(_last_name(owner, other), unnamed) > _last_name(owner, subjects)
                         if others:
                             subject = " or ".join(sorted(subjects))
@@ -3086,7 +3128,7 @@ def _check_claim(
     if facts.tool in HEAT_TOOLS and facts.named:
         candidates = named.rows if named is not None else facts.named
         rows = list(chosen.values()) or [row for row in candidates if row.games == cited] or candidates
-        _check_heat_agents(facts, rows, mentions, report_text)
+        _check_heat_agents(facts, rows, mentions, claim.text.translate(QUOTES), report_text)
     opponents = _round_opponents(text, numbers.round_words, teams, facts, chosen)
     _check_rounds(claim, facts, text, numbers, chosen, cited, labels, report, report_text, named, opponents)
     for rule, reason in text_problems:
@@ -3117,9 +3159,23 @@ def _check_claim(
             "such as round 4.",
         )
     _scope_problems(text, numbers, chosen, cited, open_game_id, labels, teams, facts, report)
-    if facts.round_set is not None:
+    if (round_set := facts.round_set) is not None:
         counts = [*numbers.pairs, *(match for match, _ in numbers.percentage_frames)]
-        for problem in _definition_problems(text, facts.round_set, counted, counts):
+        set_team = _set_team(round_set)
+        if (
+            facts.tool in HEAT_TOOLS
+            and round_set.side is not None
+            and set_team is not None
+            and facts.counted_teams
+            and _team_key(set_team) not in facts.counted_teams
+        ):
+            # A Heatmap count of the other team: a side word says the counted team's side, the other one.
+            side = "defender" if round_set.side == "attacker" else "attacker"
+            played = "attack" if side == "attacker" else "defense"
+            round_set = round_set.model_copy(
+                update={"side": side, "definition": f"{round_set.definition}, so the counted team was on {played}"}
+            )
+        for problem in _definition_problems(text, round_set, counted, counts):
             report(14, problem)
     if games - {open_game_id}:
         missing = games - cited
