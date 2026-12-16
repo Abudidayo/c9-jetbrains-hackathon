@@ -235,6 +235,22 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   font: 600 20px/1.2 var(--font-display);
   letter-spacing: .03em;
 }
+/* What the in-game clock showed at the snapshot's moment, under its title. */
+.snapshot-clock {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--color-ink);
+  font: 600 14px/1.3 var(--font-display);
+  letter-spacing: .03em;
+  font-variant-numeric: tabular-nums;
+}
+.snapshot-clock svg { flex: none; color: var(--color-muted); }
+.snapshot-clock[data-unknown] { color: var(--color-muted); cursor: help; }
+.evaluation-snapshot > .snapshot-clock { margin: 0 0 10px; }
+.evaluation-snapshot > .evaluation-snapshot-title + .snapshot-clock { margin-top: -4px; }
 .snapshot-close {
   flex: none;
   display: flex;

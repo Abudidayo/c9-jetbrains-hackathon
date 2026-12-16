@@ -42,6 +42,17 @@ const detail: components["schemas"]["GameDetail"] = {
     end_reason: null,
     score_after: [{ team_id: "a", rounds_won: number - 11 }, { team_id: "b", rounds_won: 0 }],
     teams: [side("a", number === 12 ? "attacker" : "defender"), side("b", number === 12 ? "defender" : "attacker")],
+    // Round 13's clock: the barriers drop 10 seconds in, the spike is planted at 0:50 and defused at 1:20. Round 12's
+    // barrier drop was not recorded.
+    clock: {
+      round_seconds: 100, spike_seconds: 45,
+      stretches: number === 13 ? [
+        { shows: "buy_phase", starts: 0, zero_at: 10, unknown: null },
+        { shows: "round", starts: 10, zero_at: 110, unknown: null },
+        { shows: "spike", starts: 50, zero_at: 95, unknown: null },
+        { shows: "spike_defused", starts: 80, zero_at: null, unknown: null },
+      ] : [{ shows: "round", starts: 0, zero_at: null, unknown: "The barrier drop was not recorded for this round." }],
+    },
     missing: {},
   })),
   missing: {},
@@ -336,7 +347,7 @@ it("takes a box of the Replay's map by dragging, and saves it with a note to the
   dragOnMap([300, 500], [600, 700]);
   const dialog = await waitFor(note);
   expect(document.body).not.toHaveClass("is-snapshot-picking");
-  expect(within(dialog).getByText(/^Map - .+, round 12, 0:00$/)).toBeVisible();
+  expect(within(dialog).getByText(/^Map - .+, round 12$/)).toBeVisible();
   // The buttons, in the prototype's order. Little homie's is shown but off, and says why.
   const foot = within(dialog).getAllByRole("button").filter((button) => button.closest(".snapshot-note-foot"));
   expect(foot.map((button) => button.textContent)).toEqual(["Cancel", "Let little homie write it", "Save to Evaluations"]);
@@ -374,7 +385,10 @@ it("takes the whole map with a click on it, with no Whole map button", async () 
   // A click is a drag that does not move.
   dragOnMap([500, 400], [500, 400]);
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText("Map - Whole map, round 12, 0:00")).toBeVisible();
+  expect(within(dialog).getByText("Map - Whole map, round 12")).toBeVisible();
+  // Round 12's barrier drop was not recorded: the clock says so, never 0:00.
+  expect(within(dialog).getByText("Time left in the round unknown"))
+    .toHaveAttribute("title", "The barrier drop was not recorded for this round.");
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
   await user.click(saveButton());
   await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
@@ -390,7 +404,7 @@ it("takes the whole map from the keyboard", async () => {
   await user.keyboard("{Enter}");
   const dialog = await waitFor(note);
   expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveFocus();
-  expect(within(dialog).getByText("Map - Whole map, round 12, 0:00")).toBeVisible();
+  expect(within(dialog).getByText("Map - Whole map, round 12")).toBeVisible();
   // Ctrl or Cmd with Enter saves.
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save to Evaluations" })).not.toHaveAttribute("aria-disabled"));
   await user.keyboard("{Control>}{Enter}{/Control}");
@@ -499,11 +513,16 @@ const snapshotBlock = (id: string, title: string, view: SnapshotBlock["view"]): 
   ({ id, kind: "snapshot", title, note: "Invented note.", note_by_little_homie: false, view });
 
 it("shows a saved snapshot as a block with its picture, and opens the review where it came from", async () => {
-  const { user } = openReview(savedWith(
+  const { user, service } = openReview(savedWith(
     snapshotBlock("s-eco", "Economy - South bought, round 13", { kind: "economy_team", team_id: "b", round_number: 13, moment: null }),
     snapshotBlock("s-map", "Map - Ascent, round 13, 0:30",
       { kind: "replay_map", round_number: 13, seconds: 30, region: null, drawings: [] }),
   ));
+  // Invented: one player of North recorded at the start of round 13.
+  service.rounds[13] = { game_id: gameId, round_number: 13, events: [], missing: {}, alive: [], players: [{
+    player_id: "ana", name: "Ana", agent: "Jett", team_id: "a", position: { x: 100, y: -2000 }, at: "2030-01-01T13:00:00Z",
+    previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {},
+  }] };
   await user.click(await screen.findByRole("button", { name: "Evaluations" }));
   const page = screen.getByRole("dialog", { name: "Evaluations" });
   const block = await within(page).findByRole("group", { name: "Snapshot, block 1 of 2" });
@@ -521,6 +540,9 @@ it("shows a saved snapshot as a block with its picture, and opens the review whe
   await user.click(screen.getByRole("button", { name: "Evaluations" }));
   const mapBlock = await within(screen.getByRole("dialog", { name: "Evaluations" }))
     .findByRole("group", { name: "Snapshot, block 2 of 2" });
+  // The picture keeps its key under it, though the live replay keeps it in the Appearance menu.
+  // The picture keeps its key under it, though the live replay keeps it in the Appearance menu.
+  expect(await within(mapBlock).findByText("Teal: North. Red: South. X marks a death.")).toBeVisible();
   await user.click(within(mapBlock).getByRole("button", { name: /^Open in review/ }));
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByText("0:30 of 1:30")).toBeVisible();
@@ -582,7 +604,7 @@ it("keeps snapshots in the tab on the hosted sample site", async () => {
   await user.click(within(note()).getByRole("button", { name: "Save to Evaluations" }));
   await user.click(await screen.findByRole("button", { name: "Open" }));
   const page = screen.getByRole("dialog", { name: "Evaluations" });
-  expect(await within(page).findByRole("button", { name: "Open in review: Map - Whole map, round 12, 0:00" })).toBeVisible();
+  expect(await within(page).findByRole("button", { name: "Open in review: Map - Whole map, round 12" })).toBeVisible();
   expect(within(page).getByText("Kept in this tab only. Reloading the page clears it.")).toBeVisible();
   expect(service.saves).toEqual([]);
 });
@@ -1085,7 +1107,7 @@ it("goes through the map and every part with Tab while picking, and takes the on
   await user.tab({ shift: true });
   expect(outlineLabel()).toBe("Replay: South players");
   await user.keyboard("{Enter}");
-  expect(within(await waitFor(note)).getByText("Replay - South, round 12, 0:00")).toBeVisible();
+  expect(within(await waitFor(note)).getByText("Replay - South, round 12")).toBeVisible();
 });
 
 it("says which part is outlined to a screen reader each time Tab moves the outline, the map first", async () => {
@@ -1436,8 +1458,33 @@ it("takes a team of the round roster straight from the camera on its heading, as
   await within((await screen.findByRole("list", { name: "North players" })).closest("section")!).findByText("Ana");
   await user.click(screen.getByRole("button", { name: "Snapshot: North players" }));
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText("Replay - North, round 13, 0:00")).toBeVisible();
+  expect(within(dialog).getByText("Replay - North, round 13")).toBeVisible();
+  expect(within(dialog).getByText("Buy phase: 0:10 left")).toBeVisible();
   expect((await saveNote(user, service, 1)).view).toEqual({ kind: "round_team", team_id: "a", round_number: 13, seconds: 0 });
+});
+
+it("shows what the in-game clock showed under a saved snapshot's title, from the round's record", async () => {
+  const replayMap = (seconds: number) => ({ kind: "replay_map" as const, round_number: 13, seconds, region: null, drawings: [] });
+  const { user } = openReview(savedWith(
+    snapshotBlock("s-round", "Replay - North, round 13", { kind: "round_team", team_id: "a", round_number: 13, seconds: 30.4 }),
+    snapshotBlock("s-plant", "Map - Whole map, round 13", replayMap(60)),
+    // Saved before the clock, with the moment in its title: it still opens, and shows the clock too.
+    snapshotBlock("s-old", "Map - Ascent, round 13, 1:25", replayMap(85)),
+    snapshotBlock("s-twelve", "Map - Whole map, round 12", { ...replayMap(5), round_number: 12 }),
+    snapshotBlock("s-eco", "Economy - South bought, round 13", {
+      kind: "economy_team", team_id: "b", round_number: 13, moment: { round_number: 13, seconds: 60 },
+    }),
+  ));
+  const page = await evaluationPage(user);
+  const block = (index: number) => within(page).getByRole("group", { name: `Snapshot, block ${index} of 5` });
+  const clock = (index: number) => block(index).querySelector(".snapshot-clock");
+  expect(await within(block(1)).findByText("1:20 left in the round")).toBeVisible();
+  expect(within(block(2)).getByText("Spike planted: 0:35 of 0:45 left")).toBeVisible();
+  expect(within(block(3)).getByText("Map - Ascent, round 13, 1:25")).toBeVisible();
+  expect(clock(3)).toHaveTextContent("Spike defused");
+  expect(clock(4)).toHaveTextContent("Time left in the round unknown");
+  // A snapshot that draws no moment has no clock, though it keeps where the round bar was.
+  expect(clock(5)).toBeNull();
 });
 
 it("takes a team of the Replay's round roster at its moment, and opens the Replay there again", async () => {
@@ -1451,7 +1498,7 @@ it("takes a team of the Replay's round roster at its moment, and opens the Repla
   expect(outlineLabel()).toBe("Replay: North players");
   clickPart(north);
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText("Replay - North, round 13, 0:00")).toBeVisible();
+  expect(within(dialog).getByText("Replay - North, round 13")).toBeVisible();
   const drawn = await within(dialog).findByRole("list", { name: "North players" });
   expect(within(drawn).getByText("Ana")).toBeInTheDocument();
   expect(within(dialog).queryByText("Cy")).not.toBeInTheDocument();
@@ -1459,7 +1506,7 @@ it("takes a team of the Replay's round roster at its moment, and opens the Repla
 
   await user.click(screen.getByRole("radio", { name: /^Round 12,/ }));
   await user.click(screen.getByRole("tab", { name: "Stats" }));
-  await openFromEvaluation(user, "Replay - North, round 13, 0:00");
+  await openFromEvaluation(user, "Replay - North, round 13");
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
   roundBarAt(13, "0:00");
 });

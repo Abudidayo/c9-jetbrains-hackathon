@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { saveGameWork, saveMyTeam } from "./api/client";
+import { LIBRARY_PAGE_SIZE, saveGameWork, saveMyTeam } from "./api/client";
 import type { components } from "./api/schema";
 import { App } from "./App";
 import { inventedGame as apiInventedGame, inventedGameList } from "./api/fixtures";
@@ -78,14 +78,15 @@ function libraryResult(
   };
 }
 
-function expectLibraryQuery(query: LibraryQuery) {
+// The Library asks for the first page of each search: the later pages are tested in GamePages.test.tsx.
+function expectLibraryQuery(query: Omit<LibraryQuery, "offset" | "limit">) {
   expect(fetchApi).toHaveBeenLastCalledWith(libraryPath, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: expect.any(String),
     signal: expect.any(AbortSignal),
   });
-  expect(JSON.parse(String(fetchApi.mock.lastCall?.[1]?.body))).toEqual(query);
+  expect(JSON.parse(String(fetchApi.mock.lastCall?.[1]?.body))).toEqual({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE });
 }
 
 type TeamOverview = components["schemas"]["TeamOverview"];

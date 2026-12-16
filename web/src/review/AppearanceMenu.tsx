@@ -34,9 +34,14 @@ function Switch({ label, on, turn }: { label: string; on: boolean; turn: (on: bo
   );
 }
 
-/** How the map looks: a button in the map's top-left corner that opens the settings below it. */
-export function AppearanceMenu({ change }: { change: (value: Appearance) => void }) {
+/** How the map looks: a button in the map's top-left corner that opens the settings below it. With `keyList`, a short
+ *  Map key at the bottom holds what the map's marks mean and what it estimates, which the map fills in. */
+export function AppearanceMenu({ change, keyList }: {
+  change: (value: Appearance) => void;
+  keyList?: (element: HTMLUListElement | null) => void;
+}) {
   const value = useContext(AppearanceContext);
+  const keyId = useId();
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -91,6 +96,10 @@ export function AppearanceMenu({ change }: { change: (value: Appearance) => void
         {value.movement === "smooth"
           && <Switch label="Travel cones" on={!!value.travelCones} turn={travelCones => set({ travelCones })} />}
         <Choice label="View from" options={viewFrom} value={value.viewFrom} pick={viewFrom => set({ viewFrom })} wide />
+        {keyList && <section className="appearance-key" aria-labelledby={keyId}>
+          <h3 id={keyId}>Map key</h3>
+          <ul ref={keyList} />
+        </section>}
       </div>}
     </div>
   );
