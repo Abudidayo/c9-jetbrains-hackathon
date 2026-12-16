@@ -36,6 +36,15 @@ fought, whoever won, so on those a word that says who won a round, such as "won"
 word that says who won a fight, such as "killed" or "took down", is turned down. A name that is also such a word, as a
 player called "won" would be, is read as the word.
 
+Heatmap rows name their area, which is read case-insensitively except for a capital site letter. A claim can name
+only that area. A Heatmap result gives its part even for a whole-round count, and the claim must use the same part
+and no time band. Position heat counts recorded moments. Kill and death counts name their own unit, including the
+passive "was killed" for deaths. None of these counts tells who won the round. A share of moments, kills or deaths
+gives the rounds the share is over, and must come from the area row the claim names. A Heatmap count is about its team
+or player alone, so a claim can't name another player the result lists, an agent the counted player didn't play, or,
+on a result split by opponent, the other team but after "against" or "vs". It can't name a weapon, the spike, an
+ability, or what the players did there, such as "held" or "lurked": the words for these are lists of common wordings.
+
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
 claim is about, after words such as "against" or "unlike", is passed over. A buy level right after it, as in "against
@@ -96,6 +105,7 @@ from pydantic import BaseModel, computed_field
 
 from ..agents import AGENT_NAMES, agent_name, name_key
 from ..places import known_maps
+from ..weapons import MAIN_GUNS, SIDEARMS
 from .draft import Claim, Draft, Option
 from .find import DOES_NOT_HAVE
 from .results import Coverage, GameSet, PlayerAgent, RoundSet
@@ -566,9 +576,12 @@ TIME = _whole(
 # A label, such as Ascent, can have been blanked out between the number and the unit.
 MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
 # A percentage can say the rounds it was counted over: "34% of 12 rounds".
-PERCENTAGE = _whole(
-    rf"(?P<value>{SHORT_THOUSANDS}|{DECIMAL}|{NUM})\s*(?:%|percent|per\s+cent)"
-    rf"(?:\s+of\s+(?:(?:the|those|these|their|its)\s+)?(?P<over>{NUM})\s+{MODIFIERS}rounds?)?"
+PERCENT_VALUE = rf"(?P<value>{SHORT_THOUSANDS}|{DECIMAL}|{NUM})\s*(?:%|percent|per\s+cent)"
+PERCENT_SAMPLE = rf"(?P<over>{NUM})\s+{MODIFIERS}rounds?"
+PERCENTAGE = _whole(rf"{PERCENT_VALUE}(?:\s+of\s+(?:(?:the|those|these|their|its)\s+)?{PERCENT_SAMPLE})?")
+HEAT_PERCENTAGE = _whole(
+    rf"{PERCENT_VALUE}(?:\s+of\s+(?:(?:[\w'-]+\s+){{0,4}}(?P<unit>moments?|kills?|deaths?)\s+(?:in|across|over)\s+|"
+    rf"(?:(?:the|those|these|their|its)\s+)?){PERCENT_SAMPLE})?"
 )
 ROUND_SEPARATOR = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s*[&-]\s*|\s+(?:and|or|to|through|thru)\s+)"
 # "Rounds 1 to 4" names rounds 2 and 3 too.
@@ -884,6 +897,9 @@ class _CountRow:
     names: tuple[str, ...] = ()
     label: str = ""
     levels: tuple[str, ...] = ()
+    area: str | None = None
+    # The agents a row for one player gives that player. A row for a team gives None: it counts no agent.
+    agents: tuple[str, ...] | None = None
     # For a row with names: its count (None when no round could be counted), the rounds it counted, the rounds it was
     # counted over, the times its round references give, and the thresholds among its own fields, by direction.
     count: int | None = None
@@ -908,6 +924,8 @@ class _CountRow:
             "names": names,
             "label": label if isinstance(label := row.get("label"), str) else "",
             "levels": tuple(name for name in names if name == row.get("buy_level") and name in BUY_LEVEL_WORDS),
+            "area": area if isinstance(area := row.get("area"), str) else None,
+            "agents": _row_agents(row),
         }
         if names:
             if isinstance(row_sample, dict) and "rounds" in row_sample:
@@ -933,6 +951,17 @@ class _CountRow:
             }
             return cls(row["out_of"], frozenset(games), excluded, **naming)
         return cls(row["out_of"], _game_ids(sample), excluded, **naming)
+
+
+def _row_agents(row: dict) -> tuple[str, ...] | None:
+    if not isinstance(row.get("player_id"), str):
+        return None
+    players = row.get("players")
+    return tuple(
+        agent_name(agent)
+        for player in (players if isinstance(players, list) else [])
+        if isinstance(player, dict) and isinstance(agent := player.get("agent"), str) and agent.strip()
+    )
 
 
 def _frame(value: dict, sample: dict) -> _CountRow | None:
@@ -992,6 +1021,12 @@ class _Evidence:
     round_set: RoundSet | None = None
     # The tool a Count result came from, such as "economy".
     tool: str | None = None
+    unit: str | None = None
+    area_names: tuple[str, ...] = ()
+    has_part: bool = False
+    part: str | None = None
+    # The players the result names, on either team.
+    player_names: set[str] = field(default_factory=set)
     # On a Count result with a split by opponent, the games of each opponent of the counted team, the counted team's
     # names and the rows' players, in lowercase: see _opponent_splits.
     opponents: dict[str, frozenset[str]] | None = None
@@ -1344,6 +1379,7 @@ def _read_names(
     known: Iterable[str],
     teams: Iterable[str],
     round_set: RoundSet | None = None,
+    areas: frozenset[str] = frozenset(),
 ) -> _Naming:
     """The rows a claim names: those whose names it uses, every one. A buy level among a row's names reads as it does
     in a round set's definition, and says what the team named before it in the sentence bought, so "Cloud9 played an
@@ -1369,7 +1405,7 @@ def _read_names(
     another team, as in "Team Liquid had a full buy in 0 of 1 rounds when Cloud9 was on an eco" or "against Cloud9's
     eco", or what the counted team faced, as in "Team Liquid had a full buy in 0 of 1 rounds against an eco". Such a
     word names no row, and rule 14 holds it to the round set."""
-    subjects = frozenset(name for row in named for name in row.names if name not in row.levels)
+    subjects = frozenset(name for row in named for name in row.names if name not in row.levels and name != row.area)
     levels = frozenset(name for row in named for name in row.levels)
     teams = {*teams, *(name for row in named if levels & set(row.names) for name in row.names if name in subjects)}
     reader, spelled = _name_reader({*known, *subjects})
@@ -1519,17 +1555,21 @@ def _read_names(
                     naming.talk.append((word[0], set_team))
     rows = defaultdict(list)
     for row in named:
-        own = [name for name in row.names if name not in row.levels]
-        if all(name in present for name in own) and all(
-            any(
-                word.level == level
-                and not word.describes_round_set
-                and word.beside is None
-                and word.faced is None
-                and (not own or word.team in own)
-                for word in naming.buys
+        own = [name for name in row.names if name not in row.levels and name != row.area]
+        if (
+            (row.area is None or row.area in areas)
+            and all(name in present for name in own)
+            and all(
+                any(
+                    word.level == level
+                    and not word.describes_round_set
+                    and word.beside is None
+                    and word.faced is None
+                    and (not own or word.team in own)
+                    for word in naming.buys
+                )
+                for level in row.levels
             )
-            for level in row.levels
         ):
             rows[row.names].append(row)
     naming.rows = dict(rows)
@@ -1602,7 +1642,9 @@ def _opponent_splits(splits: list, facts: _Evidence, labels: dict) -> None:
         own.add(_team_key(team))
     facts.opponents = dict(opponents)
     facts.own_teams = frozenset(own)
-    names = {_team_key(name) for row in facts.named for name in row.names if name not in row.levels}
+    names = {
+        _team_key(name) for row in facts.named for name in row.names if name not in row.levels and name != row.area
+    }
     facts.players = frozenset(names - own)
 
 
@@ -1628,6 +1670,13 @@ def _read_results(results: Sequence[BaseModel]):
             )
             if isinstance(tool := dump.get("tool"), str):
                 facts.tool = tool
+            if isinstance(unit := dump.get("unit"), str):
+                facts.unit = unit
+            if isinstance(areas := dump.get("areas"), list):
+                facts.area_names = tuple(area for area in areas if isinstance(area, str) and area.strip())
+            facts.has_part = "part" in dump
+            if isinstance(part := dump.get("part"), str):
+                facts.part = part
             round_set = getattr(result, "round_set", None)
             if isinstance(result, RoundSet):
                 facts.round_set = result
@@ -1646,6 +1695,8 @@ def _read_results(results: Sequence[BaseModel]):
                 if "player_name" in value or "player_id" in value:
                     if isinstance(name := value.get("player_name"), str):
                         names.add(name)
+                        if facts is not None and name.strip():
+                            facts.player_names.add(name.translate(QUOTES).strip())
                     if isinstance(agent := value.get("agent"), str):
                         agents.add(agent)
         # A result with no split by opponent, such as one over a single game, is read as a Find result is.
@@ -1669,6 +1720,9 @@ def _read_results(results: Sequence[BaseModel]):
 def _tokenize(text: str, facts: _Evidence | None = None) -> Iterator[tuple[str, re.Match[str]]]:
     """The numbers in a claim, or with no facts, in an option or a suggested question."""
     if facts is not None:
+        if facts.has_part:
+            # "Once the spike was planted" names the part of the round.
+            text = _blank(HEAT_PARTS["after_plant"], text)
         # "Not once" and fractional count words are checked against their pair as a whole.
         segments = []
         end = 0
@@ -1683,7 +1737,7 @@ def _tokenize(text: str, facts: _Evidence | None = None) -> Iterator[tuple[str, 
         ("date", DATE),
         ("month", MONTH_SCOPE),
         ("time", TIME),
-        ("percentage", PERCENTAGE),
+        ("percentage", HEAT_PERCENTAGE if facts is not None and facts.has_part else PERCENTAGE),
         ("round", ROUND),
         ("pair", PAIR),
         ("games", GAME_COUNT),
@@ -1824,6 +1878,51 @@ FIGHT_RESULT = (
     r"frag(?:s|ged|ging)?|eliminat\w*|got\s+the\s+better\s+of|first\s+blood|one[\s-]?tap\w*|headshot\w*|"
     r"t(?:ook|akes?|aking)\s+(?:down|out|(?:the\s+)?(?:duel|fight)s?)|pick(?:s|ed|ing)?\s+off"
 )
+HEAT_KILLS = _whole(r"kill(?:s|ed|ing)?|frag(?:s|ged|ging)?|eliminat\w*")
+HEAT_DEATHS = _whole(
+    r"died|dies|dying|deaths?|dead|(?:was|were|is|are|be|been|got)\s+(?:both\s+)?(?:killed|fragged|eliminated)|"
+    r"(?:killed|fragged|eliminated)\s+by"
+)
+OTHER_FIGHTS = (
+    r"fights?|fought|duels?|duel(?:led|ling|ed|ing)|trad(?:e|es|ed|ing)|out(?:duel|aim|gun|fight|play)\w*|"
+    r"got\s+the\s+better\s+of|first\s+(?:blood|kills?|frags?)|one[\s-]?tap\w*|headshot\w*|"
+    r"t(?:ook|akes?|aking)\s+(?:down|out)|pick(?:s|ed|ing)?\s+off"
+)
+PLANTED = r"(?:the\s+spike|it)\s+(?:was|got|is|had\s+been|has\s+been)\s+planted"
+HEAT_PARTS = {
+    "before_plant": _whole(
+        rf"(?:before|until|up\s+to|ahead\s+of)\s+(?:the\s+)?(?:spike\s+)?(?:plant|planting)|"
+        rf"(?:before|until)\s+{PLANTED}|pre[\s-]?plant"
+    ),
+    "after_plant": _whole(
+        rf"(?:after|following)\s+(?:the\s+)?(?:spike\s+)?(?:plant|planting)|(?:after|once)\s+{PLANTED}|"
+        rf"post[\s-]?plant"
+    ),
+}
+HEAT_PART_NAMES = {"before_plant": "before the plant", "after_plant": "after the plant"}
+TIME_BAND = _whole(
+    rf"early|late|opening|(?:start|end)\s+of\s+the\s+round|mid[\s-]?round|minutes?|"
+    rf"(?:first|second|last|final|other|latter|closing|later?)\s+(?:half|part|stage|phase|portion)\s+of\s+"
+    rf"(?:the|a|each|every|their)\s+rounds?|(?:first|last|final|within)\s+(?:the\s+)?(?:{NUM}\s+)?(?:secs?|seconds?)"
+)
+# The app's kills don't say which weapon was used yet. A gun's name only as Riot writes it, so a ghost is no gun;
+# "pistol" and "rifle" before "rounds" or "buy" say which rounds.
+GUNS = "|".join(sorted((*MAIN_GUNS, *SIDEARMS), key=len, reverse=True))
+HEAT_WEAPONS = re.compile(
+    rf"(?<![\w'-])(?:{GUNS}|(?i:ops?|operators?|snipers?|sniping|shotguns?|smgs?|melee|knif(?:e|es|ed|ing)|knives|"
+    r"wall[\s-]?bang\w*|(?:rifles?|pistols?|guns?)(?!\s+(?:rounds?|buys?)(?!\w))))(?![\w'-])"
+)
+HEAT_ACTIONS = _whole(
+    rf"plant(?:s|ed|ing|er)?|defus\w*|spikes?|bombs?|{ABILITY_THINGS}|"
+    r"smok(?:ed|ing)|flash(?:ed|ing)|moll(?:ied|ying)|dron(?:ed|ing)|dart(?:ed|ing)|ult(?:ed|ing)"
+)
+HEAT_DOING = _whole(
+    r"held|holds?|holding|lurk\w*|anchor\w*|stack\w*|camp\w*|rotat\w*|push(?:es|ed|ing)?|rush(?:es|ed|ing)?|"
+    r"peek\w*|entr(?:y|ies|ied|ying)|retak\w*|retook|guard\w*|watch(?:es|ed|ing)?|control(?:s|led|ling)?|"
+    r"flank\w*|swung|swing\w*"
+)
+AGENT_KEYS = frozenset(name_key(name) for name in AGENT_NAMES.values())
+HEAT_TOOLS = frozenset({"position_heat", "count_kills"})
 NOT_COUNTED = {
     "economy": (
         _whole(ROUND_RESULT),
@@ -1834,7 +1933,120 @@ NOT_COUNTED = {
         "The cited result counts the rounds in which two players fought, not who won the fight or the round. Say "
         "that they fought.",
     ),
+    "position_heat": (
+        _whole(f"{ROUND_RESULT}|{FIGHT_RESULT}|{OTHER_FIGHTS}|dead"),
+        "The cited result counts where players were recorded.",
+    ),
+    "count_kills": (
+        _whole(f"{ROUND_RESULT}|{OTHER_FIGHTS}"),
+        "The cited result counts kills or deaths in the area.",
+    ),
 }
+
+
+def _named_areas(text: str, areas: Iterable[str]) -> frozenset[str]:
+    spellings = {area.translate(QUOTES).casefold(): area for area in areas}
+    patterns = []
+    for spelling in sorted(spellings, key=lambda name: (-len(name), name)):
+        name = spellings[spelling].translate(QUOTES)
+        site = re.match(r"^[ABC](?=\s)", name)
+        patterns.append(name[0] + f"(?i:{re.escape(name[1:])})" if site else f"(?i:{re.escape(name)})")
+    if not patterns:
+        return frozenset()
+    pattern = re.compile(rf"(?<!\w)(?:{'|'.join(patterns)})(?!\w)")
+    return frozenset(spellings[match[0].casefold()] for match in pattern.finditer(text))
+
+
+def _check_heat_words(
+    blanked: str,
+    text: str,
+    facts: _Evidence,
+    areas: frozenset[str],
+    named: _Named | None,
+    mentions: Sequence[str],
+    teams: list[tuple[re.Match[str], set[str]]],
+    report: Report,
+) -> None:
+    """A Heatmap count gives the rounds in which a team or player was recorded in an area, or killed or died there,
+    and nothing more: not who else was there or who fought whom, not the other players' agents, the weapon, the spike
+    or abilities, and not what the players did there. The blanked text has every name blanked out. The text has the
+    names blanked out but one that is a word for what happened. The mentions are the names the claim uses."""
+    if facts.tool not in HEAT_TOOLS:
+        return
+    if named is not None:
+        other = areas - {row.area for row in named.rows}
+        if other:
+            report(1, f"Remove the other areas ({', '.join(sorted(other))}). Name only the counted area.")
+    rows = named.rows if named is not None else facts.named
+    subjects = {name for row in rows for name in row.names if name != row.area}
+    subject = " or ".join(sorted(subjects)) or "the counted team or player"
+    others = [word for word in dict.fromkeys(mentions) if word in facts.player_names and word not in subjects]
+    if others:
+        quoted = ", ".join(f"'{word}'" for word in others)
+        report(
+            1,
+            f"Remove {quoted}. The cited result counts {subject} only, so it doesn't say who else was there or who "
+            "fought whom.",
+        )
+    player_rows = [row.agents for row in rows if row.agents is not None]
+    played = {name_key(agent) for agents in player_rows for agent in agents}
+    agents = [
+        word
+        for word in dict.fromkeys(mentions)
+        if word not in facts.player_names
+        and word not in subjects
+        and name_key(word) in AGENT_KEYS
+        and name_key(word) not in played
+    ]
+    if agents:
+        quoted = ", ".join(f"'{word}'" for word in agents)
+        if player_rows:
+            report(1, f"Remove {quoted}. The cited result gives no agent but the one {subject} played.")
+        else:
+            report(1, f"Remove {quoted}. The cited result counts {subject} as a team, not by agent.")
+    # Another team only as the one faced: "died to Team Liquid" may have been a teamkill.
+    if facts.opponents is not None:
+        faced = [
+            match[0]
+            for match, _ in teams
+            if (key := _team_key(match[0])) in facts.opponents
+            and key not in facts.own_teams
+            and not LAST_TEAM.search(blanked, max(0, match.start() - 200), match.start())
+        ]
+        for team in dict.fromkeys(faced):
+            report(
+                1,
+                f"Name '{team}' only after 'against' or 'vs'. The cited result counts {subject} only, so it doesn't "
+                "say who fought whom.",
+            )
+    what = "where players were recorded" if facts.unit == "moments" else f"{facts.unit} in an area"
+    plain = text
+    for pattern in HEAT_PARTS.values():
+        plain = _blank(pattern, plain)
+    for pattern, reason in (
+        (HEAT_WEAPONS, "The app's kills don't say which weapon was used yet."),
+        (HEAT_ACTIONS, f"The cited result counts {what}, not the spike or abilities."),
+        (HEAT_DOING, f"The cited result counts {what}, not what the players did there."),
+    ):
+        if words := list(dict.fromkeys(match[0] for match in pattern.finditer(plain))):
+            quoted = ", ".join(f"'{word}'" for word in words)
+            report(1, f"Remove {quoted}. {reason}")
+        plain = _blank(pattern, plain)
+    if facts.tool == "count_kills":
+        deaths = HEAT_DEATHS.search(text)
+        kills = HEAT_KILLS.search(_blank(HEAT_DEATHS, text))
+        right, wrong = (kills, deaths) if facts.unit == "kills" else (deaths, kills)
+        if wrong:
+            report(1, f"Remove '{wrong[0]}'. The cited result counts {facts.unit}.")
+        elif right is None:
+            report(1, f"Name what happened. The cited result counts {facts.unit}.")
+    if facts.has_part:
+        said = {part for part, pattern in HEAT_PARTS.items() if pattern.search(text)}
+        if said != ({facts.part} if facts.part else set()):
+            when = HEAT_PART_NAMES.get(facts.part, "the whole round")
+            report(1, f"The cited result counts {when}. Match its round part.")
+        if band := TIME_BAND.search(text):
+            report(1, f"Remove the time band '{band[0]}'. The cited result uses only round parts.")
 
 
 def _says_what_happened(name: str) -> bool:
@@ -1955,12 +2167,18 @@ class _ClaimNumbers:
                 over = _number(match["over"]) if match["over"] else None
                 found.has_unsampled_percentage |= over is None
                 value = match["value"]
+                if facts.tool in ("position_heat", "count_kills"):
+                    unit = (match.groupdict().get("unit") or "").lower()
+                    if unit.rstrip("s") != (facts.unit or "").rstrip("s"):
+                        report(1, f"Give the share of {facts.unit} in the area and the rounds it was counted over.")
+                        continue
                 # The share has to be counted over the rounds the claim says, not over another row's.
                 frames = [
                     frame
                     for share, frame in facts.percentages
                     if _close(_number(value), _decimals(value), (share,))
                     and (over is None or (frame is not None and frame.rounds == over))
+                    and (not facts.area_names or named is None or frame in named.rows)
                 ]
                 shown = bool(frames)
                 if shown and over is not None:
@@ -2597,6 +2815,8 @@ def _check_claim(
     notes: dict[str, None],
     naming: _Naming | None = None,
     word_text: str | None = None,
+    areas: frozenset[str] = frozenset(),
+    mentions: Sequence[str] = (),
 ) -> set[str]:
     """Report the claim's problems, and return the games it is counted over. On a result whose rows have names, the
     naming says which rows the claim names: it names one, and its counts and rounds come from that row. The word text
@@ -2684,6 +2904,7 @@ def _check_claim(
         pattern, reason = not_counted
         if found := list(dict.fromkeys(match[0] for match in pattern.finditer(scanned))):
             report_text(1, f"Remove {', '.join(f"'{word}'" for word in found)}. {reason}")
+    _check_heat_words(text, scanned, facts, areas, named, mentions, teams, report_text)
     # A Count result counts what happened. "Cloud9 didn't play an eco in round 2" names a round its row counted, and
     # "didn't play an eco in 1 of 2 rounds" turns the count around. "They did not hold B at all, 0 of 12 rounds" is a
     # count of 0, which backs only the sentence it is in, and names no round, not even as "that round".
@@ -2885,9 +3106,23 @@ def check_draft(
         ]
         map_starts = {context.end() for context in MAP_CONTEXT.finditer(original)}
         maps = [match for match in map_names.finditer(original) if match[0][0].isupper() or match.start() in map_starts]
-        naming = _read_names(original, facts.named, names, team_games, facts.round_set) if facts.named else None
+        areas = _named_areas(original, facts.area_names)
+        naming = _read_names(original, facts.named, names, team_games, facts.round_set, areas) if facts.named else None
         games = _check_claim(
-            claim, facts, text, gap, open_game_id, labels, teams, maps, partial(add, part), notes, naming, word_text
+            claim,
+            facts,
+            text,
+            gap,
+            open_game_id,
+            labels,
+            teams,
+            maps,
+            partial(add, part),
+            notes,
+            naming,
+            word_text,
+            areas,
+            tuple(match[0] for match in name_pattern.finditer(original)),
         )
         claim_games.append((games, facts))
     # Like for like (rule 14): an answer that looks beyond the open game counts every claim over one side and one buy

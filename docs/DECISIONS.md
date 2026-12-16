@@ -279,3 +279,25 @@ Decided by Abudi on 2026-12-14. The match data has no team logos, and the protot
   Cloud9 and Team Liquid logos.
 - **Risk, accepted by Abudi:** vlr.gg's terms (https://www.vlr.gg/terms) forbid scrapers and data-gathering tools, and
   team logos are their owners' trademarks.
+
+## D-040 Kills in an area are counted on the Heatmap - Accepted
+
+Decided by Jessica on 2026-12-16 (C9-39, part 3b). None of the issues asked Duels to count by place: Duels counts
+fights between two opposing players and who won them (C9-63, C9-44), and the Heatmap shows where players were
+(C9-66, C9-50), with layers for kills and deaths.
+
+- **`count_kills` counts with the Heatmap:** it counts kills and deaths with the Heatmap's kills and deaths layers
+  and opens in the Heatmap, not Duels, so a number in an answer and the number on the Heatmap agree. The spec's
+  table and the Harness board say so.
+- **Areas:** `count_kills` and `position_heat` name each square of the Heatmap by the named place nearest its
+  centre, as the Heatmap names its squares (`busiestPlaces` in `web/src/review/heatmap/heatDrawing.ts`). An area's
+  count adds up its squares.
+- **No weapon yet:** the app's kills carry no weapon, so `count_kills` doesn't split by weapon. GRID's state keeps
+  each player's kills per weapon (`weaponKills`), which a kill may change. Abudi checks the real feed before
+  `weapon_use` is built.
+- **Time in the round:** the part of the round, before or after the plant (D-033). No seconds windows.
+- **What a claim can say:** a count is about its team or player alone. The checker turns down a claim on one of
+  these counts that names another player, an agent the counted player didn't play, a weapon, the spike, an ability,
+  or what the players did there, such as "held" or "lurked". On a count split by opponent, the other team is named
+  only after "against" or "vs". The words for weapons, the spike, abilities and what players did are lists of common
+  wordings, as Jessica accepted for the checker's word lists on 2026-12-15.

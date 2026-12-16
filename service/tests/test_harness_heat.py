@@ -1,0 +1,660 @@
+"""Harness and Heatmap agreement on invented games."""
+
+from collections import Counter
+from dataclasses import replace
+
+import pytest
+from test_harness_count import find_rounds, judge
+from test_harness_find import GAME_ID, EditedRound, variant_runner
+from test_harness_runner import Clock
+from test_heatmap import drill, kill, move, stamp, write_feed
+from test_service import starter as starter
+
+from scouter.catalog import Catalog, catalog
+from scouter.harness import checker, count
+from scouter.harness.checker import check_draft
+from scouter.harness.draft import Claim, Draft
+from scouter.harness.results import CountResult, CountRow, Sample
+from scouter.harness.runner import MAX_TOOL_CALLS, LimitReached, ToolRunner
+from scouter.harness.source import CatalogGameSource, sample_source
+from scouter.heatmap import RULE, HeatQuery, collect_heat_evidence, count_heat
+from scouter.library import read_playable_game
+from scouter.models import Kill
+from scouter.places import MapPlace, places_for_map
+
+SECOND = "invented.2"
+LAYERS = [
+    ("positions", "position_heat", {}, "blue"),
+    ("kills", "count_kills", {"kind": "kills"}, "red"),
+    ("deaths", "count_kills", {"kind": "deaths"}, "blue"),
+]
+
+
+@pytest.fixture
+def drill_replay(starter):
+    root, _ = starter
+    events = drill()
+    at = next(i for i, event in enumerate(events) if event["occurredAt"] == stamp(41))
+    # The plant-time reading changes Kite's position, within the same cell as the next reading.
+    events.insert(at, move(40, "kite", 6000, 2050))
+    write_feed(root, events)
+    return read_playable_game(catalog(root).entries[GAME_ID])
+
+
+@pytest.fixture
+def runner(drill_replay):
+    return variant_runner(*drill_replay)
+
+
+def count_in(runner, tool, **filters):
+    return runner.run(tool, round_set=find_rounds(runner).name, **filters)
+
+
+def numbers(result):
+    return [ref.round_number for ref in result.sample.rounds]
+
+
+def test_heat_shapes_and_arguments(runner):
+    selected = find_rounds(runner)
+    for tool in ("position_heat", "count_kills"):
+        with pytest.raises(ValueError, match="Unknown round set"):
+            runner.run(tool, round_set="R99")
+    with pytest.raises(ValueError, match="kind"):
+        runner.run("count_kills", round_set=selected.name)
+    with pytest.raises(ValueError, match="kills.*deaths"):
+        runner.run("count_kills", round_set=selected.name, kind="positions")
+    for name, (_, tool, filters, team_id), unit in zip(
+        ("C1", "C2", "C3"), LAYERS, ("moments", "kills", "deaths"), strict=True
+    ):
+        result = runner.run(tool, round_set=selected.name, team=team_id, **filters)
+        assert isinstance(result, CountResult)
+        assert (result.name, result.tool, result.opens_in, result.round_set) == (name, tool, "Heatmap", selected.name)
+        assert (result.unit, result.map, result.part) == (unit, "Ascent", None)
+        assert result.rule.startswith(RULE.summary) and "nearest its centre" in result.rule
+        assert selected.definition in result.definition
+        assert result.areas == list(dict.fromkeys(place.name for place in places_for_map("Ascent")))
+        assert result.filters == {"team": team_id, "player": None, "area": None, "part": None, **filters}
+        assert result.sample == selected.sample
+        assert result.by_game == result.by_opponent == result.games_without_opponent == result.excluded_rounds == []
+        for row, dump in zip(result.rows, result.model_dump()["rows"], strict=True):
+            assert isinstance(row, CountRow)
+            assert row.sample == result.sample and row.out_of == 3 and row.left_out == []
+            assert (row.team_id, row.player_id) == (team_id, None)
+            assert {"area", "team_id", "player_id", "area_count", "total_count", "area_share", "players"} <= dump.keys()
+            assert row.label == ", ".join(row.names) and row.names[-1] == row.area
+
+
+@pytest.mark.parametrize(("layer", "tool", "filters", "team_id"), LAYERS)
+@pytest.mark.parametrize("part", [None, "before_plant", "after_plant"])
+def test_area_counts_agree_with_panel_per_round_and_over_sample(
+    runner, drill_replay, layer, tool, filters, team_id, part
+):
+    selected = find_rounds(runner)
+    result = runner.run(tool, round_set=selected.name, team=team_id, part=part, **filters)
+    game = collect_heat_evidence(*drill_replay)
+    assert numbers(result) == ([1, 3] if part == "after_plant" else [1, 2, 3])
+    assert [(loss.round_number, loss.reason) for loss in result.excluded_rounds] == (
+        [(2, "there was no plant in this round")] if part == "after_plant" else []
+    )
+
+    def panel(rounds):
+        stats = count_heat([game], HeatQuery(part=part, rounds=tuple(rounds), team_id=team_id, show=(layer,)))
+        return getattr(stats.teams[0], layer)
+
+    total = panel(numbers(result)).total
+    assert sum(row.area_count for row in result.rows) == total
+    assert all(row.total_count == total and row.area_share == row.area_count / total for row in result.rows)
+    assert result.rows == sorted(result.rows, key=lambda row: (-row.count, -row.area_count, row.area))
+    for number in numbers(result):
+        one_round = selected.model_copy(
+            update={"sample": Sample(rounds=[r for r in selected.rounds if r.round_number == number], game_ids=[])}
+        )
+        tools = count.CountTools(runner._find)
+        single = getattr(tools, tool)("single", one_round, team=team_id, part=part, **filters)
+        assert sum(row.area_count for row in single.rows) == panel([number]).total
+        assert {row.area for row in single.rows} == {
+            row.area for row in result.rows if any(ref.round_number == number for ref in row.rounds)
+        }
+
+
+def test_cells_use_nearest_centre_with_no_distance_limit_and_first_place_on_ties(runner, monkeypatch):
+    monkeypatch.setattr(
+        count,
+        "places_for_map",
+        lambda _: [
+            MapPlace(name="B Site", x=4600, y=-3000),
+            MapPlace(name="A Site", x=3800, y=-3000),
+            MapPlace(name="A Main", x=6200, y=2200),
+        ],
+    )
+    # Kite's (4100, -3000) is closer to A Site, but its cell (10, -8) is centred on a tie at (4200, -3000).
+    # Fern's spawn is many cells from every named place and still has an area.
+    result = count_in(runner, "position_heat", player="Kite")
+    assert {row.area: row.area_count for row in result.rows} == {"A Main": 4, "A Site": 4, "B Site": 2}
+    assert count.heat_area((10, -8), count.places_for_map("Ascent")) == "B Site"
+    assert count.heat_area((-8, 12), count.places_for_map("Ascent")) == "A Main"
+
+
+def test_subject_defaults_to_the_round_set_team_and_can_select_the_other_team(runner):
+    selected = find_rounds(runner)
+    default = runner.run("position_heat", round_set=selected.name)
+    other = runner.run("position_heat", round_set=selected.name, team=" TEAM LIQUID ")
+    assert all(row.names[0] == "Cloud9" and row.team_id == "blue" for row in default.rows)
+    assert all(row.names[0] == "Team Liquid" and row.team_id == "red" for row in other.rows)
+    for result, ids in ((default, {"kite", "wren"}), (other, {"fern", "moth"})):
+        assert {(p.game_id, p.player_id) for p in result.rows[0].players} == {(GAME_ID, pid) for pid in ids}
+
+
+def test_player_resolution_uses_team_heat_rosters(runner, drill_replay):
+    selected = find_rounds(runner)
+    by_name = runner.run("position_heat", round_set=selected.name, player=" kItE ")
+    by_id = runner.run("position_heat", round_set=selected.name, player="kite")
+    assert by_name.rows == by_id.rows
+    for row in by_id.rows:
+        assert (row.player_id, row.names[0]) == ("kite", "Kite")
+        (player,) = row.players
+        assert player.player_id == "kite" and player.agent is None and player.missing["agent"]
+    sample_runner = ToolRunner(sample_source(), GAME_ID, "blue")
+    sample = count_in(sample_runner, "position_heat", player="kite")
+    assert sample.rows[0].players[0].agent == "Jett"
+    for selector in ("ghost", "Fern"):
+        with pytest.raises(ValueError, match="No player matches"):
+            runner.run("position_heat", round_set=selected.name, player=selector)
+    unscoped = selected.model_copy(update={"team_id": None, "team_label": None})
+    with pytest.raises(ValueError, match="Which team"):
+        count.CountTools(runner._find).position_heat("unscoped", unscoped)
+
+    detail, rounds = drill_replay
+    changed = dict(rounds)
+    changed[1] = edit_replay(rounds[1], lambda p: p.model_copy(update={"name": "Kite"}) if p.player_id == "wren" else p)
+    # Use the first round alone so a later roster entry cannot replace its invented name.
+    changed = variant_runner(detail.model_copy(update={"rounds": detail.rounds[:1]}), {1: changed[1]})
+    with pytest.raises(ValueError, match="More than one player matches"):
+        count_in(changed, "position_heat", player="kite")
+
+
+def test_area_is_canonical_and_has_a_zero_row_even_with_no_kills(runner):
+    selected = find_rounds(runner)
+    result = runner.run("count_kills", kind="kills", round_set=selected.name, area=" a sItE ")
+    (row,) = result.rows
+    assert result.filters["area"] == "A Site" and row.area == "A Site"
+    assert (row.count, row.out_of, row.area_count, row.total_count, row.area_share) == (0, 3, 0, 0, None)
+    assert row.rounds == [] and row.missing["area_share"]
+    result = runner.run("position_heat", round_set=selected.name, area="A Wine")
+    (row,) = result.rows
+    assert (row.area_count, row.area_share) == (0, 0)
+    with pytest.raises(ValueError, match="on Ascent"):
+        runner.run("position_heat", round_set=selected.name, area="a made-up place")
+
+
+def test_a_moment_at_the_plant_counts_after_it(runner):
+    selected = find_rounds(runner)
+    pre = runner.run("position_heat", round_set=selected.name, player="Kite", part="before_plant")
+    post = runner.run("position_heat", round_set=selected.name, player="Kite", part="after_plant")
+    assert pre.rows[0].total_count == 7
+    assert post.rows[0].total_count == 3
+
+
+class HeatEditedRound(EditedRound):
+    """Edit the corrected replay frames that Heatmap reads."""
+
+    def replay(self, **options):
+        return self._edit(self._data.replay(**options))
+
+    def timeline(self, game_id, **options):
+        return self._data.timeline(game_id, **options)
+
+
+def edit_replay(round_, player=lambda p: p, event=lambda e: e):
+    return HeatEditedRound(
+        round_,
+        lambda frames: (
+            ([changed for p in players if (changed := player(p)) is not None], event(e)) for players, e in frames
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "part", "reason"),
+    [
+        ("timeline", None, "round timeline not recorded"),
+        ("times", None, "round times could not be used"),
+        ("plant", "after_plant", "there was no plant in this round"),
+        ("players", None, "no player was recorded in this round"),
+        ("barrier", None, "the barrier drop was not recorded"),
+        ("team", None, "no player of the team was recorded in this round"),
+        ("player", None, "the player was not recorded in this round"),
+    ],
+)
+def test_heat_round_exclusions(drill_replay, change, part, reason):
+    detail, data = drill_replay
+    modified = dict(data)
+    original = data[1]
+    if change == "timeline":
+        modified[1] = replace(original, started_at=None)
+    elif change == "times":
+        modified[1] = replace(original, times_unusable=True)
+    elif change == "plant":
+        modified[1] = edit_replay(original, event=lambda e: None if getattr(e, "kind", None) == "spike" else e)
+    elif change == "barrier":
+        modified[1] = replace(original, barriers_dropped_at=None)
+    else:
+        modified[1] = edit_replay(
+            original,
+            player=lambda p: (
+                None
+                if change == "players"
+                or (change == "team" and p.team_id == "blue")
+                or (change == "player" and p.player_id == "kite")
+                else p
+            ),
+        )
+    result = count_in(
+        variant_runner(detail, modified),
+        "position_heat",
+        area="A Site",
+        part=part,
+        player="Kite" if change == "player" else None,
+    )
+    assert 1 not in numbers(result)
+    assert next(loss.reason for loss in result.excluded_rounds if loss.round_number == 1) == reason
+
+
+@pytest.mark.parametrize(("layer", "tool", "filters", "team_id"), LAYERS)
+def test_an_unplaced_moment_kill_or_death_excludes_the_whole_round(drill_replay, layer, tool, filters, team_id):
+    detail, data = drill_replay
+    pid = {"positions": "kite", "kills": "moth", "deaths": "wren"}[layer]
+    changed = edit_replay(data[1], lambda p: p.model_copy(update={"position": None}) if p.player_id == pid else p)
+    result = count_in(variant_runner(detail, data | {1: changed}), tool, team=team_id, area="A Site", **filters)
+    assert numbers(result) == [2, 3]
+    assert [(loss.round_number, loss.reason) for loss in result.excluded_rounds] == [
+        (1, f"some {result.unit} have no recorded place")
+    ]
+
+
+def test_unassigned_kill_excludes_team_round_but_keeps_player_round(drill_replay):
+    detail, data = drill_replay
+    changed = edit_replay(
+        data[1], event=lambda e: e.model_copy(update={"killer_id": "ghost"}) if isinstance(e, Kill) else e
+    )
+    runner = variant_runner(detail, data | {1: changed})
+    selected = find_rounds(runner)
+    team = runner.run("count_kills", kind="kills", round_set=selected.name, team="red")
+    player = runner.run("count_kills", kind="kills", round_set=selected.name, team="red", player="Moth")
+    assert numbers(team) == [2, 3] and numbers(player) == [1, 2, 3]
+    assert team.excluded_rounds[0].reason == "some kills have no recorded team"
+
+
+def test_teamkill_and_self_kill_are_deaths_only(starter):
+    root, _ = starter
+    events = drill()
+    at = next(i for i, e in enumerate(events) if e["occurredAt"] == stamp(50))
+    events[at:at] = [
+        kill(45, "kite", "wren", "player-teamkilled-player"),
+        kill(46, "kite", "kite", "player-selfkilled-player"),
+    ]
+    write_feed(root, events)
+    runner = ToolRunner(CatalogGameSource(catalog(root), read_playable_game), GAME_ID, "blue")
+    selected = find_rounds(runner)
+    kills = runner.run("count_kills", round_set=selected.name, kind="kills", area="A Site")
+    deaths = runner.run("count_kills", round_set=selected.name, kind="deaths")
+    assert kills.rows[0].total_count == 0 and deaths.rows[0].total_count == 4
+
+
+def test_a_missing_sample_reports_missing_instead_of_zero(drill_replay):
+    detail, data = drill_replay
+    for number in data:
+        data[number] = replace(data[number], barriers_dropped_at=None)
+    runner = variant_runner(detail, data)
+    selected = find_rounds(runner)
+    result = runner.run("position_heat", round_set=selected.name, area=" A Site ")
+    (row,) = result.rows
+    assert result.map is None and result.sample.round_count == 0 and "A Site" in result.areas
+    assert row.area == "A Site" and row.out_of == 0
+    for key in ("count", "area_count", "total_count", "area_share"):
+        assert getattr(row, key) is None and row.missing[key]
+    assert not runner.run("position_heat", round_set=selected.name).rows
+
+
+def two_drills(detail, data, second_map="Ascent", *, no_kite=False):
+    source = sample_source()
+    entry = source.entries[GAME_ID]
+    blue, red = detail.game.teams
+    orange = red.model_copy(update={"id": "orange", "name": "Invented opponent"})
+    game = detail.game.model_copy(update={"id": SECOND, "map": second_map, "teams": [blue, orange]})
+    copy = detail.model_copy(update={"game": game})
+
+    def player(p):
+        if p.player_id == "kite" and no_kite:
+            return None
+        return p.model_copy(update={"team_id": orange.id}) if p.team_id == red.id else p
+
+    copies = {n: edit_replay(round_, player) for n, round_ in data.items()}
+    listing = Catalog({GAME_ID: entry, SECOND: replace(entry, game=game)}, [])
+    return ToolRunner(
+        CatalogGameSource(listing, lambda e: (detail, data) if e.game.id == GAME_ID else (copy, copies)),
+        GAME_ID,
+        "blue",
+    )
+
+
+def test_same_map_splits_per_game_and_opponent_with_game_refs(drill_replay, monkeypatch):
+    runner = two_drills(*drill_replay)
+    selected = find_rounds(runner)
+    reads = Counter()
+    original = runner.source.read_game
+
+    def read(game_id):
+        reads[game_id] += 1
+        return original(game_id)
+
+    monkeypatch.setattr(runner.source, "read_game", read)
+    result = runner.run("position_heat", round_set=selected.name)
+    assert reads == {GAME_ID: 1, SECOND: 1}
+    assert result.sample.game_count == 2 and result.sample.round_count == 6
+    assert not result.games_without_opponent
+    assert {split.opponent for split in result.by_opponent} == {"Invented opponent", "Team Liquid"}
+    assert all(row.sample.game_ids == [GAME_ID, SECOND] for row in result.rows)
+    for split in result.by_game:
+        game = split.game.game_id
+        assert all({ref.game_id for ref in row.rounds} == {game} for row in split.rows)
+        assert all(row.sample.game_ids == [game] for row in split.rows)
+        assert next(op.rows for op in result.by_opponent if op.game_ids == [game]) == split.rows
+
+
+def test_player_missing_from_one_games_roster_leaves_its_rounds_out(drill_replay):
+    runner = two_drills(*drill_replay, no_kite=True)
+    result = count_in(runner, "position_heat", player="kite", area="A Site")
+    assert result.sample.game_ids == [GAME_ID]
+    assert {(r.game_id, r.round_number, r.reason) for r in result.excluded_rounds} == {
+        (SECOND, number, "the player was not recorded in this round") for number in (1, 2, 3)
+    }
+    split = next(split for split in result.by_game if split.game.game_id == SECOND)
+    assert split.rows[0].players == [] and split.rows[0].count is None
+
+
+def test_multiple_maps_are_refused_and_unknown_maps_are_excluded(drill_replay):
+    with pytest.raises(ValueError, match=r"Ascent, Bind.*one map"):
+        count_in(two_drills(*drill_replay, second_map="Bind"), "position_heat")
+    result = count_in(two_drills(*drill_replay, second_map="Unknown map"), "position_heat")
+    assert result.map == "Ascent" and result.sample.game_ids == [GAME_ID]
+    assert {(r.game_id, r.reason) for r in result.excluded_rounds} == {(SECOND, "the game's map is unknown")}
+
+
+def test_map_without_names_is_excluded(runner, monkeypatch):
+    monkeypatch.setattr(count, "places_for_map", lambda _: [])
+    result = count_in(runner, "position_heat")
+    assert result.sample.round_count == 0 and result.map is None and result.areas == []
+    assert {(r.round_number, r.reason) for r in result.excluded_rounds} == {
+        (n, "the map has no named places") for n in (1, 2, 3)
+    }
+
+
+@pytest.mark.parametrize(
+    ("problem", "reason"),
+    [
+        ("game", "game no longer available"),
+        ("round", "round records not available"),
+        ("team", "team not found in this game"),
+    ],
+)
+def test_unavailable_game_round_or_team_is_excluded_before_counting(runner, drill_replay, monkeypatch, problem, reason):
+    selected = find_rounds(runner)
+    detail, rounds = drill_replay
+    team = None
+    if problem == "game":
+        monkeypatch.delitem(runner.source.entries, GAME_ID)
+    elif problem == "round":
+        monkeypatch.setattr(runner.source, "read_game", lambda _: (detail, {2: rounds[2], 3: rounds[3]}))
+    else:
+        team = "Invented absent team"
+    result = runner.run("position_heat", round_set=selected.name, team=team)
+    assert numbers(result) == ([2, 3] if problem == "round" else [])
+    assert [(loss.round_number, loss.reason) for loss in result.excluded_rounds] == [
+        (n, reason) for n in ([1] if problem == "round" else [1, 2, 3])
+    ]
+
+
+@pytest.mark.parametrize(("layer", "tool", "filters", "team_id"), LAYERS)
+def test_heat_calls_use_the_call_limit_and_check_time_between_rounds(monkeypatch, layer, tool, filters, team_id):
+    clock = Clock()
+    runner = ToolRunner(sample_source(), GAME_ID, "blue", clock=clock, seconds=5)
+    selected = find_rounds(runner)
+    for _ in range(MAX_TOOL_CALLS - 2):
+        runner.run(tool, round_set=selected.name, team=team_id, **filters)
+    with pytest.raises(LimitReached, match="call limit"):
+        runner.run(tool, round_set=selected.name, team=team_id, **filters)
+
+    runner = ToolRunner(sample_source(), GAME_ID, "blue", clock=clock, seconds=5)
+    selected = find_rounds(runner)
+    calls = []
+    original = count.count_heat
+
+    def panel(games, query):
+        calls.append(query.rounds)
+        clock.now += 5
+        return original(games, query)
+
+    monkeypatch.setattr(count, "count_heat", panel)
+    with pytest.raises(LimitReached, match="ran out of time") as reached:
+        runner.run(tool, round_set=selected.name, team=team_id, **filters)
+    assert calls == [(1,)] and reached.value.results == runner.results
+    assert runner.results[-1] == selected
+
+
+@pytest.fixture
+def three_areas(runner, monkeypatch):
+    runner.run("check_coverage", team="blue")
+    monkeypatch.setattr(
+        count,
+        "places_for_map",
+        lambda _: [
+            MapPlace(name="A Site", x=1000, y=1000),
+            MapPlace(name="B Site", x=4200, y=-3000),
+            MapPlace(name="A Main", x=6200, y=2200),
+        ],
+    )
+
+
+def test_checker_accepts_true_position_kill_and_death_claims(runner, three_areas):
+    selected = find_rounds(runner)
+    for tool, filters, words in [
+        ("position_heat", {"player": "Kite", "area": "A Site"}, "Kite was recorded in A sItE"),
+        (
+            "count_kills",
+            {"kind": "kills", "team": "red", "player": "Fern", "area": "B Site"},
+            "Fern got the kill in B Site",
+        ),
+        ("count_kills", {"kind": "deaths", "player": "Wren", "area": "B Site"}, "Wren got killed in B Site"),
+    ]:
+        result = runner.run(tool, round_set=selected.name, **filters)
+        (row,) = result.rows
+        assert row.count > 0
+        text = f"{words} in {row.count} of {row.out_of} rounds, only a few rounds."
+        assert judge(runner, result, text, row.rounds) == set(), text
+
+
+@pytest.mark.parametrize(
+    ("kind", "words", "reason"),
+    [
+        ("positions", "Kite got a kill", "counts where players were recorded"),
+        ("positions", "Kite fought", "counts where players were recorded"),
+        ("positions", "Kite won", "counts where players were recorded"),
+        ("kills", "Fern died", "counts kills"),
+        ("kills", "Fern was killed", "counts kills"),
+        ("kills", "Fern were killed", "counts kills"),
+        ("kills", "Fern got killed", "counts kills"),
+        ("kills", "Fern, killed by Kite, was seen", "counts kills"),
+        ("kills", "Fern was recorded", "counts kills"),
+        ("kills", "Fern got the first blood kill", "first blood"),
+        ("kills", "Fern got the first kill", "first kill"),
+        ("kills", "Fern traded a kill", "traded"),
+        ("kills", "Fern outduelled Kite", "outduelled"),
+        ("kills", "Fern got a headshot kill", "headshot"),
+        ("kills", "Fern one-tapped Kite", "one-tapped"),
+        ("kills", "Fern won and got a kill", "won"),
+        ("deaths", "Wren killed Kite", "counts deaths"),
+        ("deaths", "Wren got a kill", "counts deaths"),
+        ("deaths", "Wren was recorded", "counts deaths"),
+        ("deaths", "Wren won and died", "won"),
+        # A count is about its team or player alone: not who else was there or whom they fought, nor their agents.
+        ("kills", "Fern killed Kite", "doesn't say who else was there"),
+        ("kills", "Fern got a kill on Wren", "doesn't say who else was there"),
+        ("deaths", "Wren was killed by Fern", "doesn't say who else was there"),
+        ("positions", "Kite was recorded with Wren", "doesn't say who else was there"),
+        ("kills", "Fern got a kill on Killjoy", "no agent but the one Fern played"),
+        ("positions", "Kite was recorded as Sova", "no agent but the one Kite played"),
+        ("team deaths", "Cloud9's Killjoy died", "counts Cloud9 as a team, not by agent"),
+        # The app's kills carry no weapon yet.
+        ("kills", "Fern got an Operator kill", "which weapon"),
+        ("kills", "Fern got a kill with the Op", "which weapon"),
+        ("kills", "Fern got a kill with a rifle", "which weapon"),
+        ("kills", "Fern knifed Kite", "which weapon"),
+        ("deaths", "Wren died to a Sheriff", "which weapon"),
+        # Not the spike, abilities, or what the players did there.
+        ("kills", "Fern planted and got a kill", "not the spike or abilities"),
+        ("positions", "Kite planted the spike", "not the spike or abilities"),
+        ("positions", "Kite was recorded with the spike", "not the spike or abilities"),
+        ("positions", "Kite defused", "not the spike or abilities"),
+        ("positions", "Kite smoked", "not the spike or abilities"),
+        ("positions", "Kite threw a molly", "not the spike or abilities"),
+        ("positions", "Kite held", "not what the players did there"),
+        ("positions", "Kite lurked", "not what the players did there"),
+        ("team positions", "Cloud9 stacked", "not what the players did there"),
+        ("kills", "Fern pushed and got a kill", "not what the players did there"),
+    ],
+)
+def test_checker_rejects_words_outside_the_layer(runner, three_areas, kind, words, reason):
+    tool, filters = {
+        "positions": ("position_heat", {"player": "Kite", "area": "A Site"}),
+        "team positions": ("position_heat", {"area": "A Site"}),
+        "kills": ("count_kills", {"kind": "kills", "player": "Fern", "team": "red", "area": "B Site"}),
+        "deaths": ("count_kills", {"kind": "deaths", "player": "Wren", "area": "B Site"}),
+        "team deaths": ("count_kills", {"kind": "deaths", "area": "B Site"}),
+    }[kind]
+    result = count_in(runner, tool, **filters)
+    (row,) = result.rows
+    text = f"{words} in {row.area} in {row.count} of {row.out_of} rounds, only a few rounds."
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    assert any(p.rule == 1 and reason in p.reason for p in verdict.problems)
+
+
+def test_checker_accepts_the_agent_the_counted_player_played(runner, three_areas, monkeypatch):
+    def with_agents(detail, data):
+        heat = collect_heat_evidence(detail, data)
+        for key, (name, _) in heat.roster.items():
+            heat.roster[key] = (name, "Sova" if name == "Kite" else "Killjoy")
+        return heat
+
+    monkeypatch.setattr(count, "collect_heat_evidence", with_agents)
+    result = count_in(runner, "position_heat", player="Kite", area="A Site")
+    (row,) = result.rows
+    assert {player.agent for player in result.game_players} == {"Sova", "Killjoy"}
+
+    def claim(words):
+        return f"Kite {words} was recorded in A Site in {row.count} of {row.out_of} rounds, only a few rounds."
+
+    assert judge(runner, result, claim("(Sova)"), row.rounds) == set()
+    assert judge(runner, result, claim("(Killjoy)"), row.rounds) == {1}
+
+
+def test_weapon_words_leave_round_types_and_lowercase_words_alone():
+    for words in ("in pistol rounds", "on a rifle buy", "the ghost of a chance", "a classic setup", "gun rounds"):
+        assert checker.HEAT_WEAPONS.search(words) is None, words
+    for words in ("with a pistol", "with the Ghost", "an Op kill", "with the Vandal", "a shotgun", "rifles"):
+        assert checker.HEAT_WEAPONS.search(words) is not None, words
+
+
+@pytest.mark.parametrize(
+    ("words", "passes"),
+    [
+        ("in A sItE", True),
+        ("in a site", False),
+        ("in A Sites", False),
+        ("in A Site beside B SITE", False),
+        ("in A Site, a site", True),
+    ],
+)
+def test_checker_uses_one_whole_area_with_a_capital_site_letter(runner, three_areas, words, passes):
+    result = count_in(runner, "position_heat", player="Kite", area="A Site")
+    (row,) = result.rows
+    claim = f"Kite was recorded {words} in {row.count} of {row.out_of} rounds, only a few rounds."
+    assert judge(runner, result, claim, row.rounds) == (set() if passes else {1})
+
+
+@pytest.mark.parametrize(
+    ("part", "words", "passes"),
+    [
+        ("before_plant", "before the plant", True),
+        ("before_plant", "before the spike was planted", True),
+        ("before_plant", "pre-plant", True),
+        ("after_plant", "after the plant", True),
+        ("after_plant", "after the spike was planted", True),
+        ("after_plant", "once the spike was planted", True),
+        ("after_plant", "post-plant", True),
+        ("before_plant", "before planting", True),
+        ("before_plant", "until the plant", True),
+        ("before_plant", "before it was planted", True),
+        ("after_plant", "after planting", True),
+        ("after_plant", "after the spike plant", True),
+        ("after_plant", "following the plant", True),
+        (None, "after planting", False),
+        ("after_plant", "before the plant", False),
+        ("after_plant", "before the plant and after the plant", False),
+        ("after_plant", "", False),
+        (None, "before the plant", False),
+        (None, "early", False),
+        (None, "late", False),
+        (None, "opening", False),
+        (None, "at the start of the round", False),
+        (None, "at the end of the round", False),
+        (None, "mid-round", False),
+        (None, "in the first 30 seconds", False),
+        (None, "in the last ten seconds", False),
+        (None, "within 30 seconds", False),
+        (None, "in the first half of the round", False),
+        (None, "in the later part of each round", False),
+        (None, "in the first minute", False),
+        (None, "in the last seconds", False),
+    ],
+)
+def test_checker_requires_the_matching_round_part_and_rejects_time_bands(runner, three_areas, part, words, passes):
+    area = "A Main"
+    result = count_in(runner, "position_heat", player="Kite", area=area, part=part)
+    (row,) = result.rows
+    claim = f"Kite was recorded in {area} in {row.count} of {row.out_of} rounds, {words}, only a few rounds."
+    rules = judge(runner, result, claim, row.rounds)
+    if passes:
+        assert not rules
+    else:
+        assert 1 in rules
+
+
+@pytest.mark.parametrize(
+    ("tool", "filters", "subject", "unit"),
+    [
+        ("position_heat", {"player": "Kite"}, "Kite", "recorded moments"),
+        ("count_kills", {"team": "red", "kind": "kills"}, "Team Liquid", "kills"),
+        ("count_kills", {"kind": "deaths"}, "Cloud9", "deaths"),
+    ],
+)
+def test_checker_accepts_only_the_named_areas_share(runner, three_areas, tool, filters, subject, unit):
+    result = count_in(runner, tool, **filters)
+    row = next(r for r in result.rows if r.area == "B Site")
+
+    def claim(percent):
+        return f"{percent}% of {subject}'s {unit} in {row.out_of} rounds were in B Site, only a few rounds."
+
+    correct = claim(round(row.area_share * 100))
+    assert judge(runner, result, correct, row.rounds) == set()
+    assert 1 in judge(runner, result, correct.replace(f"{subject}'s {unit} in ", ""), row.rounds)
+    assert 1 in judge(runner, result, claim(99), row.rounds)
+    other = next((r for r in result.rows if r.area != row.area and r.area_share != row.area_share), None)
+    if other is not None:
+        assert 1 in judge(runner, result, claim(round(other.area_share * 100)), row.rounds)
