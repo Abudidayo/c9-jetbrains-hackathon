@@ -371,11 +371,13 @@ Decided by Jessica on 2026-12-16 (C9-39, part 3c).
 - **Duels:** `duels` counts which rounds two opposing players fought in, how many fights they had, and how many
   each player won. A fight is one kill between the players.
 - **Fight wording on Duels:** a claim names both players and makes the winner clear, as in "Fern won 2 of 3 fights
-  against Kite" or "Kite died to Fern 2 times". Fight counts use the player's wins and the pair's fight total. A
-  round named with a winner must contain a fight that player won against the other. The sentence has a fixed shape:
-  the two players and the result, then only its counts ("2 of 3 fights", "in 2 of 2 rounds"), the rounds it was in
-  ("including round 2", "in the second round"), the open game ("in this game") and "only a few rounds". Anything else after the result could read as won too, as in "won 2
-  of 3 fights against Kite and the round", so it is turned down. A claim with a fight result says nothing else, so
+  against Kite over 12 rounds" or "Kite died to Fern 2 times over 12 rounds". Fight counts use the player's wins
+  and the pair's fight total, and say the rounds they were counted over. A round named with a winner must contain
+  a fight that player won against the other. A round named with a fight count comes after "including", since the
+  count is over all the rounds counted, not only that round. The sentence has a fixed shape: the two players and
+  the result, then only its counts ("2 of 3 fights", "over 12 rounds"), the rounds it was in ("including round 2",
+  "in the second round"), the open game ("in this game") and "only a few rounds". Anything else after the result
+  could read as won too, as in "won 2 of 3 fights against Kite and the round", so it is turned down. A claim with a fight result says nothing else, so
   a next sentence such as "Round 1." or "At 0:09." cannot be read with it. Without a winner, a claim can give the
   pair's fight total or the number of rounds with a fight, but no count word such as "always": the total is all of
   their fights.

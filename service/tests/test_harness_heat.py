@@ -587,6 +587,8 @@ def test_heatmap_fight_wording_gives_kills_or_deaths_over_rounds(runner, three_a
         ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and this game.", "'this game'"),
         ("Fern won a fight at B Site before the plant, {count} of {out_of}, and round 2.", "'round 2'"),
         ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and, round 2.", "'round 2'"),
+        ("Fern won a fight at B Site before the plant in round 2, then this game.", "'this game'"),
+        ("Fern won a fight at B Site before the plant in round 2 and Ascent.", "'Ascent'"),
         ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, including round 2.", None),
         ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, the second round.", None),
         ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds this game.", None),
@@ -619,13 +621,21 @@ def test_heatmap_kill_wording_gives_no_round_or_game_won(runner, three_areas, te
         )
 
 
-@pytest.mark.parametrize("words", ["got a kill by baiting", "won a fight by baiting"])
-def test_heatmap_kill_wording_gives_no_cause(runner, three_areas, words):
+@pytest.mark.parametrize(
+    "template",
+    [
+        "Fern got a kill by baiting at B Site before the plant in {count} of {out_of} rounds, only a few rounds.",
+        "Fern won a fight by baiting at B Site before the plant in {count} of {out_of} rounds, only a few rounds.",
+        # A comma between the result and how it came about.
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds, by baiting, only a few rounds.",
+    ],
+)
+def test_heatmap_kill_wording_gives_no_cause(runner, three_areas, template):
     result = count_in(
         runner, "count_kills", kind="kills", player="Fern", team="red", area="B Site", part="before_plant"
     )
     (row,) = result.rows
-    text = f"Fern {words} at B Site before the plant in {row.count} of {row.out_of} rounds, only a few rounds."
+    text = template.format(count=row.count, out_of=row.out_of)
     verdict = check_draft(
         Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
         runner.results,

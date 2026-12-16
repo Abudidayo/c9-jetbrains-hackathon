@@ -224,7 +224,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
     Sides are never mixed. The answer states the definition once.
 15. **Every claim names its game.** Each pattern cites opponent, date, map and round numbers. "In this game" and "in
     their other games" are kept apart, and a pattern that differs by opponent is shown per opponent. Counts are
-    "n of m rounds across k games", with fight counts on `duels` given in fights (D-044). Small samples are called small.
+    "n of m rounds across k games", with fight counts on `duels` given in fights over the rounds counted, as in "2 of 3
+    fights over 12 rounds" (D-044). Small samples are called small.
 16. **Opening another game is a click.** References open only when the coach clicks. The open game keeps its place.
 
 **Checker tests** (C9-39), each on invented sample data:

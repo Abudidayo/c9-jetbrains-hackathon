@@ -1226,22 +1226,22 @@ def duel_claim_evidence():
 @pytest.mark.parametrize(
     ("text", "reason"),
     [
-        ("Fern won 2 of 3 fights against Kite", None),
-        ("Fern won two out of three duels against Kite", None),
-        ("Fern won 2 fights against Kite", None),
-        ("Fern killed Kite 2 times", None),
-        ("Fern killed Kite in 2 of 3 fights", None),
-        ("Fern took down Kite in 2 of 3 duels", None),
-        ("Fern outdueled Kite in 2 of 3 fights", None),
-        ("Fern outduelled Kite in 2 of 3 fights", None),
-        ("Fern beat Kite in 2 of 3 duels", None),
-        ("Kite lost 2 of 3 fights to Fern", None),
-        ("Kite died to Fern 2 times", None),
-        ("Kite was killed by Fern 2 times", None),
-        ("Fern killed Kite, 2 kills", None),
-        ("Fern and Kite fought 3 times", None),
-        ("Fern and Kite had 3 fights", None),
-        ("Fern and Kite fought in 3 of 3 fights", None),
+        ("Fern won 2 of 3 fights against Kite over 2 rounds", None),
+        ("Fern won two out of three duels against Kite over 2 rounds", None),
+        ("Fern won 2 fights against Kite over 2 rounds", None),
+        ("Fern killed Kite 2 times over 2 rounds", None),
+        ("Fern killed Kite in 2 of 3 fights over 2 rounds", None),
+        ("Fern took down Kite in 2 of 3 duels over 2 rounds", None),
+        ("Fern outdueled Kite in 2 of 3 fights over 2 rounds", None),
+        ("Fern outduelled Kite in 2 of 3 fights over 2 rounds", None),
+        ("Fern beat Kite in 2 of 3 duels over 2 rounds", None),
+        ("Kite lost 2 of 3 fights to Fern over 2 rounds", None),
+        ("Kite died to Fern 2 times over 2 rounds", None),
+        ("Kite was killed by Fern 2 times over 2 rounds", None),
+        ("Fern killed Kite, 2 kills over 2 rounds", None),
+        ("Fern and Kite fought 3 times over 2 rounds", None),
+        ("Fern and Kite had 3 fights over 2 rounds", None),
+        ("Fern and Kite fought in 3 of 3 fights over 2 rounds", None),
         ("Fern and Kite fought in 2 of 2 rounds", None),
         ("Fern and Kite had 2 fights", "pair's fight total"),
         ("Fern and Kite fought in 2 of 3 fights", "pair's fight total"),
@@ -1280,10 +1280,20 @@ def duel_claim_evidence():
         ("Fern won 2 of 3 fights against Kite. And the round", "Say only the fight result"),
         ("Round 1. Fern beat Kite 2 times", "Say only the fight result"),
         # The open game, a round named as a word or in brackets.
-        ("Fern won 2 of 3 fights against Kite in this game", None),
-        ("Kite died to Fern 2 times in the second round", None),
-        ("Fern beat Kite 2 times (round 2)", None),
-        ("Kite died to Fern 2 times in the first round", "round where Fern won a fight"),
+        ("Fern won 2 of 3 fights against Kite over 2 rounds in this game", None),
+        ("Kite died to Fern 2 times over 2 rounds, including the second round", None),
+        ("Fern beat Kite (round 2)", None),
+        ("Kite died to Fern 2 times over 2 rounds, including the first round", "round where Fern won a fight"),
+        # A fight count says the rounds it was counted over, and a round named with it is one of them.
+        ("Fern won 2 of 3 fights against Kite", "such as 'over 2 rounds'"),
+        ("Fern and Kite had 3 fights", "such as 'over 2 rounds'"),
+        ("Fern won 2 of 3 fights against Kite over 12 rounds", "with 2 rounds, the rounds counted"),
+        ("Fern won 2 of 3 fights against Kite over 2 rounds in round 2", "Say 'including round 2'"),
+        ("Fern killed Kite 2 times over 2 rounds in round 2", "Say 'including round 2'"),
+        ("Fern and Kite had 3 fights over 2 rounds in round 2", "Say 'including round 2'"),
+        ("Fern and Kite fought over 2 rounds", "says how often"),
+        # How a fight was won is a cause, with or without a comma.
+        ("Fern killed Kite 2 times over 2 rounds, by baiting him", "words of cause"),
         # A time isn't tied to the winner.
         ("Fern killed Kite 2 times, at 0:09", "Give fights instead of '0:09'"),
     ],
@@ -1295,7 +1305,8 @@ def test_duels_claims_use_fights_for_wins_and_rounds_for_round_counts(duel_claim
     if reason is None:
         assert verdict.passed, verdict.problems
     else:
-        assert any(problem.rule == 1 and reason in problem.reason for problem in verdict.problems), verdict.problems
+        rule = 3 if "rounds" in reason or "how often" in reason else 5 if "cause" in reason else 1
+        assert any(problem.rule == rule and reason in problem.reason for problem in verdict.problems), verdict.problems
 
 
 @pytest.mark.parametrize(
@@ -1326,17 +1337,17 @@ def test_duels_claims_do_not_say_where_when_or_with_what(duel_claim_evidence, te
 @pytest.mark.parametrize(
     ("text", "unbacked"),
     [
-        ("Fern won most fights against Kite, 2 of 3 fights", None),
-        ("Kite lost most fights to Fern, 2 of 3 fights", None),
-        ("Fern often beat Kite 2 times", None),
-        ("Kite won most fights against Fern, 1 of 3 fights", "most"),
-        ("Fern won every fight against Kite, 2 of 3 fights", "every"),
-        ("Fern won all fights against Kite, 2 of 3 fights", "all"),
-        ("Fern never beat Kite, 2 of 3 fights", "never"),
+        ("Fern won most fights against Kite, 2 of 3 fights over 4 rounds", None),
+        ("Kite lost most fights to Fern, 2 of 3 fights over 4 rounds", None),
+        ("Fern often beat Kite 2 times over 4 rounds", None),
+        ("Kite won most fights against Fern, 1 of 3 fights over 4 rounds", "most"),
+        ("Fern won every fight against Kite, 2 of 3 fights over 4 rounds", "every"),
+        ("Fern won all fights against Kite, 2 of 3 fights over 4 rounds", "all"),
+        ("Fern never beat Kite, 2 of 3 fights over 4 rounds", "never"),
         # Without a winner a fight count is all of the pair's fights, which backs no count word.
-        ("Fern and Kite always fought, 3 times", "always"),
-        ("Fern and Kite usually fought, 3 times", "usually"),
-        ("Fern and Kite often fought, 3 fights", "often"),
+        ("Fern and Kite always fought, 3 times over 4 rounds", "always"),
+        ("Fern and Kite usually fought, 3 times over 4 rounds", "usually"),
+        ("Fern and Kite often fought, 3 fights over 4 rounds", "often"),
     ],
 )
 def test_duel_count_words_use_wins_out_of_fights(duel_claim_evidence, text, unbacked):
@@ -1359,10 +1370,10 @@ def test_duel_count_words_use_wins_out_of_fights(duel_claim_evidence, text, unba
 @pytest.mark.parametrize(
     "text",
     [
-        "Fern won every fight against Kite, 1 of 1 fights",
-        "Fern won all fights against Kite, 1 of 1 fights",
-        "Kite won none of the fights against Fern, 0 of 1 fights",
-        "Kite never beat Fern, 0 of 1 fights",
+        "Fern won every fight against Kite, 1 of 1 fights over 4 rounds",
+        "Fern won all fights against Kite, 1 of 1 fights over 4 rounds",
+        "Kite won none of the fights against Fern, 0 of 1 fights over 4 rounds",
+        "Kite never beat Fern, 0 of 1 fights over 4 rounds",
     ],
 )
 def test_duel_count_words_support_all_and_zero_wins(runner, text):
