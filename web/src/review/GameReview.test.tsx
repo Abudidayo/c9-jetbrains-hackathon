@@ -1016,8 +1016,10 @@ it("draws a kill over the area names and under the players, and says in the Map 
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });
   const player = await within(map).findByRole("button", { name: /^Lark/ });
-  // Nothing is written above the map: the key is in the Appearance menu, one line per fact.
-  expect(map.querySelector(".map-notices")).toBeEmptyDOMElement();
+  // Nothing is written above the map but art that is not installed: the key is in the Appearance menu, one line per
+  // fact.
+  const above = [...map.querySelector(".map-notices")!.children].map(note => note.textContent);
+  expect(above.filter(note => !note?.endsWith("not installed yet."))).toEqual([]);
   const key = openMapKey();
   expect(key.getAllByRole("listitem").map(item => item.textContent)).toEqual([
     "Teal: Team unknown. Red: North.", "X marks a death.", "Movement between recorded spots is estimated",
