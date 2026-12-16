@@ -339,6 +339,8 @@ class CountTools:
                     reason = "team not recorded"
                 else:
                     reason = "team not found in this game"
+                # Without the team, the game's players aren't known: the player may be one of them.
+                unread = unread or reason != "team not found in this game"
                 excluded.extend(exclude(ref, reason) for ref in refs)
                 continue
             selected = teams[0]

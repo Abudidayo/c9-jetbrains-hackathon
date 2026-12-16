@@ -1926,7 +1926,10 @@ FIGHT_RESULT = (
 HEAT_KILLS = _whole(r"kill(?:s|ed|ing)?|frag(?:s|ged|ging)?|eliminat\w*")
 HEAT_DEATHS = _whole(
     r"died|dies|dying|deaths?|dead|(?:was|were|is|are|be|been|got)\s+"
-    r"(?:(?:both|also|then|later|again|eventually|soon|first|finally|[^\W\d_]+ly)\s+)?(?:killed|fragged|eliminated)|"
+    r"(?:(?:both|also|then|later|again|eventually|soon|first|finally|"
+    # "Nearly killed" is no death.
+    r"(?!(?:near|bare|narrow|hard|scarce|practical|virtual)ly(?![\w-]))[^\W\d_]+ly)\s+)?"
+    r"(?:killed|fragged|eliminated)|"
     r"(?:killed|fragged|eliminated)\s+by"
 )
 OTHER_FIGHTS = (
@@ -1974,7 +1977,8 @@ HEAT_UNNAMED_PLAYERS = _whole(
 )
 # Words for a whole team, which a share of one player's moments isn't of: "for the team, 50% of its moments".
 TEAM_NOUNS = _whole(
-    r"(?:the|their|this|that|his|her|whole|entire)\s+(?:team|squad|roster|five|side)|everyone|everybody|all\s+five"
+    r"(?:the|their|this|that|his|her|whole|entire)\s+(?:team|squad|roster|five|side(?!\s+of(?!\w)))|everyone|"
+    r"everybody|all\s+five"
 )
 HEAT_TOOLS = frozenset({"position_heat", "count_kills"})
 NOT_COUNTED = {
@@ -2171,7 +2175,19 @@ def _check_heat_agents(
         else:
             report(1, f"Remove {quoted}. The cited result counts {subject} as a team, not by agent.")
     owners = "|".join(re.escape(name) for name in sorted(subjects, key=len, reverse=True))
-    attached = re.compile(rf"(?<!\w)(?:{owners})(?:'s\s+|\s*\(\s*|,?\s+(?:as|on|playing)\s+(?:the\s+)?)$")
+    before = re.compile(
+        rf"(?<!\w)(?:{owners})(?:(?P<bracket>\s*\(\s*[\"']?)|'s\s+|,?\s+(?:as|on|playing)\s+(?:the\s+)?[\"']?)$"
+    )
+
+    def attached(found: re.Match[str]) -> bool:
+        """Kite (Sova), Kite's Sova, Kite playing Sova; not "Kite (Sova's killer)", which is another player's."""
+        if (owner := before.search(text, 0, found.start())) is None:
+            return False
+        after = text[found.end() :]
+        if owner["bracket"] is not None:
+            return re.match(r"[\"']?\s*[),]", after) is not None
+        return re.match(r"[\"']?'s?(?![\w'])", after) is None
+
     loose = [
         word
         for word in dict.fromkeys(mentions)
@@ -2179,10 +2195,7 @@ def _check_heat_agents(
         and word not in subjects
         and name_key(word) in played
         and owners
-        and any(
-            not attached.search(text, 0, found.start())
-            for found in re.finditer(rf"(?<!\w){re.escape(word)}(?!\w)", text)
-        )
+        and not all(attached(found) for found in re.finditer(rf"(?<!\w){re.escape(word)}(?!\w)", text))
     ]
     for word in loose:
         report(
@@ -3161,13 +3174,15 @@ def _check_claim(
     _scope_problems(text, numbers, chosen, cited, open_game_id, labels, teams, facts, report)
     if (round_set := facts.round_set) is not None:
         counts = [*numbers.pairs, *(match for match, _ in numbers.percentage_frames)]
-        set_team = _set_team(round_set)
+        label = round_set.team_label
+        # With another team of the same name, the label and the count's team names give the id too.
+        own = (_id_key(label) if ID_SUFFIX.search(label) else _team_key(label)) if label else None
         if (
             facts.tool in HEAT_TOOLS
             and round_set.side is not None
-            and set_team is not None
+            and own is not None
             and facts.counted_teams
-            and _team_key(set_team) not in facts.counted_teams
+            and own not in facts.counted_teams
         ):
             # A Heatmap count of the other team: a side word says the counted team's side, the other one.
             side = "defender" if round_set.side == "attacker" else "attacker"

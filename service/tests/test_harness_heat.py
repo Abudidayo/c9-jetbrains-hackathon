@@ -551,6 +551,8 @@ def test_checker_accepts_true_position_kill_and_death_claims(runner, three_areas
         ("deaths", "Wren killed Kite", "counts deaths"),
         ("deaths", "Wren got a kill", "counts deaths"),
         ("deaths", "Wren was recorded", "counts deaths"),
+        ("deaths", "Wren was nearly killed", "counts deaths"),
+        ("deaths", "Wren was narrowly killed", "counts deaths"),
         ("deaths", "Wren won and died", "won"),
         # A count is about its team or player alone: not who else was there or whom they fought, nor their agents.
         ("kills", "Fern killed Kite", "doesn't say who else was there"),
@@ -945,6 +947,11 @@ def test_checker_accepts_only_the_named_areas_share(runner, three_areas, tool, f
     assert judge(runner, result, own, row.rounds) == set(), own
     # "Their" after the team faced, named or not, is that team's.
     if subject == "Kite":
+        text = (
+            f"Kite was recorded in B Site in {row.count} of {row.out_of} rounds. On this side of the map, {share}% of "
+            f"his {unit} in {row.out_of} rounds were in B Site, only a few rounds."
+        )
+        assert not any("share of Kite's own" in reason for reason in reasons(runner, result, text, row.rounds)), text
         # Nor is a player's share the whole team's.
         for team in ("For the team", "For the whole team", "Across everyone"):
             text = (
@@ -996,10 +1003,22 @@ def test_an_agent_comes_right_after_the_counted_player(runner, three_areas, monk
     result = count_in(runner, "count_kills", kind="kills", team="red", player="Fern", area="B Site")
     (row,) = result.rows
     counted = f"in B Site in {row.count} of {row.out_of} rounds, only a few rounds."
-    for words in ("Fern (Sova) got a kill", "Fern's Sova got a kill", "Fern, playing Sova, got a kill"):
+    for words in (
+        "Fern (Sova) got a kill",
+        "Fern's Sova got a kill",
+        "Fern, playing Sova, got a kill",
+        "Fern ('Sova') got a kill",
+        "Fern (\u201cSova\u201d) got a kill",
+    ):
         assert judge(runner, result, f"{words} {counted}", row.rounds) == set(), words
     # Fern played Sova, but a Sova named elsewhere may be another player: the one Fern killed.
-    for words in ("Fern killed a Sova", "Fern (Sova) got a kill on a Sova", "A Sova was there when Fern got a kill"):
+    for words in (
+        "Fern killed a Sova",
+        "Fern (Sova) got a kill on a Sova",
+        "A Sova was there when Fern got a kill",
+        "Fern (Sova's killer) got a kill",
+        "Fern's Sova's killer got a kill",
+    ):
         found = reasons(runner, result, f"{words} {counted}", row.rounds)
         assert any("Name 'Sova' right after Fern" in reason for reason in found), words
 
@@ -1037,3 +1056,40 @@ def test_a_player_only_in_a_game_that_couldnt_be_read_is_counted_nowhere(drill_r
     # With every game read, a name no game has is an error.
     with pytest.raises(ValueError, match="No player matches"):
         count_in(two_drills(*drill_replay, no_kite=True), "position_heat", player="Nobody")
+
+
+def test_two_teams_of_one_name_keep_their_own_sides(drill_replay, monkeypatch):
+    # Both teams are called Cloud9: the round set is Cloud9 (id blue)'s, so Cloud9 (id red) was on the other side.
+    runner = renamed_runner(*drill_replay, "Cloud9")
+    runner.run("check_coverage", team="blue")
+    monkeypatch.setattr(count, "places_for_map", lambda _: [MapPlace(name="A Site", x=1000, y=1000)])
+    selected = find_rounds(runner, side="attacker")
+    assert selected.team_label == "Cloud9 (id blue)"
+    result = runner.run("position_heat", round_set=selected.name, team="red", player="Fern", area="A Site")
+    (row,) = result.rows
+    claim = f"Fern was recorded in A Site in {row.count} of {row.out_of} rounds on {{}}, only a few rounds."
+    assert 14 not in judge(runner, result, claim.format("defense"), row.rounds)
+    assert 14 in judge(runner, result, claim.format("attack"), row.rounds)
+
+
+def test_a_player_only_in_a_game_with_no_team_read_is_counted_nowhere(drill_replay, monkeypatch):
+    runner = two_drills(*drill_replay, no_kite=True)
+    selected = find_rounds(runner)
+    # Kite's only game can't be read now, and its listing has no teams.
+    entry = runner.source.entries[GAME_ID]
+    no_teams = replace(entry, game=entry.game.model_copy(update={"teams": []}))
+    monkeypatch.setitem(runner.source.entries, GAME_ID, no_teams)
+    original = runner.source.read_game
+
+    def read(game_id):
+        if game_id == GAME_ID:
+            raise OSError("invented read error")
+        return original(game_id)
+
+    monkeypatch.setattr(runner.source, "read_game", read)
+    result = runner.run("position_heat", round_set=selected.name, player="Kite", area="A Site")
+    assert {(ref.game_id, ref.reason) for ref in result.excluded_rounds} == {
+        (GAME_ID, "team not recorded"),
+        (SECOND, "no player of that name was recorded in this game"),
+    }
+    assert result.sample.round_count == 0 and result.rows[0].count is None
