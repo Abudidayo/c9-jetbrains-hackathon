@@ -343,11 +343,14 @@ FIGHT_VERBS = (
     r"kill(?:s|ed|ing)?|beat(?:s|en|ing)?|outduel\w*|died|dies|dying|t(?:ook|akes?|aking)\s+down|eliminat\w*|"
     r"frag(?:s|ged|ging)?"
 )
+# What may come between the words of a result and how it came about: spaces, commas, brackets, dashes, slashes and
+# quotes, but not the end of a sentence.
+CAUSE_GAP = r"[^\w'%:.!?;-]+"
 RESULT_THROUGH = (
     r"(?:win|wins|won|winning|lose|loses|lost|losing|take|takes|took|taking|hold|holds|held|holding|retake|retakes|"
     rf"retook|retaking|secure|secures|secured|securing|keep|keeps|kept|keeping|{FIGHT_VERBS})"
-    rf"(?:[\s,()]+[\w'%:-]+)*?[\s,()]+{MEANS}|"
-    rf"{MEANS}(?:[\s,()]+[\w'%:-]+){{0,5}}?[\s,()]+"
+    rf"(?:{CAUSE_GAP}[\w'%:-]+)*?{CAUSE_GAP}{MEANS}|"
+    rf"{MEANS}(?:{CAUSE_GAP}[\w'%:-]+){{0,5}}?{CAUSE_GAP}"
     rf"(?:won|wins?|lost|loses?|took|takes?|held|holds?|secured|secures?|kept|keeps?|retook|retakes?|{FIGHT_VERBS})"
 )
 DECIDED_RESULT = r"(?:wins?|loss(?:es)?|victor(?:y|ies)|outcomes?|round\s+results?)"
@@ -605,7 +608,6 @@ HEAT_PERCENTAGE = _whole(
     rf"{PERCENT_VALUE}(?:\s+of\s+(?:(?P<whose>'s|his|her|their|its)\s+(?:recorded\s+)?"
     rf"(?P<unit>moments?|kills?|deaths?)\s+(?:in|across|over)\s+|(?:(?:the|those|these|their|its)\s+)?){PERCENT_SAMPLE})?"
 )
-ROUND_SEPARATOR = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s*[&-]\s*|\s+(?:and|or|to|through|thru)\s+)"
 # "Rounds 1 to 4" names rounds 2 and 3 too.
 ROUND_RANGE = re.compile(r"\s*-\s*|\s+(?:to|through|thru)\s+", re.IGNORECASE)
 # Counts are over rounds, except for the fight counts on Duels.
@@ -615,11 +617,12 @@ COUNTED_THINGS = (
     r"instances|occasions|situations|cases|setups?|scenarios|players|sites|moments?|positions?|squares?|spots?|areas?|"
     r"places?|locations?"
 )
-# A number after a list of rounds that a count's words follow is the count, not a round: "in round 2, 1 fight in total"
-# or "round 2, 5 of 12 rounds".
+# A number after a comma in a list of rounds that a count's words follow is the count, not a round: "in round 2, 1 fight
+# in total" or "round 2, 5 of 12 rounds". After "and" or "or" it is a round: "rounds 1 and 2 of 24".
+ROUND_JOINER = r"(?:\s*,\s*(?:and|or)\s+|\s*[&-]\s*|\s+(?:and|or|to|through|thru)\s+)"
 NOT_A_COUNT = rf"(?!\s+(?:(?:out\s+)?of\s+(?:(?:the|those|these|their|its)\s+)?{NUM}|(?:{COUNTED_THINGS}))(?![\w-]))"
 ROUND = _whole(
-    rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:{ROUND_SEPARATOR}{NUM}{NOT_A_COUNT})*)|"
+    rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:\s*,\s*{NUM}{NOT_A_COUNT}|{ROUND_JOINER}{NUM})*)|"
     rf"(?P<ordinal>\d+(?:st|nd|rd|th)|{ORDINAL_WORD})\s+round"
 )
 UNNUMBERED_ROUND = _whole(r"(?:last|final|closing|opening)\s+round")
@@ -1996,7 +1999,8 @@ WHEN_WORDS = r"in|of|during|per|before|after|across|over|from|at|for|on|througho
 JOINERS = r"and|&|plus|\+|/|then|with|besides|as\s+well\s+as|too|also"
 # A joining word right before a numbered round, the open game or a map: "and round 2", "plus the 2nd round".
 JOINED_BEFORE = re.compile(rf"(?<![\w'-])(?:{JOINERS})\s*,?\s*(?:(?:the|that|this)\s+)?$", re.IGNORECASE)
-# The same word after it, as in "round 2, this game too", unless a word such as "in" says when: "in round 2 too".
+# The same word after it, as in "round 2, this game too", unless a word such as "in" says when: "in round 2 too", "in
+# the second round too". "Today" always says when.
 JOINED_AFTER = re.compile(r"\s*,?\s*(?:too|also|as\s+well)(?![\w'-])", re.IGNORECASE)
 HEAT_FIGHT_LOST = _whole(rf"lost\s+(?:(?:a|{NUM})\s+fights?|fights)")
 HEAT_KILLS = _whole(r"kill(?:s|ed|ing)?|frag(?:s|ged|ging)?|eliminat\w*")
@@ -3439,6 +3443,9 @@ def _check_claim(
             if not re.search(rf"(?<![\w'-])(?:{WHEN_WORDS})\s+$", untied[: match.start()], re.IGNORECASE)
         ]
         round_ends = {match.end() for match in ROUND.finditer(scanned)}
+        # The claim's own words, the same length as the scanned text, so a name such as Fern stays between "Round 2,"
+        # and "also got a kill".
+        original = claim.text.translate(QUOTES)
         scopes = chain(ROUND.finditer(scanned), THIS_GAME.finditer(scanned), maps)
         joined += [
             match
@@ -3448,8 +3455,11 @@ def _check_claim(
                 and (match.re is not ROUND or len(scanned[: joiner.start()].rstrip(" ,")) not in round_ends)
             )
             or (
-                JOINED_AFTER.match(scanned, match.end())
-                and not re.search(rf"(?<![\w'-])(?:{WHEN_WORDS})\s+$", scanned[: match.start()], re.IGNORECASE)
+                JOINED_AFTER.match(original, match.end())
+                and match[0].casefold() != "today"
+                and not re.search(
+                    rf"(?<![\w'-])(?:{WHEN_WORDS})\s+(?:(?:the|that|this)\s+)?$", original[: match.start()], re.I
+                )
             )
         ]
         for match in joined:

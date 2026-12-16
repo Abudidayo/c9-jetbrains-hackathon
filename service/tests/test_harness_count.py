@@ -1384,6 +1384,11 @@ def test_duel_count_words_use_wins_out_of_fights(duel_claim_evidence, text, unba
         ("in round 2, 5 of 12 rounds", "round 2"),
         ("in rounds 1, 2 and 3 of the game", "rounds 1, 2 and 3"),
         ("in rounds 1 and 2", "rounds 1 and 2"),
+        # After "and" or "or" a number is a round, which the round check reads.
+        ("in rounds 1 and 2 of 24", "rounds 1 and 2"),
+        ("in rounds 1 or 2 out of 24", "rounds 1 or 2"),
+        ("in rounds 1 & 2 of 24", "rounds 1 & 2"),
+        ("in rounds 1, and 2 of 24", "rounds 1, and 2"),
     ],
 )
 def test_a_list_of_rounds_stops_before_a_count(text, rounds):
