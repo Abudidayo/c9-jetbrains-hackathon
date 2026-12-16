@@ -1,42 +1,35 @@
 /* Utility sits in the review's side panel beside the map (the prototype's Utility board). Sizes, colours and type
    follow the prototype's source. */
 .review-grid > .utility-panel { padding: 16px 22px 24px; }
+.utility-panel { container-type: inline-size; }
 
-/* The team being looked at, and the side and part of the round: the prototype's Heatmap team buttons and filter rows,
-   so the Utility controls look like the rest of the review. */
-.utility-teams { display: flex; gap: 8px; margin: 0 0 12px; container-type: inline-size; }
+/* As on the board (Lineups), the panel opens with the players' faces. The team being looked at is two logo tiles at
+   the end of that row, the size of a face, drawn like the Heatmap's whole-team tile. */
+.utility-who { display: flex; align-items: flex-start; gap: 8px; }
+.utility-who > .utility-shown { flex: 1; min-width: 0; }
+.utility-teams { display: flex; flex: none; gap: 6px; margin-left: auto; }
 .utility-teams button {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-width: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
   height: 44px;
-  padding: 0 10px;
-  overflow: hidden;
-  border: 1px solid #354554;
+  padding: 0;
+  border: 1px solid var(--color-border);
   background: var(--color-raised);
-  color: #b7c1c8;
   cursor: pointer;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
+  opacity: .55;
+  transition: opacity .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
 }
 .utility-teams .review-monogram { flex: none; }
-/* A name too long for its button ends in an ellipsis; the button's title holds the whole name. In a narrow panel the
-   buttons give the name more of their room, so a short name still fits whole. */
-.utility-team-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container (max-width: 260px) {
-  .utility-teams button { gap: 6px; padding: 0 6px; }
-}
-.utility-teams button:hover { border-color: var(--color-border-hover); background: #182735; color: var(--color-ink); }
+.utility-teams button:hover { opacity: .85; }
+.utility-teams button:focus-visible { opacity: 1; }
 .utility-teams button[aria-pressed="true"] {
   border-color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 12%, var(--color-canvas));
-  color: var(--color-ink);
+  opacity: 1;
 }
 
+/* The side and part of the round, under the abilities: the prototype's Heatmap filter rows. */
 .utility-filters { margin: 0 0 16px; border-bottom: 1px solid var(--color-border); }
 .utility-filter {
   display: grid;
@@ -50,6 +43,10 @@
   font: 600 12.5px var(--font-display);
   letter-spacing: .14em;
   text-transform: uppercase;
+}
+/* On a phone the name goes above its choices, so each choice keeps its word whole. */
+@container (max-width: 300px) {
+  .utility-filter { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 0; }
 }
 .utility-seg { display: flex; width: 100%; border: 1px solid var(--color-border-strong); }
 .utility-seg button {
@@ -97,6 +94,10 @@
 .utility-face:focus-visible { opacity: 1; }
 
 .utility-abilities { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+/* On a phone the panel is too narrow for two ability tiles side by side, so they stack. */
+@container (max-width: 300px) {
+  .utility-abilities { grid-template-columns: minmax(0, 1fr); }
+}
 .utility-ability {
   display: flex;
   align-items: center;

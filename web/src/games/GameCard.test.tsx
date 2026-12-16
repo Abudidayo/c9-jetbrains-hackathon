@@ -33,7 +33,7 @@ function card(first: string, second: string) {
     ],
   };
   const { container } = render(
-    <MemoryRouter><GameCard game={game} status="Not started" coachTeamId={null} /></MemoryRouter>,
+    <MemoryRouter><GameCard game={game} status="Not started" /></MemoryRouter>,
   );
   return container.querySelector(".game-matchup") as HTMLElement;
 }

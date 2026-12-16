@@ -83,7 +83,7 @@ const sample = (at: string, charges: number | null): Player => ({
   abilities: [{ id: "toxic-screen", charges, missing: {} }],
 });
 const deploys = (events: Cast[], players: Player[] = []) =>
-  screenDeploys({ game_id: "invented", round_number: 1, missing: {}, events, players });
+  screenDeploys({ game_id: "invented", round_number: 1, missing: {}, alive: [], events, players });
 
 it("keeps a mark for the round only for the use that sent a Toxic Screen out, at its own recorded position", () => {
   // Invented: Ivy sends the screen out at 0:01 and switches it on again at 0:09 elsewhere. Other utility never stays.

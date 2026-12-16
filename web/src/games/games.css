@@ -358,14 +358,6 @@ a.game-card:hover {
   text-align: right;
 }
 
-.game-team[data-side="coach"] {
-  color: var(--color-team-coach);
-}
-
-.game-team[data-side="opponent"] {
-  color: var(--color-team-opponent);
-}
-
 .game-team-label {
   display: flex;
   align-items: baseline;

@@ -1172,7 +1172,7 @@ const placedSample = (player_id: string, team_id: string, name: string, agent: s
   weapon: null, abilities: [], missing: {},
 });
 const roundWithKill: components["schemas"]["Timeline"] = {
-  game_id: gameId, round_number: 12, missing: {},
+  game_id: gameId, round_number: 12, missing: {}, alive: [],
   players: [placedSample("ana", "a", "Ana", "Jett", -2000), placedSample("cy", "b", "Cy", "Omen", 2000)],
   roster: [duelPlayer("ana", "a", "Ana", "Jett"), duelPlayer("cy", "b", "Cy", "Omen")],
   events: [{ kind: "kill", time_recorded: true, at: at(12, 4), killer_id: "ana", victim_id: "cy" }],

@@ -192,7 +192,7 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
       </div>
       <ul className="game-grid" aria-label="Games in your Library">
         {shown.slice(0, count).map(({ game, outcome }) => <li key={game.id}>
-          <GameCard game={game} outcome={outcome} team={team} coachTeamId={coachTeamId}
+          <GameCard game={game} outcome={outcome} team={team}
             labelOf={entry => labelFor(labels, entry)} status={status(game.id)} />
         </li>)}
       </ul>

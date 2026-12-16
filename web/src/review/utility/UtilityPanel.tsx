@@ -115,9 +115,11 @@ const UTILITY_CHOICE_LABEL = "Utility: team, player and ability";
 const UTILITY_PLACES_LABEL = "Utility: places and uses";
 
 /**
- * The top of the Utility panel: the team, the side and part of the round, and the player and ability. Its parts are the
- * panel's and the camera's, so a snapshot of the choice is drawn by the same code. `onFilter` runs before a filter
- * changes.
+ * The top of the Utility panel, laid out as on the board (Lineups): the players' faces first, then the abilities. The
+ * board has no team or side choice there, so the team is two small logo tiles at the end of the faces' row, and the
+ * side and part of the round are filter rows under the abilities, as the Heatmap board puts its filters under its
+ * player tiles. Its parts are the panel's and the camera's, so a snapshot of the choice is drawn by the same code.
+ * `onFilter` runs before a filter changes.
  */
 export function UtilityChoice({ coachTeam, opponentTeam, state, view, onFilter }: {
   coachTeam: Team | undefined; opponentTeam: Team | undefined; state: UtilityState; view: UtilityView | undefined;
@@ -125,6 +127,7 @@ export function UtilityChoice({ coachTeam, opponentTeam, state, view, onFilter }
 }) {
   const teams = [coachTeam, opponentTeam].filter((team): team is Team => Boolean(team));
   const { stats: result, shown: stats, side, part } = state;
+  const ready = !result.error && stats && view;
   let body;
   if (result.error) body = <p role="alert">{result.error.message}</p>;
   else if (!stats || !view) body = <LoadingPlaceholder label="Loading ability uses..." variant="rows" />;
@@ -146,23 +149,29 @@ export function UtilityChoice({ coachTeam, opponentTeam, state, view, onFilter }
   }
   return (
     <>
-      <div className="utility-teams" role="group" aria-label="Team">
-        {teams.map((team) => (
-          <button key={team.id} type="button" aria-pressed={team.id === view?.teamId}
-            data-team={team.id === coachTeam?.id ? "coach" : "opponent"} title={teamName(team)}
-            onClick={() => state.setTeamId(team.id)}>
-            <TeamLogo name={team.name} className="review-monogram" />
-            <span className="utility-team-name">{teamName(team)}</span>
-          </button>
-        ))}
+      <div className="utility-who">
+        {ready && view.players.length > 0 && (
+          <div className="utility-shown" data-stale={state.stale || undefined}>
+            <UtilityFaces view={view} state={state} />
+          </div>
+        )}
+        <div className="utility-teams" role="group" aria-label="Team">
+          {teams.map((team) => (
+            <button key={team.id} type="button" aria-pressed={team.id === view?.teamId}
+              data-team={team.id === coachTeam?.id ? "coach" : "opponent"} aria-label={teamName(team)}
+              title={teamName(team)} onClick={() => state.setTeamId(team.id)}>
+              <TeamLogo name={team.name} className="review-monogram" />
+            </button>
+          ))}
+        </div>
       </div>
+      {body}
       <div className="utility-filters">
         <Choices name="Side" label="Side" options={sides} value={side}
           choose={(next) => { onFilter?.(); state.setSide(next); }} />
         <Choices name="Part" label="Part of the round" options={parts} value={part}
           choose={(next) => { onFilter?.(); state.setPart(next); }} />
       </div>
-      {body}
     </>
   );
 }
@@ -211,7 +220,28 @@ function NotesList({ notes }: { notes: string[] }) {
   return notes.length > 0 ? <ul className="utility-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul> : null;
 }
 
-/** The players and their abilities, each a choice, with what has no record. */
+/** The players' faces, each a choice. */
+function UtilityFaces({ view, state }: { view: UtilityView; state: UtilityState }) {
+  const { players, player } = view;
+  return (
+    <div className="utility-faces" role="group" aria-label="Players">
+      {players.map((item) => {
+        const portrait = agentPortraitUrl(item.agent);
+        const on = item === player;
+        const name = `${playerName(item)}, ${agentName(item.agent)}`;
+        return (
+          <button key={`${item.player_id}|${item.agent}`} type="button" className="utility-face" aria-pressed={on}
+            aria-label={name} title={name}
+            onClick={() => state.setPlayer({ playerId: item.player_id, agent: item.agent })}>
+            {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{agentInitials(item.agent)}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The chosen player's abilities, each a choice, with what has no record. */
 function UtilityPick({ stats, view, state }: { stats: UtilityStats; view: UtilityView; state: UtilityState }) {
   const { players, player, abilities, ability } = view;
   const scope = scopeOf(stats);
@@ -226,20 +256,6 @@ function UtilityPick({ stats, view, state }: { stats: UtilityStats; view: Utilit
   }
   return (
     <div className="utility-pick">
-      <div className="utility-faces" role="group" aria-label="Players">
-        {players.map((item) => {
-          const portrait = agentPortraitUrl(item.agent);
-          const on = item === player;
-          const name = `${playerName(item)}, ${agentName(item.agent)}`;
-          return (
-            <button key={`${item.player_id}|${item.agent}`} type="button" className="utility-face" aria-pressed={on}
-              aria-label={name} title={name}
-              onClick={() => state.setPlayer({ playerId: item.player_id, agent: item.agent })}>
-              {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{agentInitials(item.agent)}</span>}
-            </button>
-          );
-        })}
-      </div>
       {abilities.length > 0 && (
         <div className="utility-abilities" role="group" aria-label="Abilities">
           {abilities.map((item) => {

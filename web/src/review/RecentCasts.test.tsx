@@ -17,7 +17,7 @@ const cast: components["schemas"]["Cast"] = {
   position_source: "supplement", missing: {},
 };
 const timeline: Timeline = {
-  game_id: "practice", round_number: 1, missing: {}, events: [cast],
+  game_id: "practice", round_number: 1, missing: {}, alive: [], events: [cast],
   players: [{ at, previous_event_at: null, player_id: "a", agent: "Viper", name: "Ivory", team_id: "blue",
     position: { x: 40, y: 80 }, alive: true, abilities: null, weapon: null, missing: {} }],
 };

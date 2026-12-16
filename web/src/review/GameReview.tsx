@@ -7,6 +7,7 @@ import { getGame } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
+import { NoticePlace } from "../noticePlace";
 import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
 import { AppearanceContext, useStoredAppearance } from "../map/appearance";
@@ -173,6 +174,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 }) {
   const { colours, blueTeamId, error: teamError } = team;
   const { viewFrom } = useContext(AppearanceContext);
+  // The hosted site's notices go at the foot of the tools column, as the review fills the window.
+  const placeNotices = useContext(NoticePlace);
   const active = tab === "Replay";
   const playback = useRoundPlayback(detail.game.id, detail.rounds);
   const { round, index, seconds, duration, request, start, pause } = playback;
@@ -591,6 +594,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
         <aside className="review-tools review-draw-tools" aria-label="Tools">
           <StableDrawingTools editor={editor} returnToMap={returnToMap} />
+          {placeNotices && <div className="review-notices" ref={placeNotices} />}
         </aside>
         <section ref={mapArea} className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
           {tab === "Heatmap" ? (

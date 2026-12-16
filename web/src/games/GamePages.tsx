@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
-import { getMyTeam, isNothingSaved, listLibraryGames, type LibraryQuery } from "../api/client";
+import { listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
@@ -33,8 +33,7 @@ function AddGameTile() {
   );
 }
 
-function GameList({ coachTeamId, source, canAddGames }: {
-  coachTeamId: string | null;
+function GameList({ source, canAddGames }: {
   source: LibraryQuery["source"];
   canAddGames?: boolean;
 }) {
@@ -165,7 +164,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
           )}
           {problem && <li className="game-list-message" role="alert">{problem.message}</li>}
           {shown?.games.map(({ game, status }) => (
-            <li key={game.id}><GameCard game={game} status={status} coachTeamId={coachTeamId} /></li>
+            <li key={game.id}><GameCard game={game} status={status} /></li>
           ))}
         </ul>
       )}
@@ -193,8 +192,6 @@ function GameList({ coachTeamId, source, canAddGames }: {
 }
 
 export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
-  const team = useApi(getMyTeam);
-  const noSavedTeam = isNothingSaved(team.error);
   const source = sampleDataLoaded ? "invented" : "local";
 
   return (
@@ -204,10 +201,7 @@ export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
       {canAddGames && (
         <p className="mt-2 text-muted">Every game on this computer, in one place. Open one to review it.</p>
       )}
-      {team.error && !noSavedTeam && (
-        <p className="mt-2 text-muted" role="alert">Could not load your team choice.</p>
-      )}
-      <GameList key={source} coachTeamId={team.data?.team_id ?? null} source={source} canAddGames={canAddGames} />
+      <GameList key={source} source={source} canAddGames={canAddGames} />
     </div>
   );
 }

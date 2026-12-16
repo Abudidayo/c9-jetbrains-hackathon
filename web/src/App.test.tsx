@@ -184,8 +184,11 @@ async function cardOpponents(part = ".game-team-label") {
   return cards.map((card) => card.querySelector(`.game-team:last-child ${part}`)?.textContent);
 }
 
-it("opens the invented game list with both notices on the hosted site", async () => {
+it("opens the invented game list with both notices in the page footer on the hosted site", async () => {
   respondWithGames([inventedGame]);
+  respond(`/games/${encodeURIComponent(inventedGame.id)}`, {
+    game: inventedGame, rounds: null, missing: { rounds: "Round records unavailable." },
+  } satisfies components["schemas"]["GameDetail"]);
   const user = await openApp("/", true, true);
 
   expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
@@ -194,14 +197,25 @@ it("opens the invented game list with both notices on the hosted site", async ()
   expect(screen.queryByRole("link", { name: /Add a game/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
 
-  const notices = within(screen.getByRole("complementary", { name: "Demo notices" }));
+  // Not a band under the header, as the board has none: a quiet footer after the page.
+  const footer = screen.getByRole("contentinfo");
+  expect(screen.getByRole("main").compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const notices = within(within(footer).getByRole("note", { name: "Demo notices" }));
   expect(notices.getByText("Changes you make here are temporary.")).toBeVisible();
   expect(notices.getByText(
     /Team Scouter was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games\. Riot Games does not endorse or sponsor this project\./,
   )).toBeVisible();
 
+  // The review fills the window, so the notices move to the foot of its tools column, under the drawing tools.
   await user.click(screen.getByRole("link", { name: /Practice Red/ }));
-  expect(screen.getByRole("complementary", { name: "Demo notices" })).toBeVisible();
+  const tools = within(await screen.findByRole("complementary", { name: "Tools" }));
+  expect(tools.getByRole("note", { name: "Demo notices" })).toHaveTextContent(/temporary\..*Riot Games does not endorse/);
+  expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+  expect(screen.getAllByRole("note", { name: "Demo notices" })).toHaveLength(1);
+
+  // Back in the Library, the footer has them again.
+  await user.click(screen.getByRole("link", { name: "Library" }));
+  expect(await screen.findByRole("contentinfo")).toHaveTextContent("Changes you make here are temporary.");
 });
 
 it("keeps the hosted notices out of the local invented demo", async () => {
@@ -209,7 +223,7 @@ it("keeps the hosted notices out of the local invented demo", async () => {
   await openApp("/library", true);
 
   expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
-  expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("note", { name: "Demo notices" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: /Add a game/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Add a game/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/Every game/)).not.toBeInTheDocument();
@@ -273,7 +287,7 @@ it("opens My team by default and moves between both pages by mouse", async () =>
   const library = screen.getByRole("link", { name: "Library" });
 
   expect(await screen.findByRole("heading", { name: "My team" })).toBeInTheDocument();
-  expect(screen.queryByRole("complementary", { name: "Demo notices" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("note", { name: "Demo notices" })).not.toBeInTheDocument();
   expect(await screen.findByText("No teams in your Library yet.")).toBeVisible();
   expect(fetchApi.mock.calls.map(([path]) => path)).toEqual([
     "/api/auth/session", "/api/teams?source=local", "/api/work/my-team",
@@ -316,11 +330,18 @@ it("reports a plain saved-team 404 on My team without asking the coach to choose
   expect(screen.queryByRole("heading", { name: "Choose your team" })).not.toBeInTheDocument();
 });
 
-it("reports a plain saved-team 404 in the Library", async () => {
+// As on the board (LibA), a card names both teams alike, so the Library doesn't need the coach's saved team.
+it("names both teams on a Library card alike without reading the saved team", async () => {
   replies.set("/api/work/my-team", () => new Response("Not found", { status: 404 }));
+  respondWithGames([inventedGame]);
 
-  await openApp("/library");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your team choice.");
+  await openApp("/library", true);
+  const card = await screen.findByRole("link", { name: /Practice Red/ });
+  const names = [...card.querySelectorAll(".game-team")];
+  expect(names).toHaveLength(2);
+  for (const name of names) expect(name).not.toHaveAttribute("data-side");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(fetchApi.mock.calls.map(([path]) => path)).not.toContain("/api/work/my-team");
 });
 
 it("tabs to both navigation links and opens them with Enter", async () => {
@@ -1300,65 +1321,6 @@ it("drops the message about a failed save once the coach opens another team", as
   await user.click(screen.getByRole("button", { name: blue.name!, pressed: false }));
   expect(await screen.findByRole("heading", { level: 1, name: blue.name! })).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-});
-
-it.each([
-  { outcome: "succeeds", status: 204, coach: red },
-  { outcome: "fails", status: 500, coach: blue },
-])("colours the right team in a Library opened before a save of the choice $outcome", async ({ status, coach }) => {
-  respondWithGames([inventedGame]);
-  respond("/work/my-team", { team_id: blue.id });
-  respondWithTeams([blue, red]);
-  respondWithTeam(teamOverview(blue, [blueGame]));
-  respondWithTeam(teamOverview(red, [{ ...blueGame, outcome: "loss" }]));
-  let finishSave!: () => void;
-  const finished = new Promise<void>((resolve) => { finishSave = resolve; });
-  const fallback = fetchApi.getMockImplementation();
-  fetchApi.mockImplementation(async (path, options) => {
-    if (path === "/api/work/my-team" && options?.method === "PUT") {
-      await finished;
-      if (status === 204) respond("/work/my-team", { team_id: red.id });
-      return new Response(null, { status });
-    }
-    return fallback!(path, options);
-  });
-
-  const user = await openApp("/", true);
-  await user.click(await screen.findByRole("button", { name: "Other teams" }));
-  await user.click(screen.getByRole("button", { name: red.name! }));
-  await user.click(await screen.findByRole("button", { name: "Make this my team" }));
-  // The coach opens the Library while the choice is still on its way to the service.
-  await user.click(screen.getByRole("link", { name: "Library" }));
-  const card = await screen.findByRole("link", { name: /Practice Red/ });
-  finishSave();
-
-  await waitFor(() => {
-    expect(within(card).getByText(coach.name!).closest(".game-team")).toHaveAttribute("data-side", "coach");
-  });
-});
-
-// D-041: Cloud9 is home only in its own games. A game between two other teams still colours the saved team.
-it("colours the saved team on a Library card of a game without Cloud9", async () => {
-  const cloud9 = { id: "invented-c9", name: "Cloud9", missing: {} } satisfies LibraryTeam;
-  const cloud9Game: Game = { ...inventedGame, id: "invented-c9-game", teams: [
-    { ...cloud9, rounds_won: 13 }, { ...red, rounds_won: 9 },
-  ] };
-  replies.set(libraryPath, () => Response.json({
-    ...libraryResult([inventedGame, cloud9Game]),
-    teams: [{ ...cloud9, games: 1 }, { ...blue, games: 1 }, { ...red, games: 2 }],
-  }));
-  respond("/work/my-team", { team_id: blue.id });
-  respondWithTeams([blue, red, cloud9]);
-
-  await openApp("/library", true);
-  const cards = await screen.findAllByRole("link", { name: /Practice Red/ });
-  const sideOf = (card: HTMLElement, name: string) => within(card).getByText(name).closest(".game-team");
-  const [cloud9Card] = cards.filter((card) => within(card).queryByText("Cloud9"));
-  const otherCard = cards.find((card) => card !== cloud9Card)!;
-  await waitFor(() => expect(sideOf(otherCard, blue.name!)).toHaveAttribute("data-side", "coach"));
-  expect(sideOf(otherCard, red.name!)).toHaveAttribute("data-side", "opponent");
-  expect(sideOf(cloud9Card, "Cloud9")).toHaveAttribute("data-side", "coach");
-  expect(sideOf(cloud9Card, red.name!)).toHaveAttribute("data-side", "opponent");
 });
 
 it("says how many games had players when none of the team's games had readable players", async () => {
