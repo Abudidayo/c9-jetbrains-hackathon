@@ -11,7 +11,7 @@ from scouter.duels import collect_duel_evidence, count_duels
 from scouter.economy import RULE, economy
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
-from scouter.harness.results import CountResult, CountRow
+from scouter.harness.results import CountResult, CountRow, Sample
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
 from scouter.models import Kill, RoundRef
@@ -1144,13 +1144,9 @@ def test_a_claim_gives_the_threshold_of_the_row_it_names(runner, threshold, pass
 @pytest.mark.parametrize(
     ("tool", "text", "word"),
     [
-        ("duels", "Kite killed Fern in 1 of 2 rounds, round 2, only a few rounds.", "killed"),
-        # True of round 2, where Fern made the only kill, but the count is of the rounds in which they fought.
-        ("duels", "Fern killed Kite in 1 of 2 rounds, round 2, only a few rounds.", "killed"),
-        ("duels", "Kite died to Fern in round 2.", "died"),
+        ("duels", "Fern won round 2 against Kite.", "won"),
         ("duels", "Kite won against Fern in round 2.", "won"),
         ("duels", "Fern got the better of Kite in round 2.", "got the better of"),
-        ("duels", "Fern took down Kite in round 2.", "took down"),
         ("duels", "Fern picked off Kite in round 2.", "picked off"),
         ("duels", "Fern took the duel against Kite in round 2.", "took the duel"),
         ("duels", "Fern and Kite fought in 1 of 2 rounds, round 2, only a few rounds.", None),
@@ -1164,7 +1160,7 @@ def test_a_claim_gives_the_threshold_of_the_row_it_names(runner, threshold, pass
         ("economy", "Cloud9 took an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
     ],
 )
-def test_a_claim_on_economy_or_duels_does_not_say_who_won(runner, tool, text, word):
+def test_economy_and_duels_turn_down_unsupported_results(runner, tool, text, word):
     runner.run("check_coverage", team="blue")
     selected = find_rounds(runner)
     if tool == "duels":
@@ -1202,6 +1198,174 @@ def test_after_the_pistol_round_is_not_a_pistol_round(runner):
     assert problems("After the pistol round, Cloud9 played a pistol round in 1 of 1 rounds, only a few rounds.") == [
         (14, f"Say the rounds as the round set does ({selected.definition}), not 'After the pistol round'.")
     ]
+
+
+@pytest.fixture
+def duel_claim_evidence():
+    # Invented: Fern won twice in round 2 and Kite won once in round 1.
+    detail, data = sample_source().read_game(GAME_ID)
+    original = next(event for event in data[2].timeline(GAME_ID).events if isinstance(event, Kill))
+
+    def repeat(timeline):
+        again = original.model_copy(update={"at": original.at + timedelta(seconds=1)})
+        return timeline.model_copy(update={"events": [*timeline.events, again]})
+
+    def reverse(timeline):
+        at = next(event.at for event in timeline.events if event.at is not None)
+        reply = original.model_copy(update={"at": at, "killer_id": "kite", "victim_id": "fern"})
+        return timeline.model_copy(update={"events": [*timeline.events, reply]})
+
+    runner = variant_runner(detail, {1: EditedRound(data[1], reverse), 2: EditedRound(data[2], repeat)})
+    runner.run("check_coverage", team="blue")
+    result = runner.run("duels", round_set=find_rounds(runner).name, player="Kite", against="Fern")
+    (row,) = result.rows
+    assert (row.count, row.out_of, row.fight_count, row.wins_by_player) == (2, 2, 3, {"fern": 2, "kite": 1})
+    return runner.results, result, row
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("Fern won 2 of 3 fights against Kite", None),
+        ("Fern won two out of three duels against Kite", None),
+        ("Fern won 2 fights against Kite", None),
+        ("Fern killed Kite 2 times", None),
+        ("Fern killed Kite in 2 of 3 fights", None),
+        ("Fern took down Kite in 2 of 3 duels", None),
+        ("Fern outdueled Kite in 2 of 3 fights", None),
+        ("Fern outduelled Kite in 2 of 3 fights", None),
+        ("Fern beat Kite in 2 of 3 duels", None),
+        ("Kite lost 2 of 3 fights to Fern", None),
+        ("Kite died to Fern 2 times", None),
+        ("Kite was killed by Fern 2 times", None),
+        ("Fern killed Kite, 2 kills", None),
+        ("Fern and Kite fought 3 times", None),
+        ("Fern and Kite had 3 fights", None),
+        ("Fern and Kite fought in 3 of 3 fights", None),
+        ("Fern and Kite fought in 2 of 2 rounds", None),
+        ("Fern and Kite had 2 fights", "pair's fight total"),
+        ("Fern and Kite fought in 2 of 3 fights", "pair's fight total"),
+        ("Fern won a fight against Kite in round 2", None),
+        ("Kite lost a fight to Fern in round 2", None),
+        ("Kite died to Fern in round 2", None),
+        ("Fern won a fight against Kite in round 1", "round where Fern won a fight"),
+        ("Kite was killed by Fern in rounds 1 and 2", "round where Fern won a fight"),
+        ("Fern won 2 of 3 fights against Kite, including round 1", "round where Fern won a fight"),
+        ("Fern and Kite won 2 of 3 fights", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights to Kite", "Say who won and against whom"),
+        ("Fern beat Kite. They fought in 2 of 2 rounds", "Fern's fight count"),
+        ("Fern won 1 of 3 fights against Kite", "Fern's wins and the fight total"),
+        ("Fern won 2 of 2 fights against Kite", "Fern's wins and the fight total"),
+        ("Fern killed Kite 3 times", "Fern's wins and the fight total"),
+        ("Fern won a fight against Kite in 2 of 2 rounds", "Give fights"),
+        ("Fern killed Kite in 2 of 2 rounds", "Give fights"),
+        ("Fern killed Kite in 2 rounds out of 3 fights", "Give fights"),
+        ("Fern won 2 of 3 fights against Kite and won the round", "Remove 'won'"),
+        ("Fern won 2 of 3 fights against Kite at B Main", "come from count_kills"),
+    ],
+)
+def test_duels_claims_use_fights_for_wins_and_rounds_for_round_counts(duel_claim_evidence, text, reason):
+    results, result, row = duel_claim_evidence
+    draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue")
+    if reason is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert any(problem.rule == 1 and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        ("Fern and Kite fought in 2 of 2 rounds at B Site", "'B Site'"),
+        ("Fern killed Kite 2 times on B Site", "'B Site'"),
+        ("Fern and Kite fought in 2 of 2 rounds before the plant", "'before the plant'"),
+        ("Fern killed Kite 2 times after the plant", "'after the plant'"),
+        ("Fern killed Kite 2 times early in the round", "'early'"),
+        ("Fern and Kite fought in 2 of 2 rounds with Operators", "'Operators'"),
+        ("Fern killed Kite 2 times using a Vandal", "'Vandal'"),
+        ("Fern killed Kite 2 times with the spike down", "'spike'"),
+        ("Fern killed Kite 2 times while holding A", "'holding'"),
+    ],
+)
+def test_duels_claims_do_not_say_where_when_or_with_what(duel_claim_evidence, text, words):
+    # Duels counts fights over whole rounds: no place, part of the round, weapon, spike or what the players did.
+    results, result, row = duel_claim_evidence
+    draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue")
+    assert [problem.rule for problem in verdict.problems] == [1]
+    assert verdict.problems[0].reason.startswith(f"Remove {words}. The cited result counts fights between the two")
+
+
+@pytest.mark.parametrize(
+    ("text", "unbacked"),
+    [
+        ("Fern won most fights against Kite, 2 of 3 fights", None),
+        ("Kite lost most fights to Fern, 2 of 3 fights", None),
+        ("Fern often beat Kite 2 times", None),
+        ("Kite won most fights against Fern, 1 of 3 fights", "most"),
+        ("Fern won every fight against Kite, 2 of 3 fights", "every"),
+        ("Fern won all fights against Kite, 2 of 3 fights", "all"),
+        ("Fern never beat Kite, 2 of 3 fights", "never"),
+        ("Fern beat Kite, 2 of 3 fights. They fought in every round, 2 of 4 rounds", "every"),
+    ],
+)
+def test_duel_count_words_use_wins_out_of_fights(duel_claim_evidence, text, unbacked):
+    results, result, row = duel_claim_evidence
+    # Extend the invented sample with two rounds without a fight, so habit words can be used.
+    sample = Sample(rounds=[RoundRef(game_id=GAME_ID, round_number=number) for number in range(1, 5)], game_ids=[])
+    result = result.model_copy(
+        update={"sample": sample, "rows": [row.model_copy(update={"out_of": 4, "sample": sample})]}
+    )
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(
+        draft, (*results[:-1], result), question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    if unbacked is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert [(p.rule, p.reason.split("' needs")[0]) for p in verdict.problems] == [(1, f"'{unbacked}")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fern won every fight against Kite, 1 of 1 fights",
+        "Fern won all fights against Kite, 1 of 1 fights",
+        "Kite won none of the fights against Fern, 0 of 1 fights",
+        "Kite never beat Fern, 0 of 1 fights",
+    ],
+)
+def test_duel_count_words_support_all_and_zero_wins(runner, text):
+    runner.run("check_coverage", team="blue")
+    result = runner.run("duels", round_set=find_rounds(runner).name, player="Kite", against="Fern")
+    (row,) = result.rows
+    assert (row.fight_count, row.wins_by_player) == (1, {"fern": 1, "kite": 0})
+    sample = Sample(rounds=[RoundRef(game_id=GAME_ID, round_number=number) for number in range(1, 5)], game_ids=[])
+    result = result.model_copy(
+        update={"sample": sample, "rows": [row.model_copy(update={"out_of": 4, "sample": sample})]}
+    )
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(
+        draft,
+        (*runner.results[:-1], result),
+        question="Who won the fights?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    assert verdict.passed, verdict.problems
+
+
+@pytest.mark.parametrize("missing", ["fight_count", "wins_by_player"])
+@pytest.mark.parametrize("text", ["Fern won 2 of 3 fights against Kite", "Fern and Kite fought 3 times"])
+def test_missing_duel_totals_do_not_back_fight_counts(duel_claim_evidence, missing, text):
+    results, result, row = duel_claim_evidence
+    result = result.model_copy(update={"rows": [row.model_copy(update={missing: None})]})
+    draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=row.rounds)])
+    verdict = check_draft(
+        draft, (*results[:-1], result), question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    assert any(problem.rule == 1 and "from the cited row" in problem.reason for problem in verdict.problems)
 
 
 @pytest.mark.parametrize(

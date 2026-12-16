@@ -530,6 +530,40 @@ def test_checker_accepts_true_position_kill_and_death_claims(runner, three_areas
 @pytest.mark.parametrize(
     ("kind", "words", "reason"),
     [
+        ("kills", "won a fight", None),
+        ("kills", "won fights", None),
+        ("kills", "won a duel", None),
+        ("deaths", "lost a fight", None),
+        ("deaths", "lost fights", None),
+        ("deaths", "won a fight", "The cited result counts deaths"),
+        ("kills", "lost a fight", "The cited result counts kills"),
+        ("kills", "won 3 fights", "Say rounds, not fights"),
+        ("kills", "won round 2 and got a kill", "Remove 'won'"),
+        ("kills", "won a fight against Kite", "doesn't say who else was there"),
+    ],
+)
+def test_heatmap_fight_wording_gives_kills_or_deaths_over_rounds(runner, three_areas, kind, words, reason):
+    player, team, part = ("Fern", "red", "before") if kind == "kills" else ("Wren", "blue", "after")
+    result = count_in(runner, "count_kills", kind=kind, player=player, team=team, area="B Site", part=f"{part}_plant")
+    (row,) = result.rows
+    assert row.count > 0
+    text = f"{player} {words} at B Site {part} the plant in {row.count} of {row.out_of} rounds, only a few rounds."
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    if reason is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert any(problem.rule == 1 and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("kind", "words", "reason"),
+    [
         ("positions", "Kite got a kill", "counts where players were recorded"),
         ("positions", "Kite fought", "counts where players were recorded"),
         ("positions", "Kite won", "counts where players were recorded"),

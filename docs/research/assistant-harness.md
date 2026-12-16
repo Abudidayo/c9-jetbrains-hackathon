@@ -144,8 +144,8 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 
 | Tool | What it does | Data it reads | Opens in |
 |---|---|---|---|
-| `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). The weapon waits until kills carry it (D-040). | kills, positions | Heatmap |
-| `duels` | Who wins which fights, player against player or by area. A fight is one kill between opposing players, as on the Duels panel. | kills | Duels |
+| `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). The weapon waits until kills carry it (D-040). A kill there is a fight won, a death a fight lost (D-044). | kills, positions | Heatmap |
+| `duels` | Who wins which fights, player against player: how many fights two opposing players had and how many each won. A fight is one kill between opposing players, as on the Duels panel. Fights in an area come from `count_kills` (D-044). | kills | Duels |
 | `weapon_use` | What a player or team buys and gets kills with, by buy level and side. | kills, loadouts, items | Economy |
 | `ability_use` | Where an ability is used from, which way the player faced, and when in the round. Never where it landed. | abilities, casts | Utility |
 | `economy` | Buy level each round for one team, the round set's team unless another is asked for, by the same rule as the Economy panel. A second call counts the other team. | loadouts, rounds | Economy |
@@ -223,8 +223,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 14. **Like for like.** A round from another game counts only under the same definition: same side, same buy level.
     Sides are never mixed. The answer states the definition once.
 15. **Every claim names its game.** Each pattern cites opponent, date, map and round numbers. "In this game" and "in
-    their other games" are kept apart, and a pattern that differs by opponent is shown per opponent. Counts are always
-    "n of m rounds across k games", and small samples are called small.
+    their other games" are kept apart, and a pattern that differs by opponent is shown per opponent. Counts are
+    "n of m rounds across k games", with fight counts on `duels` given in fights (D-044). Small samples are called small.
 16. **Opening another game is a click.** References open only when the coach clicks. The open game keeps its place.
 
 **Checker tests** (C9-39), each on invented sample data:
@@ -234,6 +234,9 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 - A claim with no round reference is turned down.
 - A pattern under the minimum that does not say it is only a few rounds, or that uses a habit word, is turned down.
 - "Every", "always" or "most" without the count that backs it is turned down.
+- Fight-result wording must name the winner and match the fight count and named rounds on `duels`, and a claim on
+  `duels` names no place, part of the round, weapon or ability. On `count_kills`, "won a fight" describes a kill and
+  "lost a fight" describes a death, with the count still over rounds (D-044).
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down.
 - A claim about other games that does not name them, or that mixes sides or buy levels, is turned down.

@@ -362,3 +362,22 @@ Decided by Abudi on 2026-12-16 ("match the board"): the map follows the prototyp
   Main (or its Long and Short when it has no Main) and its Lobby, Mid once, and both spawns, plus Market on Ascent. They
   are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
   a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.
+
+## D-044 Fights in an area are counted by count_kills - Accepted
+
+Decided by Jessica on 2026-12-16 (C9-39, part 3c).
+
+- **Why:** the Duels panel has no places. The Heatmap is where kills and deaths have an area (D-040).
+- **Duels:** `duels` counts which rounds two opposing players fought in, how many fights they had, and how many
+  each player won. A fight is one kill between the players.
+- **Fight wording on Duels:** a claim names both players and makes the winner clear, as in "Fern won 2 of 3 fights
+  against Kite" or "Kite died to Fern 2 times". Fight counts use the player's wins and the pair's fight total. A
+  round named with a winner must contain a fight that player won against the other. Without a winner, a claim
+  can give the pair's fight total or the number of rounds with a fight.
+- **Whole rounds:** `duels` counts over whole rounds, so a claim on it names no place, part of the round, time,
+  weapon, the spike, an ability or what the players did, as in "fought at B Site" or "killed Kite with an
+  Operator". A fight in an area is a `count_kills` claim.
+- **Fight wording on the Heatmap:** on `count_kills`, winning a fight describes a kill in the area and losing a
+  fight describes a death there. The count is still over rounds and is about the chosen team or player (D-040).
+- **Round results:** the checker turns these down on `economy`, `duels`, `position_heat` and `count_kills`. The
+  checker uses lists of common wordings, as Jessica accepted on 2026-12-15.
