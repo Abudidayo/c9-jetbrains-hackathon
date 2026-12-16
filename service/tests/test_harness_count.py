@@ -1298,6 +1298,13 @@ def duel_claim_evidence():
         ("Fern and Kite fought in round 2, 1 fight in total", "the pair's fight total"),
         # A clock time without a winner names a fight the row gives at that time, not how long they fought.
         ("Fern and Kite fought for 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought for over 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought for up to 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought for approximately 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought in round 2, a 15 second fight", "It says how long"),
+        ("Fern and Kite fought in round 2, 15 seconds long", "It says how long"),
+        ("Fern and Kite fought lasting a full 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought 15 seconds into round 2", None),
         # A list of rounds after "including" is all included.
         ("Fern won 2 of 3 fights against Kite over 2 rounds, including round 2 and round 1", "round where Fern won"),
         ("Kite and Fern fought 3 times over 2 rounds, including round 1 and round 2", None),

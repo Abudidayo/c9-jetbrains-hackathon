@@ -596,11 +596,13 @@ TIME = _whole(
     rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>\d+(?:\.\d+)?|\.\d+)\s*(?:s|secs?|seconds?)|"
     rf"(?P<word>{CARDINAL}|{SHORT_THOUSANDS})\s+(?:secs?|seconds?)"
 )
-# "Fought for 15 seconds": a time after these words is how long, not when.
+# "Fought for 15 seconds", "for over 15 seconds", "15 seconds long" or "a 15 second fight": how long, not when.
 DURATION_BEFORE = re.compile(
-    r"(?<![\w'-])(?:for|lasting|lasted|lasts|took|takes|taking)\s+(?:(?:about|around|roughly|nearly|almost|just)\s+)?$",
+    r"(?<![\w'-])(?:(?:for|lasting|lasted|lasts|took|takes|taking)\s+(?:(?:about|around|roughly|approximately|nearly|"
+    r"almost|just|over|under|up\s+to|a\s+full|(?:more|less)\s+than)\s+)?|a\s+)$",
     re.IGNORECASE,
 )
+DURATION_AFTER = re.compile(r"\s*-?\s*(?:long|fights?|duels?|exchanges?)(?![\w'-])", re.IGNORECASE)
 # A label, such as Ascent, can have been blanked out between the number and the unit.
 MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
 # A percentage can say the rounds it was counted over: "34% of 12 rounds".
@@ -2568,7 +2570,10 @@ class _ClaimNumbers:
                     found.dates.append(match)
             elif kind == "time":
                 # On duels a fight is a kill, so a time after "for" can't be how long they fought.
-                if facts.tool == "duels" and DURATION_BEFORE.search(text, max(0, match.start() - 30), match.start()):
+                if facts.tool == "duels" and (
+                    DURATION_BEFORE.search(text, max(0, match.start() - 30), match.start())
+                    or DURATION_AFTER.match(text, match.end())
+                ):
                     report(
                         1,
                         f"Remove '{match[0]}'. It says how long, and the cited result gives when fights happened, "
