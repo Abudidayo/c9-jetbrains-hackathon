@@ -2672,6 +2672,19 @@
               }
             ]
           },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
           "map_name": {
             "anyOf": [
               {
@@ -2682,6 +2695,12 @@
               }
             ],
             "title": "Map Name"
+          },
+          "offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
           },
           "order": {
             "$ref": "#/components/schemas/GameOrder",

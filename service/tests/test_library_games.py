@@ -280,3 +280,77 @@ def test_search_ignores_accents(recorded, typed):
 
     result = query_library(listing, LibraryQuery(source="invented", search=typed, statuses={}), None)
     assert [card.game.id for card in result.games] == ["accents"]
+
+
+def test_library_pages_keep_one_order_and_the_whole_library_counts():
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    # Invented games: some share a start time, two have no date, and every third is on Haven.
+    games = [
+        sample.game.model_copy(
+            update={
+                "id": f"game-{number:02}",
+                "started_at": None if number in (3, 11) else datetime(2030, 1, 1 + number // 2, tzinfo=UTC),
+                "map": "Haven" if number % 3 == 0 else "Ascent",
+                "event": f"Invented Cup {number}",
+            }
+        )
+        for number in range(25)
+    ]
+    listing = Catalog(
+        {game.id: replace(sample, game=game) for game in games},
+        [UnreadableGame(id="unreadable", reason="Invented unreadable game.")],
+    )
+
+    def query(**fields):
+        return query_library(listing, LibraryQuery(source="invented", statuses={}, **fields), None)
+
+    def paged(size, **fields):
+        pages = [query(offset=offset, limit=size, **fields) for offset in range(0, 30, size)]
+        for page in pages:
+            assert (page.total_games, page.unreadable_games, page.maps) == (25, 1, ["Ascent", "Haven"])
+            assert [(team.name, team.games) for team in page.teams] == [(blue.name, 25), (red.name, 25)]
+        assert {page.matching_games for page in pages} == {query(**fields).matching_games}
+        return [card.game.id for page in pages for card in page.games]
+
+    for fields in (
+        {},
+        {"order": "oldest"},
+        {"map_name": "haven"},
+        {"search": "cup 1"},
+        {"map_name": "Ascent", "search": "1"},
+    ):
+        everything = [card.game.id for card in query(**fields).games]
+        assert everything
+        for size in (1, 2, 7, 25):
+            assert paged(size, **fields) == everything
+
+    haven = query(map_name="Haven", offset=2, limit=3)
+    assert [card.game.id for card in haven.games] == ["game-18", "game-15", "game-12"]
+    assert (haven.matching_games, haven.total_games) == (9, 25)
+    searched = query(search="cup 1", order="oldest", offset=0, limit=2)
+    # "1" is found in games 1, 10 to 19 and 21. Game 11 has no date, so it comes last.
+    assert [card.game.id for card in searched.games] == ["game-01", "game-10"]
+    assert searched.matching_games == 12
+
+    past_the_end = query(offset=25, limit=10)
+    assert past_the_end.games == []
+    assert (past_the_end.matching_games, past_the_end.total_games) == (25, 25)
+    assert query(map_name="Haven", offset=100, limit=1).games == []
+
+
+def test_library_pages_over_the_api_with_statuses_and_the_my_team_limits(library):
+    first = request(library, offset=0, limit=2)
+    second = request(library, offset=2, limit=2)
+    assert ids(first) + ids(second) == [PRACTICE_ID, "older", "undated"]
+    assert [card["status"] for card in first["games"] + second["games"]] == ["Done", "In progress", "Not started"]
+    assert {(page["matching_games"], page["total_games"], page["unreadable_games"]) for page in (first, second)} == {
+        (3, 3, 1)
+    }
+    assert first["teams"] == second["teams"]
+    done = request(library, evaluation="In progress", offset=0, limit=1)
+    assert (ids(done), done["matching_games"]) == (["older"], 1)
+    assert ids(request(library, offset=3, limit=1)) == []
+
+    for bad in ({"offset": -1}, {"limit": 0}, {"limit": 101}):
+        assert library.post(PATH, json={"source": "invented"} | bad).status_code == 422

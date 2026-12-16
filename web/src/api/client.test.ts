@@ -37,7 +37,7 @@ const emptyOverview = {
   missing: {},
 } satisfies components["schemas"]["TeamOverview"];
 
-const libraryQuery = { source: "local", search: "", order: "newest" } as const;
+const libraryQuery = { source: "local", search: "", order: "newest", offset: 0 } as const;
 const emptyLibrary = {
   games: [], matching_games: 0, total_games: 0, teams: [], maps: [], unreadable: [], unreadable_games: 0,
 } satisfies components["schemas"]["LibraryGames"];
