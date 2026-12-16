@@ -19,7 +19,8 @@ export const ports = {
 export const localRoot = join(tmpdir(), `team-scouter-e2e-${ports.localApi}`);
 
 const vite = (webPort: number, apiPort: number, env: Record<string, string>) => ({
-  command: `npx vite --port ${webPort} --strictPort --bypass-lock`,
+  // Bound to 127.0.0.1, the address the checks wait on: on Linux, "localhost" can resolve to ::1 only.
+  command: `npx vite --host 127.0.0.1 --port ${webPort} --strictPort --bypass-lock`,
   url: `http://127.0.0.1:${webPort}/`,
   env: { SCOUTER_API_PORT: String(apiPort), SCOUTER_VITE_CACHE: `node_modules/.vite-e2e-${webPort}`, ...env },
   reuseExistingServer: false,

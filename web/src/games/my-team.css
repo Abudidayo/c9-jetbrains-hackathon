@@ -953,6 +953,12 @@ button[aria-pressed="true"] > .my-team-all-icon {
     top: 37px;
   }
 }
+/* An invented game's label sits beside the date, so that row needs about 100px more beside the badge. */
+@container game-art (max-width: 380px) {
+  :is(.my-team, .finder) .game-outcome[data-result="unknown"] ~ .game-meta:has(.game-invented) {
+    top: 37px;
+  }
+}
 
 :is(.my-team, .finder) .game-outcome[data-result="win"] {
   background: var(--team-win);
