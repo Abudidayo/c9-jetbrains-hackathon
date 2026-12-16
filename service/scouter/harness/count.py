@@ -1,15 +1,21 @@
-"""Count selected rounds with the Economy and Duels panels' evidence."""
+"""Count selected rounds with the Economy, Duels and Heatmap panels' evidence."""
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
+from math import hypot
+from typing import Literal
 
 from pydantic import BaseModel, Field, validate_call
 
 from ..duels import GameEvidence, collect_duel_evidence, count_duels, names_a_player
 from ..economy import RULE, economy
-from ..models import BuyKind, DuelFight, Game, RoundRef, Team, TeamBuy
+from ..heatmap import RULE as HEAT_RULE
+from ..heatmap import UNITS, Cell, GameHeat, HeatQuery, collect_heat_evidence, count_heat
+from ..models import BuyKind, DuelFight, Game, HeatLayerKind, RoundRef, Team, TeamBuy
+from ..places import MapPlace, known_maps, places_for_map
+from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
 from ..utility import seconds_since, shown
 from .find import FindTools, exclude, game_label, round_ref, team_name
@@ -37,6 +43,14 @@ DUEL_KILL_REASONS = {
     "ambiguous_team": "the records put a player on more than one team",
     "unknown_team": "a player's team was not recorded",
 }
+HEAT_ROUND_REASONS = {
+    "no_timeline": "round timeline not recorded",
+    "times_unusable": "round times could not be used",
+    "no_plant": "there was no plant in this round",
+    "no_player_records": "no player was recorded in this round",
+    "no_barrier_time": "the barrier drop was not recorded",
+}
+HEAT_PART_LABELS = {"before_plant": "before the plant", "after_plant": "after the plant"}
 # A kill with a blank killer or victim ID doesn't say who that player was. It may have been a fight of any pair with
 # the player it does name, or of any pair at all when it names neither, so those pairs leave its round out.
 UNNAMED_KILL_REASON = "the kill does not say who one of its players was"
@@ -105,6 +119,36 @@ class DuelCount(CountResult):
     excluded_kills: list[ExcludedDuelKill]
 
 
+class HeatRow(CountRow):
+    area: str
+    team_id: str | None = Field(description="The selected team's ID could not be read.")
+    player_id: str | None = Field(description="This count is for the whole team.")
+    area_count: int | None = Field(
+        description="No round was available to count, or some moments, kills or deaths have no recorded place or team."
+    )
+    total_count: int | None = Field(
+        description="No round was available to count, or some moments, kills or deaths have no recorded place or team."
+    )
+    area_share: float | None = Field(
+        description="There were no recorded events or moments to calculate a share, or some have no recorded place or "
+        "team."
+    )
+    players: list[DuelCountPlayer]
+
+
+class HeatCount(CountResult):
+    map: str | None
+    areas: list[str]
+    unit: Literal["moments", "kills", "deaths"]
+    part: RoundPart | None
+    rule: str
+    # Every player recorded in the counted games, on both teams, so a claim can't name one the count isn't about.
+    game_players: list[DuelCountPlayer]
+    # The counted team's name in each game, with its id when another team goes by the same name, so a claim names
+    # another team only as the one faced.
+    team_names: list[str]
+
+
 @dataclass
 class TeamBuys:
     buys: list[EconomyBuy] = field(default_factory=list)
@@ -155,6 +199,46 @@ def roster_players(games: Iterable[GameEvidence]) -> list[DuelCountPlayer]:
     ]
 
 
+def heat_in_round(
+    game: GameHeat, number: int, team_id: str, player_id: str | None, layer: HeatLayerKind, part: RoundPart | None
+) -> tuple[Counter[Cell], str | None, str | None]:
+    """The squares of the team's or player's moments, kills or deaths in a round, as the Heatmap draws them, the reason
+    some of them aren't drawn, and the reason the round can't be counted at all."""
+    stats = count_heat(
+        [game],
+        HeatQuery(
+            part=part, rounds=(number,), team_id=team_id, player_ids=(player_id,) if player_id else (), show=(layer,)
+        ),
+    )
+    if stats.excluded_rounds:
+        return Counter(), None, HEAT_ROUND_REASONS[stats.excluded_rounds[0].reason]
+    tally = getattr(stats.teams[0], layer)
+    if not tally.counted_over.round_count:
+        reason = "the player was not recorded" if player_id else "no player of the team was recorded"
+        return Counter(), None, f"{reason} in this round"
+    cells = Counter({(cell.cell_x, cell.cell_y): cell.count for cell in tally.cells})
+    if tally.unplaced:
+        return cells, f"some {UNITS[layer]} have no recorded place", None
+    if player_id is None and any(loss.kind == layer for loss in stats.unassigned_by_kind):
+        return cells, f"some {UNITS[layer]} have no recorded team", None
+    # A kill or death with a blank player ID may be the player's, though the Heatmap counts it for no one.
+    heat = game.rounds.get(number)
+    if player_id is not None and heat is not None and layer != "positions":
+        strikes = heat.kills if layer == "kills" else heat.deaths
+        if any(
+            not names_a_player(strike.player_id or "") and part in (None, round_part(strike.at, heat.plant_at))
+            for strike in strikes
+        ):
+            return cells, f"some {UNITS[layer]} have no recorded player", None
+    return cells, None, None
+
+
+def heat_area(cell: Cell, places: list[MapPlace]) -> str:
+    x, y = ((index + 0.5) * HEAT_RULE.cell_size for index in cell)
+    # min keeps the first place on a tie, like the panel's busiestPlaces.
+    return min(places, key=lambda place: hypot(place.x - x, place.y - y)).name
+
+
 class CountTools:
     def __init__(self, find: FindTools):
         self.find = find
@@ -175,6 +259,271 @@ class CountTools:
             game_label(game) if (game := self._game(game_id)) is not None else GameLabel(game_id=game_id)
             for game_id in game_ids
         ]
+
+    @validate_call
+    def position_heat(
+        self,
+        name: str,
+        round_set: RoundSet,
+        /,
+        *,
+        team: str | None = None,
+        player: str | None = None,
+        area: str | None = None,
+        part: RoundPart | None = None,
+    ) -> HeatCount:
+        return self._heat_count(name, round_set, "positions", team, player, area, part)
+
+    @validate_call
+    def count_kills(
+        self,
+        name: str,
+        round_set: RoundSet,
+        /,
+        *,
+        kind: Literal["kills", "deaths"],
+        team: str | None = None,
+        player: str | None = None,
+        area: str | None = None,
+        part: RoundPart | None = None,
+    ) -> HeatCount:
+        return self._heat_count(name, round_set, kind, team, player, area, part)
+
+    def _heat_count(
+        self,
+        name: str,
+        round_set: RoundSet,
+        layer: HeatLayerKind,
+        team: str | None,
+        player: str | None,
+        area: str | None,
+        part: RoundPart | None,
+    ) -> HeatCount:
+        team = round_set.team_id if team is None else team
+        if team is None:
+            raise ValueError("Which team should this count?")
+        matches_team = self.find.team_matcher(team)
+        refs_by_game = self._rounds_by_game(round_set)
+        maps: dict[str, str] = {}
+        places_by_map: dict[str, list[MapPlace]] = {}
+        selected_teams: dict[str, Team] = {}
+        evidence: dict[str, tuple[GameHeat, list[RoundRef]]] = {}
+        roster: list[DuelCountPlayer] = []
+        game_players: list[DuelCountPlayer] = []
+        excluded = []
+        unread = False
+        for game_id, refs in refs_by_game.items():
+            self.find.check_time()
+            game = self._game(game_id)
+            if game is None:
+                unread = True
+                excluded.extend(exclude(ref, "game no longer available") for ref in refs)
+                continue
+            replay, problem = self.find.read(game_id)
+            if replay is not None:
+                game = replay[0].game
+                map_name = nonblank_text(game.map)
+                map_key = map_name.casefold() if map_name else ""
+                if map_key not in places_by_map:
+                    callouts = places_for_map(map_name) if map_name else []
+                    places_by_map[map_key] = [place for place in callouts if place.name.strip()]
+                if map_name and (places_by_map[map_key] or map_key in known_maps()):
+                    maps.setdefault(map_key, map_name)
+
+            matches = [(candidate, matches_team(candidate, game)) for candidate in game.teams]
+            teams = [candidate for candidate, found in matches if found is True]
+            if len(teams) != 1:
+                if teams:
+                    reason = "team is ambiguous"
+                elif not matches or any(found is None for _, found in matches):
+                    reason = "team not recorded"
+                else:
+                    reason = "team not found in this game"
+                # Without the team, the game's players aren't known: the player may be one of them.
+                unread = unread or reason != "team not found in this game"
+                excluded.extend(exclude(ref, reason) for ref in refs)
+                continue
+            selected = teams[0]
+            selected_teams[game_id] = selected
+            if replay is None:
+                unread = True
+                excluded.extend(exclude(ref, problem or "round records not available") for ref in refs)
+                continue
+
+            detail, data = replay
+            recorded = {record.number for record in detail.rounds or []} & data.keys()
+            available = []
+            for ref in refs:
+                self.find.check_time()
+                if ref.round_number not in recorded:
+                    excluded.append(exclude(ref, problem or "round records not available"))
+                elif map_key not in maps:
+                    excluded.append(exclude(ref, "the game's map is unknown"))
+                elif not places_by_map[map_key]:
+                    excluded.append(exclude(ref, "the map has no named places"))
+                else:
+                    available.append(ref)
+            heat = collect_heat_evidence(detail, data)
+            if available:
+                evidence[game_id] = (heat, available)
+            game_players.extend(
+                DuelCountPlayer(game_id=game_id, team_id=team_id, player_id=pid, player_name=player_name, agent=agent)
+                for (team_id, pid), (player_name, agent) in heat.roster.items()
+            )
+            roster.extend(
+                member for member in game_players if member.game_id == game_id and member.team_id == selected.id
+            )
+
+        named_maps = {key: maps[key] for key, places in places_by_map.items() if places}
+        if len(named_maps) > 1:
+            raise ValueError(f"The round set spans {', '.join(named_maps.values())}. Choose a round set on one map.")
+        map_key = next(iter(named_maps), None)
+        map_name = named_maps.get(map_key)
+        places = places_by_map.get(map_key, [])
+        area_names = {place.name.casefold(): place.name for place in places}
+        if area is not None:
+            # With no game read there is no map, so the area is one of any map's places.
+            known = area_names or {
+                place.name.casefold(): place.name for key in known_maps() for place in places_for_map(key)
+            }
+            canonical = known.get(area.strip().casefold())
+            if canonical is None:
+                raise ValueError(f"No area matches {area!r}{f' on {map_name}' if map_name else ''}.")
+            area = canonical
+
+        # With no game read there is no roster to look the player up in, and nothing to count.
+        player_id = None
+        if player is not None and roster:
+            try:
+                player_id = resolve_player(player, roster)
+            except ValueError as error:
+                if not unread or not str(error).startswith("No player matches"):
+                    raise
+                # The player may have played only in a game that couldn't be read: nothing to count in the others.
+                excluded.extend(
+                    exclude(ref, "no player of that name was recorded in this game")
+                    for _, refs in evidence.values()
+                    for ref in refs
+                )
+                evidence = {}
+                roster = []
+        players = [member for member in roster if player_id in (None, member.player_id)]
+        selected = next(iter(selected_teams.values()), None)
+        if player_id is not None:
+            subject = label = next(
+                (player_name for member in players if (player_name := nonblank_text(member.player_name))), player_id
+            )
+        elif player is not None:
+            subject = label = player.strip()
+        elif selected is not None:
+            subject, label = team_name(selected), self.find.team_label(selected)
+        else:
+            subject = label = team
+        unit = UNITS[layer]
+        round_areas: dict[RoundRef, Counter[str]] = {}
+        unsure: dict[RoundRef, str] = {}
+        cell_areas: dict[Cell, str] = {}
+        for game_id, (heat, refs) in evidence.items():
+            team_id = selected_teams[game_id].id
+            for ref in refs:
+                self.find.check_time()
+                cells, missing, reason = heat_in_round(heat, ref.round_number, team_id, player_id, layer, part)
+                if reason is not None:
+                    excluded.append(exclude(ref, reason))
+                    continue
+                if missing is not None:
+                    unsure[ref] = missing
+                counts = round_areas[ref] = Counter()
+                for cell, count in cells.items():
+                    if cell not in cell_areas:
+                        cell_areas[cell] = heat_area(cell, places)
+                    counts[cell_areas[cell]] += count
+
+        def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:
+            totals: Counter[str] = Counter()
+            hits: dict[str, list[RoundMention]] = defaultdict(list)
+            for ref in sample.rounds:
+                self.find.check_time()
+                totals.update(round_areas[ref])
+                for place in round_areas[ref]:
+                    hits[place].append(mention(ref))
+            total = totals.total()
+            areas = [area] if area is not None else sorted(totals, key=lambda p: (-len(hits[p]), -totals[p], p))
+            team_ids = {selected_teams[g].id for g in game_ids if g in selected_teams}
+            team_id = next(iter(team_ids)) if len(team_ids) == 1 else None
+            # When the Heatmap doesn't draw some of the moments, kills or deaths, they may have been in any area, so no
+            # area's count or share is known, nor the total.
+            exact = not any(ref in unsure for ref in sample.rounds)
+            rows = []
+            for place in areas:
+                # A round with something the Heatmap doesn't draw counts for the areas where the rest was, and is left
+                # out of the others: it may have been there.
+                left_out = [ref for ref in sample.rounds if ref in unsure and place not in round_areas[ref]]
+                over = Sample(rounds=[ref for ref in sample.rounds if ref not in left_out], game_ids=[])
+                # The players of the games the row counted rounds in, with the agents they played there.
+                members = [member for member in players if member.game_id in over.game_ids]
+                rows.append(
+                    HeatRow(
+                        label=f"{label}, {place}",
+                        names=[subject, place],
+                        area=place,
+                        team_id=team_id,
+                        player_id=player_id,
+                        count=len(hits[place]) if over.round_count else None,
+                        out_of=over.round_count,
+                        rounds=hits[place],
+                        left_out=[exclude(ref, unsure[ref]) for ref in left_out],
+                        sample=over,
+                        area_count=totals[place] if over.round_count and exact else None,
+                        total_count=total if sample.round_count and exact else None,
+                        area_share=totals[place] / total if total and exact else None,
+                        players=members,
+                    )
+                )
+            return rows
+
+        sample = Sample(rounds=list(round_areas), game_ids=[])
+        games = self._game_labels(refs_by_game)
+        team_ids = {entry.id for entry in selected_teams.values()}
+        counted_team = next(iter(team_ids)) if len(team_ids) == 1 else None
+        by_game, by_opponent, games_without_opponent = self._breakdown(
+            sample, games, counted_team, rows_for, "the result has no single team to name an opponent for"
+        )
+        action = {
+            "positions": f"in which {subject} was recorded",
+            "kills": f"with a kill by {subject}",
+            "deaths": f"with a death of {subject}",
+        }[layer]
+        where = area if area is not None else "each area"
+        when = f", {HEAT_PART_LABELS[part]}," if part else ""
+        filters = {"team": team, "player": player, "area": area, "part": part}
+        if layer != "positions":
+            filters["kind"] = layer
+        return HeatCount(
+            name=name,
+            tool="position_heat" if layer == "positions" else "count_kills",
+            round_set=round_set.name,
+            definition=f"Rounds {action} in {where}{when} in {round_set.name} ({round_set.definition}).",
+            filters=filters,
+            games=games,
+            rows=rows_for(list(refs_by_game), sample),
+            by_game=by_game,
+            by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
+            sample=sample,
+            excluded_rounds=excluded,
+            opens_in="Heatmap",
+            map=map_name if sample.round_count else None,
+            areas=list(area_names.values()),
+            unit=unit,
+            part=part,
+            rule=(
+                f"{HEAT_RULE.summary} Each square is named by the named place nearest its centre, as on the Heatmap, "
+                "and an area's count adds up its squares."
+            ),
+            game_players=game_players,
+            team_names=list(dict.fromkeys(self.find.team_label(team) for team in selected_teams.values())),
+        )
 
     def _breakdown(
         self,

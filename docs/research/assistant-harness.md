@@ -144,12 +144,12 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 
 | Tool | What it does | Data it reads | Opens in |
 |---|---|---|---|
-| `count_kills` | Kills and deaths in an area, split by player, agent, weapon and time in the round. | kills | Duels |
+| `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). The weapon waits until kills carry it (D-040). | kills, positions | Heatmap |
 | `duels` | Who wins which fights, player against player or by area. A fight is one kill between opposing players, as on the Duels panel. | kills | Duels |
 | `weapon_use` | What a player or team buys and gets kills with, by buy level and side. | kills, loadouts, items | Economy |
 | `ability_use` | Where an ability is used from, which way the player faced, and when in the round. Never where it landed. | abilities, casts | Utility |
 | `economy` | Buy level each round for one team, the round set's team unless another is asked for, by the same rule as the Economy panel. A second call counts the other team. | loadouts, rounds | Economy |
-| `position_heat` | Share of recorded moments per map cell, for a team or one player, by side and time window. | positions, loadouts | Heatmap |
+| `position_heat` | The rounds in which a team or one player was recorded in an area, and their share of recorded moments there, by part of the round (D-033). The round set gives the side. | positions, loadouts | Heatmap |
 | `spike` | Plant spots, plant timing, who carries, defuses. | bomb | Replay |
 | `ability_order` | Which abilities a team uses together, and in what order, inside a time window. | abilities, casts | Chat |
 | `responses_to` | For a set of rounds showing one play, what the other side did: abilities used in the area and from where, how many players, and how each round ended. Split per team. | abilities, casts, kills, rounds | Chat |
