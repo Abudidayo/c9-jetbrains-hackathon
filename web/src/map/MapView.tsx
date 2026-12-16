@@ -1,12 +1,13 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AppearanceContext, iconScale } from "./appearance";
 import { areaLabels, nameplate, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { mainAreas } from "./callouts";
 import { readFloor, travelCone } from "./floor";
 import type { Floor } from "./floor";
-import { glideMarkers, slideMarkers } from "./glide";
-import type { GlideState, SlideState } from "./glide";
+import { slideMarkers } from "./glide";
+import type { SlideState } from "./glide";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
 import { agentDisplayName, getAgentByName, getMapByName } from "./catalog";
 import { emptyFrame, indexRound } from "./frame";
@@ -32,6 +33,10 @@ const LABEL_MIN_PIXELS = 9;
 // Smooth: a travel cone is this faint at a run, and fainter as the player slows, so it fades in and out.
 const CONE_OPACITY = .19;
 const CONE_FULL_SPEED = RUN_SPEED / 2;
+// Smooth: the arrow on a face shows from this share of a run, so a player standing or barely moving gets none, and it
+// fades in and out with the speed as the cone does.
+const ARROW_SPEED = RUN_SPEED / 10;
+const ARROW_FULL_SPEED = RUN_SPEED / 4;
 // Routes: the ring around a player grows for this many seconds without a new recorded place, by one icon size.
 const RING_SECONDS = 8;
 const TRAIL_OPACITY = .55;
@@ -57,9 +62,8 @@ function boardAngle(project: MapProjection["project"], position: { x: number; y:
 
 const points = (list: { x: number; y: number }[]) => list.map(({ x, y }) => `${x},${y}`).join(" ");
 export type MapLayer = (view: MapProjection) => ReactNode;
-/** Where the map shows a player's icon now. It moves icons aside from the player's place (`anchor`) when they would
- *  overlap or cross its edge. */
-export type PlayerIcon = { player: Player; anchor: { x: number; y: number }; x: number; y: number };
+/** Where the map shows a player's icon now: on their place, or on the way to it while it slides there. */
+export type PlayerIcon = { player: Player; x: number; y: number };
 
 export type MapViewProps = {
   mapName: string | null;
@@ -78,10 +82,19 @@ export type MapViewProps = {
   explanations?: ReactNode[];
   /** Only this part of the board, in board units, drawn at the size it has (a snapshot of a box on the map). */
   region?: BoardBox;
+  /** Given, the key, the explanations and the spike's state go into this list instead of the line above the map, which
+   *  keeps only what is missing. The live replay puts them in the Appearance menu's Map key (no element while it is
+   *  closed), so the map gets the room. */
+  keySlot?: MapKeySlot;
 } & (
   | { timeline: Timeline; at: string; frame?: never; hasSamples?: never }
   | { frame: RoundFrame; hasSamples: boolean; timeline?: never; at?: never }
 );
+
+/** Where a map's key goes when it is not above the map: a list element, or null while it is not on screen. */
+export interface MapKeySlot {
+  element: HTMLElement | null;
+}
 
 /** A box on the board, in the board's units (0 to MAP_SIZE across). */
 export interface BoardBox {
@@ -91,20 +104,26 @@ export interface BoardBox {
   height: number;
 }
 
-function Portrait({ player, coach, carrier, uncertain, x, y, size, broken, onError, onHover, onFocus }: {
+/** The way a moving player goes, in board radians, and how strongly the arrow on their face shows it. */
+type Facing = { angle: number; opacity: number };
+
+function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broken, onError, onHover, onFocus, top = false }: {
   player: Player; coach: boolean; carrier: boolean; uncertain: boolean; x: number; y: number; size: number;
-  broken: boolean; onError: (url: string) => void;
+  facing: Facing | null; broken: boolean; onError: (url: string) => void;
   onHover: (id: string | null) => void; onFocus: (id: string | null) => void;
+  /** A copy drawn over every other face, for the player hovered or focused: seen, but not a second control. */
+  top?: boolean;
 }) {
   const agent = agentDisplayName(player.agent);
   const url = agentPortraitUrl(player.agent);
   const label = [playerName(player.name), agent || "Unknown agent", weaponName(player.weapon),
     player.alive === false && "Dead", player.alive === null && "Unknown whether this player was alive",
     carrier && "Carrying the spike"].filter(Boolean).join(", ");
+  const radius = size / 2;
   return (
-    <g transform={`translate(${x} ${y})`}>
+    <g transform={`translate(${x} ${y})`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
       <foreignObject x={-size / 2} y={-size / 2} width={size} height={size} overflow="visible">
-        <button type="button" className="map-player" aria-label={label}
+        <button type="button" className="map-player" aria-label={label} inert={top}
           data-team={coach ? "coach" : "opponent"} data-dead={player.alive === false} data-uncertain={uncertain}
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}
           onPointerMove={() => onHover(player.player_id)}
@@ -120,15 +139,19 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, broken, onErr
           {carrier && <span className="map-carrier" aria-hidden="true"><SpikeIcon /></span>}
         </button>
       </foreignObject>
+      {/* A small wedge on the face's edge, pointing the way the player moves. */}
+      {facing && <polygon className="map-facing" data-team={coach ? "coach" : "opponent"} aria-hidden="true"
+        points={`${radius + size * .24},0 ${radius - 1},${-size * .17} ${radius - 1},${size * .17}`}
+        transform={`rotate(${facing.angle * 180 / Math.PI})`} opacity={facing.opacity} />}
     </g>
   );
 }
 
 /** Smooth: a travel cone while they move. Recorded spots: a fading trail of their last
  *  few places. Routes: their way this round, and a ring that grows while their last recorded place gets older. */
-function PlayerMovement({ movement, motion, player, team, anchor, x, y, size, view, floor }: {
+function PlayerMovement({ movement, motion, player, team, x, y, size, view, floor }: {
   movement: Movement; motion: PlayerMotion; player: Player; team: "coach" | "opponent";
-  anchor: { x: number; y: number }; x: number; y: number; size: number; view: MapProjection; floor: Floor | null;
+  x: number; y: number; size: number; view: MapProjection; floor: Floor | null;
 }) {
   const colour = `var(--color-team-${team})`;
   if (movement === "smooth") {
@@ -137,10 +160,10 @@ function PlayerMovement({ movement, motion, player, team, anchor, x, y, size, vi
     if (cone <= .005) return null;
     const angle = boardAngle(view.project, player.position, motion.heading);
     return <polygon className="map-motion" fill={colour} aria-hidden="true"
-      points={travelCone(anchor, angle, floor, view.rotation)} opacity={cone} />;
+      points={travelCone({ x, y }, angle, floor, view.rotation)} opacity={cone} />;
   }
   const trail = motion.trail.map(spot => ({ ...view.project(spot.position), age: spot.age, time: spot.time }));
-  const route = [...trail, anchor];
+  const route = [...trail, { x, y }];
   if (movement === "recorded") {
     return (
       <g className="map-trail" fill={colour} stroke={colour} aria-hidden="true" data-dead={player.alive === false}>
@@ -207,32 +230,6 @@ function MapNotes({ children }: { children: ReactNode[] }) {
   );
 }
 
-// An icon drawn further than this from its player's place, in map units, gets a leader back to the place.
-const LEADER_AFTER = 4;
-
-/**
- * A small dot on each true place whose icon is drawn away from it, to keep icons apart or inside the map, and a thin
- * line from the dot to the edge of the icon. The same in every movement style and in snapshot pictures.
- */
-function Leaders({ icons, size }: { icons: PlayerIcon[]; size: number }) {
-  return (
-    <g className="map-leaders" aria-hidden="true">
-      {icons.map(({ player, anchor, x, y }) => {
-        const gap = Math.hypot(x - anchor.x, y - anchor.y);
-        if (gap <= LEADER_AFTER) return null;
-        // Stop at the icon's edge, or draw only the dot when the place is under the icon.
-        const reach = Math.max(0, gap - size / 2) / gap;
-        return (
-          <g key={player.player_id} data-dead={player.alive === false}>
-            <line x1={anchor.x} y1={anchor.y} x2={anchor.x + (x - anchor.x) * reach} y2={anchor.y + (y - anchor.y) * reach} />
-            <circle cx={anchor.x} cy={anchor.y} r="3" />
-          </g>
-        );
-      })}
-    </g>
-  );
-}
-
 /** What the map knows of a living player's movement, for the tooltip. */
 function MotionTip({ movement, player, motion }: { movement: Movement; player: Player; motion?: PlayerMotion }) {
   if (!motion || player.alive !== true) return null;
@@ -247,7 +244,7 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
-  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region }: MapViewProps) {
+  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot }: MapViewProps) {
   const { icons, iconBackground, nameplates, areaNames, viewFrom, travelCones, movement: chosen } =
     useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
@@ -260,17 +257,19 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     [showPlayers, travelCones, movement, art.image]);
   const board = useRef<SVGSVGElement>(null);
   const rotation = view?.rotation;
-  const previousRotation = useRef(rotation);
+  const previousTurn = useRef({ mapName, rotation });
   useLayoutEffect(() => {
-    const from = previousRotation.current;
-    previousRotation.current = rotation;
-    if (from === undefined || rotation === undefined || from === rotation || region
+    const { mapName: fromMap, rotation: from } = previousTurn.current;
+    previousTurn.current = { mapName, rotation };
+    // Only a change of side on the same map turns the board; another map is simply drawn its own way.
+    if (fromMap !== mapName || from === undefined || rotation === undefined || from === rotation || region
       || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
     // The new projection has already turned all layers together. Animate from the old orientation.
-    const animation = board.current?.animate?.([{ transform: "rotate(-180deg)" }, { transform: "rotate(0)" }],
+    const turn = (rotation - from + 360) % 360;
+    const animation = board.current?.animate?.([{ transform: `rotate(${-turn}deg)` }, { transform: "rotate(0)" }],
       { duration: 340, easing: "cubic-bezier(.2,.75,.25,1)" });
     return () => animation?.cancel();
-  }, [rotation, region]);
+  }, [mapName, rotation, region]);
   const unit = useScreenUnit(board);
   const labelSize = Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit);
   const labels = useMemo(() => map && view && <g className="map-areas"
@@ -294,24 +293,16 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   const selectedId = interaction[interaction.last] ?? interaction.hover ?? interaction.focus;
   const selected = players.find(player => player.player_id === selectedId && player.position);
 
-  const markers = showPlayers && view ? playerMarkers(players, view.project, size) : [];
-  const previousGlide = useRef<GlideState | null>(null);
+  const markers = showPlayers && view ? playerMarkers(players, view.project) : [];
   const previousSlide = useRef<SlideState | null>(null);
   const ease = glide && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  // Playback derives its placement from real time and the last committed frame. Smooth moves the players itself and
-  // only eases crowded icons aside. The other styles slide each player to a newly recorded place.
-  // eslint-disable-next-line react-hooks/purity
-  const now = performance.now();
+  // Smooth moves the players itself. The other styles slide each player to a newly recorded place, from real time and
+  // the last committed frame.
   const smooth = movement === "smooth";
-  // eslint-disable-next-line react-hooks/refs
-  const glided = smooth ? glideMarkers(markers, previousGlide.current, now, ease, size, view?.rotation) : null;
-  // eslint-disable-next-line react-hooks/refs
-  const slid = smooth ? null : slideMarkers(markers, previousSlide.current, now, ease, size, view?.rotation);
-  const shown = glided?.shown ?? slid!.shown;
+  // eslint-disable-next-line react-hooks/purity, react-hooks/refs
+  const slid = smooth ? null : slideMarkers(markers, previousSlide.current, performance.now(), ease, size, view?.rotation);
+  const shown: PlayerIcon[] = slid?.shown ?? markers;
   useLayoutEffect(() => {
-    // The clock must start at commit, which can be later than render.
-    // eslint-disable-next-line react-hooks/purity
-    previousGlide.current = glided && { ...glided.state, time: performance.now() };
     previousSlide.current = slid && slid.state;
   });
   const portraitMissing = markers.some(({ player }) => {
@@ -327,6 +318,15 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   if (!map || !view) return <p className="map-missing">{mapName ? `Map unavailable for ${mapName}.` : "Map name unavailable."}</p>;
 
   const missing = players.filter(player => !player.position).map(player => playerName(player.name));
+  // The feed records no facing, so the arrow shows the way the player moves, which Smooth estimates between recorded
+  // places, the way the cones point. Standing, slowing to a stop or on a way that is unknown, there is no arrow.
+  const facingOf = (player: Player): Facing | null => {
+    const look = motion?.get(player.player_id);
+    if (movement !== "smooth" || !look || look.uncertain || look.heading === null || player.alive !== true
+      || !player.position || look.speed < ARROW_SPEED) return null;
+    return { angle: boardAngle(view.project, player.position, look.heading),
+      opacity: Math.min(1, look.speed / ARROW_FULL_SPEED) };
+  };
   const carrier = spike.kind === "carried"
     ? players.find(player => player.player_id === spike.playerId && player.alive !== false)
     : undefined;
@@ -348,46 +348,55 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
 
   // The map's notes about itself. What is estimated, missing or not installed is always on the line. Only the static
   // explanations of how the map draws things wait behind the marker when a key shares the line.
-  const explanations = present([
+  const howDrawn = present([
     showPlayers && players.length > 0 && movement !== "smooth" && movementNotices[movement],
+    showPlayers && players.length > 0 && movement === "smooth"
+      && "Arrow on a face: the way the player is moving, not where they look",
     showPlayers && floor && "Cones show the way of travel, not aim",
-    ...drawn,
   ]);
-  const ownNotes = present([
-    showPlayers && players.length > 0 && movement === "smooth" && movementNotices.smooth,
+  const explanations = [...howDrawn, ...drawn];
+  const estimated = showPlayers && players.length > 0 && movement === "smooth" && movementNotices.smooth;
+  const spikeNote = showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
+    {spike.kind === "planted" && <SpikeIcon planted />}{spikeLabel}
+  </span>;
+  const missingNotes = present([
     mapMissing && "Map picture not installed yet.",
     portraitMissing && "Agent portraits not installed yet.",
     showPlayers && players.length === 0 && ((hasSamples ?? Boolean(timeline?.players?.length))
       ? "No player positions yet." : "No player positions for this round."),
     showPlayers && missing.length > 0 && `No position for ${missing.join(", ")}`,
-    showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
-      {spike.kind === "planted" && <SpikeIcon planted />}{spikeLabel}
-    </span>,
   ]);
+  const ownNotes = present([estimated, ...missingNotes, spikeNote]);
+  // With a slot for the key, the line above the map keeps only what is missing, so a player who is not drawn is still
+  // explained there. The key, what is estimated, how the map draws things and the spike's state go to the slot.
+  const keyNotes = keySlot ? present([notices, ...drawn, estimated, ...howDrawn, spikeNote]) : [];
 
   return (
     <figure className="map-view" aria-label={`${map.name} round map`} data-icon-background={iconBackground}
-      data-movement={movement} data-glide={ease}>
+      data-movement={movement} data-glide={ease} data-key={keySlot ? "elsewhere" : undefined}>
       <svg ref={board} className="map-board"
         viewBox={region ? `${region.x} ${region.y} ${region.width} ${region.height}` : `0 0 ${MAP_SIZE} ${MAP_SIZE}`}
         style={region ? { aspectRatio: `${region.width} / ${region.height}` } : undefined}
-        preserveAspectRatio="xMidYMid meet" role="group" aria-label={`${map.name} map`}>
+        preserveAspectRatio="xMidYMid meet" role="group" aria-label={`${map.name} map`}
+        overflow={region ? undefined : "visible"}>
         {art.image && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}
-        {shown.map(({ player, anchor, x, y }) => {
+        {shown.map(({ player, x, y }) => {
           const look = motion?.get(player.player_id);
           if (!look) return null;
           const team = player.team_id === coachTeamId ? "coach" : "opponent";
           return <PlayerMovement key={player.player_id} movement={movement} motion={look} player={player} team={team}
-            anchor={anchor} x={x} y={y} size={size} view={view} floor={floor} />;
+            x={x} y={y} size={size} view={view} floor={floor} />;
         })}
         {areaNames && labels}
         {belowPlayers?.(view, shown)}
-        {shown.map(({ player, x, y }) =>
-          <Portrait key={player.player_id} player={player} x={x} y={y} size={size}
+        {[...shown, ...shown.filter(({ player }) => player.player_id === selected?.player_id)].map(({ player, x, y }, index) =>
+          <Portrait key={index < shown.length ? player.player_id : "top"} top={index >= shown.length}
+            player={player} x={x} y={y} size={size}
             coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
             uncertain={player.alive === true && Boolean(motion?.get(player.player_id)?.uncertain)}
+            facing={facingOf(player)}
             broken={failedPortraits.has(agentPortraitUrl(player.agent) ?? "")}
             onError={url => setFailedPortraits(previous => new Set([...previous, url]))}
             onHover={id => interact("hover", id)} onFocus={id => interact("focus", id)} />)}
@@ -400,7 +409,6 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           })}
         </g>}
         {children?.(view)}
-        <Leaders icons={shown} size={size} />
         {showPlayers && spikePoint && <g className="map-spike" data-state={spike.kind}
           transform={`translate(${spikePoint.x} ${spikePoint.y})`} role="img"
           aria-label={spike.kind === "planted" ? "Planter position at plant" : "Player position at drop"}>
@@ -419,14 +427,16 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">
-        {notices}
-        {/* With a key, the notes follow it in smaller type and wrap to a second line when they don't fit; the static
-            explanations sit behind an info marker. */}
-        {notices ? <>
-          {ownNotes.map((note, index) => <span key={index} className="map-note-inline">{note}</span>)}
-          {explanations.length > 0 && <MapNotes>{explanations}</MapNotes>}
-        </> : [...ownNotes, ...explanations].map((note, index) => <span key={index}>{note}</span>)}
+        {keySlot ? missingNotes.map((note, index) => <span key={index}>{note}</span>)
+          : notices ? <>
+            {notices}
+            {/* With a key, the notes follow it in smaller type and wrap to a second line when they don't fit; the
+                static explanations sit behind an info marker. */}
+            {ownNotes.map((note, index) => <span key={index} className="map-note-inline">{note}</span>)}
+            {explanations.length > 0 && <MapNotes>{explanations}</MapNotes>}
+          </> : [...ownNotes, ...explanations].map((note, index) => <span key={index}>{note}</span>)}
       </figcaption>
+      {keySlot?.element && createPortal(keyNotes.map((note, index) => <li key={index}>{note}</li>), keySlot.element)}
     </figure>
   );
 }

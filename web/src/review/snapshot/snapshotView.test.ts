@@ -171,8 +171,8 @@ describe("titles", () => {
 
   it("names a box by the place in it, with the round and the moment", () => {
     const taken = take({ part: "map", box: { x: 0, y: 0, width: 1024, height: 1024 } }, now);
-    expect(taken.title).toMatch(/^Map - [A-Z].*, round 7, 0:32$/);
-    expect(take({ part: "map" }, now).title).toBe("Map - Whole map, round 7, 0:32");
+    expect(taken.title).toMatch(/^Map - [A-Z].*, round 7$/);
+    expect(take({ part: "map" }, now).title).toBe("Map - Whole map, round 7");
   });
 
   it("says what a heat map shows in a coach's words, with no count", () => {
@@ -228,7 +228,7 @@ describe("titles", () => {
       view: { kind: "heat_notes", heatmap: { ...heatmap, rounds: [3] }, moment },
     });
     expect(take({ part: "round_team", teamId: "a", name: "North" }, now)).toEqual({
-      title: "Replay - North, round 7, 0:32", view: { kind: "round_team", team_id: "a", round_number: 7, seconds: 32.6 },
+      title: "Replay - North, round 7", view: { kind: "round_team", team_id: "a", round_number: 7, seconds: 32.6 },
     });
     expect(snapshotOf({ part: "round_team", teamId: "a", name: "North" }, { ...now, moment: null }))
       .toEqual({ why: "No round of this game is on record, so the round has nothing to show in a snapshot." });

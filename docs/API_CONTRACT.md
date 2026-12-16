@@ -62,6 +62,15 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason`, `teams` and `score_after`. The
   winner and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to
   this round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
+- A round's `clock` says what the in-game clock showed through the round, so a moment can be told by its time left.
+  `round_seconds` (100) and `spike_seconds` (45) are rules of the game, kept in `service/scouter/round_clock.py`.
+  `stretches` are in order, each with `starts` in seconds from the round's start (the Replay's round clock); a moment
+  is in the last one that starts at or before it. `shows` is `buy_phase` (counting down to the barrier drop), `round`
+  (from the barrier drop), `spike` (from the plant), or what came after: `spike_defused`, `spike_detonated` or
+  `round_over`. `zero_at` is when that stretch's clock reaches 0:00, null after the spike or round ended and when
+  `unknown` says in words why the time left can't be told: the barrier drop or the plant time was not recorded, or
+  the round's times were borrowed or moved (`times_unusable`). `clock` is null with a reason in `missing` when the
+  round's start was not recorded.
 - `score_after` lists each team's `team_id` and the `rounds_won` from round 1 up to and including this round, in the
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is

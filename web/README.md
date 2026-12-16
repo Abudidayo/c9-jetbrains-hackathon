@@ -119,8 +119,10 @@ local service, including its Library, coach-work and sign-in routes.
 
 Import `MapView` and the optional `MapLayer` type from `src/map`. Pass `game.map` from `getGame`, the
 timeline from `getRound`, the coach's team ID and an ISO timestamp on the same clock as the samples.
-The default view shows the map picture as it comes (Attacker side). Put the map inside an `AppearanceContext` to turn
-it half round (Defender side), or to change its icons, its names or the area names. The game review does this with the coach's choices.
+The map is always turned so its spawns are at the top and bottom, never left and right. The default view puts the
+attacker spawn at the bottom. Put the map inside an `AppearanceContext` to view it from the defender side (defender
+spawn at the bottom), or to change its icons, its names or the area names. The game review does this with the coach's
+choices.
 The map fits a sized container and holds each player at the most recent recorded position.
 
 Layers return SVG elements. Every slot receives the same `project` function as the player markers.
