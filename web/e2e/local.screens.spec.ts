@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openImport } from "./support/addGame";
 import { serviceRequest } from "./support/longNames";
 import { coach, signIn } from "./support/session";
 import { expectPlainWords, sweep } from "./support/sweep";
@@ -60,11 +61,7 @@ test.describe("signed in", () => {
   });
 
   test("Add a game, a path that doesn't exist", async ({ page }) => {
-    await page.goto("/library/add");
-    await page.waitForLoadState("networkidle");
-    const importButton = page.getByRole("button", { name: "Import a file or folder" });
-    if (await importButton.isVisible()) await importButton.click();
-    await page.getByLabel("Game file or folder").fill("/no/such/folder");
+    await (await openImport(page)).fill("/no/such/folder");
     await page.getByRole("button", { name: "Find games" }).click();
     await expect(page.locator("#game-path-error")).toHaveText("The selected file or folder could not be found.");
     await expectPlainWords(page, "Add a game, missing path");
@@ -74,11 +71,7 @@ test.describe("signed in", () => {
     await page.route("**/api/library/check", (route) => route.fulfill({
       status: 500, contentType: "text/plain", body: "Internal Server Error",
     }));
-    await page.goto("/library/add");
-    await page.waitForLoadState("networkidle");
-    const importButton = page.getByRole("button", { name: "Import a file or folder" });
-    if (await importButton.isVisible()) await importButton.click();
-    await page.getByLabel("Game file or folder").fill("/some/folder");
+    await (await openImport(page)).fill("/some/folder");
     await page.getByRole("button", { name: "Find games" }).click();
     await expect(page.locator("#game-path-error")).toBeVisible();
     await expectPlainWords(page, "Add a game, proxy failure");

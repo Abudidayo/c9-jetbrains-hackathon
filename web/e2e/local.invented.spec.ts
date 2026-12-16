@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localRoot } from "../playwright.config";
+import { openImport } from "./support/addGame";
 import { signIn } from "./support/session";
 
 /**
@@ -32,11 +33,7 @@ for (const [where, path] of [
   ["the copy's game file", join(copy, "val/practice.json")],
 ] as const) {
   test(`Add a game refuses ${where}, saying it is the invented sample`, async ({ page }) => {
-    await page.goto("/library/add");
-    await page.waitForLoadState("networkidle");
-    const importButton = page.getByRole("button", { name: "Import a file or folder" });
-    if (await importButton.isVisible()) await importButton.click();
-    await page.getByLabel("Game file or folder").fill(path);
+    await (await openImport(page)).fill(path);
     await page.getByRole("button", { name: "Find games" }).click();
     await expect(page.locator("#game-path-error")).toHaveText(refusal);
     const check = await (await page.request.post("/api/library/check", { data: { path } })).json();
