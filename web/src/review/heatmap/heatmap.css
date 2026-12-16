@@ -15,6 +15,7 @@
   font-size: 12.5px;
   line-height: 1.2;
   text-align: center;
+  text-wrap: balance;
 }
 .heat-updating { color: var(--color-faint); }
 /* A thin picture says so in the sample yellow, which reads at 4.5:1 or more on the canvas. */
@@ -107,7 +108,8 @@
   gap: 8px;
   padding: 6px 24px 14px;
 }
-.heat-foot p { margin: 0; font-size: 12.5px; line-height: 1.35; text-align: center; }
+/* A note that wraps in a narrower window splits into even lines, never one word on a line of its own. */
+.heat-foot p { margin: 0; font-size: 12.5px; line-height: 1.35; text-align: center; text-wrap: balance; }
 .heat-foot p + p:not(.heat-note) { margin-top: -4px; }
 .heat-foot .heat-note { color: #b7c1c8; }
 .heat-foot .heat-places { color: var(--color-ink); }
@@ -164,8 +166,9 @@
   color: var(--color-ink);
 }
 
-/* The whole team's column is as wide as its name, so "Whole team" is never cut off on a narrow screen. */
-.heat-players { display: grid; grid-template-columns: max-content repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0 0 8px; }
+/* Six equal columns, as on the board. The whole team's column never gets narrower than its name, so "Whole team" is
+   never cut off on a narrow screen. */
+.heat-players { display: grid; grid-template-columns: minmax(max-content, 1fr) repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0 0 8px; }
 .heat-players > .heat-player:first-child { padding-inline: 4px; }
 .heat-player {
   min-width: 0;

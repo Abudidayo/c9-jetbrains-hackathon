@@ -87,7 +87,11 @@
   color: var(--color-team-opponent);
 }
 
+/* The board's record (.mvrec): its label 6px above a 52px score, the dash 30px and dimmer than the W and L. */
 .my-team-record {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin-left: 20px;
   padding-left: 28px;
   border-left: 1px solid var(--color-border);
@@ -96,17 +100,17 @@
 .my-team-record-score {
   display: flex;
   align-items: baseline;
-  gap: 7px;
-  color: var(--color-muted);
-  font: 600 38px/1 var(--font-display);
+  gap: 12px;
+  font: 600 52px/1 var(--font-display);
 }
 
-.my-team-record-score > span:not([aria-hidden]) {
-  font-size: 52px;
+.my-team-record-score > span[aria-hidden] {
+  color: #5f6c76;
+  font-size: 30px;
 }
 
 .my-team-record-score small {
-  margin-left: 5px;
+  margin-left: 6px;
   font-size: 24px;
 }
 
@@ -125,19 +129,32 @@
   text-transform: uppercase;
 }
 
+/* What a number was counted over, quietly beside its label. */
+.my-team-label-count {
+  margin-left: 8px;
+  color: var(--color-muted);
+  font: 400 12px/1.2 var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 .my-team-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   min-width: 0;
   margin-left: 12px;
 }
 
-/* Each result keeps the board's 26px circle (.mvt). On a window too narrow for all ten they wrap, never squash. */
+/* Each result keeps the board's 26px circle (.mvt) in its 32px strip. On a window too narrow for all ten they wrap,
+   never squash. */
 .my-team-form {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
-  margin: 7px 0 4px;
+  padding-block: 3px;
 }
 
 .my-team-form li {
@@ -154,11 +171,24 @@
   background: color-mix(in srgb, currentColor 12%, transparent);
   color: var(--color-muted);
   font-weight: 700;
+  transition: transform .16s ease-out, background-color .16s ease-out;
 }
 
+.my-team-form a svg {
+  display: block;
+}
+
+/* As on the board, a result lifts 2px under the pointer. */
 .my-team-form a:hover,
 .my-team-form a:focus-visible {
   background: color-mix(in srgb, currentColor 26%, transparent);
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .my-team-form a {
+    transition: none;
+  }
 }
 
 /* Anchor the details to the whole strip so even the last result fits on a phone. */
@@ -451,6 +481,11 @@
   width: 22px;
   height: 22px;
   color: var(--color-muted);
+}
+
+/* The chosen row's globe takes the tick's colour, as on the board (.mvf-o.on svg). */
+button[aria-pressed="true"] > .my-team-all-icon {
+  color: var(--team-check);
 }
 
 .my-team-tick {

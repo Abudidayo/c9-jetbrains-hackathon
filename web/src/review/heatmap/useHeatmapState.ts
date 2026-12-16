@@ -105,7 +105,7 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   const [teamId, setTeam] = useState(coachTeamId);
   // The player the coach picked. The player shown is this one only while the answer drawn has them.
   const [pickedPlayer, setPlayerId] = useState<string | null>(null);
-  const [side, setSide] = useState<HeatSide>("attacker");
+  const [side, setSide] = useState<HeatSide>("defender");
   const [part, setPart] = useState<HeatPart>("whole");
   const [kind, setKind] = useState<HeatKind>("positions");
   const [pickOn, setPicking] = useState(false);

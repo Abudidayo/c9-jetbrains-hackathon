@@ -73,14 +73,6 @@ body {
   background: var(--color-header);
 }
 
-/* Keep the two sides equal so the navigation stays centred as the match and account change. */
-.app-header-review .app-header-start,
-.app-header-review .app-header-context { gap: 12px; }
-
-.app-header-review .app-header-context::before {
-  display: none;
-}
-
 .app-header-start {
   display: flex;
   align-items: center;

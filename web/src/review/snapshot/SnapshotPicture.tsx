@@ -294,11 +294,11 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
               {(at) => <StillDrawings drawings={drawings} view={at} />}
             </MapView>
             {message && <p className="snapshot-map-note">{message}</p>}
-            {!message && thin && <p className="snapshot-map-thin">Too few to read much into</p>}
           </>
         )}
       </MapFrame>
-      <Counted lines={[!message && words.key, ...words.notes]} />
+      {/* A thin picture carries no badge over it (D-035). The tab's plain warning is said under it instead. */}
+      <Counted lines={[!message && words.key, !message && thin, ...words.notes]} />
     </>
   );
 }

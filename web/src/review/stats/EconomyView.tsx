@@ -3,7 +3,7 @@ import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { abilityInfo, abilityKeyOrder } from "../../map/abilities";
 import { agentDisplayName } from "../../map/catalog";
-import { agentPortraitUrl } from "../../map/mapImages";
+import { agentPortraitUrl, gunPictureUrl } from "../../map/mapImages";
 import { playerName } from "../../map/playerDisplay";
 import { AbilityIcon } from "../utility/AbilityIcon";
 import { PartCamera } from "../snapshot/PartCamera";
@@ -13,6 +13,8 @@ import type { TeamColours } from "../useCoachTeam";
 import {
   buyBands, chartName, chartTop, economyTeams, formatValue, kindNames, roundAxis, runs, sideName, type TeamBuy, type Teams,
 } from "./economy";
+import { BuyLevelNames } from "./BuyLevels";
+import { gunPrice, gunPriceText } from "./guns";
 import type { StatsViewProps } from "./useStatsState";
 import "./economy.css";
 
@@ -44,13 +46,6 @@ function describe(entry: Entry) {
 
 function teamName(team: Team) {
   return team.name?.trim() || "Team unknown";
-}
-
-/** A level's range in words, from the rule the service sent. */
-function bandRange(band: ReturnType<typeof buyBands>[number], rule: Economy["rule"]) {
-  if (band.id === "full") return `${band.name}: ${formatValue(rule.full_buy_from)} or more`;
-  if (band.id === "half") return `${band.name}: from ${formatValue(rule.half_buy_from)}, under ${formatValue(rule.full_buy_from)}`;
-  return `${band.name}: under ${formatValue(rule.half_buy_from)}`;
 }
 
 /**
@@ -164,16 +159,9 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
 
   return (
     <div className="economy-chart" ref={area} style={{ "--rounds": rounds.length } as CSSProperties}>
-      {/* The levels are named as on the prototype, without a scale. Each name gives its range on hover, and the Buy
-          levels card after the heading gives them all. */}
-      <div className="economy-axis" aria-hidden="true">
-        {bands.map((band) => (
-          <span key={band.id} className="economy-band-name" data-band={band.id} title={bandRange(band, rule)}
-            style={{ "--at": share((band.from + band.to) / 2) } as CSSProperties}>
-            {band.name}
-          </span>
-        ))}
-      </div>
+      {/* The levels are named as on the prototype, without a scale. Pointing at a name opens the Buy levels card with
+          that level standing out. */}
+      <BuyLevelNames rule={rule} top={top} />
 
       <div className="economy-scroll" ref={scroll} onScroll={() => setTip(null)}>
         <div className="economy-plot">
@@ -181,9 +169,6 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
             {bands.map((band) => (
               <rect key={band.id} className="economy-band" data-band={band.id}
                 x={0} width={100} y={y(band.to)} height={y(band.from) - y(band.to)} />
-            ))}
-            {[rule.half_buy_from, rule.full_buy_from].map((value) => (
-              <line key={value} className="economy-threshold" x1={0} x2={100} y1={y(value)} y2={y(value)} />
             ))}
             {halves.map((index) => (
               <line key={index} className="economy-half" x1={(index / rounds.length) * 100} x2={(index / rounds.length) * 100} y1={0} y2={100} />
@@ -288,6 +273,22 @@ function NoneRecorded({ what }: { what: string }) {
   return <span className="economy-unknown" title={what}>none</span>;
 }
 
+/**
+ * A gun as the board shows it: its picture, then its price in muted type ("Free", "500"). The name is the picture's
+ * text for screen readers and the hover, and is written out when the picture is not installed. The price comes from a
+ * fixed game table, never from the match data, and a gun the table does not list shows none.
+ */
+function Gun({ name }: { name: string }) {
+  const picture = gunPictureUrl(name);
+  const price = gunPrice(name);
+  return (
+    <span className="economy-gun" title={price === undefined ? name : `${name}, ${price ? `${formatValue(price)} credits` : "free"}`}>
+      {picture ? <img src={picture} alt={name} /> : <span className="economy-gun-name">{name}</span>}
+      {price !== undefined && <em>{gunPriceText(price)}</em>}
+    </span>
+  );
+}
+
 /** What a player's value is, said on hover, as the board has no heading row over it. */
 const valueWords = "Value: what the player took into the round at barrier drop, saved and gifted gear included, and the credits left after the buy phase";
 
@@ -306,10 +307,16 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
         </div>
       </th>
       <td className="economy-guns">
-        {/* The main gun in full, as the board names it, with the sidearm under it in smaller type. Never cut short. */}
+        {/* The main gun as the board shows it, with the sidearm under it, smaller. */}
         {player.guns === null ? <NotRecorded reason={player.missing.guns} />
-          : player.guns.length ? <>{player.guns[0]}{player.guns.length > 1 && <small>{player.guns.slice(1).join(", ")}</small>}</>
-            : <NoneRecorded what="No recognised gun was recorded" />}
+          : player.guns.length ? (
+            <>
+              <Gun name={player.guns[0]} />
+              {player.guns.length > 1 && (
+                <span className="economy-sidearms">{player.guns.slice(1).map((gun) => <Gun key={gun} name={gun} />)}</span>
+              )}
+            </>
+          ) : <NoneRecorded what="No recognised gun was recorded" />}
       </td>
       <td><Armor armor={player.armor} missing={player.missing.armor} /></td>
       <td>

@@ -1,4 +1,5 @@
-// npm run fetch:assets installs public catalog metadata, minimaps, card art, portraits and team logos locally.
+// npm run fetch:assets installs public catalog metadata, minimaps, card art, portraits, gun pictures and team logos
+// locally.
 // Running the script without --assets refreshes the tracked metadata-only fallback.
 // Only setup and maintenance contact VALORANT API and the vlr.gg image host.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -36,6 +37,8 @@ interface MapMetadataSnapshot {
 
 export const MAPS_URL = "https://valorant-api.com/v1/maps";
 export const AGENTS_URL = "https://valorant-api.com/v1/agents?isPlayableCharacter=true";
+/** Every gun, for its kill-feed picture. Prices are a fixed table in the app, not taken from here. */
+export const WEAPONS_URL = "https://valorant-api.com/v1/weapons";
 export const SNAPSHOT_PATH = fileURLToPath(new URL("./data/map-metadata.json", import.meta.url));
 /** The committed list of public team names and their vlr.gg logos (`src/teams/README.md`, D-039). */
 export const TEAM_LOGOS_PATH = fileURLToPath(new URL("../teams/team-logos.json", import.meta.url));
@@ -82,6 +85,13 @@ interface RawAgent {
   displayIconSmall: string | null;
   role: { displayName: string } | null;
   abilities: RawAbility[] | null;
+}
+
+/** A gun as valorant-api.com lists it. Only its ID, name and kill-feed picture are used. */
+export interface RawWeapon {
+  uuid: string;
+  displayName: string;
+  killStreamIcon: string | null;
 }
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -267,8 +277,10 @@ export async function installTeamLogos(
   );
 }
 
-// Setup uses only the two complete public responses. It takes no game, map or roster input.
-export async function installAssets(directory: string, rawMaps: RawMap[], rawAgents: RawAgent[], date: string) {
+// Setup uses only the complete public responses. It takes no game, map or roster input.
+export async function installAssets(
+  directory: string, rawMaps: RawMap[], rawAgents: RawAgent[], date: string, rawWeapons: RawWeapon[] = [],
+) {
   const assets = [
     ...rawMaps.flatMap(map => [
       { folder: "minimap", id: map.uuid, url: map.displayIcon },
@@ -280,6 +292,8 @@ export async function installAssets(directory: string, rawMaps: RawMap[], rawAge
       ...toAgentInfo(agent).abilities.map(ability =>
         ({ folder: "ability", id: `${agent.uuid}-${ability.slot.toLowerCase()}`, url: ability.iconUrl })),
     ]),
+    // The gun's kill-feed picture: a flat side view, as the Economy rows show it.
+    ...rawWeapons.map(weapon => ({ folder: "weapon", id: weapon.uuid, url: weapon.killStreamIcon })),
   ];
   const missingImages: string[] = [];
   const failures: string[] = [];
@@ -309,6 +323,7 @@ export async function installAssets(directory: string, rawMaps: RawMap[], rawAge
       agents: catalog.agents.map(({ id, name, abilities }) =>
         ({ id, name, abilities: abilities.map(ability => ({ slot: ability.slot, name: ability.name })) })),
       mapPictures: rawMaps.map(map => ({ id: map.uuid, name: map.displayName })),
+      weapons: rawWeapons.map(weapon => ({ id: weapon.uuid, name: weapon.displayName })),
       missingImages,
     },
   };
@@ -343,7 +358,12 @@ async function fetchAndInstall(assets: boolean) {
   ]);
   const today = new Date().toISOString().slice(0, 10);
   if (assets) {
-    await installAssets(ASSETS_DIRECTORY, rawMaps, rawAgents, today);
+    // Gun pictures are optional: without them the app names the gun, so a failure never stops the rest of the art.
+    const rawWeapons = await fetchData<RawWeapon[]>(WEAPONS_URL).catch((error: unknown) => {
+      console.warn(`Skipping gun pictures: ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    });
+    await installAssets(ASSETS_DIRECTORY, rawMaps, rawAgents, today, rawWeapons);
     return;
   }
   const fresh = buildSnapshot(rawMaps, rawAgents, today);

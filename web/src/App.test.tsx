@@ -1701,14 +1701,14 @@ it.each(["missing", "failed"])("shows an agent name in the list when its portrai
   expect(within(chip).getByText("1")).toBeVisible();
 });
 
-it("shows zero decided games under Record unavailable", async () => {
+it("shows zero decided games beside Record when the record is unavailable", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);
   respondWithTeam(teamOverview(blue));
 
   await openApp("/", true);
   const unavailable = await screen.findByText("Record unavailable");
-  expect(unavailable.nextElementSibling).toHaveTextContent(/^0 decided games$/);
+  expect(unavailable.previousElementSibling).toHaveTextContent(/^Record0 decided games$/);
 });
 
 it("says every game is left out of the last 10 when none has a date", async () => {
@@ -1902,6 +1902,8 @@ it("gives opponents that would otherwise read the same their number from the lis
     "Won · Unknown team (3) · Unknown map · 2 Jan 2030",
     "Won · Practice Red · Ascent · 2 Jan 2030",
   ]);
+  // What the strip was counted over sits in its label, so the header keeps the board's height.
+  expect(screen.getByText("Last 3 of 3 games, newest on the right")).toBeVisible();
   expect(await cardOpponents()).toEqual(["Unknown team (2)", "Unknown team (3)", "Practice Red"]);
   await user.click(screen.getByRole("button", { name: "Other teams" }));
   expect(screen.getByRole("button", { name: /^Unknown team\s*\(2\)$/ })).toBeVisible();
@@ -2144,7 +2146,9 @@ it("keeps tied scores out of the record and dates recent results like the cards 
   const lateCard = within(await screen.findByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
   expect(within(lateCard).getByText("Result unavailable")).toBeVisible();
-  expect(screen.getByText("Record").parentElement).toHaveTextContent(/^Record1W - 0L1 decided game$/);
+  expect(screen.getByText("Record").parentElement).toHaveTextContent(/^Record1 decided game1W - 0L$/);
+  // With a game left out for having no date, the strip keeps the board's label and says what it was drawn from.
+  expect(screen.getByText("Last 10 games, newest on the right")).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Sort and filter" }));
   expect(screen.queryByRole("button", { name: "Draws" })).not.toBeInTheDocument();

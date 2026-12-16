@@ -77,7 +77,7 @@
 .buy-levels-title { color: var(--color-muted); font: 600 12.5px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase; }
 .buy-levels-lead { margin: 7px 0 11px; }
 .buy-levels-bar { display: flex; gap: 2px; height: 8px; }
-.buy-levels-bar i { height: 100%; opacity: .85; }
+.buy-levels-bar i { height: 100%; opacity: .85; transition: opacity .16s ease-out; }
 .buy-levels-bar i[data-level="full"] { flex: 1; }
 .buy-levels-axis { position: relative; height: 15px; margin: 3px 0 4px; }
 .buy-levels-axis i {
@@ -97,11 +97,23 @@
   align-items: center;
   padding: 7px 0;
   border-top: 1px solid var(--color-border);
+  transition: opacity .16s ease-out;
 }
+.buy-levels-row small { grid-column: 2 / 4; margin-top: 1px; color: var(--color-muted); font-size: 12px; line-height: 1.35; }
+/* Opened from one level's name on the chart: that level stands out and the other two fade, as on the board. */
+.buy-levels-card[data-level] :is(.buy-levels-row, .buy-levels-bar i) { opacity: .38; }
+.buy-levels-card[data-level="full"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="full"],
+.buy-levels-card[data-level="half"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="half"],
+.buy-levels-card[data-level="eco"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="eco"] { opacity: 1; }
+.buy-levels-card[data-level="full"] .buy-levels-row[data-level="full"] small,
+.buy-levels-card[data-level="half"] .buy-levels-row[data-level="half"] small,
+.buy-levels-card[data-level="eco"] .buy-levels-row[data-level="eco"] small { color: #b7c1c8; }
 .buy-levels-row i { width: 10px; height: 10px; }
 .buy-levels-row b { color: var(--color-ink); font: 600 15px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
 .buy-levels-row em { color: var(--color-ink); font-size: 13px; font-style: normal; font-weight: 600; }
 .buy-levels-bar i[data-level="full"], .buy-levels-row[data-level="full"] i { background: #5bd69a; }
+/* The full-buy part fades out at its end: the level has no top. */
+.buy-levels-bar i[data-level="full"] { mask: linear-gradient(90deg, #000 70%, rgb(0 0 0 / .25)); }
 .buy-levels-bar i[data-level="half"], .buy-levels-row[data-level="half"] i { background: var(--color-muted); }
 .buy-levels-bar i[data-level="eco"], .buy-levels-row[data-level="eco"] i { background: var(--color-sample); }
 .buy-levels-foot { padding-top: 8px; border-top: 1px solid var(--color-border); color: var(--color-muted); font-size: 12px; line-height: 1.35; }
@@ -144,9 +156,8 @@
 
 .stats-panel [data-team="coach"] { color: var(--color-team-coach); }
 .stats-panel [data-team="opponent"] { color: var(--color-team-opponent); }
+/* The names stay off-white when a cell is pointed at or open, as on the board: the cell's border marks the pair. */
 .duels-grid th[data-team] { color: var(--color-ink); }
-.duels-grid th[data-active][data-team="coach"] b { color: var(--color-team-coach); }
-.duels-grid th[data-active][data-team="opponent"] b { color: var(--color-team-opponent); }
 
 /* The grid scrolls sideways in this box when the pane is too narrow. The fight list sits outside it. */
 .duels-scroll { max-width: 1100px; overflow-x: auto; container-type: inline-size; }
@@ -175,7 +186,7 @@
 .duels-grid tbody th { text-align: left; }
 .duels-grid th b, .duels-grid th small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .duels-grid thead th b { font: 600 13.5px/1.2 var(--font-display); letter-spacing: .04em; }
-.duels-grid tbody th b { font-weight: 600; line-height: 1.15; }
+.duels-grid tbody th b { font-size: 13.5px; font-weight: 600; line-height: 1.15; }
 .duels-grid th small { color: var(--color-muted); font-size: 12px; line-height: 1.15; }
 /* An agent portrait beside each row name and above each column name, when the picture is installed. */
 .duels-player { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -227,49 +238,86 @@ thead .duels-player > span { max-width: 100%; }
   .duels-cell[data-lead="missing"], .duels-of { font-size: 11px; }
 }
 
-.duels-open { max-width: 1100px; margin-top: 10px; container-type: inline-size; }
-.duels-open-head { display: flex; align-items: center; gap: 8px; }
-.duels-open h3 { flex: 1; min-width: 0; margin: 0; font: 600 18px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.duels-open { max-width: 1100px; margin-top: 8px; container-type: inline-size; }
+.duels-open-head { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; }
+/* The board's small heading: "N4RRATE VS MITCH - 3 FIGHTS". */
+.duels-open h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-muted);
+  font: 600 12.5px/1.2 var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
 .duels-scope { margin: 2px 0 8px; }
 
+/* A fight as the board lists it, 38px high: R4, the time, the killer's face, the player who died, the words and play. */
 .duels-fights { margin: 0; padding: 0; list-style: none; }
 .duels-fights li {
   display: grid;
-  grid-template-columns: 64px 40px minmax(0, 1fr) auto;
+  grid-template-columns: 30px 34px 26px 26px minmax(0, 1fr) 26px;
   align-items: center;
-  gap: 12px;
-  min-height: 34px;
+  gap: 8px;
+  height: 38px;
   padding: 0 6px;
   border-bottom: 1px solid var(--color-border);
-  font-size: 13.5px;
+  font-size: 13px;
 }
 .duels-fights li:hover { background: var(--color-raised); }
-.duels-round { font: 600 14px/1 var(--font-display); letter-spacing: .04em; }
-.duels-time { color: var(--color-muted); }
-.duels-kill { overflow-wrap: anywhere; }
-.duels-kill b { font-weight: 600; }
-.duels-none { display: block !important; color: var(--color-muted); }
-.duels-watch {
-  min-width: 56px;
+.duels-fights .duels-round { font: 600 14px/1 var(--font-display); letter-spacing: .04em; }
+.duels-fights .duels-time { color: var(--color-muted); }
+/* The faces: 26px circles, the killer ringed in their team's colour, the player who died grey. */
+.duels-face {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 26px;
   height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--color-accent);
-  color: var(--color-accent);
-  cursor: pointer;
-  font: 600 14px/1 var(--font-display);
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  overflow: hidden;
+  border: 2px solid var(--color-team-coach);
+  border-radius: 50%;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font: 600 12px/1 var(--font-display);
 }
-.duels-watch:hover { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.duels-fights li[data-killer="opponent"] .duels-face[data-role="killer"] { border-color: var(--color-team-opponent); }
+.duels-face[data-role="victim"] { border-color: #3a4a59; color: var(--color-muted); filter: grayscale(1) brightness(.85); }
+.duels-face img { width: 100%; height: 100%; object-fit: cover; }
+.duels-fights .duels-kill { min-width: 0; overflow: hidden; color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
+.duels-none { display: block !important; height: auto !important; padding: 8px 6px !important; color: var(--color-muted); }
+/* The board's play button, with a "Watch" tag on hover. Its name says the round and time it opens. */
+.duels-watch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--color-border);
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: color .15s ease-out, border-color .15s ease-out;
+}
+.duels-watch:hover { border-color: #586a79; color: var(--color-ink); }
+.duels-watch:focus-visible { outline-offset: 1px; }
+.duels-watch-tip {
+  display: none;
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-selected);
+  color: var(--color-ink);
+  font: 500 12px/1.3 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.duels-watch:is(:hover, :focus-visible) .duels-watch-tip { display: block; }
 .duels-notes { margin: 16px 0 0; padding-left: 18px; font-size: 12.5px; }
 
-/* In a narrow pane the kill gets its own line under the round and the Watch button instead of a sliver between them. */
-@container (max-width: 26rem) {
-  .duels-fights li { grid-template-columns: auto 1fr auto; row-gap: 2px; padding: 6px; }
-  .duels-watch { grid-area: 1 / 3; }
-  .duels-kill { grid-area: 2 / 1 / 3 / -1; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .stats-switch button, .duels-cell, .buy-levels-button, .buy-levels-card { transition: none; }
+  .stats-switch button, .duels-cell, .duels-watch, .buy-levels-button, .buy-levels-card, .buy-levels-row, .buy-levels-bar i,
+  .economy-band-name { transition: none; }
 }

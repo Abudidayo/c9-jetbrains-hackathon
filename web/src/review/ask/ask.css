@@ -61,6 +61,12 @@
 
 /* The panel slides in from the grid edge without widening the page. */
 .review-grid:has(> .ask-panel:not([hidden])) { overflow-x: clip; }
+/* The board's Ask panel is 520px wide. While it is open the side column grows to that width where the window allows
+   (from about 1440 wide), so a highlighted area's name stays on one line. Below that it takes a little over a third of
+   the window, which leaves the map column more than 530px at 1280. */
+@media (width > 52rem) {
+  .review-grid:has(> .ask-panel:not([hidden])) { grid-template-columns: 280px minmax(0, 1fr) clamp(220px, 36.2vw, 520px); }
+}
 
 /* In a short window the whole panel scrolls, so the questions box and the note never spill over the round bar. */
 .ask-panel {

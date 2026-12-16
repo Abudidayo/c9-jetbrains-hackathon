@@ -31,9 +31,26 @@ function OtherTeamsIcon() {
   );
 }
 
+// The board's drawn tick and cross. A result that isn't known keeps a question mark.
 const formMarks = {
-  win: { label: "Won", mark: "✓" },
-  loss: { label: "Lost", mark: "×" },
+  win: {
+    label: "Won",
+    mark: (
+      <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2"
+        strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2.5 7.4l3 3 6-6.4" />
+      </svg>
+    ),
+  },
+  loss: {
+    label: "Lost",
+    mark: (
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2"
+        strokeLinecap="round">
+        <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+      </svg>
+    ),
+  },
   unknown: { label: "Result unavailable", mark: "?" },
 };
 
@@ -112,8 +129,12 @@ function TeamHeader({ team, label, labels, coach, overview, loading, heading, ch
       {loading && <PendingRecord />}
       {overview && (
         <>
+          {/* What each number is counted over sits on its label's line, so the header keeps the board's height. */}
           <div className="my-team-record">
-            <p className="my-team-label">Record</p>
+            <p className="my-team-label">
+              Record
+              {record && <span className="my-team-label-count">{countOf(record.scored_games, "decided game")}</span>}
+            </p>
             {record?.wins != null && record.losses != null ? (
               <div className="my-team-record-score">
                 <span className="my-team-wins">{record.wins}<small aria-label="wins">W</small></span>
@@ -121,14 +142,13 @@ function TeamHeader({ team, label, labels, coach, overview, loading, heading, ch
                 <span className="my-team-losses">{record.losses}<small aria-label="losses">L</small></span>
               </div>
             ) : <p className="text-muted" title={record?.missing.wins}>Record unavailable</p>}
-            {record && (
-              <p className="text-muted">
-                {countOf(record.scored_games, "decided game")}
-              </p>
-            )}
           </div>
           <div className="my-team-recent">
-            <p className="my-team-label">Last 10 games, newest on the right</p>
+            <p className="my-team-label">
+              {recent?.games && recent.undated_games === 0
+                ? `Last ${recent.shown_games} of ${gameCount(recent.total_games)}, newest on the right`
+                : "Last 10 games, newest on the right"}
+            </p>
             {recent?.games ? (
               <>
                 <ul className="my-team-form" aria-label="Recent results" role="list">
@@ -152,13 +172,14 @@ function TeamHeader({ team, label, labels, coach, overview, loading, heading, ch
                     );
                   })}
                 </ul>
-                <p className="text-muted">
-                  {recent.undated_games > 0
-                    ? `${recent.shown_games} of ${gameCount(recent.total_games)}, ${
+                {/* Games without a date can't be placed in the strip, so it says which games it was drawn from. */}
+                {recent.undated_games > 0 && (
+                  <p className="text-muted">
+                    {`${recent.shown_games} of ${gameCount(recent.total_games)}, ${
                       recent.shown_games === recent.dated_games ? "every game" : `the latest of the ${recent.dated_games}`
-                    } with a date; ${recent.undated_games} without a date ${recent.undated_games === 1 ? "is" : "are"} left out`
-                    : `${recent.shown_games} of ${gameCount(recent.total_games)}`}
-                </p>
+                    } with a date; ${recent.undated_games} without a date ${recent.undated_games === 1 ? "is" : "are"} left out`}
+                  </p>
+                )}
               </>
             ) : (
               <p className="text-muted">

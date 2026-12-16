@@ -85,6 +85,32 @@ function PlayerLabel({ player }: { player: Contender }) {
   );
 }
 
+/** A player's face in a fight row: the agent's portrait in a ring, or the first letter of the name without one. */
+function Face({ player, role }: { player: Contender | undefined; role: "killer" | "victim" }) {
+  const portrait = player && agentPortraitUrl(player.agent);
+  const name = player ? playerName(player) : "Unknown player";
+  return (
+    <span className="duels-face" data-role={role} aria-hidden="true">
+      {portrait ? <img src={portrait} alt="" /> : name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/** The board's play button. The name says which round and time it opens, and a tag says "Watch" on hover. */
+function PlayButton({ label, title, onClick }: { label: string; title?: string; onClick: () => void }) {
+  return (
+    <button type="button" className="duels-watch" aria-label={label} title={title} onClick={onClick}>
+      <svg width="10" height="11" viewBox="0 0 20 22" aria-hidden="true"><path d="M3 2l15 9-15 9z" fill="currentColor" /></svg>
+      {!title && <span className="duels-watch-tip" aria-hidden="true">Watch</span>}
+    </button>
+  );
+}
+
+/**
+ * The pair's fights as the board lists them: the round, the time, the killer's face ringed in their team's colour, the
+ * player who died, greyed, "X killed Y" and a play button. The data doesn't record the gun that made a kill, so the
+ * row has no gun picture.
+ */
 function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contender; col: Contender; watch: Watch }) {
   const byId = new Map([row, col].map((player) => [player.id, player]));
   const nameOf = (id: string) => {
@@ -94,26 +120,23 @@ function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contende
   return (
     <ul className="duels-fights">
       {fights.map((fight) => (
-        <li key={`${fight.roundNumber}-${fight.seconds}-${fight.killerId}-${fight.victimId}`}>
-          <span className="duels-round">Round {fight.roundNumber}</span>
+        <li key={`${fight.roundNumber}-${fight.seconds}-${fight.killerId}-${fight.victimId}`}
+          data-killer={fight.killerId === row.id ? "coach" : "opponent"}>
+          <span className="duels-round"><span aria-hidden="true">R{fight.roundNumber}</span><span className="sr-only">Round {fight.roundNumber}</span></span>
           <span className="duels-time">{clock(fight.seconds)}</span>
-          <span className="duels-kill">
-            <b data-team={fight.killerId === row.id ? "coach" : "opponent"}>{nameOf(fight.killerId)}</b>
-            {" killed "}
-            <b data-team={fight.victimId === row.id ? "coach" : "opponent"}>{nameOf(fight.victimId)}</b>
+          <Face player={byId.get(fight.killerId)} role="killer" />
+          <Face player={byId.get(fight.victimId)} role="victim" />
+          {/* Cut short in a narrow pane, so the hover gives it in full. */}
+          <span className="duels-kill" title={`${nameOf(fight.killerId)} killed ${nameOf(fight.victimId)}`}>
+            {nameOf(fight.killerId)} killed {nameOf(fight.victimId)}
           </span>
           {fight.seconds === null ? (
-            <button type="button" className="duels-watch" aria-label={`Watch round ${fight.roundNumber} from the start`}
+            <PlayButton label={`Watch round ${fight.roundNumber} from the start`}
               title="The start of this round was not recorded, so the Replay opens at the start of the round."
-              onClick={() => watch(fight.roundNumber, 0)}>
-              Watch from the start
-            </button>
+              onClick={() => watch(fight.roundNumber, 0)} />
           ) : (
-            <button type="button" className="duels-watch"
-              aria-label={`Watch round ${fight.roundNumber}, ${clock(fight.seconds)}`}
-              onClick={() => watch(fight.roundNumber, watchSeconds(fight))}>
-              Watch
-            </button>
+            <PlayButton label={`Watch round ${fight.roundNumber}, ${clock(fight.seconds)}`}
+              onClick={() => watch(fight.roundNumber, watchSeconds(fight))} />
           )}
         </li>
       ))}
@@ -194,19 +217,20 @@ function DuelsGridView({ grid, state, caption, watch }: {
         <section id="duels-open" className="duels-open" aria-labelledby="duels-open-title"
           {...snapshotPart({ part: "duel", row: row.id, col: col.id, name: pairName(row, col) }, `Duels: ${pairName(row, col)}`)}>
           <div className="duels-open-head">
+            {/* The board's small heading. A pair that played fewer rounds together than the game counted says so, as
+                its cell does. */}
             <h3 id="duels-open-title">
-              <span data-team="coach">{playerName(row)}</span> vs <span data-team="opponent">{playerName(col)}</span>
-              {open.kind === "fights" && ` - ${plural(open.fights.length, "fight")}`}
+              {pairName(row, col)}
+              {open.kind === "fights" && ` - ${[plural(open.fights.length, "fight"), ownScope(open, grid)].filter(Boolean).join(" ")}`}
             </h3>
             {/* On the pair's own heading, not on the cell: a corner of a cell would cover its neighbour's score. */}
             <PartCamera target={{ part: "duel", row: row.id, col: col.id, name: pairName(row, col) }}
               label={`Duels: ${pairName(row, col)}`} className="duels-open-camera" />
           </div>
-          <p className="duels-scope">
-            {open.kind === "fights"
-              ? `${open.rowWins} won, ${open.colWins} lost, ${countedOver(open)}.`
-              : missingExplanation(open, row, col, roundsLeftOut)}
-          </p>
+          {/* The won - lost is on the cell above. Screen readers also hear it here, with what it was counted over. */}
+          {open.kind === "fights"
+            ? <p className="sr-only">{`${open.rowWins} won, ${open.colWins} lost, ${countedOver(open)}.`}</p>
+            : <p className="duels-scope">{missingExplanation(open, row, col, roundsLeftOut)}</p>}
           {open.kind === "fights" && <FightList fights={open.fights} row={row} col={col} watch={watch} />}
         </section>
       )}

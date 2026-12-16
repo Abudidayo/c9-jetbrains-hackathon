@@ -54,8 +54,9 @@ interface HeatmapMapProps {
 
 const footnotes = {
   positions: (lead: number) => [
-    "Positions are known only when something happened (an ability, damage, a spike plant), so this shows where players were at those moments, and where each one stood when counting starts.",
-    `Counts from ${plural(lead, "second")} before the barriers drop.`,
+    "Positions are known only when something happened (an ability, damage, a spike plant), so this shows where players were at those moments.",
+    // Where each living player stands when counting starts is their first moment (service/scouter/heatmap.py).
+    `Counts from ${plural(lead, "second")} before the barriers drop, starting where each player stood then.`,
   ],
   kills: () => ["Each kill is drawn where the killer was last recorded, at or before the kill."],
   deaths: () => ["Each death is drawn where the player who died was last recorded, at or before the death. Teamkills and self-kills count as deaths."],
@@ -237,7 +238,8 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     <div className="heat-map" aria-busy={loading}>
       <p className="heat-key" role="status" {...notesPart}>
         {showHeat && layer && total
-          ? <>{words.key}{drawHeat && " Point at a bright area to see how many there."}</>
+          // The board adds "click it for the rounds": here a click opens nothing more, so that clause is left out.
+          ? <>{words.key}{drawHeat && " Point at a bright area to see how many."}</>
           : <span aria-hidden="true">&nbsp;</span>}
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>

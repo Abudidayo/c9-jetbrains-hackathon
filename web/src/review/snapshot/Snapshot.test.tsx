@@ -480,13 +480,13 @@ it("takes a player's small map on the Heatmap with its camera", async () => {
   await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
   await user.click(await screen.findByRole("button", { name: "Snapshot: Heatmap: Ana" }));
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText("Heatmap - Ana, positions on attack")).toBeVisible();
+  expect(within(dialog).getByText("Heatmap - Ana, positions on defense")).toBeVisible();
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save to Evaluations" })).not.toHaveAttribute("aria-disabled"));
   await user.click(within(dialog).getByRole("button", { name: "Save to Evaluations" }));
   await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
   expect(savedSnapshots(service)[0].view).toEqual({
     kind: "heat_player",
-    heatmap: { team_id: "a", player_id: "ana", side: "attacker", part: null, kind: "positions", rounds: null, other_games: [] },
+    heatmap: { team_id: "a", player_id: "ana", side: "defender", part: null, kind: "positions", rounds: null, other_games: [] },
     moment: { round_number: 12, seconds: 0 },
   });
 });
@@ -883,18 +883,18 @@ it("saves the Heatmap filters of the picture on screen while the next answer is 
   await user.click(await screen.findByRole("tab", { name: "Heatmap" }));
   const foot = (await screen.findByText("Less")).closest("[data-snapshot-part]")!;
   await screen.findByRole("button", { name: /^Ana, / });
-  // The answer for defense is held back, so the panel still shows attack.
+  // The answer for attack is held back, so the panel still shows defense.
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  service.wait = (url) => url.includes("stats/heatmap") && url.includes("side=defender") ? held : undefined;
+  service.wait = (url) => url.includes("stats/heatmap") && url.includes("side=attacker") ? held : undefined;
   const filters = within(screen.getByRole("complementary", { name: "Heatmap filters" }));
-  await user.click(filters.getByRole("button", { name: "Defense" }));
+  await user.click(filters.getByRole("button", { name: "Attack" }));
   await user.click(camera());
   clickPart(foot);
   const dialog = await waitFor(note);
-  expect(within(dialog).getByText("Heatmap - key and notes, where North were on attack")).toBeVisible();
+  expect(within(dialog).getByText("Heatmap - key and notes, where North were on defense")).toBeVisible();
   const view = await saveNote(user, service, 1);
-  expect(view.view).toMatchObject({ kind: "heat_notes", heatmap: { side: "attacker" } });
+  expect(view.view).toMatchObject({ kind: "heat_notes", heatmap: { side: "defender" } });
   release();
 });
 
@@ -967,7 +967,13 @@ async function evaluationPage(user: ReturnType<typeof userEvent.setup>) {
 
 it("says what a saved heat map was counted over, as the Heatmap tab's key does", async () => {
   const { user } = openReview(savedWith(heatSnapshot({})));
-  expect(await within(await evaluationPage(user)).findByText("9 moments on attack over 2 rounds of this game.")).toBeVisible();
+  const page = await evaluationPage(user);
+  expect(await within(page).findByText("9 moments on attack over 2 rounds of this game.")).toBeVisible();
+  // A thin picture says so in plain words under it, with no badge over the picture (D-035).
+  expect(within(page).getByText(
+    "Built from 2 rounds and 9 moments - too few to read much into. A clear picture needs at least 5 rounds and 30 moments.",
+  )).toBeVisible();
+  expect(within(page).queryByText("Too few to read much into")).not.toBeInTheDocument();
 });
 
 it("says a heat map of picked rounds was counted over the picked rounds, never the whole game", async () => {
@@ -1369,7 +1375,7 @@ it("takes the whole Economy chart and one player's loadout, and opens the Econom
 it("says what each player was counted over when some players have no record of the layer", async () => {
   const { service, user } = openReview();
   // Invented: Bo's positions were not recorded.
-  const ana = heat({ side: "attacker", part: null, rounds: null, team_id: null, player_ids: null, show: ["positions"] })
+  const ana = heat({ side: "defender", part: null, rounds: null, team_id: null, player_ids: null, show: ["positions"] })
     .teams[0].players[0];
   service.northPlayers = [ana, { ...ana, player_id: "bo", name: "Bo", agent: "Sova", positions: null,
     missing: { positions: "Invented: no positions for this player." } }];
@@ -1381,7 +1387,7 @@ it("says what each player was counted over when some players have no record of t
   await within(dialog).findByRole("button", { name: /^Ana, / });
   const counted = dialog.querySelector(".snapshot-counted-over")!;
   expect([...counted.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
-    "Each player's positions on attack, counted over each player's own rounds:",
+    "Each player's positions on defense, counted over each player's own rounds:",
     "Ana: over 2 rounds of this game.",
     "Bo: not recorded.",
   ]);
@@ -1404,22 +1410,22 @@ it("takes the Heatmap's Each player list and its key and notes, and opens the He
 
   clickPart(each.querySelector(".heat-each-head")!);
   let dialog = await waitFor(note);
-  expect(within(dialog).getByText("Heatmap - each North player, positions on attack")).toBeVisible();
+  expect(within(dialog).getByText("Heatmap - each North player, positions on defense")).toBeVisible();
   expect(await within(dialog).findByRole("button", { name: /^Ana, / })).toBeInTheDocument();
-  expect(within(dialog).getByText("Each player's positions on attack, over 2 rounds of this game.")).toBeVisible();
-  const heatmap = { team_id: "a", player_id: null, side: "attacker", part: null, kind: "positions", rounds: null, other_games: [] };
+  expect(within(dialog).getByText("Each player's positions on defense, over 2 rounds of this game.")).toBeVisible();
+  const heatmap = { team_id: "a", player_id: null, side: "defender", part: null, kind: "positions", rounds: null, other_games: [] };
   expect((await saveNote(user, service, 1)).view).toEqual({ kind: "heat_players", heatmap, moment: moment12 });
 
   await user.click(camera());
   clickPart(foot);
   dialog = await waitFor(note);
-  expect(within(dialog).getByText("Heatmap - key and notes, where North were on attack")).toBeVisible();
+  expect(within(dialog).getByText("Heatmap - key and notes, where North were on defense")).toBeVisible();
   expect(await within(dialog).findByText("More")).toBeInTheDocument();
   expect(within(dialog).getByText(/^Positions are known only when something happened/)).toBeInTheDocument();
   expect((await saveNote(user, service, 2)).view).toEqual({ kind: "heat_notes", heatmap, moment: moment12 });
 
   await user.click(screen.getByRole("tab", { name: "Replay" }));
-  await openFromEvaluation(user, "Heatmap - key and notes, where North were on attack");
+  await openFromEvaluation(user, "Heatmap - key and notes, where North were on defense");
   expect(screen.getByRole("tab", { name: "Heatmap" })).toHaveAttribute("aria-selected", "true");
 });
 

@@ -56,8 +56,8 @@ p.economy-counted { margin-top: 10px; }
   grid-template-columns: var(--edge) minmax(0, 1fr);
   align-items: start;
 }
+/* The names and their card are placed against the chart's own box, so the card can be wider than this column. */
 .economy-axis {
-  position: relative;
   height: calc(var(--plot-top) + var(--plot-h) + var(--axis-gap) + var(--axis-h));
 }
 .economy-scroll { overflow-x: auto; overflow-y: hidden; }
@@ -67,24 +67,29 @@ p.economy-counted { margin-top: 10px; }
   height: calc(var(--plot-top) + var(--plot-h) + var(--axis-gap) + var(--axis-h));
 }
 
-.economy-axis span {
-  position: absolute;
-  bottom: calc(var(--axis-gap) + var(--axis-h) + var(--plot-h) * var(--at));
-  transform: translateY(50%);
-  color: var(--color-muted);
-  font-size: 12px;
-  line-height: 18px;
-  white-space: nowrap;
-}
-/* The levels' names, as on the prototype: muted, with a dotted line under them that gives the range on hover. */
+/* The levels' names, as on the prototype: muted, with a dotted line under them. Pointing at one opens the Buy levels
+   card beside them. */
 .economy-band-name {
+  position: absolute;
+  top: calc(var(--plot-top) + var(--plot-h) * (1 - var(--at)));
   left: 0;
-  font-weight: 500;
+  height: 18px;
+  padding: 0;
+  color: var(--color-muted);
+  cursor: help;
+  font: 500 12px/18px var(--font-sans);
+  text-align: left;
   text-decoration: underline dotted #4a5b6b;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  cursor: help;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  transition: color .15s ease-out;
 }
+.economy-band-name:hover, .economy-band-name:focus-visible, .economy-band-name[aria-expanded="true"] { color: var(--color-ink); }
+.economy-band-name:focus-visible { outline: 1px solid var(--color-accent); outline-offset: 2px; }
+/* The card hangs beside the names, its top just above the chart, as on the board. */
+.economy-levels-card.buy-levels-card { top: -30px; left: 64px; width: min(308px, calc(100% - 64px)); }
 .economy-band-name[data-band="full"], .economy-band[data-band="full"] { --band: var(--band-full); }
 .economy-band-name[data-band="half"], .economy-band[data-band="half"] { --band: var(--band-half); }
 .economy-band-name[data-band="eco"], .economy-band[data-band="eco"] { --band: var(--band-eco); }
@@ -99,7 +104,8 @@ p.economy-counted { margin-top: 10px; }
 }
 .economy-band { fill: var(--band); fill-opacity: .1; }
 .economy-band[data-band="half"] { fill-opacity: .06; }
-.economy-threshold, .economy-half {
+/* The half-time line. The levels have no lines between them, as on the board: their shading parts them. */
+.economy-half {
   stroke: var(--color-border-strong);
   stroke-width: 1;
   stroke-dasharray: 3 4;
@@ -247,7 +253,6 @@ p.economy-counted { margin-top: 10px; }
   gap: 4px 9px;
   box-sizing: border-box;
   min-height: 32px;
-  padding-block: 2px;
   border-bottom: 1px solid var(--color-border-strong);
 }
 .economy-team-title {
@@ -287,8 +292,9 @@ p.economy-counted { margin-top: 10px; }
   text-align: right;
 }
 .economy-team-facts b { font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
-/* The board's camera on a team block is always in view, not only on hover. */
-.economy-team .economy-team-camera { margin: 0 -4px 0 0; opacity: 1; }
+/* The board's camera on a team block is always in view, not only on hover. Its 32px target reaches past the 24px box
+   above and below, so the heading line stays 32px high, as on the board. */
+.economy-team .economy-team-camera { margin: -4px -4px -4px 0; opacity: 1; }
 .economy-players { margin: 8px 0 0; color: var(--color-muted); font-size: 12.5px; }
 /* A row per player, 32px high as on the board, with the board's columns: face and name, gun, armor, abilities and
    value. As on the board there is no heading row on screen (Abudi, 2026-12-15): the shield marks the armor and the
@@ -314,15 +320,25 @@ p.economy-counted { margin-top: 10px; }
 .economy-loadouts :is(th, td):nth-child(5) { text-align: right; }
 /* The column names are for screen readers only: the heading row takes no room and draws no line. */
 .economy-loadouts-head th { height: 0; padding: 0; border: 0; }
-/* Player, gun, armor, abilities, value. The abilities take what is left: four to a line from a 410px pane. */
-.economy-col-player { width: 108px; }
-.economy-col-guns { width: 68px; }
+/* Player, gun, armor, abilities, value. The gun starts where the board's does, 124px in; the abilities take what is
+   left: four to a line in the desktop pane. */
+.economy-col-player { width: 116px; }
+.economy-col-guns { width: 109px; }
 .economy-col-armor { width: 50px; }
 .economy-col-value { width: 58px; }
 .economy-loadouts tbody th { color: var(--color-ink); font-weight: 600; }
 .economy-loadouts tbody td { color: var(--color-muted); }
 .economy-loadouts td small { display: block; margin-top: 1px; color: var(--color-muted); font-size: 12px; font-weight: 400; }
-.economy-guns { color: var(--color-ink) !important; overflow-wrap: anywhere; }
+/* A gun as the board shows it: a 17px picture, then its price in muted type. The sidearm sits under it, smaller. */
+.economy-gun { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.economy-gun img { flex: none; width: auto; max-width: 64px; height: 17px; object-fit: contain; object-position: left center; }
+.economy-gun em { color: var(--color-muted); font-size: 12.5px; font-style: normal; }
+.economy-gun-name { color: var(--color-ink); overflow-wrap: anywhere; white-space: normal; }
+.economy-sidearms { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 2px; }
+.economy-sidearms .economy-gun { gap: 4px; }
+.economy-sidearms .economy-gun img { max-width: 40px; height: 12px; opacity: .8; }
+.economy-sidearms .economy-gun em, .economy-sidearms .economy-gun-name { font-size: 11.5px; }
+.economy-sidearms .economy-gun-name { color: var(--color-muted); }
 .economy-value { white-space: nowrap; }
 /* The armor as the board gives it: its mark, then the number in the row's muted type. */
 .economy-armor { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -334,27 +350,36 @@ p.economy-counted { margin-top: 10px; }
 .economy-player > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .economy-player img, .economy-player > i { flex: none; width: 24px; height: 24px; background: var(--color-selected); object-fit: cover; }
 .economy-player small { display: block; overflow: hidden; color: var(--color-muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; }
-.economy-charges { display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--color-muted); font-size: 12px; }
+.economy-charges { display: flex; flex-wrap: wrap; gap: 2px 4px; color: var(--color-muted); font-size: 12px; }
 .economy-charges span { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 .economy-charges .utility-icon { width: 20px; height: 20px; object-fit: contain; opacity: .85; }
 .economy-charges .utility-icon-letters { font-size: 11px; }
-/* A narrower pane, such as the review's side panel on a laptop, draws the abilities a little smaller. */
+/* A narrower pane, such as the review's side panel on a laptop, draws the guns and abilities a little smaller and
+   tightens the fixed columns, so four abilities still share a line. */
 @container (max-width: 440px) {
+  .economy-col-player { width: 92px; }
+  .economy-col-guns { width: 86px; }
+  .economy-col-armor { width: 46px; }
+  .economy-col-value { width: 52px; }
+  .economy-gun { gap: 5px; }
+  .economy-gun img { max-width: 46px; }
+  .economy-sidearms .economy-gun img { max-width: 36px; }
   .economy-charges { gap: 2px 4px; }
   .economy-charges .utility-icon { width: 18px; height: 18px; }
 }
-/* On a small laptop the fixed columns tighten, so three abilities still share a line. */
+/* On a small laptop the fixed columns tighten again, so three abilities still share a line. */
 @container (max-width: 400px) {
-  .economy-col-player { width: 96px; }
-  .economy-col-guns { width: 66px; }
-  .economy-col-armor { width: 48px; }
-  .economy-col-value { width: 56px; }
+  .economy-col-player { width: 88px; }
+  .economy-col-guns { width: 80px; }
   .economy-loadouts :is(th, td) { padding-left: 6px; }
   .economy-loadouts-head th { padding: 0; }
   .economy-player { gap: 6px; }
+  .economy-gun img { max-width: 44px; }
 }
 @container (max-width: 320px) {
   .economy-player img, .economy-player > i { display: none; }
   .economy-col-player { width: 72px; }
+  .economy-col-guns { width: 76px; }
   .economy-loadouts { font-size: 12px; }
+  .economy-gun img { max-width: 40px; }
 }

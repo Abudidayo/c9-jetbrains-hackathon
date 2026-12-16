@@ -272,7 +272,8 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   outline: none;
   transition: border-color .15s ease-out;
 }
-.snapshot-note-text:focus { border-color: var(--color-accent); }
+/* The accent border shows where the cursor is, as on the board (.ev-nta), so the white focus ring is left off. */
+.snapshot-note-text:focus, .snapshot-note-text:focus-visible { border-color: var(--color-accent); outline: none; }
 .snapshot-note-text::placeholder { color: var(--color-faint); }
 .snapshot-note-problem {
   display: flex;
@@ -332,20 +333,27 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 /* ---- The picture of a snapshot ---- */
 .snapshot-picture { position: relative; }
 .snapshot-map { margin: -10px -12px; background: #0e1821; container-type: inline-size; }
-.snapshot-map-frame { position: relative; margin: 0 auto; aspect-ratio: var(--ratio, 1); }
-.snapshot-map-frame .review-map-content { position: absolute; inset: 0; }
-.snapshot-map-frame .map-view { background: transparent; }
-.snapshot-map-frame .map-board { aspect-ratio: auto; }
+/* The map takes the picture's whole height at the box's own shape, as on the board; the key and the notes follow
+   under it, so they never take room from the map. */
+.snapshot-map-frame { position: relative; margin: 0 auto; }
+.snapshot-map-frame .review-map-content { position: relative; display: block; }
+.snapshot-map-frame .map-view { display: flex; flex-direction: column; height: auto; background: transparent; }
+.snapshot-map-frame .map-board { height: auto; aspect-ratio: var(--ratio, 1); }
 /* On a picture of the whole map the area names would crowd one another, so only a part of the map names them. */
 .snapshot-map[data-whole] .map-areas { display: none; }
 .snapshot-map-frame .review-map-notices, .snapshot-map-frame .map-notices { font-size: 11.5px; color: var(--color-muted); }
 /* A picture keeps the key line and every note about missing data, as on the live map. The marker with the static
    explanations is for the live map only. */
 .snapshot-map-frame .map-notes { display: none; }
-/* The key line spans the whole picture, not only the map's width, so the key keeps to as few lines as it can, and
-   the notes after it wrap rather than hide, leaving the map its room. A long key wraps in even lines instead of being
-   cut off at the picture's edges. */
-.snapshot-map-frame .map-notices { width: calc(100cqw - 24px); margin-inline: calc((100% - 100cqw + 24px) / 2); }
+/* The key line under the map spans the whole picture, not only the map's width, so it keeps to as few lines as it
+   can. A long key wraps in even lines instead of being cut off at the picture's edges. */
+.snapshot-map-frame .map-notices {
+  order: 1;
+  width: calc(100cqw - 24px);
+  margin-inline: calc((100% - 100cqw + 24px) / 2);
+  gap: 2px 12px;
+}
+.snapshot-map-frame .map-notices:not(:empty) { padding: 6px 0 8px; }
 .snapshot-map-frame .review-map-key { font-size: 11.5px; overflow-wrap: normal; text-wrap: balance; }
 .snapshot-map-note {
   position: absolute;
@@ -361,18 +369,6 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   font-size: 13px;
   text-align: center;
   transform: translate(-50%, -50%);
-}
-.snapshot-map-thin {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 2;
-  margin: 0;
-  padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, var(--color-sample) 45%, var(--color-border-strong));
-  background: rgba(12, 20, 28, .88);
-  color: var(--color-sample);
-  font-size: 11.5px;
 }
 /* What a map picture was counted over, and what it leaves out, said under the map so it never covers a mark. */
 .snapshot-counted-over { margin-top: 16px; }

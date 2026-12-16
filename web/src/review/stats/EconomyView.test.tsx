@@ -49,6 +49,11 @@ const buys = [
 
 // A real team's logo, installed.
 vi.mock(import("../../teams/installedLogos"), () => ({ installedTeamLogos: { "188": "/logos/cloud9.png" } }));
+// Gun pictures as if only the Vandal's were installed, whatever this machine has.
+vi.mock(import("../../map/mapImages"), async (actual) => ({
+  ...await actual(),
+  gunPictureUrl: (name: string) => name === "Vandal" ? "/guns/vandal.png" : undefined,
+}));
 
 afterEach(() => {
   cleanup();
@@ -113,10 +118,13 @@ it("names the buy levels and the rule in plain words on the Buy levels card", as
   expect(button).toHaveAttribute("aria-expanded", "true");
   const card = screen.getByRole("region", { name: "Buy levels" });
   expect(card).toHaveAttribute("data-open");
-  expect(card).toHaveTextContent("Full buy20,000 or more");
-  expect(card).toHaveTextContent("Half buyFrom 12,000");
-  expect(card).toHaveTextContent("EcoUnder 12,000");
-  expect(card).toHaveTextContent("Invented rule summary.");
+  // The bounds the service's rule draws, in the board's words: whole credits, so a half buy ends one below a full buy.
+  expect(card).toHaveTextContent("Full buy20,000 or moreRifles or an Operator, heavy armor, full abilities.");
+  expect(card).toHaveTextContent("Half buy12,000 to 19,999SMGs, shotguns or a Marshal, light armor.");
+  expect(card).toHaveTextContent("EcoUnder 12,000Pistols, little or no armor. Saving credits.");
+  expect(card).toHaveTextContent("Pistol rounds (1 and 13) are their own level, whatever the value.");
+  // From the heading, no level stands out.
+  expect(card).not.toHaveAttribute("data-level");
   expect(card).toHaveTextContent("at barrier drop, saved and gifted gear included");
   await user.keyboard("{Escape}");
   expect(button).toHaveAttribute("aria-expanded", "false");
@@ -342,16 +350,35 @@ it("draws the half-time line before the second pistol round, and not when that r
   expect(document.querySelector(".economy-half")).toBeNull();
 });
 
-it("names the three levels and their ranges on the axis from the rule the service sent, without a scale", () => {
+it("names the three levels on the axis without a scale, each opening the Buy levels card with its level standing out", async () => {
+  const user = userEvent.setup();
   open(economy(buys, {
     rule: { pistol_rounds: [1, 13], full_buy_from: 20000, half_buy_from: 12000, summary: "Invented." },
   }));
-  const axis = document.querySelector(".economy-axis")!;
-  expect(within(axis as HTMLElement).getAllByText(/^(Full buy|Half buy|Eco)$/).map((name) => name.textContent)).toEqual(["Full buy", "Half buy", "Eco"]);
-  expect([...axis.querySelectorAll(".economy-band-name")].map((name) => name.getAttribute("title"))).toEqual([
-    "Full buy: 20,000 or more", "Half buy: from 12,000, under 20,000", "Eco: under 12,000",
+  const axis = document.querySelector<HTMLElement>(".economy-axis")!;
+  const names = within(axis).getAllByRole("button");
+  expect(names.map((name) => name.textContent)).toEqual(["Full buy", "Half buy", "Eco"]);
+  expect(names.map((name) => name.getAttribute("aria-label"))).toEqual([
+    "Full buy: what it means", "Half buy: what it means", "Eco: what it means",
   ]);
-  expect(axis).not.toHaveTextContent(/\d/);
+  const card = within(axis).getByRole("region", { hidden: true, name: "Buy levels" });
+  expect(card).not.toHaveAttribute("data-open");
+  await user.hover(names[1]);
+  expect(names[1]).toHaveAttribute("aria-expanded", "true");
+  expect(card).toHaveAttribute("data-open");
+  expect(card).toHaveAttribute("data-level", "half");
+  expect(card).toHaveTextContent("Half buy12,000 to 19,999");
+  await user.hover(names[2]);
+  expect(card).toHaveAttribute("data-level", "eco");
+  await user.unhover(names[2]);
+  expect(card).not.toHaveAttribute("data-open");
+  // A click keeps it open after the pointer leaves, and Escape closes it.
+  await user.click(names[0]);
+  await user.unhover(names[0]);
+  expect(card).toHaveAttribute("data-level", "full");
+  await user.keyboard("{Escape}");
+  expect(card).not.toHaveAttribute("data-open");
+  expect(names[0]).toHaveAttribute("aria-expanded", "false");
   // Each level has its own shading.
   expect([...document.querySelectorAll(".economy-band")].map((band) => band.getAttribute("data-band"))).toEqual(["full", "half", "eco"]);
 });
@@ -432,10 +459,16 @@ it("shows the selected round's equipment by player and distinguishes zero from u
     }] }),
   ]), { selectedRound: 2 });
   const row = within(screen.getByRole("row", { name: /Kite/ }));
-  // The main gun in full, with the sidearm under it, never joined into one line that gets cut short.
-  expect(row.getByText("Vandal")).toBeVisible();
-  expect(row.getByText("Classic")).toBeVisible();
-  expect(row.getByText("Classic").tagName).toBe("SMALL");
+  // The main gun as the board shows it: its picture, named for screen readers and on hover, and its price from the game's
+  // table. The sidearm sits under it; with no picture installed, it is named.
+  const vandal = row.getByRole("img", { name: "Vandal" });
+  expect(vandal).toHaveAttribute("src", "/guns/vandal.png");
+  expect(vandal.closest(".economy-gun")).toHaveAttribute("title", "Vandal, 2,900 credits");
+  expect(vandal.closest(".economy-gun")).toHaveTextContent(/^2,900$/);
+  const classic = row.getByText("Classic");
+  expect(classic.closest(".economy-sidearms")).not.toBeNull();
+  expect(classic.closest(".economy-gun")).toHaveTextContent("ClassicFree");
+  expect(classic.closest(".economy-gun")).toHaveAttribute("title", "Classic, free");
   expect(row.getByRole("img", { name: "Cloudburst: 2" })).toBeVisible();
   // The value, with what the player had left under it: a recorded 0 is a 0.
   expect(row.getByText("3,800")).toBeVisible();
@@ -592,6 +625,12 @@ describe("the hover card", () => {
 
   it("opens on keyboard focus, closes when focus leaves and when the chart scrolls", async () => {
     const { user } = open(economy(rows), { roundNumbers: many });
+    // The three level names beside the chart come first.
+    for (const level of ["Full buy", "Half buy", "Eco"]) {
+      await user.tab();
+      expect(document.activeElement).toHaveAccessibleName(`${level}: what it means`);
+    }
+    expect(card()).toBeNull();
     await user.tab();
     expect(card()).toHaveTextContent("Round 1");
     await user.tab();
