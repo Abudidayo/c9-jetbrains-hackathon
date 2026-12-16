@@ -299,11 +299,13 @@ fights between two opposing players and who won them (C9-63, C9-44), and the Hea
 - **What the Heatmap doesn't draw:** a moment, kill or death with no recorded place, or a kill or death with no
   recorded team, isn't drawn on the Heatmap, which draws the rest of the round and says how many it left out. So a
   round with one counts for the areas where the rest was drawn, and is left out of the other areas, with the reason:
-  it may have been there. The share of an area isn't known then, so none is given.
+  it may have been there. No area's count of moments, kills or deaths, their total or an area's share is known then,
+  so none is given.
 - **What a claim can say:** a count is about its team or player alone. The checker turns down a claim on one of
-  these counts that names another player, an agent other than the one the counted player played in every game of the
-  count the claim gives, a weapon, the spike, an ability, or what the players did there, such as "held" or "lurked".
-  Any other team, the round set's team too, is named only after "against" or "vs". A count is over rounds, not
-  moments or places. A share is of the counted team's or player's own moments, kills or deaths, not of everything in
-  the area. A count with no area in it backs no claim. The words for weapons, the spike, abilities and what players
-  did are lists of common wordings, as Jessica accepted for the checker's word lists on 2026-12-15.
+  these counts that names another player, an agent other than the one the records give the counted player in every
+  game of the count the claim gives, a weapon, the spike, an ability, or what the players did there, such as "held"
+  or "lurked". Any other team, the round set's team too, is named only after "against" or "vs", at the end of its
+  sentence. A count is over rounds, not moments or places. A share is of the counted team's or player's own
+  moments, kills or deaths, not of everything in the area. A count with no area in it backs no claim. The words for
+  weapons, the spike, abilities and what players did are lists of common wordings, as Jessica accepted for the
+  checker's word lists on 2026-12-15.

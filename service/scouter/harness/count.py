@@ -123,8 +123,12 @@ class HeatRow(CountRow):
     area: str
     team_id: str | None = Field(description="The selected team's ID could not be read.")
     player_id: str | None = Field(description="This count is for the whole team.")
-    area_count: int | None = Field(description="No round was available to count.")
-    total_count: int | None = Field(description="No round was available to count.")
+    area_count: int | None = Field(
+        description="No round was available to count, or some moments, kills or deaths have no recorded place or team."
+    )
+    total_count: int | None = Field(
+        description="No round was available to count, or some moments, kills or deaths have no recorded place or team."
+    )
     area_share: float | None = Field(
         description="There were no recorded events or moments to calculate a share, or some have no recorded place or "
         "team."
@@ -140,7 +144,8 @@ class HeatCount(CountResult):
     rule: str
     # Every player recorded in the counted games, on both teams, so a claim can't name one the count isn't about.
     game_players: list[DuelCountPlayer]
-    # The counted team's name in each game, so a claim names another team only as the one faced.
+    # The counted team's name in each game, with its id when another team goes by the same name, so a claim names
+    # another team only as the one faced.
     team_names: list[str]
 
 
@@ -419,14 +424,15 @@ class CountTools:
             members = [member for member in players if member.game_id in game_ids]
             team_ids = {selected_teams[g].id for g in game_ids if g in selected_teams}
             team_id = next(iter(team_ids)) if len(team_ids) == 1 else None
-            # Some of the moments, kills or deaths the Heatmap doesn't draw, so no share is known.
-            known_share = not any(ref in unsure for ref in sample.rounds)
+            # When the Heatmap doesn't draw some of the moments, kills or deaths, they may have been in any area, so no
+            # area's count or share is known, nor the total.
+            exact = not any(ref in unsure for ref in sample.rounds)
             rows = []
             for place in areas:
                 # A round with something the Heatmap doesn't draw counts for the areas where the rest was, and is left
                 # out of the others: it may have been there.
                 left_out = [ref for ref in sample.rounds if ref in unsure and place not in round_areas[ref]]
-                over = Sample(rounds=[ref for ref in sample.rounds if ref not in left_out], game_ids=sample.game_ids)
+                over = Sample(rounds=[ref for ref in sample.rounds if ref not in left_out], game_ids=[])
                 rows.append(
                     HeatRow(
                         label=f"{label}, {place}",
@@ -439,9 +445,9 @@ class CountTools:
                         rounds=hits[place],
                         left_out=[exclude(ref, unsure[ref]) for ref in left_out],
                         sample=over,
-                        area_count=totals[place] if sample.round_count else None,
-                        total_count=total if sample.round_count else None,
-                        area_share=totals[place] / total if total and known_share else None,
+                        area_count=totals[place] if over.round_count and exact else None,
+                        total_count=total if sample.round_count and exact else None,
+                        area_share=totals[place] / total if total and exact else None,
                         players=members,
                     )
                 )
@@ -487,7 +493,7 @@ class CountTools:
                 "and an area's count adds up its squares."
             ),
             game_players=game_players,
-            team_names=list(dict.fromkeys(team_name(team) for team in selected_teams.values())),
+            team_names=list(dict.fromkeys(self.find.team_label(team) for team in selected_teams.values())),
         )
 
     def _breakdown(

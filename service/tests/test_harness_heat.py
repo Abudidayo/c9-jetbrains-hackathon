@@ -348,7 +348,7 @@ def test_a_missing_sample_reports_missing_instead_of_zero(drill_replay):
     assert not runner.run("position_heat", round_set=selected.name).rows
 
 
-def two_drills(detail, data, second_map="Ascent", *, no_kite=False):
+def two_drills(detail, data, second_map="Ascent", *, no_kite=False, unplaced=None):
     source = sample_source()
     entry = source.entries[GAME_ID]
     blue, red = detail.game.teams
@@ -359,6 +359,8 @@ def two_drills(detail, data, second_map="Ascent", *, no_kite=False):
     def player(p):
         if p.player_id == "kite" and no_kite:
             return None
+        if p.player_id == unplaced:
+            p = p.model_copy(update={"position": None})
         return p.model_copy(update={"team_id": orange.id}) if p.team_id == red.id else p
 
     copies = {n: edit_replay(round_, player) for n, round_ in data.items()}
@@ -596,7 +598,7 @@ def test_checker_accepts_the_agent_the_counted_player_played(runner, three_areas
     assert judge(runner, result, claim("(Killjoy)"), row.rounds) == {1}
 
 
-@pytest.mark.parametrize("agents", [("Sova", "Sova"), ("Sova", "Jett")])
+@pytest.mark.parametrize("agents", [("Sova", "Sova"), ("Sova", "Jett"), ("Sova", None)])
 def test_an_agent_only_when_the_player_played_it_in_every_game(drill_replay, monkeypatch, agents):
     runner = two_drills(*drill_replay)
     runner.run("check_coverage", team="blue")
@@ -613,15 +615,39 @@ def test_an_agent_only_when_the_player_played_it_in_every_game(drill_replay, mon
     result = count_in(runner, "position_heat", player="Kite", area="A Site")
     (row,) = result.rows
     assert row.sample.game_count == 2
-    for agent in sorted(set(agents)):
+    # With no agent recorded for Kite in the second game, the count gives no agent across both.
+    named = [agent for agent in dict.fromkeys(agents) if agent]
+    for agent in named:
         claim = f"Kite ({agent}) was recorded in A Site in {row.count} of {row.out_of} rounds across 2 games."
         # Rule 14 asks for a round set with one side and buy level for any claim across games; it isn't tested here.
-        assert (1 in judge(runner, result, claim, row.rounds)) == (len(set(agents)) > 1), claim
+        assert (1 in judge(runner, result, claim, row.rounds)) == (agents[0] != agents[1]), claim
     # A count of the open game alone gives the agent Kite played there.
     (game_row,) = next(split.rows for split in result.by_game if split.game.game_id == GAME_ID)
-    for agent in sorted(set(agents)):
+    for agent in named:
         claim = f"Kite ({agent}) was recorded in A Site in {game_row.count} of {game_row.out_of} rounds."
         assert (1 in judge(runner, result, claim, game_row.rounds)) == (agent != agents[0]), claim
+
+
+def test_a_game_with_every_round_left_out_of_an_area_is_no_game_of_its_count(drill_replay, monkeypatch):
+    runner = two_drills(*drill_replay, unplaced="kite")
+    runner.run("check_coverage", team="blue")
+    monkeypatch.setattr(count, "places_for_map", lambda _: [MapPlace(name="A Site", x=1000, y=1000)])
+    result = count_in(runner, "position_heat", player="Kite", area="A Site")
+    (row,) = result.rows
+    assert row.sample.game_ids == [GAME_ID] and (row.count, row.out_of) == (3, 3)
+    assert {(loss.game_id, loss.reason) for loss in row.left_out} == {(SECOND, "some moments have no recorded place")}
+    (second,) = next(split.rows for split in result.by_game if split.game.game_id == SECOND)
+    # Nothing could be counted in that game: its counts are missing, not 0.
+    assert (second.count, second.out_of, second.area_count, second.total_count, second.area_share) == (
+        None,
+        0,
+        None,
+        None,
+        None,
+    )
+    assert row.area_count is None and row.total_count is None and row.area_share is None
+    claim = f"Kite was recorded in A Site in {row.count} of {row.out_of} rounds, only a few rounds."
+    assert judge(runner, result, claim, row.rounds) == set()
 
 
 @pytest.mark.parametrize("unit", ["recorded moments", "moments", "positions", "places"])
@@ -649,14 +675,46 @@ def test_another_team_only_as_the_one_faced_the_round_sets_team_too(drill_replay
     faced = "Name 'Cloud9' only after 'against' or 'vs'"
     for text in (f"Team Liquid killed Cloud9 {count}.", f"Team Liquid got a kill on Cloud9's side {count}."):
         assert any(faced in reason for reason in reasons(runner, result, text, row.rounds)), text
-    text = f"Team Liquid got a kill {count} against Cloud9."
-    assert not any(faced in reason for reason in reasons(runner, result, text, row.rounds)), text
+    for text in (f"Team Liquid got a kill {count} against Cloud9.", f"Team Liquid got a kill against Cloud9 {count}."):
+        assert not any(faced in reason for reason in reasons(runner, result, text, row.rounds)), text
+    # A team after "against" is the one faced only at the end of its sentence.
+    text = f"Team Liquid got a kill {count} against Cloud9, and Cloud9 was recorded there too."
+    assert any(faced in reason for reason in reasons(runner, result, text, row.rounds)), text
     # On Cloud9's own count, Team Liquid too.
     deaths = count_in(runner, "count_kills", kind="deaths")
     row = deaths.rows[0]
     count = f"in {row.area} in {row.count} of {row.out_of} rounds"
     text = f"Cloud9 died to Team Liquid {count}."
     assert any("Name 'Team Liquid' only after" in reason for reason in reasons(runner, deaths, text, row.rounds))
+
+
+def renamed_runner(detail, data, name):
+    """The invented game with Team Liquid called by another name."""
+    entry = sample_source().entries[GAME_ID]
+    blue, red = detail.game.teams
+    game = detail.game.model_copy(update={"teams": [blue, red.model_copy(update={"name": name})]})
+    listing = Catalog({GAME_ID: replace(entry, game=game)}, [])
+    renamed = detail.model_copy(update={"game": game})
+    return ToolRunner(CatalogGameSource(listing, lambda _: (renamed, data)), GAME_ID, "blue")
+
+
+def test_a_team_named_like_a_player_or_like_the_counted_team(drill_replay):
+    # The other team is called Kite: "Kite" in a claim on Kite's count is the player.
+    runner = renamed_runner(*drill_replay, "Kite")
+    result = count_in(runner, "position_heat", player="Kite")
+    row = result.rows[0]
+    text = f"Kite was recorded in {row.area} in {row.count} of {row.out_of} rounds."
+    assert not any("only after 'against'" in reason for reason in reasons(runner, result, text, row.rounds)), text
+    # Both teams are called Cloud9: the result names each with its id, and so does the claim.
+    runner = renamed_runner(*drill_replay, "Cloud9")
+    result = count_in(runner, "count_kills", team="red", kind="kills")
+    assert result.team_names == ["Cloud9 (id red)"]
+    row = result.rows[0]
+    count = f"in {row.area} in {row.count} of {row.out_of} rounds"
+    text = f"Cloud9 (id red) killed Cloud9 (id blue) {count}."
+    assert any("Name 'Cloud9' only after" in reason for reason in reasons(runner, result, text, row.rounds)), text
+    text = f"Cloud9 (id red) got a kill {count}."
+    assert not any("only after 'against'" in reason for reason in reasons(runner, result, text, row.rounds)), text
 
 
 def test_a_count_with_no_area_backs_no_claim(runner, three_areas):

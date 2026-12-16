@@ -42,9 +42,9 @@ and no time band. Position heat counts recorded moments. Kill and death counts n
 passive "was killed" for deaths. None of these counts tells who won the round. A share of moments, kills or deaths
 gives the rounds the share is over, and must come from the area row the claim names. A Heatmap count is about its team
 or player alone, so a claim can't name another player the result lists, an agent the counted player didn't play in
-the games of the count it gives, or another team, the round set's team too, but after "against" or "vs". It can't name
-a weapon, the spike, an ability, or what the players did there, such as "held" or "lurked": the words for these are
-lists of common wordings.
+the games of the count it gives, or another team, the round set's team too, but after "against" or "vs" at the end of
+its sentence. It can't name a weapon, the spike, an ability, or what the players did there, such as "held" or
+"lurked": the words for these are lists of common wordings.
 
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
@@ -958,13 +958,14 @@ class _CountRow:
 
 
 def _row_agents(row: dict) -> tuple[str, ...] | None:
+    """The agent the row's player played in each of its games, "" where the records don't say."""
     if not isinstance(row.get("player_id"), str):
         return None
     players = row.get("players")
     return tuple(
-        agent_name(agent)
+        agent_name(agent) if isinstance(agent := player.get("agent"), str) and agent.strip() else ""
         for player in (players if isinstance(players, list) else [])
-        if isinstance(player, dict) and isinstance(agent := player.get("agent"), str) and agent.strip()
+        if isinstance(player, dict)
     )
 
 
@@ -1684,9 +1685,8 @@ def _read_results(results: Sequence[BaseModel]):
             if isinstance(part := dump.get("part"), str):
                 facts.part = part
             if isinstance(counted := dump.get("team_names"), list):
-                facts.counted_teams = frozenset(
-                    _team_key(team) for team in counted if isinstance(team, str) and team.strip()
-                )
+                labels_given = [team for team in counted if isinstance(team, str) and team.strip()]
+                facts.counted_teams = frozenset({*map(_team_key, labels_given), *map(_id_key, labels_given)})
             round_set = getattr(result, "round_set", None)
             if isinstance(result, RoundSet):
                 facts.round_set = result
@@ -2020,19 +2020,27 @@ def _check_heat_words(
             f"Remove {quoted}. The cited result counts {subject} only, so it doesn't say who else was there or who "
             "fought whom.",
         )
-    # Another team only as the one faced, the round set's team too when it isn't the counted one: "died to Team
-    # Liquid" may have been a teamkill.
-    faced = [
-        match[0]
-        for match, _ in teams
-        if _team_key(match[0]) not in facts.counted_teams
-        and not LAST_TEAM.search(blanked, max(0, match.start() - 200), match.start())
-    ]
+    # Another team only as the one faced, at the end of its sentence, the round set's team too when it isn't the
+    # counted one: "died to Team Liquid" may have been a teamkill. A name that is also a player's is the player's.
+    faced = []
+    for match, _ in teams:
+        if match[0] in facts.player_names:
+            continue
+        suffix = ID_AFTER.match(blanked, match.end())
+        key = _id_key(f"{match[0]} {suffix[0]}") if suffix else _team_key(match[0])
+        if key in facts.counted_teams:
+            continue
+        end = next((stop.start() for stop in SENTENCE_BREAK.finditer(blanked, match.end())), len(blanked))
+        if LAST_TEAM.search(blanked, max(0, match.start() - 200), match.start()) and _heat_closes(
+            blanked[match.end() : end], facts
+        ):
+            continue
+        faced.append(match[0])
     for team in dict.fromkeys(faced):
         report(
             1,
-            f"Name '{team}' only after 'against' or 'vs'. The cited result counts {subject} only, so it doesn't say "
-            "who fought whom.",
+            f"Name '{team}' only after 'against' or 'vs', at the end of its sentence. The cited result counts "
+            f"{subject} only, so it doesn't say who fought whom.",
         )
     what = "where players were recorded" if facts.unit == "moments" else f"{facts.unit} in an area"
     plain = text
@@ -2064,6 +2072,15 @@ def _check_heat_words(
             report(1, f"Remove the time band '{band[0]}'. The cited result uses only round parts.")
 
 
+def _heat_closes(rest: str, facts: _Evidence) -> bool:
+    """Whether the words after the team a claim on a Heatmap count faces say nothing about it: besides what _closes
+    passes, the area, the count and its games, and the part of the round, as in "against Team Liquid in A Site in 3 of
+    5 rounds before the plant"."""
+    for pattern in (_areas_pattern(_heat_areas(facts)), PAIR, GAME_COUNT, *HEAT_PARTS.values()):
+        rest = _blank(pattern, rest)
+    return _closes(rest)
+
+
 def _check_heat_agents(facts: _Evidence, rows: Iterable[_CountRow], mentions: Sequence[str], report: Report) -> None:
     """On a Heatmap count, an agent the claim names is the one the counted player played in every game of the rows
     the claim gives: the count it gives, or the rows of the games it cites. A team's row counts no agent."""
@@ -2071,8 +2088,9 @@ def _check_heat_agents(facts: _Evidence, rows: Iterable[_CountRow], mentions: Se
     subjects = {name for row in rows for name in row.names if name != row.area}
     subject = " or ".join(sorted(subjects)) or "the counted team or player"
     player_rows = [row.agents for row in rows if row.agents is not None]
-    # A player who played more than one agent in the games of a count gives that count no agent.
-    played_sets = [{name_key(agent) for agent in agents} for agents in player_rows]
+    # A player who played more than one agent in the games of a count, or one the records don't give in one of them,
+    # gives that count no agent.
+    played_sets = [{name_key(agent) if agent else "" for agent in agents} for agents in player_rows]
     played = (
         set.intersection(*(agents if len(agents) == 1 else set() for agents in played_sets)) if played_sets else set()
     )
