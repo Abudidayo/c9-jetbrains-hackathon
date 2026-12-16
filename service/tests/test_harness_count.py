@@ -1,3 +1,4 @@
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -1246,9 +1247,6 @@ def duel_claim_evidence():
         ("Fern and Kite fought in 2 of 2 rounds", None),
         ("Fern and Kite had 2 fights", "pair's fight total"),
         ("Fern and Kite fought in 2 of 3 fights", "pair's fight total"),
-        ("Fern won a fight against Kite in round 2", None),
-        ("Kite lost a fight to Fern in round 2", None),
-        ("Kite died to Fern in round 2", None),
         ("Fern won a fight against Kite in round 1", "round where Fern won a fight"),
         ("Kite was killed by Fern in rounds 1 and 2", "round where Fern won a fight"),
         ("Fern won 2 of 3 fights against Kite, including round 1", "round where Fern won a fight"),
@@ -1283,7 +1281,6 @@ def duel_claim_evidence():
         # The open game, a round named as a word or in brackets.
         ("Fern won 2 of 3 fights against Kite over 2 rounds in this game", None),
         ("Kite died to Fern 2 times over 2 rounds, including the second round", None),
-        ("Fern beat Kite (round 2)", None),
         ("Kite died to Fern 2 times over 2 rounds, including the first round", "round where Fern won a fight"),
         # A fight count says the rounds it was counted over, and a round named with it is one of them.
         ("Fern won 2 of 3 fights against Kite", "such as 'over 2 rounds'"),
@@ -1299,7 +1296,11 @@ def duel_claim_evidence():
         ("Fern and Kite fought over 2 rounds", "says how often"),
         # A count after a round is a count: the pair fought 3 times.
         ("Fern and Kite fought in round 2, 1 fight in total", "the pair's fight total"),
-        # A clock time without a winner names a fight the row gives at that time.
+        # A clock time without a winner names a fight the row gives at that time, not how long they fought.
+        ("Fern and Kite fought for 15 seconds in round 2", "It says how long"),
+        # A list of rounds after "including" is all included.
+        ("Fern won 2 of 3 fights against Kite over 2 rounds, including round 2 and round 1", "round where Fern won"),
+        ("Kite and Fern fought 3 times over 2 rounds, including round 1 and round 2", None),
         ("Fern and Kite fought at 0:15 in round 2", None),
         ("Fern and Kite fought at 0:09 in round 2", "a time the cited result gives"),
         # How a fight was won is a cause, with or without a comma.
@@ -1317,6 +1318,49 @@ def test_duels_claims_use_fights_for_wins_and_rounds_for_round_counts(duel_claim
     else:
         rule = 3 if "rounds" in reason or "how often" in reason else 5 if "cause" in reason else 1
         assert any(problem.rule == rule and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("text", "linked", "reason"),
+    [
+        ("Fern won a fight against Kite in round 2", [2], None),
+        ("Kite lost a fight to Fern in round 2", [2], None),
+        ("Kite died to Fern in round 2", [2], None),
+        ("Fern beat Kite (round 2)", [2], None),
+        # Without a fight count, every linked round is one where the winner won: Kite won round 1's fight.
+        ("Fern won a fight against Kite in round 2", [1], "Replace the reference to round 1"),
+        ("Fern won a fight against Kite in round 2", [1, 2], "Replace the reference to round 1"),
+        # A fight count is over all the pair's rounds, so it may link to round 1 too, as long as one link is won.
+        ("Fern won 2 of 3 fights against Kite over 2 rounds", [1, 2], None),
+        ("Fern won 2 of 3 fights against Kite over 2 rounds", [1], "Add a reference to a round where Fern won"),
+    ],
+)
+def test_duels_result_links_to_a_round_the_winner_won(duel_claim_evidence, text, linked, reason):
+    results, result, row = duel_claim_evidence
+    rounds = [ref for ref in row.rounds if ref.round_number in linked]
+    draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=rounds)])
+    verdict = check_draft(draft, results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue")
+    if reason is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert any(problem.rule == 2 and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+def test_a_long_list_of_rounds_is_checked_quickly(duel_claim_evidence):
+    results, result, row = duel_claim_evidence
+    text = (
+        "Fern won a fight against Kite in rounds 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12 on Ascent, only a few rounds."
+    )
+    started = time.perf_counter()
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        results,
+        question="Who won the fights?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    assert not verdict.passed
+    assert time.perf_counter() - started < 2
 
 
 @pytest.mark.parametrize(

@@ -373,8 +373,10 @@ Decided by Jessica on 2026-12-16 (C9-39, part 3c).
 - **Fight wording on Duels:** a claim names both players and makes the winner clear, as in "Fern won 2 of 3 fights
   against Kite over 12 rounds" or "Kite died to Fern 2 times over 12 rounds". Fight counts use the player's wins
   and the pair's fight total, and say the rounds they were counted over. A round named with a winner must contain
-  a fight that player won against the other. A round named with a fight count comes after "including", since the
-  count is over all the rounds counted, not only that round. The sentence has a fixed shape: the two players and
+  a fight that player won against the other, and so must each round the claim links to. With a fight count, which
+  is over all the pair's rounds, the claim may link to the others too, as long as one link is a round won. A round
+  named with a fight count comes after "including", since the count is over all the rounds counted, not only that
+  round; "including round 1 and round 2" includes both. The sentence has a fixed shape: the two players and
   the result, then only its counts ("2 of 3 fights", "over 12 rounds"), the rounds it was in ("including round 2",
   "in the second round"), the open game ("in this game") and "only a few rounds". Anything else after the result
   could read as won too, as in "won 2 of 3 fights against Kite and the round", so it is turned down. A claim with
@@ -383,7 +385,8 @@ Decided by Jessica on 2026-12-16 (C9-39, part 3c).
   total takes no count word such as "always", since it is all of their fights. The rounds with a fight take one as
   any count of rounds does: "Fern and Kite always fought, 4 of 4 rounds". A clock time names a fight the row gives
   at that time, as in "Fern and Kite fought at 0:15 in round 2"; a sentence with a winner gives none, since the
-  fight at that time may be the other player's.
+  fight at that time may be the other player's. A fight is a kill, so no time says how long they fought ("fought for
+  15 seconds").
 - **Whole rounds:** `duels` counts over whole rounds, so a claim on it names no place, part of the round, time in
   the round such as "in the first 30 seconds", weapon, the spike, an ability or what the players did, as in "fought
   at B Site" or "killed Kite with an Operator". A fight in an area is a `count_kills` claim.

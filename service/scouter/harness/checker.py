@@ -596,6 +596,11 @@ TIME = _whole(
     rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>\d+(?:\.\d+)?|\.\d+)\s*(?:s|secs?|seconds?)|"
     rf"(?P<word>{CARDINAL}|{SHORT_THOUSANDS})\s+(?:secs?|seconds?)"
 )
+# "Fought for 15 seconds": a time after these words is how long, not when.
+DURATION_BEFORE = re.compile(
+    r"(?<![\w'-])(?:for|lasting|lasted|lasts|took|takes|taking)\s+(?:(?:about|around|roughly|nearly|almost|just)\s+)?$",
+    re.IGNORECASE,
+)
 # A label, such as Ascent, can have been blanked out between the number and the unit.
 MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
 # A percentage can say the rounds it was counted over: "34% of 12 rounds".
@@ -2373,15 +2378,16 @@ class _DuelOutcome:
 # rounds ("including round 2", "in the second round", blanked to \x00), times (blanked to \x01), the open game ("in
 # this game", blanked to \x02), the games and "only a few rounds". Counts of rounds and times are turned down after,
 # with a message that says why.
+# Each blanked run and each gap is taken whole (++ and (?>...)), so a long list of rounds can't be split up many ways.
 FIGHT_RESULT_TAIL = re.compile(
-    rf"(?:\s*,?\s*(?:"
+    rf"(?:(?>\s*,?\s*)(?:"
     rf"(?:in\s+)?{NUM}\s+(?:(?:rounds?\s+)?out\s+of|of)\s+{NUM}\s+(?:[^\W\d_]+\s+){{0,2}}?(?:rounds?|{FIGHT_UNITS})|"
     rf"(?:in\s+)?{NUM}\s+(?:times|kills?|rounds?|{FIGHT_UNITS})|"
     rf"(?:over|across)\s+{NUM}\s+rounds?|"
-    r"(?:(?:in|including|during)\s+)?(?:the\s+)?\x00+(?:\s*,?\s*(?:and|or)\s+(?:the\s+)?\x00+)*|"
-    r"\(\s*\x00+\s*\)|"
-    r"(?:at\s+)?\x01+|"
-    r"(?:(?:in|during|over)\s+)?\x02+|"
+    r"(?:(?:in|including|during)\s+)?(?:the\s+)?\x00++(?:(?>\s*,?\s*)(?:and|or)\s+(?:the\s+)?\x00++)*|"
+    r"\(\s*\x00++\s*\)|"
+    r"(?:at\s+)?\x01++|"
+    r"(?:(?:in|during|over)\s+)?\x02++|"
     rf"(?:across|in)\s+{NUM}\s+games?|"
     r"only\s+a\s+few\s+rounds"
     r"))*\s*,?\s*",
@@ -2561,6 +2567,14 @@ class _ClaimNumbers:
                 if shown:
                     found.dates.append(match)
             elif kind == "time":
+                # On duels a fight is a kill, so a time after "for" can't be how long they fought.
+                if facts.tool == "duels" and DURATION_BEFORE.search(text, max(0, match.start() - 30), match.start()):
+                    report(
+                        1,
+                        f"Remove '{match[0]}'. It says how long, and the cited result gives when fights happened, "
+                        "not how long they lasted.",
+                    )
+                    continue
                 found.times.append(match)
                 continue
             elif kind == "percentage":
@@ -3132,6 +3146,16 @@ def _excluded_reason(key: tuple[str, int], facts: _Evidence, reason: str) -> str
     return f"A count in the cited result left it out: {reason.rstrip('.')}. Use a round every count kept."
 
 
+def _rounds_won(outcome: _DuelOutcome, rows: Iterable[_CountRow]) -> set[tuple[str, int]]:
+    """The rounds where the outcome's winner won a fight against the other player."""
+    won = set()
+    for row in rows:
+        if row.duel is not None:
+            winner, loser = outcome.ids(row)
+            won.update(key for key, killer, victim in row.duel.fights if killer == winner and victim == loser)
+    return won
+
+
 def _check_rounds(
     claim: Claim,
     facts: _Evidence,
@@ -3161,6 +3185,7 @@ def _check_rounds(
     # The number and end position of the last mention, for "from round 3 to round 5".
     last_round: tuple[int, Number | None] | None = None
     named_keys: dict[re.Match[str], set[tuple[str, int]]] = {}
+    included_end: int | None = None
     for match in numbers.round_words:
         # A round named next to opponents is one of the games against them, of those the claim is about: of the games
         # of the count nearest it that has some of theirs, as in "1 of 1 rounds against Team Liquid, including round 2,
@@ -3178,10 +3203,16 @@ def _check_rounds(
         if last_round is not None and ROUND_RANGE.fullmatch(text[last_round[0] : match.start()]):
             numbers_named = chain(numbers_named, _between(last_round[1], first))
         last_round = (match.end(), last)
+        # "Including round 1 and round 2" includes both.
+        included = re.search(r"(?<![\w'-])including\s+(?:the\s+)?$", text[: match.start()], re.IGNORECASE) or (
+            included_end is not None
+            and re.fullmatch(r"\s*,?\s*(?:(?:and|or|&)\s+)?(?:the\s+)?", text[included_end : match.start()], re.I)
+        )
+        included_end = match.end() if included else None
         if (
             facts.tool == "duels"
             and any(_sentence(text, count.start()) == _sentence(text, match.start()) for count in numbers.fight_counts)
-            and not re.search(r"(?<![\w'-])including\s+(?:the\s+)?$", text[: match.start()], re.IGNORECASE)
+            and not included
         ):
             report_text(
                 1,
@@ -3242,11 +3273,23 @@ def _check_rounds(
 
     if not claim.rounds:
         report(2, "Add a round reference from the cited result.")
+    # A claim that says who won a fight links to rounds where that player won one against the other. A fight count is
+    # over all the pair's rounds, so with one the claim may link to the others too, as long as one is a round won.
+    outcomes = list(numbers.duel_outcomes.values()) if named is not None else []
+    won_rounds = {key for outcome in outcomes for key in _rounds_won(outcome, chosen.values() or named.rows)}
+    winners = " or ".join(
+        dict.fromkeys(f"{outcome.winner} won a fight against {outcome.loser}" for outcome in outcomes)
+    )
+    if outcomes and numbers.fight_counts and won_rounds and claim.rounds:
+        if not any((ref.game_id, ref.round_number) in won_rounds for ref in claim.rounds):
+            report(2, f"Add a reference to a round where {winners}.")
     for ref in claim.rounds:
         key = (ref.game_id, ref.round_number)
         times = round_times.get(key)
         round_name = f"round {ref.round_number} in {_game_description(ref.game_id, labels)}"
-        if reason := _round_exclusion(key, facts, chosen.values(), named):
+        if outcomes and not numbers.fight_counts and key not in won_rounds:
+            report(2, f"Replace the reference to {round_name} with a round where {winners}.")
+        elif reason := _round_exclusion(key, facts, chosen.values(), named):
             report(2, f"Replace the reference to {round_name}. {_excluded_reason(key, facts, reason)}")
         elif times is None:
             where = elsewhere if elsewhere and key in facts.rounds else " from the cited result"
