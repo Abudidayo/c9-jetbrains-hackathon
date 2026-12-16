@@ -19,6 +19,15 @@
 .snapshot-camera svg { display: block; width: 20px; height: 20px; }
 .snapshot-camera:hover { border-color: var(--color-accent); }
 .snapshot-camera.is-on { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-canvas); }
+/* As on the board, little homie's tools show while the pointer is on little homie or a tool has the keyboard, and the
+   camera stays shown while it picks. Without hover (a touch screen) it is always shown. */
+.ask-dock .snapshot-camera { opacity: 0; transition: opacity .12s steps(2), background-color .12s steps(2), border-color .12s steps(2); }
+.ask-dock:hover .snapshot-camera, .ask-dock:focus-within .snapshot-camera, .ask-dock .snapshot-camera.is-on { opacity: 1; }
+@media (hover: none) {
+  .ask-dock .snapshot-camera { opacity: 1; }
+}
+/* A tool that steps away while another is used (the pencil's question box, the camera's picking), as on the board. */
+.ask-dock .snapshot-camera.is-off { opacity: 0; pointer-events: none; }
 /* Over the dimmed screen while picking, so the camera stops picking where it started. Little homie stays with it,
    as on the prototype. */
 body.is-snapshot-picking .ask-dock { z-index: 46; }
@@ -75,7 +84,8 @@ body.is-snapshot-picking .ask-dock { z-index: 46; }
 .snapshot-part-camera:focus-visible i { outline: 2px solid var(--color-ink); outline-offset: 1px; }
 .heat-mini-wrap:hover .snapshot-part-camera, .heat-mini-wrap:focus-within .snapshot-part-camera,
 .duels-open:hover .snapshot-part-camera, .duels-open:focus-within .snapshot-part-camera,
-.economy-team:hover .snapshot-part-camera, .economy-team:focus-within .snapshot-part-camera { opacity: 1; }
+.economy-team:hover .snapshot-part-camera, .economy-team:focus-within .snapshot-part-camera,
+.review-roster-team:hover .snapshot-part-camera, .review-roster-team:focus-within .snapshot-part-camera { opacity: 1; }
 /* Without hover (a touch screen) the cameras are always shown. */
 @media (hover: none) {
   .snapshot-part-camera { opacity: 1; }
@@ -91,6 +101,25 @@ body.is-snapshot-picking .ask-dock { z-index: 46; }
 body.is-snapshot-picking, body.is-snapshot-picking * { cursor: crosshair !important; }
 body.is-snapshot-picking .snapshot-hint, body.is-snapshot-picking .snapshot-hint * { cursor: default !important; }
 body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapshot-camera { cursor: pointer !important; }
+/* Little homie's pencil picks with the board's pencil pointer, its tip on the spot. */
+body.is-highlighting, body.is-highlighting * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3.5 20.5l2.2-6.2L15.8 4.2l4 4L9.7 18.3z' fill='%2300aeef' stroke='%230c141c' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M3.5 20.5l2.2-6.2 4 4z' fill='%23ece8e1' stroke='%230c141c' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E") 3 21, crosshair !important;
+}
+body.is-highlighting .snapshot-hint, body.is-highlighting .snapshot-hint * { cursor: default !important; }
+body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camera { cursor: pointer !important; }
+/* The pencil does not dim the screen. The block under the pointer gets the board's dashed outline and its name. */
+.snapshot-dim[data-mode="highlight"] { animation: none; }
+.snapshot-dim[data-mode="highlight"] .snapshot-outline { border-radius: 0; box-shadow: none; transition-duration: .12s; }
+.snapshot-dim[data-mode="highlight"] .snapshot-outline.is-on {
+  outline: none;
+  border: 1.5px dashed var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+}
+.snapshot-dim[data-mode="highlight"] .snapshot-outline.is-on::after {
+  bottom: calc(100% + 1px);
+  padding: 2px 7px;
+}
+.snapshot-dim[data-mode="highlight"] .snapshot-outline.is-on.is-inside::after { left: 0; top: 0; bottom: auto; }
 
 .snapshot-dim {
   position: fixed;
@@ -124,9 +153,6 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
   white-space: nowrap;
 }
 .snapshot-outline.is-on.is-inside::after { left: 6px; top: 6px; bottom: auto; }
-/* The map's name sits in the map's bottom-right corner, clear of the hint above the map, the centred notes under it
-   and the ask dock's buttons higher up. */
-.snapshot-outline.is-on.is-map::after { top: auto; bottom: 6px; left: auto; right: 6px; }
 .snapshot-box {
   position: absolute;
   border: 1.5px dashed var(--color-accent);
@@ -161,6 +187,25 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 }
 .snapshot-hint button:hover { border-color: var(--color-accent); }
 .snapshot-hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The pencil's hint, as the board's bar at the top of the map: smaller, with the Esc key named. */
+.snapshot-hint[data-mode="highlight"] {
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 9px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .4);
+  color: #b7c1c8;
+  font-size: 13px;
+}
+.snapshot-hint[data-mode="highlight"] > svg { width: 15px; height: 15px; }
+.snapshot-hint[data-mode="highlight"] kbd {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-muted);
+  font: 500 12px/18px var(--font-sans);
+}
+.snapshot-hint[data-mode="highlight"] button { height: 24px; margin-left: 4px; padding: 0 10px; font-size: 12.5px; }
+.snapshot-hint[data-mode="highlight"][data-problem] { color: var(--color-ink); }
 
 /* ---- The note ---- */
 .snapshot-note {
@@ -227,7 +272,8 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
   outline: none;
   transition: border-color .15s ease-out;
 }
-.snapshot-note-text:focus { border-color: var(--color-accent); }
+/* The accent border shows where the cursor is, as on the board (.ev-nta), so the white focus ring is left off. */
+.snapshot-note-text:focus, .snapshot-note-text:focus-visible { border-color: var(--color-accent); outline: none; }
 .snapshot-note-text::placeholder { color: var(--color-faint); }
 .snapshot-note-problem {
   display: flex;
@@ -286,14 +332,29 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 
 /* ---- The picture of a snapshot ---- */
 .snapshot-picture { position: relative; }
-.snapshot-map { margin: -10px -12px; background: #0e1821; }
-.snapshot-map-frame { position: relative; margin: 0 auto; aspect-ratio: var(--ratio, 1); }
-.snapshot-map-frame .review-map-content { position: absolute; inset: 0; }
-.snapshot-map-frame .map-view { background: transparent; }
-.snapshot-map-frame .map-board { aspect-ratio: auto; }
+.snapshot-map { margin: -10px -12px; background: #0e1821; container-type: inline-size; }
+/* The map takes the picture's whole height at the box's own shape, as on the board; the key and the notes follow
+   under it, so they never take room from the map. */
+.snapshot-map-frame { position: relative; margin: 0 auto; }
+.snapshot-map-frame .review-map-content { position: relative; display: block; }
+.snapshot-map-frame .map-view { display: flex; flex-direction: column; height: auto; background: transparent; }
+.snapshot-map-frame .map-board { height: auto; aspect-ratio: var(--ratio, 1); }
 /* On a picture of the whole map the area names would crowd one another, so only a part of the map names them. */
 .snapshot-map[data-whole] .map-areas { display: none; }
 .snapshot-map-frame .review-map-notices, .snapshot-map-frame .map-notices { font-size: 11.5px; color: var(--color-muted); }
+/* A picture keeps the key line and every note about missing data, as on the live map. The marker with the static
+   explanations is for the live map only. */
+.snapshot-map-frame .map-notes { display: none; }
+/* The key line under the map spans the whole picture, not only the map's width, so it keeps to as few lines as it
+   can. A long key wraps in even lines instead of being cut off at the picture's edges. */
+.snapshot-map-frame .map-notices {
+  order: 1;
+  width: calc(100cqw - 24px);
+  margin-inline: calc((100% - 100cqw + 24px) / 2);
+  gap: 2px 12px;
+}
+.snapshot-map-frame .map-notices:not(:empty) { padding: 6px 0 8px; }
+.snapshot-map-frame .review-map-key { font-size: 11.5px; overflow-wrap: normal; text-wrap: balance; }
 .snapshot-map-note {
   position: absolute;
   left: 50%;
@@ -309,18 +370,6 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
   text-align: center;
   transform: translate(-50%, -50%);
 }
-.snapshot-map-thin {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 2;
-  margin: 0;
-  padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, var(--color-sample) 45%, var(--color-border-strong));
-  background: rgba(12, 20, 28, .88);
-  color: var(--color-sample);
-  font-size: 11.5px;
-}
 /* What a map picture was counted over, and what it leaves out, said under the map so it never covers a mark. */
 .snapshot-counted-over { margin-top: 16px; }
 .snapshot-counted-over p { margin: 2px 0 0; color: var(--color-muted); font-size: 12.5px; line-height: 1.4; }
@@ -331,6 +380,12 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 .snapshot-heat-player .heat-mini-art svg { background: #0e1821; }
 .snapshot-heat-player .heat-mini-name { margin-top: 6px; padding: 0; }
 .snapshot-picture .economy-team { margin-top: 0; }
+/* A panel of the review drawn in a picture keeps the panel's look, without the room the review's columns give it. */
+.snapshot-panel.review-side { padding: 0; }
+.snapshot-panel .heat-each-head { margin-top: 0; padding-top: 0; border-top: 0; }
+.snapshot-heat-notes .heat-key { margin: 0 0 8px; }
+.snapshot-heat-notes .heat-thin { margin: 0 auto 8px; }
+.snapshot-heat-notes .heat-foot { padding: 0; }
 .snapshot-picture .economy-team-head { padding-bottom: 4px; }
 
 /* A pair of players, as a snapshot shows it. */
@@ -398,6 +453,17 @@ body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapsh
 
 @media (prefers-reduced-motion: reduce) {
   .snapshot-dim, .snapshot-hint, .snapshot-note, .snapshot-toast { animation: none; }
-  .snapshot-outline, .snapshot-camera, .snapshot-part-camera, .snapshot-part-camera i, .snapshot-tip, .snapshot-button,
+  .snapshot-outline, .snapshot-camera, .ask-dock .snapshot-camera, .snapshot-part-camera, .snapshot-part-camera i, .snapshot-tip, .snapshot-button,
   .snapshot-note-text, .snapshot-toast button { transition: none; }
 }
+
+/* A panel wider than the room a snapshot has scrolls sideways as a whole, so nothing in it is cut off. Its own scroll
+   areas open up, as the picture can't be scrolled inside. */
+.snapshot-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+.snapshot-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.snapshot-scroll :is(.economy-scroll, .duels-scroll) { overflow: visible; }

@@ -119,23 +119,18 @@ it.each([null, "Nobody"])("marks the key that the match data leaves out when the
   expect(badges(items)).toEqual([undefined, undefined, undefined, "?"]);
 });
 
-it.each([
-  ["3 alive", [true, false, true, true, false]],
-  ["0 alive", [false, false]],
-  ["2 alive, 1 unknown", [true, null, true, false]],
-  ["0 alive, 2 unknown", [null, false, null]],
-  // Nobody's status is known, so it doesn't say that 0 are alive.
-  ["2 unknown", [null, null]],
-])("counts who is alive: %s", (text, statuses) => {
-  show(...statuses.map(alive => ({ alive })));
-  expect(screen.getByText(/alive$|unknown$/, { selector: ".review-roster-team-head > span" }).textContent).toBe(text);
+it("keeps individual statuses without team totals", () => {
+  show({ alive: true }, { alive: false }, { alive: null });
+  expect(screen.queryByText(/^[0-9]+ (alive|unknown)/)).toBeNull();
+  expect(screen.getByText("Dead")).toBeInTheDocument();
+  expect(screen.getByText("status unknown")).toBeVisible();
 });
 
 it("counts nobody for a team without players, and says why a side is unknown", () => {
   const north = { id: "b", name: "North", rounds_won: null, missing: {} };
   const unsided = { team_id: "b", side: null, credits: null, loadout_value: null, missing: { side: "No side was recorded." } };
   showWith({ teams: [team, north], round: { ...round, teams: [...round.teams, unsided] } }, {});
-  expect(screen.getAllByText(/ alive$/).map(count => count.textContent)).toEqual(["1 alive"]);
+  expect(screen.queryByText(/ alive$/)).toBeNull();
   expect(screen.getByTitle("No side was recorded.")).toHaveTextContent("Side unknown");
 });
 
@@ -184,7 +179,7 @@ it("gives each player's agent, and says who is dead or of unknown status", () =>
   expect(kite).toHaveAttribute("data-dead", "false");
 });
 
-it("explains the abilities only when there are some", () => {
+it("shows ability availability without a legend", () => {
   const key = /^Bright: left to use/;
   show({}, { abilities: [] });
   expect(screen.queryByText(key)).not.toBeInTheDocument();
@@ -192,7 +187,7 @@ it("explains the abilities only when there are some", () => {
   expect(screen.getByText("No abilities recorded")).toBeVisible();
   cleanup();
   show({}, { abilities: uses({ updraft: 1 }) });
-  expect(screen.getByText(key)).toHaveTextContent("Faded with ?: not recorded.");
+  expect(screen.queryByText(key)).toBeNull();
 });
 
 it("heads a team with its logo when it has one, and its initials otherwise", () => {

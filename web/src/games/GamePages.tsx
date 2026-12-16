@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { getMyTeam, isNothingSaved, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
@@ -26,7 +27,7 @@ function AddGameTile() {
         <span className="font-display text-[22px] font-semibold tracking-[.08em] uppercase">
           Add a game
         </span>
-        <span className="text-[13px] text-muted">From a file or folder on this computer</span>
+        <span className="text-[13px] text-muted">Pick a team, a map and a year</span>
       </Link>
     </li>
   );
@@ -158,11 +159,9 @@ function GameList({ coachTeamId, source, canAddGames }: {
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
           {canAddGames && <AddGameTile />}
           {waiting && !library && (
-            <>
-              <li className="game-skeleton"><span className="sr-only" role="status">Loading games</span></li>
-              <li className="game-skeleton" aria-hidden="true" />
-              <li className="game-skeleton" aria-hidden="true" />
-            </>
+            <li className="library-loading">
+              <LoadingPlaceholder variant="cards" label="Loading games" />
+            </li>
           )}
           {problem && <li className="game-list-message" role="alert">{problem.message}</li>}
           {shown?.games.map(({ game, status }) => (

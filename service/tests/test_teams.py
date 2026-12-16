@@ -71,9 +71,20 @@ def test_hosted_teams_only_read_the_invented_sample():
     assert api.get("/work/my-team").status_code == 404
 
     team = api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()
-    assert team["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
+    # The invented practice game ends level. Keep it in the Library without inventing a result.
+    record = team["record"]
+    assert "draws" not in record
+    assert record["wins"] is None and record["losses"] is None
+    assert record["scored_games"] == 0
+    assert set(record["missing"]) == {"wins", "losses"}
+    # A level game has a final score, so the reason names decided games, never a missing score.
+    assert record["missing"]["wins"] == "None of this team's Library games was decided: each score is level or missing."
+    (card,) = team["game_list"]["games"]
+    assert card["outcome"] is None and card["missing"]["outcome"]
+    assert api.get("/teams/games", params={"team_id": "blue", "result": "draw"} | SOURCE).status_code == 422
     (recent,) = team["recent"]["games"]
-    assert (recent["game_id"], recent["outcome"]) == (SAMPLE_ID, "draw")
+    assert (recent["game_id"], recent["outcome"]) == (SAMPLE_ID, None)
+    assert recent["missing"]["outcome"]
     assert team["games_with_players"] == 1
     (player,) = team["players"]
     assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
@@ -185,7 +196,7 @@ def test_empty_team_reports_no_matches_or_observations():
     assert empty["team"]["name"] is None
     assert empty["team"]["missing"]["name"]
     assert empty["game_list"] == {"games": [], "matching_games": 0, "total_games": 0}
-    for field in ("wins", "losses", "draws"):
+    for field in ("wins", "losses"):
         assert empty["record"][field] is None
         assert empty["record"]["missing"][field]
     assert empty["recent"]["games"] is None
@@ -233,7 +244,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
 
     overview = summarize_team(LibraryTeam(id="blue", name="Invented Blue"), matches, read_players)
     record = overview.record
-    assert (record.wins, record.losses, record.draws, record.scored_games) == (6, 6, 0, 12)
+    assert (record.wins, record.losses, record.scored_games) == (6, 6, 12)
     assert overview.recent.shown_games == 10
     assert overview.recent.dated_games == 12
     assert (overview.recent.undated_games, overview.recent.total_games) == (1, 13)
@@ -250,7 +261,7 @@ def test_record_and_form_keep_missing_scores_and_undated_games_distinct():
     assert overview.opponents[0].games == 13
 
 
-def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_filtered():
+def test_a_decisive_score_counts_without_an_opponent_id_but_a_level_score_does_not():
     sample = catalog(SAMPLE).entries[SAMPLE_ID]
     blue, red = sample.game.teams
 
@@ -261,21 +272,23 @@ def test_a_known_score_counts_when_the_opponent_id_is_blank_and_draws_can_be_fil
         ]
         return replace(sample, game=sample.game.model_copy(update={"id": game_id, "teams": teams}))
 
-    matches = team_games([game("example-win", 13, 8, ""), game("example-draw", 12, 12, red.id)], blue.id)
+    matches = team_games([game("example-win", 13, 8, ""), game("example-level", 12, 12, red.id)], blue.id)
     assert [(match.opponent, match.outcome) for match in matches] == [
         (LibraryTeam(id="", name=red.name), "win"),
-        (LibraryTeam(id=red.id, name=red.name), "draw"),
+        (LibraryTeam(id=red.id, name=red.name), None),
     ]
     overview = summarize_team(LibraryTeam(id=blue.id, name=blue.name), matches, lambda entry: {})
     record = overview.record
-    assert (record.wins, record.losses, record.draws, record.scored_games) == (1, 0, 1, 2)
+    assert (record.wins, record.losses, record.scored_games) == (1, 0, 1)
     assert [(team.id, team.name, team.games) for team in overview.opponents] == [
         ("", red.name, 1),
         (red.id, red.name, 1),
     ]
-    draws = filter_games(matches, None, None, "draw", "newest")
-    assert [item.game.id for item in draws.games] == ["example-draw"]
-    assert (draws.matching_games, draws.total_games) == (1, 2)
+    assert overview.game_list.matching_games == 2
+    wins = filter_games(matches, None, None, "win", "newest")
+    assert [item.game.id for item in wins.games] == ["example-win"]
+    assert (wins.matching_games, wins.total_games) == (1, 2)
+    assert not filter_games(matches, None, None, "loss", "newest").games
 
 
 def test_filters_combine_with_incomplete_scores_and_sort_undated_games_last():
@@ -596,16 +609,17 @@ def test_a_feed_the_service_can_no_longer_open_leaves_out_its_players(tmp_path):
     feed = games / "val/practice.json"
     api = signed_in_client(games, tmp_path / "work")
 
-    def games_with_players():
+    def coverage():
         overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
         assert overview["game_list"]["total_games"] == 1
-        return overview["games_with_players"]
+        return overview["games_checked"], overview["games_with_players"], overview["games_unreadable"]
 
-    assert games_with_players() == 1
+    assert coverage() == (1, 1, 0)
     feed.chmod(0)
-    assert games_with_players() == 0
+    # The roster is unknown, not empty: the game is said to be unreadable rather than a game with no players.
+    assert coverage() == (1, 0, 1)
     feed.chmod(0o600)
-    assert games_with_players() == 1
+    assert coverage() == (1, 1, 0)
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires named pipes")
@@ -621,7 +635,11 @@ def test_a_feed_that_is_not_a_regular_file_is_never_opened(tmp_path):
 
     api = signed_in_client(games, tmp_path / "work")
     overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
-    assert (overview["game_list"]["total_games"], overview["games_with_players"]) == (1, 0)
+    assert (overview["game_list"]["total_games"], overview["games_with_players"], overview["games_unreadable"]) == (
+        1,
+        0,
+        1,
+    )
 
 
 @pytest.fixture
@@ -853,6 +871,8 @@ def test_agent_names_match_the_web_app():
 def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp_path):
     games = tmp_path / "games"
     local_copy(games)
+    index = games / "meta/games.csv"
+    index.write_text(index.read_text().replace(",Cloud9,1,", ",Cloud9,2,"))
     feed = games / "val/practice.json"
     feed.write_text(feed.read_text().replace('"x": 20', '"x": "not a number"', 1))
 
@@ -861,9 +881,9 @@ def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp
     )
     assert team.status_code == 200
     overview = team.json()
-    assert overview["record"] == {"wins": 0, "losses": 0, "draws": 1, "scored_games": 1, "missing": {}}
+    assert overview["record"] == {"wins": 1, "losses": 0, "scored_games": 1, "missing": {}}
     assert [item["game"]["id"] for item in overview["game_list"]["games"]] == [PRACTICE_ID]
-    assert (overview["players"], overview["games_with_players"]) == (None, 0)
+    assert (overview["players"], overview["games_with_players"], overview["games_unreadable"]) == (None, 0, 1)
 
 
 def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_path, monkeypatch):
@@ -895,21 +915,21 @@ def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_pat
         assert response.status_code == 200
         result = response.json()
         assert result["game_list"]["total_games"] == 1
-        assert result["record"]["draws"] == 1
+        assert result["record"]["scored_games"] == 0
         return result
 
     for _ in range(2):
         result = overview()
-        assert (result["players"], result["games_with_players"]) == (None, 0)
+        assert (result["players"], result["games_with_players"], result["games_unreadable"]) == (None, 0, 1)
     assert reads == [PRACTICE_ID]
 
     feed.write_text(healthy)
     fail_next_read = True
     result = overview()
-    assert (result["players"], result["games_with_players"]) == (None, 0)
+    assert (result["players"], result["games_with_players"], result["games_unreadable"]) == (None, 0, 1)
     for _ in range(2):
         result = overview()
-        assert result["games_with_players"] == 1
+        assert (result["games_with_players"], result["games_unreadable"]) == (1, 0)
         assert [player["id"] for player in result["players"]] == ["kite"]
     assert reads == [PRACTICE_ID, PRACTICE_ID, PRACTICE_ID]
 
@@ -978,7 +998,8 @@ def test_whitespace_opponent_id_is_absent_in_the_picker_and_filters(tmp_path, na
     )
     expected = {"id": "", "name": name, "missing": {}} if name else None
     assert all(item["opponent"] == expected for item in overview["recent"]["games"])
-    assert overview["record"]["draws"] == (2 if name else 1)
+    assert overview["game_list"]["total_games"] == (2 if name else 1)
+    assert overview["record"]["scored_games"] == 0
     ascent = next(item["game"] for item in overview["game_list"]["games"] if item["game"]["id"] == PRACTICE_ID)
     assert ascent["teams"][1]["id"] == "  "
 
@@ -998,3 +1019,102 @@ def test_whitespace_opponent_id_is_absent_in_the_picker_and_filters(tmp_path, na
             ]
             == 0
         )
+
+
+def test_paginated_team_cards_do_not_read_replays():
+    listing = catalog(SAMPLE)
+    app = FastAPI()
+
+    def unexpected_read(entry):
+        pytest.fail("A page of cards should not read a replay")
+
+    app.include_router(teams_router(lambda refresh=False: listing, unexpected_read, nullcontext()))
+    api = TestClient(app)
+    query = {"team_id": "blue", "limit": 1, **SOURCE}
+    summary = api.get("/teams/overview", params={**query, "include_players": False}).json()
+    assert summary["players"] is None
+    assert summary["game_list"]["games"][0]["game"]["id"] == SAMPLE_ID
+    assert api.get("/teams/games", params={**query, "offset": 1}).json() == {
+        "games": [],
+        "matching_games": 1,
+        "total_games": 1,
+    }
+    assert api.get("/teams/games", params={**query, "offset": -1}).status_code == 422
+    assert api.get("/teams/games", params={**query, "limit": 101}).status_code == 422
+
+
+def test_team_lineups_require_five_unambiguous_agents(monkeypatch, player_cache_api):
+    api, listing, reads = player_cache_api
+    practice = catalog(SAMPLE).entries[SAMPLE_ID]
+    names = ["Viper", "Cypher", "Jett", "Sage", "Omen"]
+    players = {name: PlayerGame("blue", agents={name}) for name in names}
+    monkeypatch.setattr("scouter.teams.game_players", lambda *_: players)
+    listing.entries[SAMPLE_ID] = practice
+    query = {**SOURCE, "team_id": "blue", "map_name": practice.game.map}
+    assert api.get("/teams/lineups", params={**query, "map_name": "Other"}).json() == {}
+    assert not reads
+    assert api.get("/teams/lineups", params=query).json() == {SAMPLE_ID: sorted(names)}
+    players["Jett"].agents.add("Raze")
+    assert api.get("/teams/lineups", params=query).json() == {}
+    assert reads == [SAMPLE_ID]
+
+
+def test_a_slow_roster_answers_with_the_newest_games_and_reads_on_when_asked_again():
+    # Invented copies of the practice game, one a day, so the newest are read first.
+    listing = Catalog({}, [])
+    practice = catalog(SAMPLE).entries[SAMPLE_ID]
+    for day in range(1, 8):
+        game = practice.game.model_copy(
+            update={"id": f"invented-{day}", "started_at": datetime(2026, 1, day, 12, tzinfo=UTC)}
+        )
+        listing.entries[game.id] = replace(practice, game=game)
+    now = [0.0]
+    reads = []
+
+    def slow_read(entry):
+        # Each game takes one second to read.
+        now[0] += 1
+        reads.append(entry.game.id)
+        return {}, {}
+
+    app = FastAPI()
+    app.include_router(
+        teams_router(lambda refresh=False: listing, slow_read, nullcontext(), read_seconds=2.5, clock=lambda: now[0])
+    )
+    api = TestClient(app)
+    query = {"team_id": "blue", "limit": 0} | SOURCE
+
+    checked = [api.get("/teams/overview", params=query).json()["games_checked"] for _ in range(3)]
+    # Each answer checks the games read before, then reads on until its time is up.
+    assert checked == [3, 6, 7]
+    assert reads == [f"invented-{day}" for day in range(7, 0, -1)]
+    # A team whose games were all read answers at once, without reading any game again.
+    assert api.get("/teams/overview", params=query).json()["games_checked"] == 7
+    assert len(reads) == 7
+
+
+def test_a_game_slower_than_the_time_allowed_is_still_read():
+    listing = catalog(SAMPLE)
+    now = [0.0]
+
+    def slower_than_allowed(entry):
+        now[0] += 60
+        return {}, {}
+
+    app = FastAPI()
+    app.include_router(
+        teams_router(
+            lambda refresh=False: listing, slower_than_allowed, nullcontext(), read_seconds=1, clock=lambda: now[0]
+        )
+    )
+    overview = TestClient(app).get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()
+    assert (overview["games_checked"], overview["game_list"]["total_games"]) == (1, 1)
+
+
+def test_cards_without_players_check_no_games():
+    listing = catalog(SAMPLE)
+    app = FastAPI()
+    app.include_router(teams_router(lambda refresh=False: listing, lambda entry: pytest.fail("read"), nullcontext()))
+    query = {"team_id": "blue", "include_players": False} | SOURCE
+    overview = TestClient(app).get("/teams/overview", params=query).json()
+    assert (overview["players"], overview["games_checked"], overview["game_list"]["total_games"]) == (None, 0, 1)

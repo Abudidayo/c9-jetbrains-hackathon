@@ -1,4 +1,5 @@
-import { memo, useEffect, useId, useRef, type CSSProperties } from "react";
+import { memo, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import type { components } from "../api/schema";
 import { roundResult } from "./roundResult";
 import { roundHalves } from "./roundHalves";
@@ -28,12 +29,49 @@ interface RoundChoicesProps {
   pick?: RoundPicks;
 }
 
+/** A round chip's tooltip, above the chip as on the board. The first chip's lines up with its left edge, the last's with
+ * its right edge, so neither runs off the bar. */
+interface ChipTip {
+  text: string;
+  left: number;
+  top: number;
+  align: "start" | "center" | "end";
+}
+
+function tipAt(chip: Element, text: string, align: ChipTip["align"]): ChipTip {
+  const box = chip.getBoundingClientRect();
+  const left = align === "start" ? box.left : align === "end" ? box.right : box.left + box.width / 2;
+  return { text, left, top: box.top, align };
+}
+
+function focusVisible(element: Element) {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
 export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound, pick }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
   const list = useRef<HTMLFieldSetElement>(null);
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
   const round = rounds?.find((item) => item.number === selected);
+  const [tip, setTip] = useState<ChipTip | null>(null);
+
+  // The tooltip is placed on the page, outside the bar that scrolls its rounds, so it is never clipped. It goes when
+  // anything scrolls or the window changes size, as it would no longer sit over its chip.
+  useEffect(() => {
+    if (!tip) return;
+    const hide = () => setTip(null);
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => {
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("resize", hide);
+    };
+  }, [tip]);
 
   // A narrow bar scrolls its rounds sideways. A round chosen elsewhere (the Economy chart) is brought into view by
   // moving the list alone: scrollIntoView would also scroll the page, and any scrolling ancestor, toward the bar.
@@ -58,21 +96,34 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
       {rounds?.length ? (
         <fieldset ref={list} className="review-rounds">
           <legend className="sr-only">{pick ? "Pick rounds for the heat map" : "Choose a round"}</legend>
-          {roundHalves(rounds, coachTeam).map((half, index) => (
+          {roundHalves(rounds, coachTeam).map((half, index, halves) => (
             <div key={half.key} role="group" aria-labelledby={`${id}-${index}`} className="review-half"
               style={{ "--rounds": half.rounds.length } as CSSProperties}>
               <span id={`${id}-${index}`} className="review-half-label">{half.label}</span>
               <div className="review-half-rounds">
-                {half.rounds.map((item) => {
+                {half.rounds.map((item, place) => {
                   const result = roundResult(item, game.teams);
                   const winner = result.winner;
-                  const label = `Round ${item.number}, ${winner?.name?.trim() || "winner unknown"}`;
+                  const winnerName = winner?.name?.trim() || "winner unknown";
+                  const label = `Round ${item.number}, ${winnerName}`;
                   const checked = selected === item.number;
+                  const align = index === 0 && place === 0 ? "start"
+                    : index === halves.length - 1 && place === half.rounds.length - 1 ? "end" : "center";
+                  // On hover, and on focus from the keyboard. Where the result is kept out of view, it names only the
+                  // team whose colour the chip has.
+                  const tipEvents = (text: string) => ({
+                    onPointerEnter: (event: PointerEvent<HTMLLabelElement>) => setTip(tipAt(event.currentTarget, text, align)),
+                    onPointerLeave: () => setTip(null),
+                    onFocus: (event: FocusEvent<HTMLLabelElement>) => {
+                      if (focusVisible(event.target)) setTip(tipAt(event.currentTarget, text, align));
+                    },
+                    onBlur: () => setTip(null),
+                  });
                   if (pick) {
                     const allowed = pick.canPick(item);
                     const why = allowed ? label : `Round ${item.number}: ${pick.whyNot(item) ?? "not on the side shown"}`;
                     return (
-                      <label key={item.number} className="review-round review-pick" title={why}
+                      <label key={item.number} className="review-round review-pick" {...tipEvents(why)}
                         data-team={winner && colours.get(winner.id)} data-blocked={!allowed || undefined}>
                         <input type="checkbox" aria-label={why} disabled={!allowed}
                           checked={allowed && pick.picked.includes(item.number)} onChange={() => pick.togglePick(item.number)} />
@@ -80,11 +131,12 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                       </label>
                     );
                   }
+                  const text = `Round ${item.number}: ${showScore ? result.label : winnerName}`;
                   return (
-                    <label key={item.number} className="review-round"
-                      title={showScore ? `Round ${item.number}, ${result.label}` : label}
+                    <label key={item.number} className="review-round" {...tipEvents(text)}
                       data-team={winner && colours.get(winner.id)}>
                       <input type="radio" name="review-round" aria-label={label}
+                        aria-description={showScore ? result.how : undefined}
                         checked={checked} onChange={() => selectRound(item.number)}
                         onClick={checked ? () => selectRound(item.number) : undefined} />
                       <span>{item.number}</span>
@@ -97,6 +149,13 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
         </fieldset>
       ) : <p className="review-rounds-missing">{detail.missing.rounds ?? "No rounds recorded."}</p>}
       {round && showScore && <RoundScore round={round} teams={game.teams} />}
+      {tip && createPortal(
+        <span className="review-round-tip" aria-hidden="true" data-align={tip.align}
+          style={{ left: tip.left, top: tip.top }}>
+          {tip.text}
+        </span>,
+        document.body,
+      )}
     </>
   );
 });

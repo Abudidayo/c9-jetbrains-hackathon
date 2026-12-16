@@ -23,7 +23,11 @@
     {
       "name": "Cloud9",
       "aliases": [
-        "C9"
+        "C9",
+        "Cloud9 GC",
+        "C9 GC",
+        "Cloud9 Game Changers",
+        "C9 Game Changers"
       ],
       "region": "Americas",
       "vlrTeamId": 188,

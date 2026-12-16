@@ -1,4 +1,5 @@
 import { useContext, useId, useMemo, useState } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { agentPortraitUrl, getMapByName, mapImageUrl } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
@@ -115,13 +116,6 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
           </button>
         </span>
       </div>
-      {state.picking && (
-        <div className="heat-picks">
-          <span><b>{state.picked.length}</b> {state.picked.length === 1 ? "round picked" : "rounds picked"}</span>
-          <button type="button" onClick={() => state.setPicks(state.pickable)}>All</button>
-          <button type="button" onClick={() => state.setPicks([])}>Clear</button>
-        </div>
-      )}
       <div className="heat-filter">
         <span id="heat-games-label">Games</span>
         <span className="heat-seg" role="group" aria-labelledby="heat-games-label">
@@ -138,22 +132,24 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
       </div>
       {gamesAnchor && <GamesPicker game={game} teamId={state.teamId} anchor={gamesAnchor} chosen={state.otherGames}
         choose={state.setOtherGames} close={() => setGamesAnchor(null)} />}
-      <div className="heat-each-head"><h3>Each player</h3><em>{unit}</em></div>
-      <EachPlayer game={game} state={state} players={shown.team?.players ?? []} />
+      <div className="heat-each" {...(shown.team?.players.length
+        ? snapshotPart({ part: "heat_players", name: teamNameOf(game, state.teamId) }, "Heatmap: each player")
+        : {})}>
+        <EachPlayerList game={game} state={state} players={shown.team?.players ?? []} unit={unit} />
+      </div>
     </section>
   );
 }
 
 // The small maps leave out the edges of the map picture. They show the same part of it however the map is turned.
-const smallMapFrame: Record<Rotation, string> = {
-  0: "96 96 900 800", 90: "128 96 800 900", 180: "28 128 900 800", 270: "96 28 800 900",
-};
+const smallMapFrame: Record<Rotation, string> = { 0: "96 96 900 800", 180: "28 128 900 800" };
 
 /** What a small map shows for one player, ready to draw: its numbers only when they can be shown. */
 export interface HeatMiniProps {
   player: HeatPlayer;
   kind: HeatKind;
   spots: DrawnSpot[];
+  /** Too few to read much into (D-035). Said in the small map's label and hover text, never over its picture. */
   thin: boolean;
   /** The numbers drawn are for other filters while the next answer is counted, so they are not named. */
   stale: boolean;
@@ -171,12 +167,14 @@ function miniWords(mini: MiniFacts, noTeamText: string | null) {
   const { layer, missing } = miniFacts(mini.player[mini.kind], mini.unsure);
   const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
   const label = `${playerName(mini.player)}, ${miniSummary(mini, noTeamText)}`;
-  const title = missing ? layer?.missing.total : mini.stale ? undefined : `Over ${rounds}`;
+  // A thin small map carries no badge over its picture, as on the board. Its hover text and label say it instead.
+  const title = missing ? layer?.missing.total : mini.stale ? undefined
+    : `Over ${rounds}${mini.thin ? " - too few to read much into" : ""}`;
   return { label, title };
 }
 
 /** A player's small map and name, as the Each player list draws it, and as a snapshot of it is drawn. */
-export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, layerKey }: HeatMiniProps) {
+export function HeatMini({ player, kind, spots, stale, unsure, art, view, layerKey }: HeatMiniProps) {
   const { missing, placeless, total, unsure: noneSure } = miniFacts(player[kind], unsure);
   return (
     <>
@@ -189,7 +187,6 @@ export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, 
         {missing && <span className="heat-mini-missing">Not recorded</span>}
         {placeless && !stale && <span className="heat-mini-missing">Place not recorded</span>}
         {noneSure && !stale && <span className="heat-mini-missing">None placed</span>}
-        {thin && !missing && !stale && <span className="heat-mini-thin">Too few</span>}
       </span>
       <span className="heat-mini-name">
         <Portrait agent={player.agent} size="small" />
@@ -200,11 +197,29 @@ export function HeatMini({ player, kind, spots, thin, stale, unsure, art, view, 
   );
 }
 
+const teamNameOf = (game: Game, teamId: string | undefined) =>
+  game.teams.find((team) => team.id === teamId)?.name?.trim() || "This team";
+
+/** What the Each player list needs of the Heatmap tab. A snapshot of the list gives it read-only. */
+export type EachPlayerState = Pick<HeatmapState, "answer" | "kind" | "teamId" | "playerId" | "setPlayerId">;
+
+/** The Each player heading and a small map for each player. A snapshot of the list is drawn by the same code. */
+export function EachPlayerList({ game, state, players, unit }: {
+  game: Game; state: EachPlayerState; players: HeatPlayer[]; unit: string;
+}) {
+  return (
+    <>
+      <div className="heat-each-head"><h3>Each player</h3><em>{unit}</em></div>
+      <EachPlayer game={game} state={state} players={players} />
+    </>
+  );
+}
+
 /**
  * A small map for each player, drawn on one scale so they can be compared. Click one to show that player. Only the
  * answer drawn on the main map gives numbers here, so the small maps never show an answer the main map does not.
  */
-function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState; players: HeatPlayer[] }) {
+function EachPlayer({ game, state, players }: { game: Game; state: EachPlayerState; players: HeatPlayer[] }) {
   const map = getMapByName(game.map);
   const { viewFrom } = useContext(AppearanceContext);
   const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
@@ -224,6 +239,7 @@ function EachPlayer({ game, state, players }: { game: Game; state: HeatmapState;
   }, [view, players, state.kind, cellSize]);
 
   if (waitingForPicks) return <p className="heat-each-none">Pick rounds in the round bar below.</p>;
+  if (!data && state.answer.loading) return <LoadingPlaceholder label="Loading player heatmaps..." variant="cards" />;
   if (!players.length) {
     return <p className="heat-each-none">{data ? "No players recorded for this team." : " "}</p>;
   }

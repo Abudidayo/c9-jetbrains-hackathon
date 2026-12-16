@@ -12,7 +12,12 @@ SIDEARMS = ("Bandit", "Classic", "Frenzy", "Ghost", "Sheriff", "Shorty")
 
 
 def carried_gun(items: list) -> str | None:
-    """The main gun in a list of everything the player carries, or else the sidearm. None when it names neither.
+    """Prefer a main gun to a sidearm on replay."""
+    return next(iter(carried_guns(items)), None)
+
+
+def carried_guns(items: list) -> list[str]:
+    """All recognised guns, with the main gun first.
 
     The match data can give a quantity with each item. At 0, the player has none of it.
     """
@@ -23,4 +28,4 @@ def carried_gun(items: list) -> str | None:
         for text in (item.get("name"), item.get("id"))
         if isinstance(text, str)
     }
-    return next((gun for gun in MAIN_GUNS + SIDEARMS if name_key(gun) in names), None)
+    return [gun for gun in MAIN_GUNS + SIDEARMS if name_key(gun) in names]

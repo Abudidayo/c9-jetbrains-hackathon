@@ -378,6 +378,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams/lineups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lineups */
+        get: operations["getTeamLineups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams/overview": {
         parameters: {
             query?: never;
@@ -544,6 +561,8 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** @description No reliable horizontal cast direction. */
+            cast_direction?: components["schemas"]["Position"] | null;
             /** @description No caster position was recorded for this cast. */
             cast_position: components["schemas"]["Position"] | null;
             /** Game Id */
@@ -622,6 +641,8 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** @description No reliable horizontal cast direction. */
+            cast_direction?: components["schemas"]["Position"] | null;
             cast_position: components["schemas"]["Position"] | null;
             /** Charges Left */
             charges_left: number | null;
@@ -799,6 +820,19 @@ export interface components {
             moment: components["schemas"]["RoundMoment"] | null;
             row_player_id: components["schemas"]["ViewId"];
         };
+        /**
+         * DuelsTableView
+         * @description The whole Duels table: every player of the coach's team against every opponent.
+         */
+        DuelsTableView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "duels_table";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+        };
         /** Economy */
         Economy: {
             /**
@@ -829,6 +863,35 @@ export interface components {
              * @description The teams this list was limited to; both teams when not filtered.
              */
             team_ids: string[];
+        };
+        /**
+         * EconomyChartView
+         * @description The whole Economy chart, with the round the round bar was on chosen.
+         */
+        EconomyChartView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "economy_chart";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. It names the round chosen on the chart. */
+            moment: components["schemas"]["RoundMoment"] | null;
+        };
+        /**
+         * EconomyPlayerView
+         * @description One player's loadout in one round, a row of a team's loadouts on the Economy view.
+         */
+        EconomyPlayerView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "economy_player";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+            player_id: components["schemas"]["ViewId"];
+            round_number: components["schemas"]["RoundNumber"];
+            team_id: components["schemas"]["ViewId"];
         };
         /**
          * EconomyTeamView
@@ -1033,6 +1096,54 @@ export interface components {
             side: components["schemas"]["Side"];
             team_id: components["schemas"]["ViewId"] | null;
         };
+        /**
+         * HeatDeath
+         * @description One placed death, using the same last recorded position as the heat cell.
+         */
+        HeatDeath: {
+            /** Cell X */
+            cell_x: number;
+            /** Cell Y */
+            cell_y: number;
+            /** Game Id */
+            game_id: string;
+            /** Killer */
+            killer: string | null;
+            /** Killer Agent */
+            killer_agent: string | null;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "kill" | "teamkill" | "selfkill";
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "before_plant" | "after_plant";
+            position: components["schemas"]["Position"];
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds From Drop
+             * @description The barrier drop was not recorded.
+             */
+            seconds_from_drop: number | null;
+            /** Side */
+            side: string | null;
+            /** Team Id */
+            team_id: string;
+            /** Victim */
+            victim: string | null;
+            /** Victim Agent */
+            victim_agent: string | null;
+            /** Victim Id */
+            victim_id: string;
+        };
         /** HeatExcludedRound */
         HeatExcludedRound: {
             /** Game Id */
@@ -1131,6 +1242,20 @@ export interface components {
             /** @description Null when the coach took the whole map. */
             region: components["schemas"]["MapRegion"] | null;
         };
+        /**
+         * HeatNotesView
+         * @description The Heatmap's legend and notes under the map: what the heat is built from and what it leaves out.
+         */
+        HeatNotesView: {
+            heatmap: components["schemas"]["HeatChoice"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "heat_notes";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+        };
         /** HeatPlayer */
         HeatPlayer: {
             /** Agent */
@@ -1168,6 +1293,20 @@ export interface components {
             moment: components["schemas"]["RoundMoment"] | null;
         };
         /**
+         * HeatPlayersView
+         * @description The Heatmap panel's Each player list: a small map for every player of the team shown.
+         */
+        HeatPlayersView: {
+            heatmap: components["schemas"]["HeatChoice"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "heat_players";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+        };
+        /**
          * HeatRule
          * @description What a heat count is, and how the map is cut into cells.
          */
@@ -1194,6 +1333,8 @@ export interface components {
         /** HeatStats */
         HeatStats: {
             counted_over: components["schemas"]["HeatScope"];
+            /** Death Details */
+            death_details?: components["schemas"]["HeatDeath"][];
             /** Excluded Rounds */
             excluded_rounds: components["schemas"]["HeatExcludedRound"][];
             filters: components["schemas"]["HeatFilters"];
@@ -1405,7 +1546,7 @@ export interface components {
             name: string | null;
         };
         /** @enum {string} */
-        Outcome: "win" | "loss" | "draw";
+        Outcome: "win" | "loss";
         /**
          * PartRule
          * @description The one rule that names the part of a round (DECISIONS D-033).
@@ -1465,6 +1606,47 @@ export interface components {
             status: components["schemas"]["PlaceStatus"];
             /** Use Count */
             use_count: number;
+        };
+        /**
+         * PlayerLoadout
+         * @description Equipment held at the end of the buy phase, including anything saved or received.
+         */
+        PlayerLoadout: {
+            /**
+             * Abilities
+             * @description The player's ability inventory was not recorded.
+             */
+            abilities: components["schemas"]["Ability"][] | null;
+            /** Agent */
+            agent: string | null;
+            /**
+             * Armor
+             * @description The player's armor points were not recorded.
+             */
+            armor: number | null;
+            /**
+             * Credits
+             * @description The player's remaining credits were not recorded.
+             */
+            credits: number | null;
+            /**
+             * Guns
+             * @description The player's inventory was not recorded.
+             */
+            guns: string[] | null;
+            /**
+             * Loadout Value
+             * @description The player's loadout value was not recorded.
+             */
+            loadout_value: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string | null;
+            /** Player Id */
+            player_id: string;
         };
         /** PlayerRatio */
         PlayerRatio: {
@@ -1646,6 +1828,21 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        /**
+         * RoundTeamView
+         * @description One team's block in the Replay's round roster, at a moment of a round.
+         */
+        RoundTeamView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "round_team";
+            round_number: components["schemas"]["RoundNumber"];
+            /** @description Seconds from the start of the round. */
+            seconds: components["schemas"]["Seconds"];
+            team_id: components["schemas"]["ViewId"];
+        };
         Seconds: number;
         /** @enum {string} */
         Side: "attacker" | "defender";
@@ -1698,13 +1895,15 @@ export interface components {
         };
         /** @description Up to 200,000 characters written as compact JSON. */
         SnapshotDrawings: components["schemas"]["JsonValue"][];
-        SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"] | components["schemas"]["StatsMapView"];
+        SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"] | components["schemas"]["StatsMapView"] | components["schemas"]["UtilityChoiceView"] | components["schemas"]["UtilityPlacesView"] | components["schemas"]["DuelsTableView"] | components["schemas"]["EconomyChartView"] | components["schemas"]["EconomyPlayerView"] | components["schemas"]["HeatPlayersView"] | components["schemas"]["HeatNotesView"] | components["schemas"]["RoundTeamView"];
         /** @enum {string} */
         Source: "invented" | "local";
         /** Spike */
         Spike: {
             /** Action */
             action: string;
+            /** @description The player's position at the spike action was not recorded. */
+            actor_position?: components["schemas"]["Position"] | null;
             /**
              * At
              * Format: date-time
@@ -1797,6 +1996,11 @@ export interface components {
             readonly missing: {
                 [key: string]: string;
             };
+            /**
+             * Players
+             * @description Player loadouts were not recorded at the end of the buy phase.
+             */
+            players: components["schemas"]["PlayerLoadout"][] | null;
             /** Round Number */
             round_number: number;
             /** Side */
@@ -1851,6 +2055,16 @@ export interface components {
         /** TeamOverview */
         TeamOverview: {
             game_list: components["schemas"]["TeamGames"];
+            /**
+             * Games Checked
+             * @description The team's newest games whose records were checked for players. Fewer than the team's games while the rest are still to be read: ask again to read on.
+             */
+            games_checked: number;
+            /**
+             * Games Unreadable
+             * @description Games checked whose records could not be read, so their players are unknown rather than none. Counted within games_checked.
+             */
+            games_unreadable: number;
             /** Games With Players */
             games_with_players: number;
             /** Maps */
@@ -1863,7 +2077,7 @@ export interface components {
             opponents: components["schemas"]["OpponentGames"][];
             /**
              * Players
-             * @description No players could be read from this team's games.
+             * @description No players were recorded in the games checked for players.
              */
             players: components["schemas"]["TeamPlayer"][] | null;
             recent: components["schemas"]["TeamForm"];
@@ -1900,24 +2114,22 @@ export interface components {
         /** TeamRecord */
         TeamRecord: {
             /**
-             * Draws
-             * @description None of this team's Library games has a recorded final score.
-             */
-            draws: number | null;
-            /**
              * Losses
-             * @description None of this team's Library games has a recorded final score.
+             * @description None of this team's Library games was decided: each score is level or missing.
              */
             losses: number | null;
             /** Missing */
             readonly missing: {
                 [key: string]: string;
             };
-            /** Scored Games */
+            /**
+             * Scored Games
+             * @description Decided games: games with two different final scores. A level or missing score is not counted.
+             */
             scored_games: number;
             /**
              * Wins
-             * @description None of this team's Library games has a recorded final score.
+             * @description None of this team's Library games was decided: each score is level or missing.
              */
             wins: number | null;
         };
@@ -2050,6 +2262,20 @@ export interface components {
             team_id: components["schemas"]["ViewId"] | null;
         };
         /**
+         * UtilityChoiceView
+         * @description The Utility panel's choice of team, player and ability.
+         */
+        UtilityChoiceView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "utility_choice";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
+            utility: components["schemas"]["UtilityChoice"];
+        };
+        /**
          * UtilityCount
          * @description The count a screen shows for one ability: over the rounds the filters select.
          *
@@ -2156,6 +2382,20 @@ export interface components {
             moment: components["schemas"]["RoundMoment"] | null;
             /** @description Null when the coach took the whole map. */
             region: components["schemas"]["MapRegion"] | null;
+            utility: components["schemas"]["UtilityChoice"];
+        };
+        /**
+         * UtilityPlacesView
+         * @description The Utility panel's ability with its list of places and uses.
+         */
+        UtilityPlacesView: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "utility_places";
+            /** @description The round and moment the round bar was on, or null when the game has no rounds. */
+            moment: components["schemas"]["RoundMoment"] | null;
             utility: components["schemas"]["UtilityChoice"];
         };
         /**
@@ -3462,8 +3702,10 @@ export interface operations {
                 opponent?: string | null;
                 opponent_name?: string | null;
                 map_name?: string | null;
-                result?: "all" | "win" | "loss" | "draw";
+                result?: "all" | "win" | "loss";
                 order?: "newest" | "oldest";
+                offset?: number;
+                limit?: number | null;
             };
             header?: never;
             path?: never;
@@ -3509,11 +3751,66 @@ export interface operations {
             };
         };
     };
+    getTeamLineups: {
+        parameters: {
+            query: {
+                team_id: string;
+                source: "invented" | "local";
+                map_name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string[];
+                    };
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getTeamOverview: {
         parameters: {
             query: {
                 team_id: string;
                 source: "invented" | "local";
+                limit?: number | null;
+                include_players?: boolean;
             };
             header?: never;
             path?: never;

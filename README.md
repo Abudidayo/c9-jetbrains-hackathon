@@ -78,3 +78,15 @@ Games and licensed only for the hackathon; it is loaded from a local clone at ru
 ## Licence
 
 Code: MIT (`LICENSE`). The licence does not extend to the hackathon data.
+
+## Sharing an evaluation
+
+In Evaluations select **Copy public link**. Review the checked text and deselect anything private or based on
+restricted match data. Select **Copy link** to copy a fixed, read-only version. Anyone who gets the URL can read
+it without an account. A copied link cannot be revoked or updated. Select fewer blocks if the link is too long.
+
+Only the selected title, headings and body text are carried in the URL fragment. Snapshots, captions,
+assistant replies and game records remain local. The reader runs entirely in the recipient's browser.
+Its two static files are in `web/public/evaluation/`. The default reader is hosted at
+https://team-scouter-notes.vercel.app/. To use a different host, set `VITE_EVALUATION_READER_URL` to its
+full HTTPS URL in `web/.env.local` and restart Vite.

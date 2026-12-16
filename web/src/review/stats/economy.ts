@@ -1,8 +1,23 @@
 import type { components } from "../../api/schema";
+import { sideWord } from "../roundHalves";
 
 export type BuyKind = components["schemas"]["BuyKind"];
 export type TeamBuy = components["schemas"]["TeamBuy"];
 export type EconomyRule = components["schemas"]["Economy"]["rule"];
+type Team = components["schemas"]["Team"];
+
+/** The teams of the Economy chart, the coach's first, each in the colour the review gives it. */
+export type Teams = { team: Team; colour: "coach" | "opponent" }[];
+
+export function economyTeams(coachTeam: Team | undefined, opponentTeam: Team | undefined): Teams {
+  return [
+    coachTeam && { team: coachTeam, colour: "coach" as const },
+    opponentTeam && { team: opponentTeam, colour: "opponent" as const },
+  ].filter((entry) => entry !== undefined);
+}
+
+/** The chart's name as the camera and a snapshot's title give it: "North and South". */
+export const chartName = (teams: Teams) => teams.map(({ team }) => team.name?.trim() || "Team unknown").join(" and ");
 
 // The chart always shows 0 to 28,000. A game that went higher stretches the top, so no value is cut off.
 export const CHART_TOP = 28_000;
@@ -43,8 +58,10 @@ export function runs<T>(items: readonly T[], isRecorded: (item: T) => boolean): 
   return result;
 }
 
+/** The side in a coach's words, "Attack" or "Defense", as the round bar names the halves. Any other code is unknown. */
 export function sideName(side: string | null) {
-  return side ? side.charAt(0).toUpperCase() + side.slice(1) : null;
+  const word = sideWord(side);
+  return word === "attack" ? "Attack" : word === "defense" ? "Defense" : null;
 }
 
 /** Every round from 1 to the highest one named, so a round nobody recorded keeps its own empty column. */

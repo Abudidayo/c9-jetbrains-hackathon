@@ -1,11 +1,16 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { ApiError, getGameWork, isNothingSaved, isUnreadableWork, saveGameWork } from "../../api/client";
 import { useApi } from "../../api/useApi";
+import type { Highlight } from "./highlight";
 
 export const questionLimit = 500;
 const questionsVersion = 1;
 
-type Question = { text: string; asked_at: string };
+/**
+ * A question as saved. `highlight` is what the coach highlighted with the pencil when asking (a `Highlight`); it is
+ * kept as it was read, so a highlight this version can't show is still saved back unchanged.
+ */
+export type Question = { text: string; asked_at: string; highlight?: unknown };
 type View = { questions: Question[]; unreadable: boolean; startOver: boolean; saveError?: string };
 type Conversation = {
   /** The saved list as this tab last read or wrote it, or null when it could not be read. */
@@ -203,10 +208,11 @@ export function useQuestions(gameId: string) {
     startOver: Boolean(shown?.startOver),
     canAsk,
     saveError: shown?.saveError,
-    ask: (text: string) => {
+    /** Asks a question, about what the coach highlighted, if anything. */
+    ask: (text: string, highlight?: Highlight | null) => {
       const conversation = conversations.get(gameId);
       if (!canAsk || !conversation || !text || text.length > questionLimit) return;
-      const question = { text, asked_at: new Date().toISOString() };
+      const question: Question = { text, asked_at: new Date().toISOString(), ...highlight ? { highlight } : {} };
       conversation.latest = [...conversation.latest, question];
       conversation.askedHere = [...conversation.askedHere, question];
       queueSave(gameId, conversation);

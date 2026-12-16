@@ -1,3 +1,4 @@
+import { SpikeGlyph } from "../../map/SpikeIcon";
 import type { Tool } from "./drawings";
 
 const paths: Record<Tool | "Undo" | "Clear", string> = {
@@ -6,7 +7,7 @@ const paths: Record<Tool | "Undo" | "Clear", string> = {
   Arrow: "M5 19 18 6m-7 0h7v7",
   Text: "M5 6h14m-7 0v13",
   Erase: "m5 15 8-9 6 5-7 8H8Z",
-  Spike: "M8 3h8v3H8Zm4 3v3M5 9h14l2 3v5l-2 3H5l-2-3v-5Zm10 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+  Spike: "",
   Vision: "M12 20 4 6a12 12 0 0 1 16 0Z",
   Danger: "m12 3 10 18H2Zm0 7v5m0 2.5v.5",
   Unsure: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM9.4 9.5a2.7 2.7 0 1 1 3.8 2.5c-.8.4-1.2.9-1.2 1.8v.4m0 3v.1",
@@ -17,6 +18,7 @@ const paths: Record<Tool | "Undo" | "Clear", string> = {
 };
 
 export function DrawGlyph({ name }: { name: keyof typeof paths }) {
+  if (name === "Spike") return <SpikeGlyph />;
   return <path d={paths[name]} fill={name === "Move" || name === "Vision" ? "currentColor" : "none"}
     fillOpacity={name === "Vision" ? .25 : undefined}
     stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />;

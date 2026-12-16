@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder } from "./abilities";
+import type { components } from "../api/schema";
+import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, isPlacedAway, isPlacedFromAfar, screenDeploys } from "./abilities";
 
 // An invented installed catalog: one agent, its abilities and one installed icon.
 vi.mock(import("./installedAssets"), () => ({
@@ -47,4 +48,58 @@ it("names the abilities with no record, only when every recorded ability is know
   expect(abilitiesWithoutRecord("Spark", ["slow-orb"])).toEqual(["Ember Wall", "Flash Step", "Wild/Fire"]);
   expect(abilitiesWithoutRecord("Spark", ["slow-orb", "mystery"])).toEqual([]);
   expect(abilitiesWithoutRecord("Nobody", ["slow-orb"])).toEqual([]);
+});
+
+it("knows utility placed from afar, where the caster's spot says nothing of where it acted", () => {
+  for (const id of ["astral-form", "Nebula", "nova_pulse", "gravity-well", "cosmic-divide", "sky-smoke", "dark-cover", "ruse"]) {
+    expect(isPlacedFromAfar(id)).toBe(true);
+  }
+  for (const id of ["cloudburst", "toxic-screen", "poison-cloud", "spycam", "trapwire"]) expect(isPlacedFromAfar(id)).toBe(false);
+});
+
+it("knows utility placed away from where the player stood, from afar or at a spot they aimed at", () => {
+  for (const id of ["nebula", "dark-cover", "arc-rose", "Trapwire", "spycam", "turret", "alarmbot", "lockdown",
+    "trademark", "rendezvous", "sonic_sensor", "shear", "barrier-orb"]) {
+    expect(isPlacedAway(id)).toBe(true);
+  }
+  // Thrown, fired or sent out from where the player stood, or acting around them.
+  for (const id of ["cloudburst", "toxic-screen", "poison-cloud", "cyber-cage", "nanoswarm", "razorvine", "owl-drone",
+    "steel-garden", "fault-line"]) {
+    expect(isPlacedAway(id)).toBe(false);
+  }
+  // The Utility lens says only utility placed from afar is placed from afar.
+  expect(isPlacedFromAfar("arc-rose")).toBe(false);
+});
+
+type Cast = components["schemas"]["Cast"];
+type Player = components["schemas"]["PlayerSample"];
+const use = (at: string, cast_position: Cast["cast_position"], player_id = "ivy", ability_id = "toxic-screen"): Cast => ({
+  kind: "cast", at: `2030-01-01T12:00:${at}Z`, time_recorded: true, player_id, ability_id, charges_left: 0,
+  cast_position, position_source: cast_position ? "feed" : null, missing: {},
+});
+const sample = (at: string, charges: number | null): Player => ({
+  player_id: "ivy", team_id: "north", name: "Ivy", agent: "Viper", at: `2030-01-01T12:00:${at}Z`, previous_event_at: null,
+  position: { x: 0, y: 0 }, alive: true, weapon: null, missing: {},
+  abilities: [{ id: "toxic-screen", charges, missing: {} }],
+});
+const deploys = (events: Cast[], players: Player[] = []) =>
+  screenDeploys({ game_id: "invented", round_number: 1, missing: {}, events, players });
+
+it("keeps a mark for the round only for the use that sent a Toxic Screen out, at its own recorded position", () => {
+  // Invented: Ivy sends the screen out at 0:01 and switches it on again at 0:09 elsewhere. Other utility never stays.
+  const deploy = use("01", { x: 1, y: 2 });
+  expect([...deploys([deploy, use("09", { x: 5, y: 6 }), use("02", { x: 1, y: 2 }, "ivy", "poison-cloud")])])
+    .toEqual([deploy]);
+  // Each Viper has her own screen.
+  const other = use("03", { x: 7, y: 8 }, "moss");
+  expect(deploys([deploy, other]).size).toBe(2);
+  // A deploy with no recorded position or time gives no mark, and the switch-on is never taken for it.
+  expect(deploys([use("01", null), use("09", { x: 5, y: 6 })]).size).toBe(0);
+  expect(deploys([{ ...deploy, time_recorded: false }, use("09", { x: 5, y: 6 })]).size).toBe(0);
+  // Her inventory showed the screen spent before her first recorded use: that use only switched it on.
+  expect(deploys([use("09", { x: 5, y: 6 })], [sample("05", 0)]).size).toBe(0);
+  // A ready screen, or an unknown count, before the use leaves it the deploy. A count at the use's own time is after it.
+  for (const players of [[sample("05", 1)], [sample("05", null)], [sample("09", 0)]]) {
+    expect(deploys([use("09", { x: 5, y: 6 })], players).size).toBe(1);
+  }
 });

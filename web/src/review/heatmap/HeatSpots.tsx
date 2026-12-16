@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE } from "../../map/projection";
 
 /** One spot as drawn: where, how far it reaches and how opaque its centre is. */
@@ -20,7 +21,7 @@ interface HeatSpotsProps {
    * The map picture, turned as the map is. The heat is kept to the map's floor, as the picture shows it. Without a
    * picture nothing says where the floor is, so heat is never drawn without one (DECISIONS D-035).
    */
-  mask: { href: string; rotation: number };
+  mask: { href: string; rotation: Rotation };
 }
 
 type Slot = { key: string; spots: DrawnSpot[] } | null;

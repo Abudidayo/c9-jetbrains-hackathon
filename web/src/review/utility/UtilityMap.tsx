@@ -1,3 +1,4 @@
+import { isPlacedFromAfar, isToxicScreen } from "../../map/abilities";
 import { useContext, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import type { components } from "../../api/schema";
@@ -6,6 +7,7 @@ import { AppearanceContext, iconScale } from "../../map/appearance";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 import { useScreenUnit } from "../../map/useScreenUnit";
 import { watchLeadSeconds } from "../stats/duelsGrid";
+import { CastDirection } from "./CastDirection";
 import { AbilityIcon } from "./AbilityIcon";
 import { placeOfUse, type AbilityUse, type UtilityAbility, type UtilityState } from "./useUtilityState";
 import { clock, placeLabel } from "./utilityText";
@@ -151,6 +153,8 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   const ability = view?.ability;
   const team = view?.teamId === coachTeam?.id ? "coach" : "opponent";
   const active = view?.activePlace;
+  // Utility placed from afar never acted where the player stood, so its marks say so, dashed, as in the Replay.
+  const afar = ability ? isPlacedFromAfar(ability.row.ability_id) : false;
   // The stack whose list is open, for the ability it was opened on.
   const [open, setOpen] = useState<{ row: UtilityAbility; key: number }>();
   // Each use keeps its place in the answer as its key: two uses can share a round and a moment. Only the uses with a
@@ -176,7 +180,8 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
     const stacks = stacksOf(placed, projection, size);
     const opened = open?.row === ability.row ? stacks.find((stack) => stack.key === open.key && stack.uses.length > 1) : undefined;
     return (
-      <g className="utility-marks" data-stale={state.stale || undefined}>
+      <g className="utility-marks" data-stale={state.stale || undefined} data-afar={afar || undefined}>
+        {placed.map(({ use, index }) => <CastDirection key={index} cast={use} view={projection} />)}
         {stacks.map((stack) => {
           const [{ use }] = stack.uses;
           const many = stack.uses.length > 1;
@@ -208,8 +213,16 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   }
 
   // The key explains the marks, so it shows only when there are marks to explain. It sits in the map's notices row.
+  const directionNote = ability && isToxicScreen(ability.row.ability_id)
+    ? placed.some(({ use }) => use.cast_direction)
+      ? " Green arrows estimate cast direction only. Wall length is unknown. Marks without arrows have no reliable aim."
+      : " Cast direction unavailable."
+    : "";
+  const where = afar
+    ? `Each mark is where ${playerName} stood when using ${ability!.info.name}. It is placed from afar, so where it acted is not in the data.`
+    : `Each mark is where ${playerName} stood when using ${ability?.info.name}, not where it landed.`;
   const key = ability && placed.length
-    ? `Each mark is where ${playerName} stood when using ${ability.info.name}, not where it landed.${still ? "" : " Click one to watch it."}`
+    ? `${where}${directionNote}${still ? "" : " Click one to watch it."}`
     : undefined;
   return (
     <div className="review-map-content">

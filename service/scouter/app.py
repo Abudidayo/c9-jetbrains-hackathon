@@ -319,10 +319,10 @@ def create_app(
         kind: Annotated[list[BuyKind] | None, Query(description="Only these kinds of round.")] = None,
         team_id: Annotated[str | None, Query(description="Only this team.")] = None,
     ) -> Economy:
-        detail, _ = load(game_id)
+        detail, rounds = load(game_id)
         if team_id is not None and team_id not in {team.id for team in detail.game.teams}:
             raise HTTPException(404, "Team not found.")
-        return economy(detail, set(kind or ()), team_id)
+        return economy(detail, set(kind or ()), team_id, rounds=rounds)
 
     def read_team_game(entry: Entry):
         # My team reads players and K/D from the match feed alone, so a missing or unreadable ability file

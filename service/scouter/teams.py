@@ -1,14 +1,15 @@
 """Library team results and player counts, derived from the existing card and replay readers."""
 
+import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from unicodedata import combining, normalize
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from .agents import agent_name
@@ -19,8 +20,8 @@ from .models import Game, Observation, PlayerSample
 from .totals import TotalsByPlayer
 
 type Source = Literal["invented", "local"]
-type Outcome = Literal["win", "loss", "draw"]
-type ResultFilter = Literal["all", "win", "loss", "draw"]
+type Outcome = Literal["win", "loss"]
+type ResultFilter = Literal["all", "win", "loss"]
 type GameOrder = Literal["newest", "oldest"]
 
 
@@ -59,10 +60,15 @@ class TeamGames(BaseModel):
 
 
 class TeamRecord(Observation):
-    wins: int | None = Field(description="None of this team's Library games has a recorded final score.")
-    losses: int | None = Field(description="None of this team's Library games has a recorded final score.")
-    draws: int | None = Field(description="None of this team's Library games has a recorded final score.")
-    scored_games: int
+    wins: int | None = Field(
+        description="None of this team's Library games was decided: each score is level or missing."
+    )
+    losses: int | None = Field(
+        description="None of this team's Library games was decided: each score is level or missing."
+    )
+    scored_games: int = Field(
+        description="Decided games: games with two different final scores. A level or missing score is not counted."
+    )
 
 
 class RecentGame(Observation):
@@ -106,8 +112,20 @@ class TeamOverview(Observation):
     team: LibraryTeam
     record: TeamRecord
     recent: TeamForm
-    players: list[TeamPlayer] | None = Field(description="No players could be read from this team's games.")
+    players: list[TeamPlayer] | None = Field(description="No players were recorded in the games checked for players.")
     games_with_players: int
+    games_checked: int = Field(
+        description=(
+            "The team's newest games whose records were checked for players. Fewer than the team's games while the "
+            "rest are still to be read: ask again to read on."
+        )
+    )
+    games_unreadable: int = Field(
+        description=(
+            "Games checked whose records could not be read, so their players are unknown rather than none. "
+            "Counted within games_checked."
+        ),
+    )
     opponents: list[OpponentGames]
     maps: list[str]
     game_list: TeamGames
@@ -230,9 +248,8 @@ def team_games(entries: Iterable[Entry], team_id: str) -> list[TeamGame]:
         other = next((other for other in game.teams if other is not team and other.id != team_id), None)
         outcome: Outcome | None = None
         if other and team.rounds_won is not None and other.rounds_won is not None:
-            if team.rounds_won == other.rounds_won:
-                outcome = "draw"
-            else:
+            # An equal score does not establish a winner. Keep the game, but leave it out of the record.
+            if team.rounds_won != other.rounds_won:
                 outcome = "win" if team.rounds_won > other.rounds_won else "loss"
         other_id = nonblank_text(other.id) if other else None
         if other_id is not None:
@@ -282,6 +299,9 @@ def filter_games(
     result: ResultFilter,
     order: GameOrder,
     opponent_name: str | None = None,
+    *,
+    offset: int = 0,
+    limit: int | None = None,
 ) -> TeamGames:
     chosen_map = map_key(map_name)
     matches = [
@@ -291,24 +311,40 @@ def filter_games(
         and (chosen_map is None or map_key(match.entry.game.map) == chosen_map)
         and (result == "all" or match.outcome == result)
     ]
+    page = by_date(matches, order)[offset : None if limit is None else offset + limit]
     return TeamGames(
-        games=[TeamGameResult(game=match.entry.game, outcome=match.outcome) for match in by_date(matches, order)],
+        games=[TeamGameResult(game=match.entry.game, outcome=match.outcome) for match in page],
         matching_games=len(matches),
         total_games=len(games),
     )
 
 
 def summarize_team(
-    team: LibraryTeam, games: list[TeamGame], read_players: Callable[[Entry], dict[str, PlayerGame]]
+    team: LibraryTeam,
+    games: list[TeamGame],
+    read_players: Callable[[Entry], dict[str, PlayerGame] | None] | None,
+    limit: int | None = None,
+    out_of_time: Callable[[], bool] = lambda: False,
 ) -> TeamOverview:
     ordered = by_date(games)
     roster = defaultdict(list)
     games_with_players = 0
+    games_checked = 0
+    games_unreadable = 0
     for match in ordered:
+        # Players come from the newest games first. Each answer checks at least one more game, so asking again
+        # always reads on.
+        if read_players is None or (games_checked and out_of_time()):
+            break
+        games_checked += 1
         try:
             players = read_players(match.entry)
         except READ_ERRORS:
-            # Rounds that can't be read leave out this game's players; its score and card still count.
+            players = None
+        if players is None:
+            # Rounds that can't be read leave out this game's players, which are unknown rather than none. Its score
+            # and card still count.
+            games_unreadable += 1
             continue
         observed = False
         for player_id, player in players.items():
@@ -342,7 +378,6 @@ def summarize_team(
         record=TeamRecord(
             wins=outcomes["win"] if scored else None,
             losses=outcomes["loss"] if scored else None,
-            draws=outcomes["draw"] if scored else None,
             scored_games=scored,
         ),
         recent=TeamForm(
@@ -354,9 +389,11 @@ def summarize_team(
         ),
         players=players or None,
         games_with_players=games_with_players,
+        games_checked=games_checked,
+        games_unreadable=games_unreadable,
         opponents=sorted(opponents.values(), key=team_order),
         maps=map_names(match.entry.game for match in games),
-        game_list=filter_games(games, None, None, "all", "newest"),
+        game_list=filter_games(games, None, None, "all", "newest", limit=limit),
     )
 
 
@@ -379,14 +416,20 @@ def teams_router(
     get_catalog: Callable[..., Catalog],
     read_entry: Callable[[Entry], tuple[dict[int, RoundData], TotalsByPlayer]],
     read_lock: AbstractContextManager,
+    *,
+    read_seconds: float = 4.0,
+    clock: Callable[[], float] = time.monotonic,
 ) -> APIRouter:
+    """`read_seconds` bounds how long one overview reads players, so a team with many unread games answers with the
+    players of its newest games and the page asks again for the rest."""
     router = APIRouter(prefix="/teams")
-    players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame]]] = {}
+    # None for a feed whose content can't be read: it stays unreadable until the file changes.
+    players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame] | None]] = {}
 
     def source_entries(source: Source) -> list[Entry]:
         return [entry for entry in get_catalog(refresh=True).entries.values() if entry.game.source == source]
 
-    def read_players(entry: Entry) -> dict[str, PlayerGame]:
+    def read_players(entry: Entry) -> dict[str, PlayerGame] | None:
         game_id = entry.game.id
         version = entry_version(entry)
         cached = players_by_game.get(game_id)
@@ -403,7 +446,7 @@ def teams_router(
             # A temporary I/O failure must be retried on the next visit.
             raise
         except READ_ERRORS:
-            players = {}
+            players = None
         players_by_game[game_id] = (version, players)
         return players
 
@@ -414,16 +457,56 @@ def teams_router(
 
     # A team ID can hold any text, such as a slash or "..", so both routes take it as a query parameter. In the
     # path, an encoded slash would be read as a slash and a dot segment would be dropped.
-    @router.get("/overview", operation_id="getTeamOverview")
-    def overview(team_id: str, source: Source) -> TeamOverview:
+    def read_one(entry: Entry) -> dict[str, PlayerGame] | None:
+        # Release the Library between games so opening a replay or paging never waits for a full roster.
         with read_lock:
-            listing = get_catalog(refresh=True).entries
-            # Forget the readings of games that have left the Library, so the cache can't outgrow it.
+            return read_players(entry)
+
+    def team_listing(team_id: str, source: Source, *, prune: bool = False):
+        listing = get_catalog(refresh=True).entries
+        if prune:
             for game_id in players_by_game.keys() - listing.keys():
                 players_by_game.pop(game_id, None)
-            games = team_games([entry for entry in listing.values() if entry.game.source == source], team_id)
-            team = named_teams(match.entry for match in games).get(team_id)
-            return summarize_team(team or LibraryTeam(id=team_id, name=None), games, read_players)
+        games = team_games([entry for entry in listing.values() if entry.game.source == source], team_id)
+        team = named_teams(match.entry for match in games).get(team_id)
+        return team or LibraryTeam(id=team_id, name=None), games
+
+    @router.get("/overview", operation_id="getTeamOverview")
+    def overview(
+        team_id: str,
+        source: Source,
+        limit: Annotated[int | None, Query(ge=0, le=100)] = None,
+        include_players: bool = True,
+    ) -> TeamOverview:
+        if not include_players:
+            team, games = team_listing(team_id, source)
+            return summarize_team(team, games, None, limit)
+        deadline = clock() + read_seconds
+        with read_lock:
+            team, games = team_listing(team_id, source, prune=True)
+        return summarize_team(team, games, read_one, limit, out_of_time=lambda: clock() >= deadline)
+
+    @router.get("/lineups", operation_id="getTeamLineups")
+    def lineups(team_id: str, source: Source, map_name: str) -> dict[str, list[str]]:
+        with read_lock:
+            _, games = team_listing(team_id, source, prune=True)
+        result = {}
+        for match in games:
+            if match.entry.game.map != map_name:
+                continue
+            try:
+                read = read_one(match.entry)
+            except READ_ERRORS:
+                continue
+            if read is None:
+                continue
+            players = [p for p in read.values() if p.team_id == team_id]
+            # Never infer a full lineup from partial or conflicting agent records.
+            if len(players) == 5 and all(len(p.agents) == 1 for p in players):
+                agents = {next(iter(p.agents)) for p in players}
+                if len(agents) == 5:
+                    result[match.entry.game.id] = sorted(agents)
+        return result
 
     @router.get("/games", operation_id="listTeamGames")
     def list_games(
@@ -434,8 +517,10 @@ def teams_router(
         map_name: str | None = None,
         result: ResultFilter = "all",
         order: GameOrder = "newest",
+        offset: Annotated[int, Query(ge=0)] = 0,
+        limit: Annotated[int | None, Query(ge=1, le=100)] = None,
     ) -> TeamGames:
         matches = team_games(source_entries(source), team_id)
-        return filter_games(matches, opponent, map_name, result, order, opponent_name)
+        return filter_games(matches, opponent, map_name, result, order, opponent_name, offset=offset, limit=limit)
 
     return router

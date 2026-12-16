@@ -109,7 +109,8 @@ def test_the_named_places_come_from_the_maps_own_data():
 def test_each_sample_use_names_its_nearest_place_and_how_it_was_found():
     stats = get_stats(signed_in_client(SAMPLE))
     (use,) = ability_of(stats, "kite", "cloudburst")["uses"]
-    assert (use["place"], use["place_status"], use["missing"]) == ("Attacker Side Spawn", "named", {})
+    assert (use["place"], use["place_status"]) == ("Attacker Side Spawn", "named")
+    assert set(use["missing"]) == {"cast_direction"}
     assert stats["place_rule"]["radius"] == PLACE_RADIUS
     assert "nearest named place" in stats["place_rule"]["summary"]
     assert "not where it landed" in stats["place_rule"]["summary"]

@@ -1,11 +1,16 @@
-/** The spike as the prototype draws it, in the colour of the text around it. */
-export function SpikeIcon() {
-  return <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-    <path d="M8 2.6h8a1.4 1.4 0 0 1 1.4 1.4V6H6.6V4A1.4 1.4 0 0 1 8 2.6zM9.4 6h5.2v2.6H9.4zM5.2 8.6h13.6l2.4 2.6v6.2l-2.4 2.8H5.2L2.8 17.4v-6.2z" />
-    <g fill="none" stroke="var(--color-canvas)" strokeLinecap="round">
-      <circle cx="12" cy="14.3" r="3.3" strokeWidth="1.5" />
-      <path d="M5.6 12v4.6M18.4 12v4.6" strokeWidth="1.2" />
+// Minimap convention: point up when carried or dropped, down after the plant.
+// Reference: https://www.inven.co.kr/webzine/news/?news=238103&site=valorant
+export function SpikeGlyph({ planted = false }: { planted?: boolean }) {
+  return (
+    <g transform={planted ? "rotate(180 12 12)" : undefined} strokeLinejoin="round">
+      <path d="M9.5 3.6Q12 -.5 14.5 3.6L23 18Q24 22 19.5 22H4.5Q0 22 1 18Z"
+        stroke="#191714" strokeWidth="1.3" fill="currentColor" />
+      <circle cx="12" cy="14" r="4.5" fill="none" stroke="#191714" strokeWidth="2.4" />
+      <path fill="#191714" d="M10 4.7h4l-2 2.9zM4 19l2-3 1 3zm16 0-2-3-1 3zM12 12.5l1.5 1.5-1.5 1.5-1.5-1.5z" />
     </g>
-    <circle cx="12" cy="14.3" r="1.1" fill="var(--color-canvas)" />
-  </svg>;
+  );
+}
+
+export function SpikeIcon({ planted = false }: { planted?: boolean }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><SpikeGlyph planted={planted} /></svg>;
 }

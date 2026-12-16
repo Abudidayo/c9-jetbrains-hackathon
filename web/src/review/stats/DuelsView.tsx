@@ -1,4 +1,5 @@
 import { useEffect, type CSSProperties } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
@@ -84,6 +85,32 @@ function PlayerLabel({ player }: { player: Contender }) {
   );
 }
 
+/** A player's face in a fight row: the agent's portrait in a ring, or the first letter of the name without one. */
+function Face({ player, role }: { player: Contender | undefined; role: "killer" | "victim" }) {
+  const portrait = player && agentPortraitUrl(player.agent);
+  const name = player ? playerName(player) : "Unknown player";
+  return (
+    <span className="duels-face" data-role={role} aria-hidden="true">
+      {portrait ? <img src={portrait} alt="" /> : name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/** The board's play button. The name says which round and time it opens, and a tag says "Watch" on hover. */
+function PlayButton({ label, title, onClick }: { label: string; title?: string; onClick: () => void }) {
+  return (
+    <button type="button" className="duels-watch" aria-label={label} title={title} onClick={onClick}>
+      <svg width="10" height="11" viewBox="0 0 20 22" aria-hidden="true"><path d="M3 2l15 9-15 9z" fill="currentColor" /></svg>
+      {!title && <span className="duels-watch-tip" aria-hidden="true">Watch</span>}
+    </button>
+  );
+}
+
+/**
+ * The pair's fights as the board lists them: the round, the time, the killer's face ringed in their team's colour, the
+ * player who died, greyed, "X killed Y" and a play button. The data doesn't record the gun that made a kill, so the
+ * row has no gun picture.
+ */
 function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contender; col: Contender; watch: Watch }) {
   const byId = new Map([row, col].map((player) => [player.id, player]));
   const nameOf = (id: string) => {
@@ -93,26 +120,23 @@ function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contende
   return (
     <ul className="duels-fights">
       {fights.map((fight) => (
-        <li key={`${fight.roundNumber}-${fight.seconds}-${fight.killerId}-${fight.victimId}`}>
-          <span className="duels-round">Round {fight.roundNumber}</span>
+        <li key={`${fight.roundNumber}-${fight.seconds}-${fight.killerId}-${fight.victimId}`}
+          data-killer={fight.killerId === row.id ? "coach" : "opponent"}>
+          <span className="duels-round"><span aria-hidden="true">R{fight.roundNumber}</span><span className="sr-only">Round {fight.roundNumber}</span></span>
           <span className="duels-time">{clock(fight.seconds)}</span>
-          <span className="duels-kill">
-            <b data-team={fight.killerId === row.id ? "coach" : "opponent"}>{nameOf(fight.killerId)}</b>
-            {" killed "}
-            <b data-team={fight.victimId === row.id ? "coach" : "opponent"}>{nameOf(fight.victimId)}</b>
+          <Face player={byId.get(fight.killerId)} role="killer" />
+          <Face player={byId.get(fight.victimId)} role="victim" />
+          {/* Cut short in a narrow pane, so the hover gives it in full. */}
+          <span className="duels-kill" title={`${nameOf(fight.killerId)} killed ${nameOf(fight.victimId)}`}>
+            {nameOf(fight.killerId)} killed {nameOf(fight.victimId)}
           </span>
           {fight.seconds === null ? (
-            <button type="button" className="duels-watch" aria-label={`Watch round ${fight.roundNumber} from the start`}
+            <PlayButton label={`Watch round ${fight.roundNumber} from the start`}
               title="The start of this round was not recorded, so the Replay opens at the start of the round."
-              onClick={() => watch(fight.roundNumber, 0)}>
-              Watch from the start
-            </button>
+              onClick={() => watch(fight.roundNumber, 0)} />
           ) : (
-            <button type="button" className="duels-watch"
-              aria-label={`Watch round ${fight.roundNumber}, ${clock(fight.seconds)}`}
-              onClick={() => watch(fight.roundNumber, watchSeconds(fight))}>
-              Watch
-            </button>
+            <PlayButton label={`Watch round ${fight.roundNumber}, ${clock(fight.seconds)}`}
+              onClick={() => watch(fight.roundNumber, watchSeconds(fight))} />
           )}
         </li>
       ))}
@@ -128,6 +152,7 @@ function DuelsGridView({ grid, state, caption, watch }: {
   const { openPair: selected, setOpenPair: setSelected, setPointedPair: point } = state;
   // A cell pointed at when the grid goes away is not pointed at any more when the coach comes back.
   useEffect(() => () => point(undefined), [point]);
+  const highlighted = state.pointedPair ?? selected;
   const row = grid.rows.find((player) => player.id === selected?.row);
   const col = grid.cols.find((player) => player.id === selected?.col);
   const open = row && col ? grid.cell(row, col) : undefined;
@@ -143,7 +168,7 @@ function DuelsGridView({ grid, state, caption, watch }: {
             <tr>
               <td />
               {grid.cols.map((player) => (
-                <th key={player.id} scope="col" data-team="opponent" title={player.name?.trim() || player.missingName}>
+                <th key={player.id} scope="col" data-team="opponent" data-active={highlighted?.col === player.id || undefined} title={player.name?.trim() || player.missingName}>
                   <PlayerLabel player={player} />
                 </th>
               ))}
@@ -152,7 +177,7 @@ function DuelsGridView({ grid, state, caption, watch }: {
           <tbody>
             {grid.rows.map((rowPlayer) => (
               <tr key={rowPlayer.id}>
-                <th scope="row" data-team="coach" title={rowPlayer.name?.trim() || rowPlayer.missingName}>
+                <th scope="row" data-team="coach" data-active={highlighted?.row === rowPlayer.id || undefined} title={rowPlayer.name?.trim() || rowPlayer.missingName}>
                   <PlayerLabel player={rowPlayer} />
                 </th>
                 {grid.cols.map((colPlayer) => {
@@ -163,11 +188,10 @@ function DuelsGridView({ grid, state, caption, watch }: {
                   return (
                     <td key={colPlayer.id} {...snapshotPart(pair, `Duels: ${pair.name}`)}>
                       <button type="button" className="duels-cell" data-lead={cellLead(cell)}
+                        data-active={highlighted?.row === rowPlayer.id && highlighted.col === colPlayer.id || undefined}
                         aria-expanded={on} aria-controls={on ? "duels-open" : undefined}
                         aria-label={cellLabel(cell, rowPlayer, colPlayer, scope, roundsLeftOut)}
-                        title={cell.kind === "fights"
-                          ? `${plural(cell.fights.length, "fight")}, ${countedOver(cell)}`
-                          : missingExplanation(cell, rowPlayer, colPlayer, roundsLeftOut)}
+                        title={cell.kind === "missing" ? missingExplanation(cell, rowPlayer, colPlayer, roundsLeftOut) : undefined}
                         onClick={() => setSelected(on ? undefined : { row: rowPlayer.id, col: colPlayer.id })}
                         onPointerEnter={() => point({ row: rowPlayer.id, col: colPlayer.id })} onPointerLeave={() => point(undefined)}
                         onFocus={() => point({ row: rowPlayer.id, col: colPlayer.id })} onBlur={() => point(undefined)}>
@@ -193,19 +217,20 @@ function DuelsGridView({ grid, state, caption, watch }: {
         <section id="duels-open" className="duels-open" aria-labelledby="duels-open-title"
           {...snapshotPart({ part: "duel", row: row.id, col: col.id, name: pairName(row, col) }, `Duels: ${pairName(row, col)}`)}>
           <div className="duels-open-head">
+            {/* The board's small heading. A pair that played fewer rounds together than the game counted says so, as
+                its cell does. */}
             <h3 id="duels-open-title">
-              <span data-team="coach">{playerName(row)}</span> vs <span data-team="opponent">{playerName(col)}</span>
-              {open.kind === "fights" && ` - ${plural(open.fights.length, "fight")}`}
+              {pairName(row, col)}
+              {open.kind === "fights" && ` - ${[plural(open.fights.length, "fight"), ownScope(open, grid)].filter(Boolean).join(" ")}`}
             </h3>
             {/* On the pair's own heading, not on the cell: a corner of a cell would cover its neighbour's score. */}
             <PartCamera target={{ part: "duel", row: row.id, col: col.id, name: pairName(row, col) }}
               label={`Duels: ${pairName(row, col)}`} className="duels-open-camera" />
           </div>
-          <p className="duels-scope">
-            {open.kind === "fights"
-              ? `${open.rowWins} won, ${open.colWins} lost, ${countedOver(open)}.`
-              : missingExplanation(open, row, col, roundsLeftOut)}
-          </p>
+          {/* The won - lost is on the cell above. Screen readers also hear it here, with what it was counted over. */}
+          {open.kind === "fights"
+            ? <p className="sr-only">{`${open.rowWins} won, ${open.colWins} lost, ${countedOver(open)}.`}</p>
+            : <p className="duels-scope">{missingExplanation(open, row, col, roundsLeftOut)}</p>}
           {open.kind === "fights" && <FightList fights={open.fights} row={row} col={col} watch={watch} />}
         </section>
       )}
@@ -242,21 +267,20 @@ export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, stat
   const { loading, error, data } = state.duels;
 
   if (error) return <p role="alert">{error.message}</p>;
-  if (loading) return <p role="status">Loading fights...</p>;
+  if (loading) return <LoadingPlaceholder label="Loading fights..." variant="rows" />;
   if (!coachTeam || !opponentTeam) return <p>Both teams are needed to show fights.</p>;
 
   const grid = buildDuelsGrid(data, rounds, gameId, coachTeam.id, opponentTeam.id);
   const notes = notesFor(grid);
   const coachName = teamName(coachTeam);
   const opponentName = teamName(opponentTeam);
+  const table = { part: "duels_table" as const, name: `${coachName} vs ${opponentName}` };
   return (
-    <div className="duels">
+    <div className="duels" {...snapshotPart(table, "Duels: the whole table")}>
+      {/* The board's sub-line, with this game's teams and what the fights were counted over. */}
       <p className="duels-sub">
-        <span data-team="coach">{coachName}</span> down, <span data-team="opponent">{opponentName}</span> across.
-        Fights won - lost,{" "}
-        {grid.roundsCounted
-          ? `counted over ${plural(grid.roundsCounted, "round")} of this game.`
-          : "but no round of this game could be counted."}
+        {coachName} down, {opponentName} across. Fights won - lost
+        {grid.roundsCounted ? `, over ${plural(grid.roundsCounted, "round")}.` : ". No rounds counted."}
       </p>
       {grid.rows.length && grid.cols.length
         ? <DuelsGridView grid={grid} state={state} watch={watch}

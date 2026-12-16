@@ -1,18 +1,45 @@
-import { useContext, useMemo, useRef, useState, type PointerEvent } from "react";
-import { ApiError } from "../../api/client";
+import { useCallback, useContext, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { LoadingPlaceholder } from "../../LoadingPlaceholder";
+import { ApiError, listGames } from "../../api/client";
 import type { components } from "../../api/schema";
+import { useApi } from "../../api/useApi";
 import { getMapByName, mapImageUrl, MapView, type MapLayer } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
-import { onFloor, readFloor } from "./floor";
-import { busiestPlaces, heatAt, heatStyle, plural, thinPicture, unitWord } from "./heatDrawing";
+import { onFloor, readFloor } from "../../map/floor";
+import { snapshotPart } from "../snapshot/snapshotParts";
+import { busiestPlaces, busiestText, heatAt, heatStyle, plural, thinPicture, unitWord, type HeatKind } from "./heatDrawing";
+import { gameName } from "./gameName";
 import { HeatSpots } from "./HeatSpots";
-import { drawnSpots, heatMapWords, pictureKey, shownOf } from "./shown";
+import { drawnSpots, heatMapWords, partWords, pictureKey, shownOf } from "./shown";
 import type { HeatmapState } from "./useHeatmapState";
 import "./heatmap.css";
 
 type Game = components["schemas"]["Game"];
+type HeatStats = components["schemas"]["HeatStats"];
+
+type Death = components["schemas"]["HeatDeath"];
+
+/** `game` names the death's game when the heat is built from several, the way the games picker lists it. */
+function DeathRow({ death, game }: { death: Death; game: string | null }) {
+  const seconds = death.seconds_from_drop;
+  const time = seconds === null ? "Time unknown"
+    : seconds < 0 ? `${-seconds}s before drop` : `${seconds}s after drop`;
+  const player = (name: string | null, agent: string | null) =>
+    name && agent ? `${name} (${agent})` : name || agent || "Unknown player";
+  return (
+    <div className="heat-death">
+      <b>{player(death.victim, death.victim_agent)}</b>
+      {death.label === "selfkill" ? " · Self-kill"
+        : ` · ${death.label === "teamkill" ? "Teamkill by" : "Killed by"} ${player(death.killer, death.killer_agent)}`}
+      <span>
+        {game && `${game} · `}
+        Round {death.round_number} · {time} · {partWords[death.part]}
+      </span>
+    </div>
+  );
+}
 
 const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {} };
 const emptyTime = "1970-01-01T00:00:00Z";
@@ -27,12 +54,34 @@ interface HeatmapMapProps {
 
 const footnotes = {
   positions: (lead: number) => [
-    "Positions are known only when something happened (an ability, damage, a spike plant), so this shows where players were at those moments, and where each one stood when counting starts.",
-    `Counts from ${plural(lead, "second")} before the barriers drop.`,
+    "Positions are known only when something happened (an ability, damage, a spike plant), so this shows where players were at those moments.",
+    // Where each living player stands when counting starts is their first moment (service/scouter/heatmap.py).
+    `Counts from ${plural(lead, "second")} before the barriers drop, starting where each player stood then.`,
   ],
   kills: () => ["Each kill is drawn where the killer was last recorded, at or before the kill."],
   deaths: () => ["Each death is drawn where the player who died was last recorded, at or before the death. Teamkills and self-kills count as deaths."],
 };
+
+/**
+ * The legend and the notes under the heat: how to read it, what it is built from and what it leaves out. A snapshot of
+ * them is drawn by the same code.
+ */
+export function HeatFoot({ data, kind, drawHeat, places, notes }: {
+  data: HeatStats | null; kind: HeatKind; drawHeat: boolean;
+  /** The busiest places in words, when the heat can't be drawn. */
+  places: string | null; notes: string[];
+}) {
+  return (
+    <>
+      {drawHeat && (
+        <p className="heat-legend" aria-hidden="true"><span>Less</span><i /><span>More</span></p>
+      )}
+      {places && <p className="heat-places" aria-hidden="true">{`Busiest places: ${places}.`}</p>}
+      {data && footnotes[kind](data.rule.lead_seconds).map((line) => <p key={line}>{line}</p>)}
+      {notes.map((note) => <p key={note} className="heat-note">{note}</p>)}
+    </>
+  );
+}
 
 /** The Heatmap's map: the heat of the team or player picked in the side panel, what it is built from, and its limits. */
 export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapProps) {
@@ -47,7 +96,11 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   // Where the floor is, from the same picture that keeps the heat to the floor.
   const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
   const board = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number; view: MapProjection } | null>(null);
+  const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number; below: boolean; x: number; y: number; view: MapProjection } | null>(null);
+  // Details opened with a tap or from the keyboard stay open until Escape, another square or leaving the square.
+  const [pinned, setPinned] = useState<"tap" | "key" | null>(null);
+  const press = useRef<{ x: number; y: number } | null>(null);
+  const tipId = useId();
 
   const { teamId, playerId, kind } = state;
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
@@ -73,29 +126,87 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   // The square pointed at, looked up again in the layer drawn now, so a square of an earlier picture is never named.
   // Turning the map moves every square away from the pointer.
   const hovered = hover && hover.view === view && counts.get(`${hover.cell_x},${hover.cell_y}`);
+  const deaths = useMemo(() => {
+    if (!hover || !view || !hovered || kind !== "deaths") return [];
+    return (data?.death_details ?? [])
+      .filter(d => d.team_id === teamId && (playerId === null || d.victim_id === playerId)
+        && d.cell_x === hover.cell_x && d.cell_y === hover.cell_y)
+      .map(death => {
+        const { x, y } = view.project(death.position);
+        return { death, x, y, distance: Math.hypot(x - hover.x, y - hover.y) };
+      })
+      .sort((a, b) => a.distance - b.distance);
+  }, [data, hover, hovered, kind, playerId, teamId, view]);
   const hoveredName = hover && map
     ? busiestPlaces([{ ...hover, count: 0 }], cellSize, map.callouts, 1)[0]?.name
     : null;
+  // Deaths from added games are named as the games picker lists them, by date and opponent.
+  const severalGames = (data?.game_ids.length ?? 0) > 1;
+  const library = useApi(useCallback((signal: AbortSignal) =>
+    severalGames && kind === "deaths" ? listGames(signal) : Promise.resolve(null), [severalGames, kind]));
+  const deathGame = (death: Death) => {
+    if (!severalGames) return null;
+    if (death.game_id === game.id) return "This game";
+    const other = library.data?.games.find(item => item.id === death.game_id);
+    return other ? gameName(other, death.team_id) : library.loading ? "Another game" : "Game unavailable";
+  };
+  // The squares of deaths a keyboard can reach, busiest first.
+  const deathSquares = kind === "deaths" && view && art.image && layer
+    ? [...layer.cells].filter(cell => cell.count > 0).sort((a, b) => b.count - a.count)
+    : [];
+
+  const screenOf = () => board.current?.querySelector<SVGSVGElement>(".map-board")?.getScreenCTM?.() ?? null;
+
+  /** Opens the tip over a square. `local` is the point on the map the nearest deaths are counted from. */
+  function open(cell: { cell_x: number; cell_y: number }, local: { x: number; y: number }, clientY: number, screen: DOMMatrix) {
+    if (!view) return;
+    setHover((previous) => {
+      if (kind !== "deaths" && previous?.view === view && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
+      const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
+      const box = board.current!.getBoundingClientRect();
+      const below = clientY < box.top + box.height / 2;
+      const at = new DOMPoint(centre.x, centre.y + (below ? 1 : -1) * cellSide / 2).matrixTransform(screen);
+      return { cell_x: cell.cell_x, cell_y: cell.cell_y, left: at.x - box.left, top: at.y - box.top,
+        below, x: local.x, y: local.y, view };
+    });
+  }
+
+  function close() {
+    setHover(null);
+    setPinned(null);
+  }
 
   // Point at the heat: the counted square whose drawn glow is under the pointer, the nearest one where glows overlap.
   // Off the floor no heat is drawn, so nothing is answered there. Its tip sits over the square, so moving within one
   // glow changes nothing on screen.
-  function point(event: PointerEvent<HTMLDivElement>) {
-    const svg = board.current?.querySelector<SVGSVGElement>(".map-board");
-    const screen = svg?.getScreenCTM?.();
-    if (!svg || !screen || !view || !art.image || !layer?.cells.length) return setHover(null);
+  function point(event: PointerEvent<HTMLDivElement>, how: "tap" | null = null) {
+    const screen = screenOf();
+    if (!screen || !view || !art.image || !layer?.cells.length) return close();
     const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
-    if (!onFloor(local, floor, view.rotation)) return setHover(null);
+    if (!onFloor(local, floor, view.rotation)) return close();
     const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
-    if (!cell) return setHover(null);
-    setHover((previous) => {
-      if (previous?.view === view && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
-      const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
-      const top = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: cell.cell_y * cellSize });
-      const at = new DOMPoint(centre.x, Math.min(centre.y, top.y, 2 * centre.y - top.y)).matrixTransform(screen);
-      const box = board.current!.getBoundingClientRect();
-      return { cell_x: cell.cell_x, cell_y: cell.cell_y, left: at.x - box.left, top: at.y - box.top, view };
-    });
+    if (!cell) return close();
+    open(cell, local, event.clientY, screen);
+    setPinned(how);
+  }
+
+  // A tap has no hover, so it opens the square tapped. A drag that moves the finger is not a tap.
+  function tap(event: PointerEvent<HTMLDivElement>) {
+    const start = press.current;
+    press.current = null;
+    if (event.pointerType === "mouse" || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
+    point(event, "tap");
+  }
+
+  // From the keyboard, each marked square of deaths is a button that opens the same details as pointing at it.
+  function openFromKeys(event: KeyboardEvent<SVGPolygonElement>, cell: { cell_x: number; cell_y: number }) {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    const screen = screenOf();
+    if (!screen || !view) return;
+    const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
+    open(cell, centre, new DOMPoint(centre.x, centre.y).matrixTransform(screen).y, screen);
+    setPinned("key");
   }
 
   const square = (cell: { cell_x: number; cell_y: number }) => view && [[0, 0], [1, 0], [1, 1], [0, 1]]
@@ -105,8 +216,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const total = layer?.total;
   const message = error ? null
     : state.answer.waitingForPicks ? "Pick rounds in the round bar below."
-      : !data ? loading ? "Counting where players were..." : null
-        : words.empty;
+      : data ? words.empty : null;
   const showHeat = Boolean(layer?.total);
   const drawHeat = showHeat && Boolean(art.image);
 
@@ -114,37 +224,68 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     ...words.notes,
     state.droppedPlayer && `${state.droppedPlayer} is not in ${words.several ? "these games" : "this game"}, so the whole team is shown.`,
   ].filter((note): note is string => Boolean(note));
-  const places = layer && map ? busiestPlaces(layer.cells, cellSize, map.callouts, 3) : [];
-  const placesText = layer ? places.map((place) => `${place.name ? `near ${place.name}` : "a square"}, ${unitWord(place.count, layer.unit)}`).join("; ") : "";
+  const placesText = busiestText(layer, map ?? null, cellSize);
   // Games that cannot be counted together are refused. Asking again gives the same answer, so the way out is back.
   const refused = error instanceof ApiError && error.status === 422;
   const heatKey = pictureKey(data, state, String(Boolean(thin)));
+  // The key above the map and the notes under it are one part for the camera, once there is an answer to explain.
+  const notesPart = data ? snapshotPart({ part: "heat_notes", name: who }, "Heatmap: key and notes") : {};
   const heat = useMemo(() => showHeat && view && art.image
     ? <HeatSpots key={view.rotation} layerKey={heatKey} spots={spots} mask={{ href: art.image.src, rotation: view.rotation }} />
     : null, [showHeat, view, heatKey, spots, art.image]);
 
   return (
     <div className="heat-map" aria-busy={loading}>
-      <p className="heat-key" role="status">
+      <p className="heat-key" role="status" {...notesPart}>
         {showHeat && layer && total
-          ? <>{words.key}{drawHeat && " Point at a bright area to see how many there."}</>
+          // The board adds "click it for the rounds": here a click opens nothing more, so that clause is left out.
+          ? <>{words.key}{drawHeat && " Point at a bright area to see how many."}</>
           : <span aria-hidden="true">&nbsp;</span>}
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>
-      {thin && showHeat && <p className="heat-thin">{thin}</p>}
-      <div className="heat-board" ref={board} onPointerMove={point} onPointerLeave={() => setHover(null)}
-        data-stale={stale || undefined}>
+      {thin && showHeat && <p className="heat-thin" {...notesPart}>{thin}</p>}
+      <div className="heat-board" ref={board} data-stale={stale || undefined}
+        onPointerMove={(event) => { if (event.pointerType === "mouse" || !pinned) point(event); }}
+        onPointerDown={(event) => { press.current = { x: event.clientX, y: event.clientY }; }}
+        onPointerUp={tap}
+        onPointerLeave={() => { if (!pinned) setHover(null); }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !hover) return;
+          event.stopPropagation();
+          close();
+        }}>
         {map && view ? (
           <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId={coachTeamId} showPlayers={false}
             underlay={() => (
               <>
                 {heat}
                 {hover && hovered && <polygon className="heat-square" points={square(hover) ?? ""} />}
+                {deathSquares.length > 0 && layer && (
+                  <g className="heat-targets">
+                    {deathSquares.map(cell => {
+                      const opened = Boolean(hover && hovered && pinned === "key"
+                        && hover.cell_x === cell.cell_x && hover.cell_y === cell.cell_y);
+                      const near = map && busiestPlaces([cell], cellSize, map.callouts, 1)[0]?.name;
+                      return (
+                        <polygon key={`${cell.cell_x},${cell.cell_y}`} className="heat-target" points={square(cell) ?? ""}
+                          tabIndex={0} role="button" aria-expanded={opened}
+                          aria-controls={opened ? tipId : undefined} aria-describedby={opened ? tipId : undefined}
+                          aria-label={`${unitWord(cell.count, layer.unit)} in this square${near ? `, near ${near}` : ""}. Show who died`}
+                          onKeyDown={event => openFromKeys(event, cell)}
+                          onBlur={() => { if (opened) close(); }} />
+                      );
+                    })}
+                  </g>
+                )}
+                {deaths.map(({ x, y }, i) => (
+                  <circle key={i} className="heat-death-point" cx={x} cy={y} r={i === 0 ? 5 : 3} />
+                ))}
               </>
             )}>
             {children}
           </MapView>
         ) : <p className="heat-missing">{game.map ? `Map unavailable for ${game.map}.` : "Map name unavailable."}</p>}
+        {!data && loading && <LoadingPlaceholder variant="line" className="heat-empty heat-counting" label="Counting where players were..." />}
         {message && <p className="heat-empty">{message}</p>}
         {!message && !error && showHeat && pictureMissing && <p className="heat-empty">Heat needs the map picture.</p>}
         {error && (
@@ -158,19 +299,19 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
           </div>
         )}
         {hover && hovered && layer && (
-          <div className="heat-tip" style={{ left: hover.left, top: hover.top }} aria-hidden="true">
+          <div className="heat-tip" id={tipId} data-below={hover.below || undefined}
+            style={{ left: `clamp(min(160px, 50%), ${hover.left}px, max(50%, 100% - 160px))`, top: hover.top }}
+            aria-hidden={pinned ? undefined : true}>
             {hoveredName && <b>Near {hoveredName}</b>}
             <span>{unitWord(hovered, layer.unit)}{part} in this square, over {builtFrom}</span>
+            {deaths.slice(0, 3).map(({ death }, i) => <DeathRow key={i} death={death} game={deathGame(death)} />)}
+            {deaths.length > 3 && <span>Showing the 3 nearest to {pinned === "key" ? "the middle of the square" : "the pointer"}</span>}
           </div>
         )}
       </div>
-      <div className="heat-foot">
-        {drawHeat && (
-          <p className="heat-legend" aria-hidden="true"><span>Less</span><i /><span>More</span></p>
-        )}
-        {showHeat && pictureMissing && layer && <p className="heat-places" aria-hidden="true">{`Busiest places: ${placesText}.`}</p>}
-        {data && footnotes[state.kind](data.rule.lead_seconds).map((line) => <p key={line}>{line}</p>)}
-        {notes.map((note) => <p key={note} className="heat-note">{note}</p>)}
+      <div className="heat-foot" {...notesPart}>
+        <HeatFoot data={data} kind={state.kind} drawHeat={drawHeat} notes={notes}
+          places={showHeat && pictureMissing && layer ? placesText : null} />
       </div>
       {showHeat && layer && total ? (
         <p className="sr-only">

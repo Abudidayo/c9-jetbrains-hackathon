@@ -931,3 +931,15 @@ def test_cells_are_floor_division_of_the_game_position():
     assert cell_of(Position(x=0, y=0)) == (0, 0)
     assert cell_of(Position(x=399.9, y=400)) == (0, 1)
     assert cell_of(Position(x=-0.1, y=-400)) == (-1, -1)
+
+
+def test_death_details_follow_the_same_filters_and_last_reading_as_the_square(client):
+    body = get(client, show="deaths", side="attacker", part="after_plant", team_id=BLUE)
+    [death] = body["death_details"]
+    assert (death["game_id"], death["round_number"], death["seconds_from_drop"]) == (GAME, 1, 40)
+    assert (death["victim"], death["killer"], death["label"]) == ("Wren", "Moth", "kill")
+    assert (death["side"], death["part"]) == ("attacker", "after_plant")
+    assert death["position"] == {"x": 4150, "y": -2950}
+    assert cells(team(body, BLUE)["deaths"]) == {(death["cell_x"], death["cell_y"]): 1}
+    assert not get(client, show="positions")["death_details"]
+    assert not get(client, show="deaths", team_id=RED)["death_details"]

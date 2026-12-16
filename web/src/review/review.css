@@ -12,27 +12,22 @@
   align-items: center;
 }
 
-/* The match: in the app header after the logo, or above the tabs when it does not fit there. In the header it keeps
-   its natural width, so the review can measure what it needs and keep it out of the navigation. */
 .review-match {
   display: flex;
   align-items: center;
-  gap: 2px 8px;
+  gap: 4px 10px;
   min-width: 0;
-  color: var(--color-muted);
   font: 400 14px/1.35 var(--font-sans);
   letter-spacing: normal;
   text-transform: none;
   white-space: nowrap;
 }
-.app-header-context .review-match { flex: none; width: max-content; }
-.review-match-bar { padding: 14px 24px; border-bottom: 1px solid var(--color-border); }
-/* In its own bar the details wrap onto more lines rather than run off the edge, and long names shorten. */
 .review-match-bar .review-match { flex-wrap: wrap; }
+.app-header-context .review-match { flex: none; width: max-content; }
+.review-match-bar { padding: 8px var(--shell-gutter); border-bottom: 1px solid var(--color-border); }
 
 .review-scoreline {
   display: flex;
-  flex: none;
   max-width: 100%;
   align-items: center;
   gap: 6px;
@@ -49,11 +44,16 @@
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* Room for a logo's team-colour ring, which sits outside it, taken back from the margin. */
-  padding: 4px;
-  margin: -4px;
 }
-.review-scoreline .review-monogram { margin-right: 6px; vertical-align: top; }
+.review-scoreline .review-monogram {
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  vertical-align: top;
+  outline: none;
+  border: 0;
+  background: transparent;
+}
 /* The second team's logo follows its name, and stays in view when a long name is cut short. */
 .review-scoreline .review-team[data-logo="after"] .review-monogram { float: right; margin: 0 0 0 6px; }
 .review-score {
@@ -62,21 +62,7 @@
   font: 600 17px/1 var(--font-display);
   letter-spacing: .04em;
 }
-.review-match > .review-sample { flex: none; color: var(--color-sample); font-size: 12px; }
-
-/* The map and date, then the rounds recorded, each after a divider as in the prototype. */
-.review-metadata {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
-  margin: 0;
-}
-.review-metadata > span {
-  margin-left: 2px;
-  padding-left: 10px;
-  border-left: 1px solid var(--color-border-strong);
-}
+.review-match > .review-sample { color: var(--color-sample); font-size: 12px; }
 
 /* Team names: the coach's team teal, the opponent red, after the team's logo, or its initials when it has none. */
 .review-team { gap: 7px; }
@@ -176,7 +162,9 @@
 .review-side-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--color-muted); }
 .review-side-head h2 { font-size: 14px; letter-spacing: .09em; }
 
-.review-roster-heading > span { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The board sets the round's line a little lower than the panel's top edge. */
+.review-roster-heading { padding-top: 12px; }
+.review-roster-heading > span { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .review-roster-plant, .review-spike-carrier {
   display: inline-flex;
   align-items: center;
@@ -185,10 +173,22 @@
 }
 .review-roster-plant { margin-left: auto; }
 .review-roster-plant svg { width: 14px; height: 14px; }
-.review-roster-key { margin-top: 6px; color: var(--color-muted); font-size: 12px; }
 .review-roster-empty { margin-top: 10px; color: var(--color-muted); font-size: 12px; }
 
 .review-roster-team { margin-top: 14px; }
+/* Keep the team headings in place while the round's player rows arrive. */
+.review-roster-team .loading-players { grid-template-columns: 1fr; gap: 0; padding: 0; }
+.review-roster-team .loading-players > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.review-roster-team .loading-players > span::before { width: 34px; height: 34px; }
+.review-roster-team .loading-players > span::after { width: 52%; margin: 0; }
 .review-roster-team-head {
   display: flex;
   align-items: center;
@@ -198,7 +198,7 @@
   color: var(--color-muted);
   font-size: 13px;
 }
-.review-roster-team-head > span { flex: none; margin-left: auto; }
+.review-roster-camera { margin: -4px -4px -4px auto; }
 .review-roster-team h3 {
   display: flex;
   flex-wrap: wrap;
@@ -410,22 +410,21 @@
   opacity: 0;
   cursor: pointer;
 }
-.review-round { --chip-tint: 13%; }
-.review-round[data-team="coach"] { --chip-tint: 14%; }
-.review-round[data-team="opponent"] { --chip-tint: 12%; }
+.review-round { --chip-tint: 13%; --chip-hover: 18%; }
+.review-round[data-team="coach"] { --chip-tint: 14%; --chip-hover: 30%; }
+.review-round[data-team="opponent"] { --chip-tint: 12%; --chip-hover: 26%; }
 .review-round span {
   display: grid;
   place-items: center;
   height: 26px;
-  background: color-mix(in srgb, currentColor var(--chip-tint), transparent);
+  background: color-mix(in srgb, var(--team-colour, var(--color-muted)) var(--chip-tint), transparent);
   font: 600 14px/1 var(--font-display);
   transition: background-color .18s ease-out, color .18s ease-out, box-shadow .18s ease-out;
 }
-/* Hover darkens no further than 18%, so the round number keeps 4.5:1 on red; a bar under the chip marks it. */
-.review-round:hover span {
-  background: color-mix(in srgb, currentColor 18%, transparent);
-  box-shadow: inset 0 -2px 0 currentColor;
-}
+/* Hover brightens the chip's tint (Work .y-c:hover). On the stronger red tint the round number turns a lighter red,
+   so it keeps 4.5:1. A chosen or picked chip sets its own fill and colour, so neither changes it. */
+.review-round:hover { --chip-tint: var(--chip-hover); }
+.review-round[data-team="opponent"]:hover { color: #ff8a93; }
 .review-round input:checked + span { background: var(--team-colour, var(--color-ink)); color: var(--color-canvas); }
 /* The chosen round points down at its clock. */
 .review-round input:checked + span::after {
@@ -438,6 +437,21 @@
   border-top-color: var(--color-ink);
 }
 .review-round input:focus-visible + span { outline: var(--focus-ring); outline-offset: 2px; }
+/* A round chip's tooltip, 8px above the chip (Work .y-tl .tt). It sits on the page so the scrolling bar never clips it. */
+.review-round-tip {
+  position: fixed;
+  z-index: 40;
+  padding: 4px 9px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-selected);
+  color: var(--color-ink);
+  font: 500 12.5px/1.3 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 8px));
+}
+.review-round-tip[data-align="start"] { transform: translate(0, calc(-100% - 8px)); }
+.review-round-tip[data-align="end"] { transform: translate(-100%, calc(-100% - 8px)); }
 
 .review-round-score {
   display: flex;
@@ -546,15 +560,22 @@
   transform: translate(-50%, -50%);
 }
 .review-mark[data-kind="end"] { height: 20px; }
-.review-mark[data-kind="planted"], .review-mark[data-kind="defused"] {
+.review-mark[data-kind="planted"] {
   width: 18px;
   height: 18px;
-  border-radius: 50%;
-  border: 1px solid currentColor;
   background: var(--color-canvas);
   color: var(--color-sample);
+  box-shadow: none;
 }
-.review-mark[data-kind="defused"] { border-radius: 3px; color: var(--color-ink); }
+.review-mark[data-kind="planted"] svg { width: 100%; height: 100%; }
+.review-mark[data-kind="defused"] {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
 .review-mark svg { width: 14px; height: 14px; }
 .review-mark-tip {
   position: absolute;
@@ -611,3 +632,23 @@
     grid-template-areas: "legend score" "rounds rounds" "lead lead" "clock clock" "result result";
   }
 }
+
+/* Replay cues, attached to the cast origin even after the player moves. */
+.cast-pin { color: var(--team-colour, var(--color-ink)); }
+.cast-pin[data-wall] { color: #64f974; }
+.cast-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--color-canvas);
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  height: 100%;
+  font: 600 18px/1 var(--font-display);
+}
+.cast-chip .utility-icon { width: 22px; height: 22px; }
+.cast-chip span:last-child { color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast-chip[data-compact] { border-radius: 50%; }
+/* Utility placed from afar (Astra's stars, Brimstone's and Omen's smokes): the tag is where the player stood only. */
+.cast-pin[data-afar] .cast-chip { border-style: dashed; }
