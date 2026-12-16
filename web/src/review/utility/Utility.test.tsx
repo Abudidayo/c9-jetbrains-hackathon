@@ -197,7 +197,8 @@ it("opens on the opponent's player who used something, and their most used abili
   // Tiles in the order of the keys a player presses (Dark Cover is E, Paranoia is Q), each with its count.
   const tiles = within(screen.getByRole("group", { name: "Abilities" })).getAllByRole("button");
   // Cy's inventory was not recorded in round 13, so the Paranoia is counted over round 12 only.
-  expect(tiles.map((tile) => tile.textContent)).toEqual(["Paranoia0 of 1 known", "Dark Cover2 of 2"]);
+  // Most used first, as on the board.
+  expect(tiles.map((tile) => tile.textContent)).toEqual(["Dark Cover2 of 2", "Paranoia0 of 1 known"]);
   expect(screen.getByText(/Cy used it in 2 of 2 rounds/)).toHaveTextContent(
     "Cy used it in 2 of 2 rounds, between 0:05 and 0:40 (3 of 3 timed uses).",
   );
