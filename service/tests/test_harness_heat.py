@@ -530,6 +530,145 @@ def test_checker_accepts_true_position_kill_and_death_claims(runner, three_areas
 @pytest.mark.parametrize(
     ("kind", "words", "reason"),
     [
+        ("kills", "won a fight", None),
+        ("kills", "won fights", None),
+        ("kills", "won a duel", None),
+        # The Heatmap's deaths include self-kills and teamkills, which are no fights lost.
+        ("deaths", "lost a fight", "Say died or deaths"),
+        ("deaths", "lost fights", "Say died or deaths"),
+        ("deaths", "won a fight", "The cited result counts deaths"),
+        ("kills", "lost a fight", "The cited result counts kills"),
+        ("kills", "won 3 fights", "Say rounds, not fights"),
+        ("kills", "won round 2 and got a kill", "Remove 'won'"),
+        ("kills", "won a fight and the round", "Remove 'the round'"),
+        ("kills", "won a fight and round 2", "Remove 'round 2'"),
+        ("kills", "won a fight against Kite", "doesn't say who else was there"),
+    ],
+)
+def test_heatmap_fight_wording_gives_kills_or_deaths_over_rounds(runner, three_areas, kind, words, reason):
+    player, team, part = ("Fern", "red", "before") if kind == "kills" else ("Wren", "blue", "after")
+    result = count_in(runner, "count_kills", kind=kind, player=player, team=team, area="B Site", part=f"{part}_plant")
+    (row,) = result.rows
+    assert row.count > 0
+    text = f"{player} {words} at B Site {part} the plant in {row.count} of {row.out_of} rounds, only a few rounds."
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    if reason is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert any(problem.rule == 1 and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("template", "reason"),
+    [
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and the round.", "'the round'"),
+        ("Fern won a fight at B Site and the round before the plant in {count} of {out_of} rounds.", "'the round'"),
+        ("Fern won a fight, the round too, at B Site before the plant in {count} of {out_of} rounds.", "'the round'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds, then the round.", "'the round'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds with the round.", "'the round'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds. And the round.", "'the round'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds and the round.", "'the round'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds and both maps.", "'both maps'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds and round 2.", "'round 2'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, plus round 2.", "'round 2'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and the 2nd round.", "'2nd round'"),
+        (
+            "Fern won a fight at B Site before the plant in {count} of {out_of} rounds, plus the 2nd round.",
+            "'2nd round'",
+        ),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and the first half.", "'the first"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and Ascent.", "'Ascent'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and this game.", "'this game'"),
+        ("Fern won a fight at B Site before the plant, {count} of {out_of}, and round 2.", "'round 2'"),
+        ("Fern won a fight at B Site before the plant in {count} of {out_of} rounds and, round 2.", "'round 2'"),
+        ("Fern won a fight at B Site before the plant in round 2, then this game.", "'this game'"),
+        ("Fern won a fight at B Site before the plant in round 2 and Ascent.", "'Ascent'"),
+        ("Fern won a fight at B Site before the plant in round 2, this game too.", "'this game'"),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, in round 2 too.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, in the second round too.", None),
+        (
+            "Fern got a kill at B Site before the plant in {count} of {out_of} rounds, including the 2nd round too.",
+            None,
+        ),
+        ("Round 2, Fern also got a kill at B Site before the plant in {count} of {out_of} rounds.", None),
+        ("This game, Fern also got a kill at B Site before the plant in {count} of {out_of} rounds.", None),
+        ("Fern got a kill at B Site before the plant today too, in {count} of {out_of} rounds.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, including round 2.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, the second round.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds this game.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds, round 2.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds of the game.", None),
+        ("Fern got a kill at B Site before the plant in {count} of {out_of} rounds over the game.", None),
+    ],
+)
+def test_heatmap_kill_wording_gives_no_round_or_game_won(runner, three_areas, template, reason):
+    result = count_in(
+        runner, "count_kills", kind="kills", player="Fern", team="red", area="B Site", part="before_plant"
+    )
+    (row,) = result.rows
+    text = template.format(count=row.count, out_of=row.out_of)
+    if "{count} of {out_of} rounds" in template:
+        text = text.removesuffix(".") + ", only a few rounds."
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    if reason is None:
+        assert verdict.passed, (text, verdict.problems)
+    else:
+        assert any(problem.rule == 1 and f"Remove {reason}" in problem.reason for problem in verdict.problems), (
+            text,
+            verdict.problems,
+        )
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "Fern got a kill by baiting at B Site before the plant in {count} of {out_of} rounds, only a few rounds.",
+        "Fern won a fight by baiting at B Site before the plant in {count} of {out_of} rounds, only a few rounds.",
+        # A comma between the result and how it came about.
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds, by baiting, only a few rounds.",
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds, including round 2, by baiting, "
+        "only a few rounds.",
+        # Brackets, dashes, slashes and quotes between them.
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds \u2014 by baiting, only a few "
+        "rounds.",
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds [by baiting], only a few rounds.",
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds / by baiting, only a few rounds.",
+        'Fern won a fight at B Site before the plant in {count} of {out_of} rounds "by baiting", only a few rounds.',
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds (round 2) by baiting, only a few "
+        "rounds.",
+    ],
+)
+def test_heatmap_kill_wording_gives_no_cause(runner, three_areas, template):
+    result = count_in(
+        runner, "count_kills", kind="kills", player="Fern", team="red", area="B Site", part="before_plant"
+    )
+    (row,) = result.rows
+    text = template.format(count=row.count, out_of=row.out_of)
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    assert [problem.rule for problem in verdict.problems] == [5], verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("kind", "words", "reason"),
+    [
         ("positions", "Kite got a kill", "counts where players were recorded"),
         ("positions", "Kite fought", "counts where players were recorded"),
         ("positions", "Kite won", "counts where players were recorded"),

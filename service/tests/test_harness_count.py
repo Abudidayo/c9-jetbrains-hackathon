@@ -1,3 +1,4 @@
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -9,9 +10,10 @@ from scouter import economy as panel_economy
 from scouter.catalog import Catalog
 from scouter.duels import collect_duel_evidence, count_duels
 from scouter.economy import RULE, economy
+from scouter.harness import checker
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
-from scouter.harness.results import CountResult, CountRow
+from scouter.harness.results import CountResult, CountRow, Sample
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
 from scouter.models import Kill, RoundRef
@@ -1144,13 +1146,9 @@ def test_a_claim_gives_the_threshold_of_the_row_it_names(runner, threshold, pass
 @pytest.mark.parametrize(
     ("tool", "text", "word"),
     [
-        ("duels", "Kite killed Fern in 1 of 2 rounds, round 2, only a few rounds.", "killed"),
-        # True of round 2, where Fern made the only kill, but the count is of the rounds in which they fought.
-        ("duels", "Fern killed Kite in 1 of 2 rounds, round 2, only a few rounds.", "killed"),
-        ("duels", "Kite died to Fern in round 2.", "died"),
+        ("duels", "Fern won round 2 against Kite.", "won"),
         ("duels", "Kite won against Fern in round 2.", "won"),
         ("duels", "Fern got the better of Kite in round 2.", "got the better of"),
-        ("duels", "Fern took down Kite in round 2.", "took down"),
         ("duels", "Fern picked off Kite in round 2.", "picked off"),
         ("duels", "Fern took the duel against Kite in round 2.", "took the duel"),
         ("duels", "Fern and Kite fought in 1 of 2 rounds, round 2, only a few rounds.", None),
@@ -1164,7 +1162,7 @@ def test_a_claim_gives_the_threshold_of_the_row_it_names(runner, threshold, pass
         ("economy", "Cloud9 took an eco in 1 of 2 rounds, round 2, only a few rounds.", None),
     ],
 )
-def test_a_claim_on_economy_or_duels_does_not_say_who_won(runner, tool, text, word):
+def test_economy_and_duels_turn_down_unsupported_results(runner, tool, text, word):
     runner.run("check_coverage", team="blue")
     selected = find_rounds(runner)
     if tool == "duels":
@@ -1202,6 +1200,291 @@ def test_after_the_pistol_round_is_not_a_pistol_round(runner):
     assert problems("After the pistol round, Cloud9 played a pistol round in 1 of 1 rounds, only a few rounds.") == [
         (14, f"Say the rounds as the round set does ({selected.definition}), not 'After the pistol round'.")
     ]
+
+
+@pytest.fixture
+def duel_claim_evidence():
+    # Invented: Fern won twice in round 2 and Kite won once in round 1.
+    detail, data = sample_source().read_game(GAME_ID)
+    original = next(event for event in data[2].timeline(GAME_ID).events if isinstance(event, Kill))
+
+    def repeat(timeline):
+        again = original.model_copy(update={"at": original.at + timedelta(seconds=1)})
+        return timeline.model_copy(update={"events": [*timeline.events, again]})
+
+    def reverse(timeline):
+        at = next(event.at for event in timeline.events if event.at is not None)
+        reply = original.model_copy(update={"at": at, "killer_id": "kite", "victim_id": "fern"})
+        return timeline.model_copy(update={"events": [*timeline.events, reply]})
+
+    runner = variant_runner(detail, {1: EditedRound(data[1], reverse), 2: EditedRound(data[2], repeat)})
+    runner.run("check_coverage", team="blue")
+    result = runner.run("duels", round_set=find_rounds(runner).name, player="Kite", against="Fern")
+    (row,) = result.rows
+    assert (row.count, row.out_of, row.fight_count, row.wins_by_player) == (2, 2, 3, {"fern": 2, "kite": 1})
+    return runner.results, result, row
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("Fern won 2 of 3 fights against Kite over 2 rounds", None),
+        ("Fern won two out of three duels against Kite over 2 rounds", None),
+        ("Fern won 2 fights against Kite over 2 rounds", None),
+        ("Fern killed Kite 2 times over 2 rounds", None),
+        ("Fern killed Kite in 2 of 3 fights over 2 rounds", None),
+        ("Fern took down Kite in 2 of 3 duels over 2 rounds", None),
+        ("Fern outdueled Kite in 2 of 3 fights over 2 rounds", None),
+        ("Fern outduelled Kite in 2 of 3 fights over 2 rounds", None),
+        ("Fern beat Kite in 2 of 3 duels over 2 rounds", None),
+        ("Kite lost 2 of 3 fights to Fern over 2 rounds", None),
+        ("Kite died to Fern 2 times over 2 rounds", None),
+        ("Kite was killed by Fern 2 times over 2 rounds", None),
+        ("Fern killed Kite, 2 kills over 2 rounds", None),
+        ("Fern and Kite fought 3 times over 2 rounds", None),
+        ("Fern and Kite had 3 fights over 2 rounds", None),
+        ("Fern and Kite fought in 3 of 3 fights over 2 rounds", None),
+        ("Fern and Kite fought in 2 of 2 rounds", None),
+        ("Fern and Kite had 2 fights", "pair's fight total"),
+        ("Fern and Kite fought in 2 of 3 fights", "pair's fight total"),
+        ("Fern won a fight against Kite in round 1", "round where Fern won a fight"),
+        ("Kite was killed by Fern in rounds 1 and 2", "round where Fern won a fight"),
+        ("Fern won 2 of 3 fights against Kite, including round 1", "round where Fern won a fight"),
+        ("Fern and Kite won 2 of 3 fights", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights to Kite", "Say who won and against whom"),
+        ("Fern beat Kite. They fought in 2 of 2 rounds", "Fern's fight count"),
+        ("Fern won 1 of 3 fights against Kite", "Fern's wins and the fight total"),
+        ("Fern won 2 of 2 fights against Kite", "Fern's wins and the fight total"),
+        ("Fern killed Kite 3 times", "Fern's wins and the fight total"),
+        ("Fern won a fight against Kite in 2 of 2 rounds", "Give fights"),
+        ("Fern killed Kite in 2 of 2 rounds", "Give fights"),
+        ("Fern killed Kite in 2 rounds out of 3 fights", "Give fights"),
+        ("Fern won 2 of 3 fights against Kite and won the round", "Remove 'won'"),
+        ("Fern won 2 of 3 fights against Kite at B Main", "come from count_kills"),
+        # After the result come only its counts, rounds and times: anything else may be won too.
+        ("Fern won 2 of 3 fights against Kite and the round", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite and round 2", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite and Wren", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite, Wren", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite/Wren", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite, including the round", "Say who won and against whom"),
+        ("Fern killed Kite 2 times, and Wren too", "Say who won and against whom"),
+        ("Fern won a fight against Kite in rounds 1 and 2", "round where Fern won a fight"),
+        # A claim with a fight result says nothing else, in any sentence.
+        ("Fern beat Kite 2 times; rounds 1 and 2", "Say only the fight result"),
+        ("Fern beat Kite 2 times. Round 1", "Say only the fight result"),
+        ("Fern beat Kite 2 times. Round 2", "Say only the fight result"),
+        ("Fern beat Kite 2 times; in 2 of 2 rounds", "Say only the fight result"),
+        ("Fern killed Kite 2 times. At 0:09", "Say only the fight result"),
+        ("Fern won 2 of 3 fights against Kite. And the round", "Say only the fight result"),
+        ("Round 1. Fern beat Kite 2 times", "Say only the fight result"),
+        # The open game, a round named as a word or in brackets.
+        ("Fern won 2 of 3 fights against Kite over 2 rounds in this game", None),
+        ("Kite died to Fern 2 times over 2 rounds, including the second round", None),
+        ("Kite died to Fern 2 times over 2 rounds, including the first round", "round where Fern won a fight"),
+        # A fight count says the rounds it was counted over, and a round named with it is one of them.
+        ("Fern won 2 of 3 fights against Kite", "such as 'over 2 rounds'"),
+        ("Fern and Kite had 3 fights", "such as 'over 2 rounds'"),
+        ("Fern won 2 of 3 fights against Kite over 12 rounds", "with 'over 2 rounds', the rounds counted"),
+        # "In 2 rounds" could be the rounds the wins were in: Fern's were all in one.
+        ("Fern killed Kite 2 times in 2 rounds", "Give fights instead of '2'"),
+        ("Fern won 2 of 3 fights against Kite in 2 rounds", "Give fights instead of '2'"),
+        ("Fern won 2 of 3 fights against Kite during 2 rounds", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite over 2 rounds in round 2", "Say 'including round 2'"),
+        ("Fern killed Kite 2 times over 2 rounds in round 2", "Say 'including round 2'"),
+        ("Fern and Kite had 3 fights over 2 rounds in round 2", "Say 'including round 2'"),
+        ("Fern and Kite fought over 2 rounds", "says how often"),
+        # A count after a round is a count: the pair fought 3 times.
+        ("Fern and Kite fought in round 2, 1 fight in total", "the pair's fight total"),
+        # A clock time without a winner names a fight the row gives at that time, not how long they fought.
+        ("Fern and Kite fought for 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought for over 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought for up to 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought for approximately 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought in round 2, a 15 second fight", "It says how long"),
+        ("Fern and Kite fought in round 2, 15 seconds long", "It says how long"),
+        ("Fern and Kite fought lasting a full 15 seconds in round 2", "It says how long"),
+        ("Fern and Kite fought 15 seconds into round 2", None),
+        # A list of rounds after "including" is all included.
+        ("Fern won 2 of 3 fights against Kite over 2 rounds, including round 2 and round 1", "round where Fern won"),
+        ("Kite and Fern fought 3 times over 2 rounds, including round 1 and round 2", None),
+        ("Fern and Kite fought at 0:15 in round 2", None),
+        ("Fern and Kite fought at 0:09 in round 2", "a time the cited result gives"),
+        # How a fight was won is a cause, with or without a comma.
+        ("Fern killed Kite 2 times over 2 rounds, by baiting him", "words of cause"),
+        # A time isn't tied to the winner.
+        ("Fern killed Kite 2 times, at 0:09", "Give fights instead of '0:09'"),
+    ],
+)
+def test_duels_claims_use_fights_for_wins_and_rounds_for_round_counts(duel_claim_evidence, text, reason):
+    results, result, row = duel_claim_evidence
+    draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue")
+    if reason is None:
+        assert verdict.passed, verdict.problems
+    else:
+        rule = 3 if "rounds" in reason or "how often" in reason else 5 if "cause" in reason else 1
+        assert any(problem.rule == rule and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("text", "linked", "reason"),
+    [
+        ("Fern won a fight against Kite in round 2", [2], None),
+        ("Kite lost a fight to Fern in round 2", [2], None),
+        ("Kite died to Fern in round 2", [2], None),
+        ("Fern beat Kite (round 2)", [2], None),
+        # Without a fight count, every linked round is one where the winner won: Kite won round 1's fight.
+        ("Fern won a fight against Kite in round 2", [1], "Replace the reference to round 1"),
+        ("Fern won a fight against Kite in round 2", [1, 2], "Replace the reference to round 1"),
+        # A fight count is over all the pair's rounds, so it may link to round 1 too, as long as one link is won.
+        ("Fern won 2 of 3 fights against Kite over 2 rounds", [1, 2], None),
+        ("Fern won 2 of 3 fights against Kite over 2 rounds", [1], "Add a reference to a round where Fern won"),
+    ],
+)
+def test_duels_result_links_to_a_round_the_winner_won(duel_claim_evidence, text, linked, reason):
+    results, result, row = duel_claim_evidence
+    rounds = [ref for ref in row.rounds if ref.round_number in linked]
+    draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=rounds)])
+    verdict = check_draft(draft, results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue")
+    if reason is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert any(problem.rule == 2 and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+def test_a_long_list_of_rounds_is_checked_quickly(duel_claim_evidence):
+    results, result, row = duel_claim_evidence
+    text = (
+        "Fern won a fight against Kite in rounds 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12 on Ascent, only a few rounds."
+    )
+    started = time.perf_counter()
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        results,
+        question="Who won the fights?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    assert not verdict.passed
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        ("Fern and Kite fought in 2 of 2 rounds at B Site", "'B Site'"),
+        ("Fern killed Kite 2 times on B Site", "'B Site'"),
+        ("Fern and Kite fought in 2 of 2 rounds before the plant", "'before the plant'"),
+        ("Fern killed Kite 2 times after the plant", "'after the plant'"),
+        ("Fern killed Kite 2 times early in the round", "'early'"),
+        ("Fern and Kite fought in 2 of 2 rounds with Operators", "'Operators'"),
+        ("Fern killed Kite 2 times using a Vandal", "'Vandal'"),
+        ("Fern killed Kite 2 times with the spike down", "'spike'"),
+        ("Fern killed Kite 2 times while holding A", "'holding'"),
+    ],
+)
+def test_duels_claims_do_not_say_where_when_or_with_what(duel_claim_evidence, text, words):
+    # Duels counts fights over whole rounds: no place, part of the round, weapon, spike or what the players did.
+    results, result, row = duel_claim_evidence
+    draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue")
+    assert any(
+        problem.rule == 1 and problem.reason.startswith(f"Remove {words}. The cited result counts fights between")
+        for problem in verdict.problems
+    ), verdict.problems
+
+
+@pytest.mark.parametrize(
+    ("text", "unbacked"),
+    [
+        ("Fern won most fights against Kite, 2 of 3 fights over 4 rounds", None),
+        ("Kite lost most fights to Fern, 2 of 3 fights over 4 rounds", None),
+        ("Fern often beat Kite 2 times over 4 rounds", None),
+        ("Kite won most fights against Fern, 1 of 3 fights over 4 rounds", "most"),
+        ("Fern won every fight against Kite, 2 of 3 fights over 4 rounds", "every"),
+        ("Fern won all fights against Kite, 2 of 3 fights over 4 rounds", "all"),
+        ("Fern never beat Kite, 2 of 3 fights over 4 rounds", "never"),
+        # Without a winner a fight count is all of the pair's fights, which backs no count word.
+        ("Fern and Kite always fought, 3 times over 4 rounds", "always"),
+        ("Fern and Kite usually fought, 3 times over 4 rounds", "usually"),
+        ("Fern and Kite often fought, 3 fights over 4 rounds", "often"),
+    ],
+)
+def test_duel_count_words_use_wins_out_of_fights(duel_claim_evidence, text, unbacked):
+    results, result, row = duel_claim_evidence
+    # Extend the invented sample with two rounds without a fight, so habit words can be used.
+    sample = Sample(rounds=[RoundRef(game_id=GAME_ID, round_number=number) for number in range(1, 5)], game_ids=[])
+    result = result.model_copy(
+        update={"sample": sample, "rows": [row.model_copy(update={"out_of": 4, "sample": sample})]}
+    )
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(
+        draft, (*results[:-1], result), question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    if unbacked is None:
+        assert verdict.passed, verdict.problems
+    else:
+        assert [(p.rule, p.reason.split("' needs")[0]) for p in verdict.problems] == [(1, f"'{unbacked}")]
+
+
+@pytest.mark.parametrize(
+    ("text", "rounds"),
+    [
+        ("in round 2, 1 fight in total", "round 2"),
+        ("in round 2, 5 of 12 rounds", "round 2"),
+        ("in rounds 1, 2 and 3 of the game", "rounds 1, 2 and 3"),
+        ("in rounds 1 and 2", "rounds 1 and 2"),
+        # After "and" or "or" a number is a round, which the round check reads.
+        ("in rounds 1 and 2 of 24", "rounds 1 and 2"),
+        ("in rounds 1 or 2 out of 24", "rounds 1 or 2"),
+        ("in rounds 1 & 2 of 24", "rounds 1 & 2"),
+        ("in rounds 1, and 2 of 24", "rounds 1, and 2"),
+    ],
+)
+def test_a_list_of_rounds_stops_before_a_count(text, rounds):
+    assert checker.ROUND.search(text)[0] == rounds
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fern won every fight against Kite, 1 of 1 fights over 4 rounds",
+        "Fern won all fights against Kite, 1 of 1 fights over 4 rounds",
+        "Kite won none of the fights against Fern, 0 of 1 fights over 4 rounds",
+        "Kite never beat Fern, 0 of 1 fights over 4 rounds",
+    ],
+)
+def test_duel_count_words_support_all_and_zero_wins(runner, text):
+    runner.run("check_coverage", team="blue")
+    result = runner.run("duels", round_set=find_rounds(runner).name, player="Kite", against="Fern")
+    (row,) = result.rows
+    assert (row.fight_count, row.wins_by_player) == (1, {"fern": 1, "kite": 0})
+    sample = Sample(rounds=[RoundRef(game_id=GAME_ID, round_number=number) for number in range(1, 5)], game_ids=[])
+    result = result.model_copy(
+        update={"sample": sample, "rows": [row.model_copy(update={"out_of": 4, "sample": sample})]}
+    )
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(
+        draft,
+        (*runner.results[:-1], result),
+        question="Who won the fights?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    assert verdict.passed, verdict.problems
+
+
+@pytest.mark.parametrize("missing", ["fight_count", "wins_by_player"])
+@pytest.mark.parametrize("text", ["Fern won 2 of 3 fights against Kite", "Fern and Kite fought 3 times"])
+def test_missing_duel_totals_do_not_back_fight_counts(duel_claim_evidence, missing, text):
+    results, result, row = duel_claim_evidence
+    result = result.model_copy(update={"rows": [row.model_copy(update={missing: None})]})
+    draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=row.rounds)])
+    verdict = check_draft(
+        draft, (*results[:-1], result), question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue"
+    )
+    assert any(problem.rule == 1 and "from the cited row" in problem.reason for problem in verdict.problems)
 
 
 @pytest.mark.parametrize(

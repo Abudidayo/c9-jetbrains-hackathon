@@ -21,28 +21,39 @@ where the claim uses the name as a buy level: inside a longer one, as a player c
 or after "a", "an", "the" or "on", or before "round" or "buy", as in "played an eco". On a result whose rows have
 names, a claim names one row by using all of its names, and a claim that names none, or several, is turned down. Rows
 with the same names, such as a result's row and its rows by game, are one row here. Each count the claim gives is that
-row's count. The rounds it cites are rounds the row counted, or for a count of 0, rounds it was counted over, and its
-times are the row's. The rounds its text names are rounds the row counted, so the text of a count of 0 names none. A
-round that the row or the whole result left out backs none of it. Its thresholds are the row's own, from the row's
-at_least, at_most, min_ and max_ fields, so a claim about Cloud9's eco can't give the lowest loadout value of a full
-buy.
+row's count for the unit it gives. The rounds it cites are rounds the row counted, or for a count of 0, rounds it
+was counted over, and its times are the row's. The rounds its text names are rounds the row counted, so the text of a
+count of 0 names none. A round that the row or the whole result left out backs none of it. Its thresholds are the
+row's own, from the row's at_least, at_most, min_ and max_ fields, so a claim about Cloud9's eco can't give the lowest
+loadout value of a full buy.
 
 A claim on a Count result says what happened, as the result counts it. A word such as "not", "didn't" or "without"
 turns a count or a round around, so it is turned down, unless it is part of a count word such as "not every" or a
 threshold such as "no more than 4", or every count the claim gives is 0, each such word is in a sentence with one of
 those counts, and the text names no round, not even as "that round": "They did not hold B at all, 0 of 12 rounds". A
-Count result names its tool in tool. Economy counts each round's buy level, and duels the rounds in which two players
-fought, whoever won, so on those a word that says who won a round, such as "won" or "took round 2", and on duels a
-word that says who won a fight, such as "killed" or "took down", is turned down. A name that is also such a word, as a
-player called "won" would be, is read as the word.
+Count result names its tool in tool. Economy counts each round's buy level. Duels counts rounds with a fight, fights
+between the pair, and each player's wins. A fight result names both players and makes the winner clear, as in
+"Fern won 2 of 3 fights against Kite over 12 rounds" or "Kite died to Fern 2 times over 12 rounds". Its counts and
+count words use fights, a fight count says the rounds it was counted over, and each round it names must contain a
+fight with that winner. A round named with a fight count comes after "including". The sentence has a fixed shape: the
+two players and the result, then only its counts, rounds, the open game and "only a few rounds". A claim with a fight
+result says nothing else. A fight count without a winner gives the pair's fight total.
+Duels counts over whole rounds, so a claim on it names no place, part of the round, time, weapon, the spike, ability
+or what the players did.
+Economy, Duels and both Heatmap counts turn down round results. A name that is also a word for an outcome, such as
+a player called "won", is read as the word.
 
 Heatmap rows name their area, which is read case-insensitively except for a capital site letter. A claim can name
 only that area. A Heatmap result gives its part even for a whole-round count, and the claim must use the same part
 and no time band. Position heat counts recorded moments. Kill and death counts name their own unit, including the
-passive "was killed" for deaths. None of these counts tells who won the round. A share of moments, kills or deaths
-gives the rounds the share is over, and must come from the area row the claim names. A Heatmap count is about its team
-or player alone, so a claim can't name another player the result lists, an agent the counted player didn't play in
-the games of the count it gives, or another team, the round set's team too, or words such as "the other team", but
+passive "was killed" for deaths. "Won a fight" and "won a duel" describe a kill. A death can be a self-kill or a
+teamkill, so "lost a fight" is turned down. A kill or death claim names no round, half, game or map that no word such
+as "in" or "of" ties to the count, and no numbered round, open game or map right after "and", as in "won a fight and
+the round" or "and round 2".
+"Won a fight" still counts over rounds. A share of moments, kills or deaths gives the rounds it was counted over
+and must come from the area row the claim names. A Heatmap count is about its team or player alone, so a claim can't
+name another player the result lists or an agent the counted player didn't play in the games of the count it gives.
+It can name another team, including the round set's team, or use words such as "the other team", only
 after "against" or "vs" at the end of its sentence. It can't name a weapon, the spike, an ability, or what the players
 did there, such as "held" or "lurked": the words for these are lists of common wordings. Its counts are over rounds,
 whatever word follows them, and "his", "its" or "their" share is of the team or player named last before it.
@@ -320,17 +331,27 @@ HABIT_RESULT = (
     rf"{RESULT_VERBS}"
 )
 # A round result and what brought it about: "won 5 of 12 rounds by stacking B", "held B with the Turret", and the
-# other way round, "by stacking B, they won 5 of 12 rounds". "Won by defusing" is how the round ended, which the data
-# has.
+# other way round, "by stacking B, they won 5 of 12 rounds". How it came about can be anywhere later in the sentence,
+# as a claim names where and when in between: "won a fight at B Site before the plant in 1 of 3 rounds, including round
+# 2, by baiting". "Won by defusing" is how the round ended, which the data has.
 MEANS = (
     r"(?:by\s+(?!(?:defus|detonat|eliminat)ing)[\w'-]+ing|(?:by|through|via|with|using)\s+(?:[\w'-]+\s+){0,3}?"
     rf"(?:{HABITS}|{ABILITY_THINGS}))"
 )
+# A fight result and what brought it about, as for a round result: "killed Kite 2 times by baiting him".
+FIGHT_VERBS = (
+    r"kill(?:s|ed|ing)?|beat(?:s|en|ing)?|outduel\w*|died|dies|dying|t(?:ook|akes?|aking)\s+down|eliminat\w*|"
+    r"frag(?:s|ged|ging)?"
+)
+# What may come between the words of a result and how it came about: spaces, commas, brackets, dashes, slashes and
+# quotes, but not the end of a sentence.
+CAUSE_GAP = r"[^\w'%:.!?;-]+"
 RESULT_THROUGH = (
     r"(?:win|wins|won|winning|lose|loses|lost|losing|take|takes|took|taking|hold|holds|held|holding|retake|retakes|"
-    rf"retook|retaking|secure|secures|secured|securing|keep|keeps|kept|keeping)(?:\s+[\w'%:-]+){{0,8}}?\s+{MEANS}|"
-    rf"{MEANS}(?:[\s,]+[\w'%:-]+){{0,5}}?[\s,]+"
-    r"(?:won|wins?|lost|loses?|took|takes?|held|holds?|secured|secures?|kept|keeps?|retook|retakes?)"
+    rf"retook|retaking|secure|secures|secured|securing|keep|keeps|kept|keeping|{FIGHT_VERBS})"
+    rf"(?:{CAUSE_GAP}[\w'%:-]+)*?{CAUSE_GAP}{MEANS}|"
+    rf"{MEANS}(?:{CAUSE_GAP}[\w'%:-]+){{0,5}}?{CAUSE_GAP}"
+    rf"(?:won|wins?|lost|loses?|took|takes?|held|holds?|secured|secures?|kept|keeps?|retook|retakes?|{FIGHT_VERBS})"
 )
 DECIDED_RESULT = r"(?:wins?|loss(?:es)?|victor(?:y|ies)|outcomes?|round\s+results?)"
 RESULT_NOUN = rf"(?:rounds?|games?|maps?|match(?:es)?|fights?|{DECIDED_RESULT})"
@@ -575,6 +596,13 @@ TIME = _whole(
     rf"(?P<minutes>\d+):(?P<seconds>\d{{2}})|(?P<value>\d+(?:\.\d+)?|\.\d+)\s*(?:s|secs?|seconds?)|"
     rf"(?P<word>{CARDINAL}|{SHORT_THOUSANDS})\s+(?:secs?|seconds?)"
 )
+# "Fought for 15 seconds", "for over 15 seconds", "15 seconds long" or "a 15 second fight": how long, not when.
+DURATION_BEFORE = re.compile(
+    r"(?<![\w'-])(?:(?:for|lasting|lasted|lasts|took|takes|taking)\s+(?:(?:about|around|roughly|approximately|nearly|"
+    r"almost|just|over|under|up\s+to|a\s+full|(?:more|less)\s+than)\s+)?|a\s+)$",
+    re.IGNORECASE,
+)
+DURATION_AFTER = re.compile(r"\s*-?\s*(?:long|fights?|duels?|exchanges?)(?![\w'-])", re.IGNORECASE)
 # A label, such as Ascent, can have been blanked out between the number and the unit.
 MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
 # A percentage can say the rounds it was counted over: "34% of 12 rounds".
@@ -587,11 +615,21 @@ HEAT_PERCENTAGE = _whole(
     rf"{PERCENT_VALUE}(?:\s+of\s+(?:(?P<whose>'s|his|her|their|its)\s+(?:recorded\s+)?"
     rf"(?P<unit>moments?|kills?|deaths?)\s+(?:in|across|over)\s+|(?:(?:the|those|these|their|its)\s+)?){PERCENT_SAMPLE})?"
 )
-ROUND_SEPARATOR = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s*[&-]\s*|\s+(?:and|or|to|through|thru)\s+)"
 # "Rounds 1 to 4" names rounds 2 and 3 too.
 ROUND_RANGE = re.compile(r"\s*-\s*|\s+(?:to|through|thru)\s+", re.IGNORECASE)
+# Counts are over rounds, except for the fight counts on Duels.
+COUNTED_THINGS = (
+    r"rounds?|games?|maps?|match(?:es)?|series|halves|times|fights?|duels?|engagements?|attempts?|tries|casts?|uses|"
+    r"kills?|deaths?|plants?|defuses?|retakes?|executes?|pushes|entries|trades?|buys?|ecos?|opportunities|chances|"
+    r"instances|occasions|situations|cases|setups?|scenarios|players|sites|moments?|positions?|squares?|spots?|areas?|"
+    r"places?|locations?"
+)
+# A number after a comma in a list of rounds that a count's words follow is the count, not a round: "in round 2, 1 fight
+# in total" or "round 2, 5 of 12 rounds". After "and" or "or" it is a round: "rounds 1 and 2 of 24".
+ROUND_JOINER = r"(?:\s*,\s*(?:and|or)\s+|\s*[&-]\s*|\s+(?:and|or|to|through|thru)\s+)"
+NOT_A_COUNT = rf"(?!\s+(?:(?:out\s+)?of\s+(?:(?:the|those|these|their|its)\s+)?{NUM}|(?:{COUNTED_THINGS}))(?![\w-]))"
 ROUND = _whole(
-    rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:{ROUND_SEPARATOR}{NUM})*)|"
+    rf"r(?P<short>\d+)|rounds?\s+(?P<listed>{NUM}(?:\s*,\s*{NUM}{NOT_A_COUNT}|{ROUND_JOINER}{NUM})*)|"
     rf"(?P<ordinal>\d+(?:st|nd|rd|th)|{ORDINAL_WORD})\s+round"
 )
 UNNUMBERED_ROUND = _whole(r"(?:last|final|closing|opening)\s+round")
@@ -601,17 +639,16 @@ UNIT_MODIFIERS = (
     r"(?:(?!(?:in|on|at|across|over|from|of|for|both|all|the|those|these|their|its|and|or|to|with|by|"
     r"rounds?|games?|maps?|match(?:es)?)\s)[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
 )
-# A count is over rounds, so "5 of 12 games" or "5 of 12 fights" can't come from one.
-COUNTED_THINGS = (
-    r"rounds?|games?|maps?|match(?:es)?|series|halves|times|fights?|duels?|engagements?|attempts?|tries|casts?|uses|"
-    r"kills?|deaths?|plants?|defuses?|retakes?|executes?|pushes|entries|trades?|buys?|ecos?|opportunities|chances|"
-    r"instances|occasions|situations|cases|setups?|scenarios|players|sites|moments?|positions?|squares?|spots?|areas?|"
-    r"places?|locations?"
-)
 PAIR = _whole(
     rf"({NUM})\s+(?:(?:rounds?\s+)?out\s+of|of|in)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})"
     rf"(?:\s+{UNIT_MODIFIERS}(?P<unit>{COUNTED_THINGS}))?"
 )
+FIGHT_UNITS = r"(?:fights?|duels?)"
+FIGHT_COUNT = _whole(rf"({NUM})\s+(?P<unit>{FIGHT_UNITS}|times|kills?)")
+HEAT_FIGHT_COUNT = _whole(rf"({NUM})\s+(?P<unit>{FIGHT_UNITS})")
+# The rounds the fights on Duels were counted over: "Fern won 2 of 3 fights against Kite over 12 rounds". "In 2 rounds"
+# could be the rounds the fights were in, so it isn't one.
+FIGHT_SAMPLE = _whole(rf"(?:over|across)\s+({NUM})\s+rounds?")
 # The words right after a count, up to the first that can't be part of what it counts, such as "in" or "was".
 PAIR_STOP = (
     r"(?:in|on|at|across|over|from|of|for|and|or|but|to|with|by|before|after|during|against|vs|versus|when|while|"
@@ -644,7 +681,7 @@ PRESENT_HABIT = _whole(
     r"(?:they|we|you)\s+(?:[\w'-]+ly\s+)?(?:stack|hold|push|rotate|rush|lurk|anchor|default|execute|split|retake)"
 )
 # The numbers that give a count or name a round or a moment in one.
-COUNTED_KINDS = {"pair", "percentage", "threshold", "bare", "ordinal", "round", "time", "sample"}
+COUNTED_KINDS = {"fight_count", "pair", "percentage", "threshold", "bare", "ordinal", "round", "time", "sample"}
 # A lowest value, checked against at_least and min_ keys, or a highest value, checked against at_most and max_ keys.
 # "More than 4" is a lowest value of 5, "fewer than 5" a highest value of 4, and "no more than 4" a highest value of 4.
 # "Less than or equal to 4" and "equal to or less than 4" are a highest value of 4.
@@ -907,6 +944,36 @@ def _row_times(row: dict) -> Iterator[tuple[tuple[str, int], Number | None]]:
 
 
 @dataclass(frozen=True)
+class _DuelEvidence:
+    ids: tuple[str, ...]
+    total: int
+    wins: tuple[int, ...]
+    fights: frozenset[tuple[tuple[str, int], str, str]]
+
+    @classmethod
+    def read(cls, row: dict):
+        ids, total, wins = row.get("player_ids"), row.get("fight_count"), row.get("wins_by_player")
+        if (
+            not isinstance(ids, (list, tuple))
+            or len(ids) != 2
+            or not all(isinstance(player, str) for player in ids)
+            or not _is_int(total)
+            or not isinstance(wins, dict)
+            or not all(_is_int(wins.get(player)) for player in ids)
+        ):
+            return None
+        fights = frozenset(
+            (key, fight["killer_id"], fight["victim_id"])
+            for fight in row.get("fights") or ()
+            if isinstance(fight, dict)
+            and (key := _round_key(fight)) is not None
+            and fight.get("killer_id") in ids
+            and fight.get("victim_id") in ids
+        )
+        return cls(tuple(ids), total, tuple(wins[player] for player in ids), fights)
+
+
+@dataclass(frozen=True)
 class _CountRow:
     rounds: int
     games: frozenset[str]
@@ -926,6 +993,7 @@ class _CountRow:
     over: frozenset[tuple[str, int]] = frozenset()
     times: frozenset[tuple[tuple[str, int], Number | None]] = frozenset()
     thresholds: frozenset[tuple[str, Number]] = frozenset()
+    duel: _DuelEvidence | None = None
 
     @classmethod
     def read(cls, row: dict, sample: dict):
@@ -956,6 +1024,7 @@ class _CountRow:
                 "counted": _round_keys(row.get("rounds")),
                 "over": over,
                 "times": frozenset(_row_times(row)),
+                "duel": _DuelEvidence.read(row),
                 "thresholds": frozenset(
                     (direction, value)
                     for key, value in row.items()
@@ -1785,6 +1854,9 @@ def _tokenize(text: str, facts: _Evidence | None = None) -> Iterator[tuple[str, 
         ("percentage", HEAT_PERCENTAGE if facts is not None and facts.has_part else PERCENTAGE),
         ("round", ROUND),
         ("pair", PAIR),
+        *((("fight_count", FIGHT_COUNT),) if facts is not None and facts.tool == "duels" else ()),
+        *((("fight_count", HEAT_FIGHT_COUNT),) if facts is not None and facts.tool == "count_kills" else ()),
+        *((("fight_sample", FIGHT_SAMPLE),) if facts is not None and facts.tool == "duels" else ()),
         ("games", GAME_COUNT),
         ("threshold", THRESHOLD),
         ("sample", SAMPLE_SIZE),
@@ -1908,10 +1980,7 @@ def _negations(text: str) -> list[re.Match[str]]:
     return list(NEGATION.finditer(text))
 
 
-# Words that say who won a round or a fight, by the tools whose results don't count it: economy counts each round's
-# buy level, and duels the rounds in which two players fought, whoever won. "Cloud9 played an eco and won in 1 of 2
-# rounds" and "Kite killed Fern in 1 of 2 rounds" give those counts as counts of something else. "Took round 2" and
-# "dropped the round" say who won it, and "took an eco" and "dropped a Vandal" say what they bought.
+# Keep round results and unsupported fight wordings visible after supported fight phrases are read.
 ROUND_RESULT = (
     r"won|wins?|winning|lost|loses?|losing|beat(?:s|en|ing)?|defeat(?:s|ed|ing)?|clutch(?:es|ed|ing)?|"
     r"convert(?:s|ed|ing)?|clinch(?:es|ed|ing)?|"
@@ -1923,6 +1992,24 @@ FIGHT_RESULT = (
     r"frag(?:s|ged|ging)?|eliminat\w*|got\s+the\s+better\s+of|first\s+blood|one[\s-]?tap\w*|headshot\w*|"
     r"t(?:ook|akes?|aking)\s+(?:down|out|(?:the\s+)?(?:duel|fight)s?)|pick(?:s|ed|ing)?\s+off"
 )
+DUEL_OUTCOME = _whole(f"{ROUND_RESULT}|{FIGHT_RESULT}")
+DUEL_REPAIR = (
+    "Say who won and against whom, such as 'Fern won 2 of 3 fights against Kite' or 'Kite died to Fern 2 times'."
+)
+HEAT_FIGHT_WON = _whole(rf"won\s+(?:(?:a|an|{NUM})\s+{FIGHT_UNITS}|fights|duels)")
+# A round, half, game or map named without a number, and the words that tie one to a count instead of to a result.
+UNTIED_SCOPE = _whole(
+    r"(?:the|that|this|those|these|both|all|every|each|a|an)\s+(?:[^\W\d_]+\s+)?(?:rounds?|halves|half|overtime|"
+    r"games?|maps?|match(?:es)?|series)"
+)
+WHEN_WORDS = r"in|of|during|per|before|after|across|over|from|at|for|on|throughout|within|into|by|to|including|out\s+of"
+JOINERS = r"and|&|plus|\+|/|then|with|besides|as\s+well\s+as|too|also"
+# A joining word right before a numbered round, the open game or a map: "and round 2", "plus the 2nd round".
+JOINED_BEFORE = re.compile(rf"(?<![\w'-])(?:{JOINERS})\s*,?\s*(?:(?:the|that|this)\s+)?$", re.IGNORECASE)
+# The same word after it, as in "round 2, this game too", unless a word such as "in" says when: "in round 2 too", "in
+# the second round too". "Today" always says when.
+JOINED_AFTER = re.compile(r"\s*,?\s*(?:too|also|as\s+well)(?![\w'-])", re.IGNORECASE)
+HEAT_FIGHT_LOST = _whole(rf"lost\s+(?:(?:a|{NUM})\s+fights?|fights)")
 HEAT_KILLS = _whole(r"kill(?:s|ed|ing)?|frag(?:s|ged|ging)?|eliminat\w*")
 HEAT_DEATHS = _whole(
     r"died|dies|dying|deaths?|dead|(?:was|were|is|are|be|been|got)\s+"
@@ -1987,9 +2074,8 @@ NOT_COUNTED = {
         "The cited result counts each round's buy level, not which team won the round.",
     ),
     "duels": (
-        _whole(f"{ROUND_RESULT}|{FIGHT_RESULT}"),
-        "The cited result counts the rounds in which two players fought, not who won the fight or the round. Say "
-        "that they fought.",
+        DUEL_OUTCOME,
+        "The cited result counts fights between the two players. " + DUEL_REPAIR,
     ),
     "position_heat": (
         _whole(f"{ROUND_RESULT}|{FIGHT_RESULT}|{OTHER_FIGHTS}|dead"),
@@ -2119,8 +2205,8 @@ def _check_heat_words(
             report(1, f"Remove {quoted}. {reason}")
         plain = _blank(pattern, plain)
     if facts.tool == "count_kills":
-        deaths = HEAT_DEATHS.search(text)
-        kills = HEAT_KILLS.search(_blank(HEAT_DEATHS, text))
+        deaths = HEAT_DEATHS.search(text) or HEAT_FIGHT_LOST.search(text)
+        kills = HEAT_KILLS.search(_blank(HEAT_DEATHS, text)) or HEAT_FIGHT_WON.search(text)
         right, wrong = (kills, deaths) if facts.unit == "kills" else (deaths, kills)
         if wrong:
             report(1, f"Remove '{wrong[0]}'. The cited result counts {facts.unit}.")
@@ -2133,6 +2219,25 @@ def _check_heat_words(
             report(1, f"The cited result counts {when}. Match its round part.")
         if band := TIME_BAND.search(text):
             report(1, f"Remove the time band '{band[0]}'. The cited result uses only round parts.")
+
+
+# Duels counts fights between two players over whole rounds, not by place, part of the round, weapon, ability or what
+# the players did, so "fought in 2 of 2 rounds at B Site" or "killed Kite 2 times with an Operator" says more than the
+# count does (D-044).
+def _check_duel_words(text: str, report: Report) -> None:
+    plain, found = text, []
+    places = _areas_pattern(_place_names())
+    for pattern in (places, *HEAT_PARTS.values(), TIME_BAND, HEAT_WEAPONS, HEAT_ACTIONS, HEAT_DOING):
+        found.extend(match[0] for match in pattern.finditer(plain))
+        plain = _blank(pattern, plain)
+    if words := list(dict.fromkeys(found)):
+        quoted = ", ".join(f"'{word}'" for word in words)
+        hint = " Fights in an area come from count_kills." if places.search(text) else ""
+        report(
+            1,
+            f"Remove {quoted}. The cited result counts fights between the two players over whole rounds, not by "
+            f"place, part of the round, weapon, ability or what the players did.{hint}",
+        )
 
 
 def _heat_closes(rest: str, facts: _Evidence) -> bool:
@@ -2231,9 +2336,9 @@ def _threshold(match: re.Match[str]) -> tuple[str, Number | None]:
     return direction, (value + shift if value is not None else None)
 
 
-def _cause_words(text: str) -> list[str]:
+def _cause_words(text: str, fight_beats: Set[int] = frozenset()) -> list[str]:
     matches = chain(CAUSE_OR_PROMISE.finditer(text), SINCE_RESULT.finditer(text))
-    return list(dict.fromkeys(match[0] for match in matches))
+    return list(dict.fromkeys(match[0] for match in matches if match[0] != "beat" or match.start() not in fight_beats))
 
 
 def _distance(word: re.Match[str], pair: re.Match[str]) -> int:
@@ -2261,11 +2366,108 @@ def _nearest_count(text: str, phrase: re.Match[str], counts: Iterable[re.Match[s
     return min(counts, key=lambda count: _clause_distance(text, phrase, count), default=None)
 
 
+@dataclass(frozen=True)
+class _DuelOutcome:
+    verb: re.Match[str]
+    winner: str
+    loser: str
+
+    def ids(self, row: _CountRow) -> tuple[str, str]:
+        return row.duel.ids[row.names.index(self.winner)], row.duel.ids[row.names.index(self.loser)]
+
+
+# What may follow a fight result in its sentence: its counts ("2 of 3 fights", "2 times", "in 2 of 2 rounds"), its
+# rounds ("including round 2", "in the second round", blanked to \x00), times (blanked to \x01), the open game ("in
+# this game", blanked to \x02), the games and "only a few rounds". Counts of rounds and times are turned down after,
+# with a message that says why.
+# Each blanked run and each gap is taken whole (++ and (?>...)), so a long list of rounds can't be split up many ways.
+FIGHT_RESULT_TAIL = re.compile(
+    rf"(?:(?>\s*,?\s*)(?:"
+    rf"(?:in\s+)?{NUM}\s+(?:(?:rounds?\s+)?out\s+of|of)\s+{NUM}\s+(?:[^\W\d_]+\s+){{0,2}}?(?:rounds?|{FIGHT_UNITS})|"
+    rf"(?:in\s+)?{NUM}\s+(?:times|kills?|rounds?|{FIGHT_UNITS})|"
+    rf"(?:over|across)\s+{NUM}\s+rounds?|"
+    r"(?:(?:in|including|during)\s+)?(?:the\s+)?\x00++(?:(?>\s*,?\s*)(?:and|or)\s+(?:the\s+)?\x00++)*|"
+    r"\(\s*\x00++\s*\)|"
+    r"(?:at\s+)?\x01++|"
+    r"(?:(?:in|during|over)\s+)?\x02++|"
+    rf"(?:across|in)\s+{NUM}\s+games?|"
+    r"only\s+a\s+few\s+rounds"
+    r"))*\s*,?\s*",
+    re.IGNORECASE,
+)
+
+
+def _duel_outcomes(original: str, text: str, named: _Named | None) -> dict[int, _DuelOutcome]:
+    if named is None:
+        return {}
+    names = {name.translate(QUOTES): name for row in named.rows for name in row.names}
+    if len(names) != 2:
+        return {}
+    player = "|".join(re.escape(name) for name in sorted(names, key=lambda name: (-len(name), name)))
+    contest = rf"(?:(?:{NUM}\s+(?:out\s+of|of)\s+)?{NUM}\s+|(?:a|an|the)\s+)?{FIGHT_UNITS}"
+    action = re.compile(
+        rf"\s*(?P<subject>{player})\s+"
+        rf"(?:(?P<contest>won|lost)\s+{contest}\s+(?P<direction>against|to)\s+|"
+        r"(?P<active>killed|took\s+down|outdueled|outduelled|beat)\s+|"
+        r"(?P<passive>died\s+to|was\s+killed\s+by)\s+)"
+        rf"(?P<other>{player})(?![\w'-])"
+    )
+    # Let count words sit next to the verb or the fights ("never beat", "won every fight against").
+    # The numeric check still reads the words from the original positions.
+    for word in _count_words(text):
+        end = word.end()
+        if of_ := re.match(r"\s+of\s+(?:(?:the|their|those|these)\s+)?(?=fights?\b|duels?\b)", text[end:], re.I):
+            end += of_.end()
+        original = original[: word.start()] + " " * (end - word.start()) + original[end:]
+    outcomes = {}
+    starts = [0, *(end.end() for end in SENTENCE_BREAK.finditer(text))]
+    for sentence, start in enumerate(starts):
+        match = action.match(original, start)
+        if match is None or match["subject"] == match["other"]:
+            continue
+        group = next(group for group in ("contest", "active", "passive") if match[group] is not None)
+        loser_first = group == "passive" or match["contest"] == "lost"
+        if group == "contest" and (match["direction"] == "to") != loser_first:
+            continue
+        # The rest of the sentence gives only counts, rounds, times and "only a few rounds", which the checks after
+        # this read. Anything else may be won or lost too: "and the round", ", Wren", "/Wren", "including the round".
+        stop = next((end.start() for end in SENTENCE_BREAK.finditer(text, match.end())), len(text))
+        rest = _blank(THIS_GAME, _blank(TIME, _blank(ROUND, original[match.end() : stop], "\x00"), "\x01"), "\x02")
+        if not FIGHT_RESULT_TAIL.fullmatch(rest):
+            continue
+        subject, other = names[match["subject"]], names[match["other"]]
+        winner, loser = (other, subject) if loser_first else (subject, other)
+        # Read the same verb span in the original word scan, leaving other outcome words visible.
+        verb = DUEL_OUTCOME.search(original, match.start(group), match.end(group))
+        if verb is not None:
+            outcomes[sentence] = _DuelOutcome(verb, winner, loser)
+    return outcomes
+
+
+def _fight_numbers(
+    match: re.Match[str], is_pair: bool, rows: Iterable[_CountRow], outcome: _DuelOutcome | None
+) -> list[tuple[_CountRow, tuple[int, int]]]:
+    count = _number(match[1])
+    total = _number(match[2]) if is_pair else None
+    supported = []
+    for row in rows:
+        if (duel := row.duel) is None:
+            continue
+        wins = duel.total if outcome is None else duel.wins[row.names.index(outcome.winner)]
+        if count == wins and (not is_pair or total == duel.total):
+            supported.append((row, (wins, duel.total)))
+    return supported
+
+
 @dataclass
 class _ClaimNumbers:
     # What kinds of number the claim gives, such as "pair" or "round".
     kinds: set[str] = field(default_factory=set)
     pairs: list[re.Match[str]] = field(default_factory=list)
+    fight_counts: dict[re.Match[str], dict[_CountRow, tuple[int, int]]] = field(default_factory=dict)
+    # On duels, "over 12 rounds": the rounds a fight count was counted over.
+    fight_samples: list[re.Match[str]] = field(default_factory=list)
+    duel_outcomes: dict[int, _DuelOutcome] = field(default_factory=dict)
     game_counts: set[Number] = field(default_factory=set)
     game_count_words: list[tuple[Number, re.Match[str]]] = field(default_factory=list)
     # For each count the result gives, such as "5 of 12 rounds", the rows it can come from, and for each percentage,
@@ -2289,9 +2491,10 @@ class _ClaimNumbers:
         report: Report,
         named: _Named | None = None,
         original: str = "",
+        duel_outcomes: dict[int, _DuelOutcome] | None = None,
     ):
         """The original is the claim before its names were blanked out, to read whose share a percentage gives."""
-        found = cls()
+        found = cls(duel_outcomes=duel_outcomes or {})
         years = {game_date.year for game_date in dates}
         for kind, match in _tokenize(text, facts):
             if kind != "bare":
@@ -2299,6 +2502,53 @@ class _ClaimNumbers:
             # A bare number or a percentage reads its own sign.
             if kind not in ("bare", "percentage") and _negative(text, match.start()):
                 report(1, f"Remove the minus sign before '{match[0]}'. A count or a time is never below zero.")
+            outcome = found.duel_outcomes.get(_sentence(text, match.start())) if found.duel_outcomes else None
+            unit = (match.groupdict().get("unit") or "").lower()
+            fight_pair = (
+                kind == "pair"
+                and re.fullmatch(FIGHT_UNITS, unit)
+                and re.fullmatch(
+                    r"\s+(?:of|out\s+of)\s+(?:(?:the|their|those|these)\s+)?", text[match.end(1) : match.start(2)], re.I
+                )
+                and re.fullmatch(rf"\s+{FIGHT_UNITS}", text[match.end(2) : match.end()], re.I)
+            )
+            if facts.tool == "duels" and (kind == "fight_count" or fight_pair):
+                if kind == "pair":
+                    found.pairs.append(match)
+                if outcome is not None and (
+                    match.start() < outcome.verb.end() or _clause_distance(text, match, outcome.verb)[1]
+                ):
+                    report(1, f"Put '{match[0]}' with the words that say who won the fights.")
+                    continue
+                if outcome is None and kind == "fight_count" and not re.fullmatch(FIGHT_UNITS, unit):
+                    if unit != "times" or not any(
+                        _clause_distance(text, match, word)[:2] == (0, 0) for word in _whole("fought").finditer(text)
+                    ):
+                        report(1, f"Say how many fights the pair had instead of '{match[0]}'.")
+                        continue
+                supported = _fight_numbers(match, kind == "pair", named.rows if named else (), outcome)
+                if supported:
+                    found.fight_counts[match] = dict(supported)
+                    found.pair_rows.append((match, [row for row, _ in supported]))
+                else:
+                    what = (
+                        "the pair's fight total" if outcome is None else f"{outcome.winner}'s wins and the fight total"
+                    )
+                    report(1, f"Replace '{match[0]}' with {what} from the cited row when available.")
+                continue
+            if kind == "fight_sample":
+                # The rounds a fight count was counted over, which _claim_sample checks against the count's row.
+                found.fight_samples.append(match)
+                continue
+            if outcome is not None and kind in ("pair", "sample", "threshold", "percentage", "ordinal", "time"):
+                report(
+                    1,
+                    f"Give fights instead of '{match[0]}'. Use the winner's fight count or name a round they won in.",
+                )
+                continue
+            if kind == "fight_count":
+                report(1, f"Say rounds, not {unit}, in '{match[0]}'. The count is over rounds.")
+                continue
             if kind == "sample":
                 before = SAMPLE_AS_COUNT.search(text, max(0, match.start() - 40), match.start())
                 # "12 rounds across 2 games" is how big the sample is.
@@ -2319,6 +2569,17 @@ class _ClaimNumbers:
                 if shown:
                     found.dates.append(match)
             elif kind == "time":
+                # On duels a fight is a kill, so a time after "for" can't be how long they fought.
+                if facts.tool == "duels" and (
+                    DURATION_BEFORE.search(text, max(0, match.start() - 30), match.start())
+                    or DURATION_AFTER.match(text, match.end())
+                ):
+                    report(
+                        1,
+                        f"Remove '{match[0]}'. It says how long, and the cited result gives when fights happened, "
+                        "not how long they lasted.",
+                    )
+                    continue
                 found.times.append(match)
                 continue
             elif kind == "percentage":
@@ -2434,6 +2695,9 @@ class _ClaimNumbers:
                 ):
                     found.years.append(match)
                     continue
+                if outcome is not None:
+                    report(1, f"Give fights instead of '{match[0]}'. Use the winner's fight count.")
+                    continue
                 found.kinds.add(kind)
                 found.has_bare_number = True
                 shown = number in facts.numbers
@@ -2475,13 +2739,6 @@ def _claim_sample(
     """The games a claim is counted over, and the row for each of its counts and percentages."""
     count_words = _count_words(text)
     has_habit = any(_count_word(word) not in PLAIN_COUNTS for word in count_words)
-    for word in count_words:
-        nearest = _nearest_count(text, word, numbers.pairs)
-        pair = (_number(nearest[1]), _number(nearest[2])) if nearest is not None else None
-        if pair not in facts.rows or not COUNT_WORDS[_count_word(word)](*pair):
-            needs = COUNT_WORD_NEEDS[_count_word(word)]
-            report(1, f"'{word[0]}' needs a count from the cited result next to it that is {needs}.")
-
     # Each rule 3 problem is reported once, even when a count and a percentage both need it.
     sample_problems: dict[str, None] = {}
     if numbers.has_unsampled_percentage:
@@ -2548,6 +2805,28 @@ def _claim_sample(
                 len(row.games) > 1 and len(row.games) not in numbers.game_counts,
             ),
         )
+    for word in count_words:
+        nearest = _nearest_count(text, word, dict.fromkeys([*numbers.pairs, *numbers.fight_counts]))
+        count_word = _count_word(word)
+        if nearest in numbers.fight_counts:
+            pair = numbers.fight_counts[nearest][chosen[nearest]]
+            # Without a winner a fight count is the pair's total, all of their fights, which backs no count word.
+            supported = (
+                _sentence(text, nearest.start()) in numbers.duel_outcomes
+                and _clause_distance(text, word, nearest)[:2] == (0, 0)
+                and not re.match(ROUND_COUNT_OF, text[word.end() :])
+                and not ROUND_WORD.search(word[0])
+                and COUNT_WORDS[count_word](*pair)
+            )
+        elif numbers.duel_outcomes and _sentence(text, word.start()) in numbers.duel_outcomes:
+            supported = False
+        else:
+            pair = (_number(nearest[1]), _number(nearest[2])) if nearest is not None else None
+            supported = pair in facts.rows and COUNT_WORDS[count_word](*pair)
+        if not supported:
+            report(
+                1, f"'{word[0]}' needs a count from the cited result next to it that is {COUNT_WORD_NEEDS[count_word]}."
+            )
     covered = frozenset().union(*(row.games for row in chosen.values()))
     # "3 of 4 against Team B and 1 of 5 against Team C, across 4 games" gives the games of the whole result.
     overall = possible_overall and covered == facts.sample_games
@@ -2568,10 +2847,28 @@ def _claim_sample(
                         problems.append(
                             f"Replace '{words[0]}' with 'across {size} games', the games this count covers."
                         )
+        if match in numbers.fight_counts:
+            # A fight count is over fights, so its sentence says the rounds they were counted over.
+            sentence = _sentence(text, match.start())
+            samples = [sample for sample in numbers.fight_samples if _sentence(text, sample.start()) == sentence]
+            if not samples:
+                problems.append(
+                    f"Say how many rounds '{match[0]}' was counted over, such as 'over {row.rounds} rounds'."
+                )
+            for sample in samples:
+                if _number(sample[1]) != row.rounds:
+                    problems.append(f"Replace '{sample[0]}' with 'over {row.rounds} rounds', the rounds counted.")
         sample_problems.update(dict.fromkeys(problems))
         if not problems and MIN_ROUNDS <= row.rounds < SMALL_SAMPLE_ROUNDS:
             suffix = f" in {size} games" if size > 1 else ""
             notes[f"Small sample: {row.rounds} rounds{suffix}."] = None
+    counts = {_sentence(text, match.start()) for match in numbers.fight_counts}
+    for sample in numbers.fight_samples:
+        if _sentence(text, sample.start()) not in counts:
+            sample_problems[
+                f"'{sample[0]}' says how often, which the cited result doesn't count. Give the fights over "
+                "those rounds, or name the round the claim is about."
+            ] = None
     for problem in sample_problems:
         report(3, problem)
     return games, chosen
@@ -2854,6 +3151,16 @@ def _excluded_reason(key: tuple[str, int], facts: _Evidence, reason: str) -> str
     return f"A count in the cited result left it out: {reason.rstrip('.')}. Use a round every count kept."
 
 
+def _rounds_won(outcome: _DuelOutcome, rows: Iterable[_CountRow]) -> set[tuple[str, int]]:
+    """The rounds where the outcome's winner won a fight against the other player."""
+    won = set()
+    for row in rows:
+        if row.duel is not None:
+            winner, loser = outcome.ids(row)
+            won.update(key for key, killer, victim in row.duel.fights if killer == winner and victim == loser)
+    return won
+
+
 def _check_rounds(
     claim: Claim,
     facts: _Evidence,
@@ -2883,11 +3190,13 @@ def _check_rounds(
     # The number and end position of the last mention, for "from round 3 to round 5".
     last_round: tuple[int, Number | None] | None = None
     named_keys: dict[re.Match[str], set[tuple[str, int]]] = {}
+    included_end: int | None = None
     for match in numbers.round_words:
         # A round named next to opponents is one of the games against them, of those the claim is about: of the games
         # of the count nearest it that has some of theirs, as in "1 of 1 rounds against Team Liquid, including round 2,
         # then 1 of 1 rounds against Sentinels". When no count has, the opponents played none of the games the claim
         # is about, which the game check says.
+        outcome = numbers.duel_outcomes.get(_sentence(text, match.start())) if numbers.duel_outcomes else None
         their_games, against = opponents.get(match, (frozenset(), ""))
         theirs = [count for count in chosen if their_games & chosen[count].games]
         nearest = _nearest_count(text, match, theirs or chosen)
@@ -2899,8 +3208,33 @@ def _check_rounds(
         if last_round is not None and ROUND_RANGE.fullmatch(text[last_round[0] : match.start()]):
             numbers_named = chain(numbers_named, _between(last_round[1], first))
         last_round = (match.end(), last)
+        # "Including round 1 and round 2" includes both.
+        included = re.search(r"(?<![\w'-])including\s+(?:the\s+)?$", text[: match.start()], re.IGNORECASE) or (
+            included_end is not None
+            and re.fullmatch(r"\s*,?\s*(?:(?:and|or|&)\s+)?(?:the\s+)?", text[included_end : match.start()], re.I)
+        )
+        included_end = match.end() if included else None
+        if (
+            facts.tool == "duels"
+            and any(_sentence(text, count.start()) == _sentence(text, match.start()) for count in numbers.fight_counts)
+            and not included
+        ):
+            report_text(
+                1,
+                f"Say 'including {match[0]}'. The fight count is over all the rounds counted, not only {match[0]}.",
+            )
+            break
         named_keys[match] = set()
         their_games &= set(games)
+        won_in = None
+        if outcome is not None and named is not None:
+            won_in = set()
+            for candidate in rows or named.rows:
+                if candidate.duel is not None:
+                    winner, loser = outcome.ids(candidate)
+                    won_in.update(
+                        key for key, killer, victim in candidate.duel.fights if killer == winner and victim == loser
+                    )
         for number in numbers_named:
             keys = [key for key in by_number.get(number, ()) if key[0] in games]
             if their_games:
@@ -2915,6 +3249,15 @@ def _check_rounds(
                 keys = [key for key in keys if key[0] in their_games]
             excluded = {key: reason for key in keys if (reason := _round_exclusion(key, facts, rows, named))}
             kept = {key for key in keys if key in text_rounds and key not in excluded}
+            if won_in is not None and outcome is not None:
+                kept &= won_in
+                if not kept and not excluded:
+                    report_text(
+                        1,
+                        f"Replace '{match[0]}' with a round where {outcome.winner} "
+                        f"won a fight against {outcome.loser}.",
+                    )
+                    break
             if kept:
                 if numbers.times:
                     named_keys[match].update(kept)
@@ -2935,11 +3278,23 @@ def _check_rounds(
 
     if not claim.rounds:
         report(2, "Add a round reference from the cited result.")
+    # A claim that says who won a fight links to rounds where that player won one against the other. A fight count is
+    # over all the pair's rounds, so with one the claim may link to the others too, as long as one is a round won.
+    outcomes = list(numbers.duel_outcomes.values()) if named is not None else []
+    won_rounds = {key for outcome in outcomes for key in _rounds_won(outcome, chosen.values() or named.rows)}
+    winners = " or ".join(
+        dict.fromkeys(f"{outcome.winner} won a fight against {outcome.loser}" for outcome in outcomes)
+    )
+    if outcomes and numbers.fight_counts and won_rounds and claim.rounds:
+        if not any((ref.game_id, ref.round_number) in won_rounds for ref in claim.rounds):
+            report(2, f"Add a reference to a round where {winners}.")
     for ref in claim.rounds:
         key = (ref.game_id, ref.round_number)
         times = round_times.get(key)
         round_name = f"round {ref.round_number} in {_game_description(ref.game_id, labels)}"
-        if reason := _round_exclusion(key, facts, chosen.values(), named):
+        if outcomes and not numbers.fight_counts and key not in won_rounds:
+            report(2, f"Replace the reference to {round_name} with a round where {winners}.")
+        elif reason := _round_exclusion(key, facts, chosen.values(), named):
             report(2, f"Replace the reference to {round_name}. {_excluded_reason(key, facts, reason)}")
         elif times is None:
             where = elsewhere if elsewhere and key in facts.rounds else " from the cited result"
@@ -3014,9 +3369,6 @@ def _check_claim(
     is the claim with only the names blanked out that can't be read as a word for what happened."""
     if gap:
         report(4, f"Remove the claim about '{gap}'. The data doesn't have that.")
-    if causes := _cause_words(text):
-        report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
-
     # Select the count rows before checking round references. Return reference problems first.
     text_problems = []
 
@@ -3087,20 +3439,95 @@ def _check_claim(
     vague = list(dict.fromkeys(match[0] for match in VAGUE_AMOUNTS.finditer(text)))
     for word in vague:
         report_text(1, f"Replace '{word}' with a count from the cited result, such as 5 of 12 rounds.")
+    original = claim.text.translate(QUOTES)
+    duel_outcomes = _duel_outcomes(original, text, named) if facts.tool == "duels" else {}
+    # A claim with a fight result says nothing else, so no other sentence can name a round, a time or a result the row
+    # doesn't back: "Fern beat Kite 2 times. Round 1", "...; and the round".
+    if duel_outcomes:
+        starts = [0, *(end.end() for end in SENTENCE_BREAK.finditer(text))]
+        stops = [*(end.start() for end in SENTENCE_BREAK.finditer(text)), len(text)]
+        for sentence, (start, stop) in enumerate(zip(starts, stops, strict=True)):
+            if sentence not in duel_outcomes and _blank(FEW_ROUNDS, original[start:stop]).strip(" ,"):
+                report_text(
+                    1,
+                    "Say only the fight result in this claim, one per sentence, as in 'Fern won 2 of 3 fights against "
+                    "Kite, including round 2'. Give other facts in a claim of their own.",
+                )
+                break
+    fight_beats = {outcome.verb.start() for outcome in duel_outcomes.values() if outcome.verb[0] == "beat"}
+    if causes := _cause_words(text, fight_beats):
+        report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
     numbers = _ClaimNumbers.check(
-        text, facts, _dates(facts.game_ids, labels), report_text, named, claim.text.translate(QUOTES)
+        text, facts, _dates(facts.game_ids, labels), report_text, named, original, duel_outcomes
     )
     # Words for what happened are read with every name blanked out but one that is such a word, as a player called
     # "won" would be, so a name can't hide one.
     scanned = text if word_text is None else word_text
+    for sentence, outcome in duel_outcomes.items():
+        start, end = outcome.verb.span()
+        scanned = scanned[:start] + " " * (end - start) + scanned[end:]
+        if not any(
+            _sentence(text, match.start()) == sentence for match in chain(numbers.fight_counts, numbers.round_words)
+        ):
+            report_text(1, f"Give {outcome.winner}'s fight count or a round where they won a fight.")
+    for match in numbers.fight_counts:
+        if match.re is FIGHT_COUNT and match["unit"].lower().startswith("kill"):
+            start, end = match.span("unit")
+            scanned = scanned[:start] + " " * (end - start) + scanned[end:]
     # A place name says where, not what happened: "B Wall" is no ability, and "A Drop in round 2" drops no round.
     if facts.tool in HEAT_TOOLS:
         scanned = _blank(_areas_pattern(_heat_areas(facts)), scanned)
+    heat_text = scanned
+    if facts.tool == "count_kills":
+        # A round, game or map that no word such as "in" or "of" ties to the count reads as one they won or lost:
+        # "won a fight and the round", "got a kill, the round too", "won a fight and round 2". "In that round", "of
+        # those rounds", "including round 2" and "rounds 1 and 2" say when.
+        # A numbered round, the open game or a map reads that way only after a joining word, unless a round comes
+        # right before it: "round 1 and round 2". "The second round" and "this game" are read with them.
+        untied = _blank(THIS_GAME, _blank(ROUND, _blank(FEW_ROUNDS, scanned)))
+        joined = [
+            match
+            for match in UNTIED_SCOPE.finditer(untied)
+            if not re.search(rf"(?<![\w'-])(?:{WHEN_WORDS})\s+$", untied[: match.start()], re.IGNORECASE)
+        ]
+        round_ends = {match.end() for match in ROUND.finditer(scanned)}
+        # The claim's own words, the same length as the scanned text, so a name such as Fern stays between "Round 2,"
+        # and "also got a kill".
+        original = claim.text.translate(QUOTES)
+        scopes = chain(ROUND.finditer(scanned), THIS_GAME.finditer(scanned), maps)
+        joined += [
+            match
+            for match in scopes
+            if (
+                (joiner := JOINED_BEFORE.search(scanned, 0, match.start()))
+                and (match.re is not ROUND or len(scanned[: joiner.start()].rstrip(" ,")) not in round_ends)
+            )
+            or (
+                JOINED_AFTER.match(original, match.end())
+                and match[0].casefold() != "today"
+                and not re.search(
+                    rf"(?<![\w'-])(?:{WHEN_WORDS})\s+(?:(?:the|that|this)\s+)?$", original[: match.start()], re.I
+                )
+            )
+        ]
+        for match in joined:
+            report_text(1, f"Remove '{match[0]}'. The cited result counts {facts.unit}, not who won a round or game.")
+        # The Heatmap's deaths include self-kills and teamkills (D-031), which are no fights lost.
+        if facts.unit == "deaths" and (fight := HEAT_FIGHT_LOST.search(scanned)):
+            report_text(
+                1,
+                f"Say died or deaths instead of '{fight[0]}'. A death on the Heatmap can be a self-kill or a teamkill, "
+                "which is no lost fight.",
+            )
+        for pattern in (HEAT_FIGHT_WON, HEAT_FIGHT_LOST):
+            scanned = _blank(pattern, scanned)
     if (not_counted := NOT_COUNTED.get(facts.tool)) is not None:
         pattern, reason = not_counted
         if found := list(dict.fromkeys(match[0] for match in pattern.finditer(scanned))):
             report_text(1, f"Remove {', '.join(f"'{word}'" for word in found)}. {reason}")
-    _check_heat_words(text, scanned, facts, areas, named, mentions, teams, report_text)
+    if facts.tool == "duels":
+        _check_duel_words(scanned, report_text)
+    _check_heat_words(text, heat_text, facts, areas, named, mentions, teams, report_text)
     # A Count result counts what happened. "Cloud9 didn't play an eco in round 2" names a round its row counted, and
     # "didn't play an eco in 1 of 2 rounds" turns the count around. "They did not hold B at all, 0 of 12 rounds" is a
     # count of 0, which backs only the sentence it is in, and names no round, not even as "that round".
