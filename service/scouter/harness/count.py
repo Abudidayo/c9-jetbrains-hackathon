@@ -354,19 +354,26 @@ class CountTools:
         map_name = named_maps.get(map_key)
         places = places_by_map.get(map_key, [])
         area_names = {place.name.casefold(): place.name for place in places}
-        if area is not None and map_name is not None:
-            canonical = area_names.get(area.strip().casefold())
+        if area is not None:
+            # With no game read there is no map, so the area is one of any map's places.
+            known = area_names or {
+                place.name.casefold(): place.name for key in known_maps() for place in places_for_map(key)
+            }
+            canonical = known.get(area.strip().casefold())
             if canonical is None:
-                raise ValueError(f"No area matches {area!r} on {map_name}.")
+                raise ValueError(f"No area matches {area!r}{f' on {map_name}' if map_name else ''}.")
             area = canonical
 
-        player_id = resolve_player(player, roster) if player is not None else None
+        # With no game read there is no roster to look the player up in, and nothing to count.
+        player_id = resolve_player(player, roster) if player is not None and roster else None
         players = [member for member in roster if player_id in (None, member.player_id)]
         selected = next(iter(selected_teams.values()), None)
         if player_id is not None:
             subject = label = next(
                 (player_name for member in players if (player_name := nonblank_text(member.player_name))), player_id
             )
+        elif player is not None:
+            subject = label = player.strip()
         elif selected is not None:
             subject, label = team_name(selected), self.find.team_label(selected)
         else:

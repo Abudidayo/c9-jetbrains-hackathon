@@ -14,7 +14,7 @@ from scouter.catalog import Catalog, catalog
 from scouter.harness import checker, count
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
-from scouter.harness.results import CountResult, CountRow, Sample
+from scouter.harness.results import CountResult, CountRow, RoundMention, Sample
 from scouter.harness.runner import MAX_TOOL_CALLS, LimitReached, ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
 from scouter.heatmap import RULE, HeatQuery, collect_heat_evidence, count_heat
@@ -564,6 +564,69 @@ def test_checker_accepts_the_agent_the_counted_player_played(runner, three_areas
     assert judge(runner, result, claim("(Killjoy)"), row.rounds) == {1}
 
 
+@pytest.mark.parametrize("agents", [("Sova", "Sova"), ("Sova", "Jett")])
+def test_an_agent_only_when_the_player_played_it_in_every_game(drill_replay, monkeypatch, agents):
+    runner = two_drills(*drill_replay)
+    runner.run("check_coverage", team="blue")
+    monkeypatch.setattr(count, "places_for_map", lambda _: [MapPlace(name="A Site", x=1000, y=1000)])
+
+    def with_agents(detail, data):
+        heat = collect_heat_evidence(detail, data)
+        agent = agents[0] if heat.game_id == GAME_ID else agents[1]
+        for key, (name, _) in heat.roster.items():
+            heat.roster[key] = (name, agent if name == "Kite" else None)
+        return heat
+
+    monkeypatch.setattr(count, "collect_heat_evidence", with_agents)
+    result = count_in(runner, "position_heat", player="Kite", area="A Site")
+    (row,) = result.rows
+    assert row.sample.game_count == 2
+    for agent in sorted(set(agents)):
+        claim = f"Kite ({agent}) was recorded in A Site in {row.count} of {row.out_of} rounds across 2 games."
+        # Rule 14 asks for a round set with one side and buy level for any claim across games; it isn't tested here.
+        assert (1 in judge(runner, result, claim, row.rounds)) == (len(set(agents)) > 1), claim
+
+
+def test_a_count_with_no_area_backs_no_claim(runner, three_areas):
+    selected = find_rounds(runner)
+    result = runner.run("count_kills", round_set=selected.name, kind="kills")
+    assert result.rows == [] and result.sample.round_count == 3
+    rounds = [ref for ref in selected.sample.rounds if ref.round_number == 1]
+    mention = [RoundMention(game_id=ref.game_id, round_number=ref.round_number) for ref in rounds]
+    verdict = check_draft(
+        Draft(claims=[Claim(text="Cloud9 got a kill in A Site in round 1.", result=result.name, rounds=mention)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    assert any(p.rule == 1 and "backs no claim" in p.reason for p in verdict.problems)
+
+
+@pytest.mark.parametrize("area", ["B Wall", "A Drop"])
+def test_a_place_name_is_no_word_for_what_happened(runner, monkeypatch, area):
+    runner.run("check_coverage", team="blue")
+    monkeypatch.setattr(count, "places_for_map", lambda _: [MapPlace(name=area, x=0, y=0)])
+    result = count_in(runner, "count_kills", kind="deaths", area=area)
+    (row,) = result.rows
+    rounds = [ref for ref in row.rounds if ref.round_number == 2]
+    assert rounds
+    assert judge(runner, result, f"Cloud9 died in {area} in round 2.", rounds) == set()
+
+
+def test_a_player_or_area_with_no_game_read_leaves_every_round_out(runner, monkeypatch):
+    selected = find_rounds(runner)
+    monkeypatch.delitem(runner.source.entries, GAME_ID)
+    result = runner.run("count_kills", round_set=selected.name, kind="deaths", player="Kite", area="b site")
+    assert {(ref.round_number, ref.reason) for ref in result.excluded_rounds} == {
+        (number, "game no longer available") for number in (1, 2, 3)
+    }
+    (row,) = result.rows
+    assert (row.names, row.count) == (["Kite", "B Site"], None)
+    with pytest.raises(ValueError, match="No area matches"):
+        runner.run("count_kills", round_set=selected.name, kind="deaths", area="a made-up place")
+
+
 def test_weapon_words_leave_round_types_and_lowercase_words_alone():
     for words in ("in pistol rounds", "on a rifle buy", "the ghost of a chance", "a classic setup", "gun rounds"):
         assert checker.HEAT_WEAPONS.search(words) is None, words
@@ -579,6 +642,9 @@ def test_weapon_words_leave_round_types_and_lowercase_words_alone():
         ("in A Sites", False),
         ("in A Site beside B SITE", False),
         ("in A Site, a site", True),
+        ("in A Site beside b site", False),
+        # B Wall is a place on Breeze.
+        ("in A Site beside B Wall", False),
     ],
 )
 def test_checker_uses_one_whole_area_with_a_capital_site_letter(runner, three_areas, words, passes):
@@ -653,6 +719,16 @@ def test_checker_accepts_only_the_named_areas_share(runner, three_areas, tool, f
 
     correct = claim(round(row.area_share * 100))
     assert judge(runner, result, correct, row.rounds) == set()
+    # The share is of the counted team's or player's own: not of the area's, nor of another team's.
+    share = round(row.area_share * 100)
+    other_team = "Team Liquid" if subject == "Cloud9" else "Cloud9"
+    for words in (
+        f"{share}% of the B Site {unit} in {row.out_of} rounds were {subject}'s",
+        f"{subject} had {share}% of the team's {unit} in {row.out_of} rounds in B Site",
+        f"{share}% of Sentinels' {unit} in {row.out_of} rounds were in B Site",
+        f"{share}% of {other_team}'s {unit} in {row.out_of} rounds were in B Site",
+    ):
+        assert 1 in judge(runner, result, f"{words}, only a few rounds.", row.rounds), words
     assert 1 in judge(runner, result, correct.replace(f"{subject}'s {unit} in ", ""), row.rounds)
     assert 1 in judge(runner, result, claim(99), row.rounds)
     other = next((r for r in result.rows if r.area != row.area and r.area_share != row.area_share), None)

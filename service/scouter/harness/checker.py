@@ -104,7 +104,7 @@ from itertools import chain
 from pydantic import BaseModel, computed_field
 
 from ..agents import AGENT_NAMES, agent_name, name_key
-from ..places import known_maps
+from ..places import known_maps, places_for_map
 from ..weapons import MAIN_GUNS, SIDEARMS
 from .draft import Claim, Draft, Option
 from .find import DOES_NOT_HAVE
@@ -579,9 +579,11 @@ MODIFIERS = r"(?:[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
 PERCENT_VALUE = rf"(?P<value>{SHORT_THOUSANDS}|{DECIMAL}|{NUM})\s*(?:%|percent|per\s+cent)"
 PERCENT_SAMPLE = rf"(?P<over>{NUM})\s+{MODIFIERS}rounds?"
 PERCENTAGE = _whole(rf"{PERCENT_VALUE}(?:\s+of\s+(?:(?:the|those|these|their|its)\s+)?{PERCENT_SAMPLE})?")
+# A Heatmap share is of the counted team's or player's own moments, kills or deaths: "20% of Kite's moments in 3
+# rounds". The name before "'s" is blanked out where this is read.
 HEAT_PERCENTAGE = _whole(
-    rf"{PERCENT_VALUE}(?:\s+of\s+(?:(?:[\w'-]+\s+){{0,4}}(?P<unit>moments?|kills?|deaths?)\s+(?:in|across|over)\s+|"
-    rf"(?:(?:the|those|these|their|its)\s+)?){PERCENT_SAMPLE})?"
+    rf"{PERCENT_VALUE}(?:\s+of\s+(?:(?P<whose>'s|his|her|their|its)\s+(?:recorded\s+)?"
+    rf"(?P<unit>moments?|kills?|deaths?)\s+(?:in|across|over)\s+|(?:(?:the|those|these|their|its)\s+)?){PERCENT_SAMPLE})?"
 )
 ROUND_SEPARATOR = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s*[&-]\s*|\s+(?:and|or|to|through|thru)\s+)"
 # "Rounds 1 to 4" names rounds 2 and 3 too.
@@ -1944,17 +1946,35 @@ NOT_COUNTED = {
 }
 
 
+@cache
+def _place_names() -> frozenset[str]:
+    """The named places of every map in the map data."""
+    return frozenset(
+        place.name for map_name in known_maps() for place in places_for_map(map_name) if place.name.strip()
+    )
+
+
+def _heat_areas(facts: _Evidence) -> frozenset[str]:
+    """The places a claim on a Heatmap count can name: those of the result's map, and of every other map, so that
+    naming one from another map is seen too."""
+    return frozenset({*facts.area_names, *_place_names()})
+
+
+@cache
+def _areas_pattern(areas: frozenset[str]) -> re.Pattern[str]:
+    """Place names in any case, but a place on site A only with a capital A, so "a main" is no place."""
+    patterns = []
+    for name in sorted({area.translate(QUOTES) for area in areas}, key=lambda name: (-len(name), name)):
+        site_a = re.match(r"^A(?=\s)", name)
+        patterns.append("A" + f"(?i:{re.escape(name[1:])})" if site_a else f"(?i:{re.escape(name)})")
+    if not patterns:
+        return re.compile(r"(?!)")
+    return re.compile(rf"(?<!\w)(?:{'|'.join(patterns)})(?!\w)")
+
+
 def _named_areas(text: str, areas: Iterable[str]) -> frozenset[str]:
     spellings = {area.translate(QUOTES).casefold(): area for area in areas}
-    patterns = []
-    for spelling in sorted(spellings, key=lambda name: (-len(name), name)):
-        name = spellings[spelling].translate(QUOTES)
-        site = re.match(r"^[ABC](?=\s)", name)
-        patterns.append(name[0] + f"(?i:{re.escape(name[1:])})" if site else f"(?i:{re.escape(name)})")
-    if not patterns:
-        return frozenset()
-    pattern = re.compile(rf"(?<!\w)(?:{'|'.join(patterns)})(?!\w)")
-    return frozenset(spellings[match[0].casefold()] for match in pattern.finditer(text))
+    return frozenset(spellings[match[0].casefold()] for match in _areas_pattern(frozenset(areas)).finditer(text))
 
 
 def _check_heat_words(
@@ -1973,6 +1993,10 @@ def _check_heat_words(
     names blanked out but one that is a word for what happened. The mentions are the names the claim uses."""
     if facts.tool not in HEAT_TOOLS:
         return
+    if not facts.named:
+        what = "recorded moments" if facts.unit == "moments" else facts.unit
+        report(1, f"The cited result has no area with {what}, so it backs no claim. Ask for one area to get its count.")
+        return
     if named is not None:
         other = areas - {row.area for row in named.rows}
         if other:
@@ -1989,7 +2013,11 @@ def _check_heat_words(
             "fought whom.",
         )
     player_rows = [row.agents for row in rows if row.agents is not None]
-    played = {name_key(agent) for agents in player_rows for agent in agents}
+    # A player who played more than one agent in the games of a count gives that count no agent.
+    played_sets = [{name_key(agent) for agent in agents} for agents in player_rows]
+    played = (
+        set.intersection(*(agents if len(agents) == 1 else set() for agents in played_sets)) if played_sets else set()
+    )
     agents = [
         word
         for word in dict.fromkeys(mentions)
@@ -2132,7 +2160,9 @@ class _ClaimNumbers:
         dates: set[date],
         report: Report,
         named: _Named | None = None,
+        original: str = "",
     ):
+        """The original is the claim before its names were blanked out, to read whose share a percentage gives."""
         found = cls()
         years = {game_date.year for game_date in dates}
         for kind, match in _tokenize(text, facts):
@@ -2172,6 +2202,16 @@ class _ClaimNumbers:
                     if unit.rstrip("s") != (facts.unit or "").rstrip("s"):
                         report(1, f"Give the share of {facts.unit} in the area and the rounds it was counted over.")
                         continue
+                    if match["whose"] == "'s" and named is not None:
+                        owner = original[: match.start("whose")].rstrip()
+                        subjects = {name for row in named.rows for name in row.names if name != row.area}
+                        if not any(owner.endswith(subject) for subject in subjects):
+                            subject = " or ".join(sorted(subjects))
+                            report(
+                                1,
+                                f"Give the share of {subject}'s own {facts.unit}: the cited result counts only those.",
+                            )
+                            continue
                 # The share has to be counted over the rounds the claim says, not over another row's.
                 frames = [
                     frame
@@ -2896,10 +2936,15 @@ def _check_claim(
     vague = list(dict.fromkeys(match[0] for match in VAGUE_AMOUNTS.finditer(text)))
     for word in vague:
         report_text(1, f"Replace '{word}' with a count from the cited result, such as 5 of 12 rounds.")
-    numbers = _ClaimNumbers.check(text, facts, _dates(facts.game_ids, labels), report_text, named)
+    numbers = _ClaimNumbers.check(
+        text, facts, _dates(facts.game_ids, labels), report_text, named, claim.text.translate(QUOTES)
+    )
     # Words for what happened are read with every name blanked out but one that is such a word, as a player called
     # "won" would be, so a name can't hide one.
     scanned = text if word_text is None else word_text
+    # A place name says where, not what happened: "B Wall" is no ability, and "A Drop in round 2" drops no round.
+    if facts.tool in HEAT_TOOLS:
+        scanned = _blank(_areas_pattern(_heat_areas(facts)), scanned)
     if (not_counted := NOT_COUNTED.get(facts.tool)) is not None:
         pattern, reason = not_counted
         if found := list(dict.fromkeys(match[0] for match in pattern.finditer(scanned))):
@@ -3106,7 +3151,7 @@ def check_draft(
         ]
         map_starts = {context.end() for context in MAP_CONTEXT.finditer(original)}
         maps = [match for match in map_names.finditer(original) if match[0][0].isupper() or match.start() in map_starts]
-        areas = _named_areas(original, facts.area_names)
+        areas = _named_areas(original, _heat_areas(facts)) if facts.tool in HEAT_TOOLS else frozenset()
         naming = _read_names(original, facts.named, names, team_games, facts.round_set, areas) if facts.named else None
         games = _check_claim(
             claim,
