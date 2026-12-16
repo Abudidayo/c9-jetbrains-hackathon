@@ -323,8 +323,8 @@ option is never promised to work.
 It can count a habit across the games loaded here, game by game and opponent by opponent. Games carry map, patch and
 teams, not the event, so a reference names the opponent and date.
 
-- Allowed: "On defense eco rounds, Team A stacked B in 3 of 4 rounds against Team B and 1 of 5 against Team C, across
-  4 games."
+- Allowed: "On defense eco rounds, Team A was recorded in B Site before the plant in 3 of 4 rounds across 2 games
+  against Team B."
 - Not allowed: "Team A always stacks B on eco."
 
 ## 9. Where the model runs
@@ -438,7 +438,8 @@ The coach's team is Cloud9. The coach is on round 7 of Sentinels vs Cloud9 on As
 3. `find_rounds` - Sentinels on defense in this game. Round set R1, 12 rounds.
 4. `ability_use(R1)` in B Site - Killjoy used the Turret from B Site, facing B Main, in 5 of 12 rounds. Where the
    player stood and faced, not where it landed.
-5. `position_heat(R1)` in B Site, first 30 seconds - Killjoy and Sova both recorded at B Site in 8 of 12 rounds.
+5. `position_heat(R1)` in B Site, before the plant - Sentinels recorded in B Site in 11 of 12 rounds. A count is
+   one team or one player, so it doesn't say who was there together.
 6. Draft: two claims, each pointing at its result, and three options from `agent_abilities` for Cloud9's agents in
    this game: Fade's Haunt, Raze's Boom Bot and Breach's Fault Line.
 7. Checker: the numbers match and both claims name their rounds. The Fault Line option said it "wins the fight for the
@@ -459,7 +460,8 @@ during eco rounds?"
 2. `check_coverage` - Sentinels on Ascent: this game and 3 more in the library. Step 2 of the ladder is enough.
 3. `find_games` - Sentinels, Ascent, library only. Game set G1, 4 games.
 4. `find_rounds(G1)` - Sentinels on defense, buy level eco. Round set R2, 9 rounds in 4 games.
-5. `position_heat(R2)` - rounds with 3 or more Sentinels recorded on B by 0:30, per game and per opponent.
+5. `position_heat(R2)` in B Site, before the plant - rounds with Sentinels recorded there, per game and per
+   opponent.
 6. Draft: one claim for this game, one per opponent for the other games, each naming its games and rounds.
 7. Checker: numbers match, every claim names its games, one definition and one side throughout. The 2 rounds in
    this game are called only a few rounds, not a habit; the 9 rounds are called small.
@@ -467,7 +469,7 @@ during eco rounds?"
 
 ```text
 Looked at: This game (14 Nov) | 100 Thieves, 12 Oct x | Paper Rex, 30 Oct x | Paper Rex, 21 Sep x  [This game only]
-Eco round: Sentinels on defense, buy level eco. Stacked B: 3 or more players recorded on B by 0:30.
+Eco round: Sentinels on defense, buy level eco. In B Site: Sentinels recorded in B Site before the plant.
 In this game            2 of 2 eco rounds, only a few rounds                  R2, R8
 Other games on Ascent
   Against 100 Thieves   1 of 2 (with this game: 3 of 4 across 2 games)       12 Oct: R3, R9
