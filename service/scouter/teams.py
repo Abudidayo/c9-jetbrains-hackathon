@@ -120,6 +120,12 @@ class TeamOverview(Observation):
             "rest are still to be read: ask again to read on."
         )
     )
+    games_unreadable: int = Field(
+        description=(
+            "Games checked whose records could not be read, so their players are unknown rather than none. "
+            "Counted within games_checked."
+        ),
+    )
     opponents: list[OpponentGames]
     maps: list[str]
     game_list: TeamGames
@@ -316,7 +322,7 @@ def filter_games(
 def summarize_team(
     team: LibraryTeam,
     games: list[TeamGame],
-    read_players: Callable[[Entry], dict[str, PlayerGame]] | None,
+    read_players: Callable[[Entry], dict[str, PlayerGame] | None] | None,
     limit: int | None = None,
     out_of_time: Callable[[], bool] = lambda: False,
 ) -> TeamOverview:
@@ -324,6 +330,7 @@ def summarize_team(
     roster = defaultdict(list)
     games_with_players = 0
     games_checked = 0
+    games_unreadable = 0
     for match in ordered:
         # Players come from the newest games first. Each answer checks at least one more game, so asking again
         # always reads on.
@@ -333,7 +340,11 @@ def summarize_team(
         try:
             players = read_players(match.entry)
         except READ_ERRORS:
-            # Rounds that can't be read leave out this game's players; its score and card still count.
+            players = None
+        if players is None:
+            # Rounds that can't be read leave out this game's players, which are unknown rather than none. Its score
+            # and card still count.
+            games_unreadable += 1
             continue
         observed = False
         for player_id, player in players.items():
@@ -379,6 +390,7 @@ def summarize_team(
         players=players or None,
         games_with_players=games_with_players,
         games_checked=games_checked,
+        games_unreadable=games_unreadable,
         opponents=sorted(opponents.values(), key=team_order),
         maps=map_names(match.entry.game for match in games),
         game_list=filter_games(games, None, None, "all", "newest", limit=limit),
@@ -411,12 +423,13 @@ def teams_router(
     """`read_seconds` bounds how long one overview reads players, so a team with many unread games answers with the
     players of its newest games and the page asks again for the rest."""
     router = APIRouter(prefix="/teams")
-    players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame]]] = {}
+    # None for a feed whose content can't be read: it stays unreadable until the file changes.
+    players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame] | None]] = {}
 
     def source_entries(source: Source) -> list[Entry]:
         return [entry for entry in get_catalog(refresh=True).entries.values() if entry.game.source == source]
 
-    def read_players(entry: Entry) -> dict[str, PlayerGame]:
+    def read_players(entry: Entry) -> dict[str, PlayerGame] | None:
         game_id = entry.game.id
         version = entry_version(entry)
         cached = players_by_game.get(game_id)
@@ -433,7 +446,7 @@ def teams_router(
             # A temporary I/O failure must be retried on the next visit.
             raise
         except READ_ERRORS:
-            players = {}
+            players = None
         players_by_game[game_id] = (version, players)
         return players
 
@@ -444,7 +457,7 @@ def teams_router(
 
     # A team ID can hold any text, such as a slash or "..", so both routes take it as a query parameter. In the
     # path, an encoded slash would be read as a slash and a dot segment would be dropped.
-    def read_one(entry: Entry) -> dict[str, PlayerGame]:
+    def read_one(entry: Entry) -> dict[str, PlayerGame] | None:
         # Release the Library between games so opening a replay or paging never waits for a full roster.
         with read_lock:
             return read_players(entry)
@@ -482,9 +495,12 @@ def teams_router(
             if match.entry.game.map != map_name:
                 continue
             try:
-                players = [p for p in read_one(match.entry).values() if p.team_id == team_id]
+                read = read_one(match.entry)
             except READ_ERRORS:
                 continue
+            if read is None:
+                continue
+            players = [p for p in read.values() if p.team_id == team_id]
             # Never infer a full lineup from partial or conflicting agent records.
             if len(players) == 5 and all(len(p.agents) == 1 for p in players):
                 agents = {next(iter(p.agents)) for p in players}

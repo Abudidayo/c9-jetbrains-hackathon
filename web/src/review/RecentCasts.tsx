@@ -1,4 +1,4 @@
-import { isPlacedFromAfar, isToxicScreen, utilityOriginKey } from "../map/abilities";
+import { isPlacedAway, isToxicScreen, screenDeploys } from "../map/abilities";
 import { useMemo } from "react";
 import { timestampMicros } from "../api/timestamps";
 import { abilityInfo } from "../map";
@@ -19,40 +19,34 @@ interface RecentCastsProps {
   view: MapProjection;
 }
 
-/** What a cast's tag says to a screen reader. Utility placed from afar acted somewhere the feed does not record. */
+/** What a cast's tag says to a screen reader. Utility placed away acted somewhere the feed does not record. */
 function castLabel(name: string, ability: string, afar: boolean) {
   return afar
-    ? `${name} used ${ability} from here. It was placed elsewhere, and where is not in the data`
+    ? `${name} used ${ability} from here; where it was placed is not in the data`
     : `${name} used ${ability} here`;
 }
 
 /**
  * Replay-time markers, anchored to the player at cast time. Their lifetime is not the duration of an effect. Utility
- * placed from afar (Astra's stars, Brimstone's and Omen's smokes) gets a dashed tag and no ripple: it never acted
- * where the player stood.
+ * placed away from the player, from afar (Astra's stars, Brimstone's and Omen's smokes) or at a spot they aimed at (an
+ * Arc Rose through a wall, a Trapwire), gets a dashed tag and no ripple: it never acted where the player stood. Only the
+ * use that sent a Toxic Screen out stays for the round (`screenDeploys`).
  */
 export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: RecentCastsProps) {
   const casts = useMemo(() => {
     const players = new Map((timeline.players ?? []).map(player => [player.player_id, player]));
     const roster = new Map(timeline.roster?.map(player => [player.player_id, player]));
-    const events = (timeline.events ?? []).flatMap((cast, index) => {
+    const deploys = screenDeploys(timeline);
+    return (timeline.events ?? []).flatMap((cast, index) => {
       if (cast.kind !== "cast" || !cast.cast_position || !cast.time_recorded) return [];
       const player = players.get(cast.player_id);
       const known = player ?? roster.get(cast.player_id);
       const team = !known?.team_id ? undefined : known.team_id === coachTeamId ? "coach" : "opponent";
       return [{
-        origin: utilityOriginKey(cast.player_id, cast.ability_id),
-        index, cast, team, name: playerName(known?.name), at: timestampMicros(cast.at),
+        index, cast, team, name: playerName(known?.name), at: timestampMicros(cast.at), persistent: deploys.has(cast),
         point: view.project(cast.cast_position), info: abilityInfo(player?.agent ?? null, cast.ability_id),
       }];
     }).sort((a, b) => a.at - b.at);
-    // A Toxic Screen switched on again may be recorded at the player's new position. Only pin the first origin.
-    const seen = new Set<string>();
-    return events.map(event => {
-      const persistent = event.origin !== undefined && !seen.has(event.origin);
-      if (event.origin) seen.add(event.origin);
-      return { ...event, persistent };
-    });
   }, [timeline, coachTeamId, view]);
 
   const now = start + Math.round(seconds * 1_000_000);
@@ -72,7 +66,7 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
       x < other.x + other.width && x + width > other.x && Math.abs(y - other.y) < HEIGHT)) y += step;
     occupied.push({ x, y, width });
     const wall = isToxicScreen(cast.ability_id);
-    const afar = isPlacedFromAfar(cast.ability_id);
+    const afar = isPlacedAway(cast.ability_id);
     return [{ index, cast, name, team, info, point, age, x, y, width, wall, afar, compact,
       opacity: persistent ? (compact ? 0.85 : 1) : Math.min(1, SECONDS_VISIBLE - age) }];
   });
@@ -88,7 +82,7 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
             <line x1={point.x} y1={point.y} x2={x + width / 2} y2={y + HEIGHT / 2} stroke="currentColor" strokeWidth="2"
               strokeDasharray={afar ? "5 4" : undefined} />
             <circle cx={point.x} cy={point.y} r="6" fill="currentColor" stroke="#101820" strokeWidth="2" />
-            {/* The ripple says "something happened here", so utility placed from afar has none. */}
+            {/* The ripple says "something happened here", so utility placed away has none. */}
             {!afar && <circle cx={point.x} cy={point.y} r={27 + Math.min(1, age) * 23} fill="none"
               stroke="currentColor" strokeWidth="4" opacity={Math.max(0, 1 - age)} />}
           </g>

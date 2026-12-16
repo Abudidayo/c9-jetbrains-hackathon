@@ -6,7 +6,7 @@ import type { BoardBox, MapLayer } from "../map";
 import { AppearanceContext } from "../map/appearance";
 import type { Movement } from "../map/movement";
 import type { RoundFrame, Timeline } from "../map/frame";
-import { isPlacedFromAfar, isToxicScreen, utilityOriginKey } from "../map/abilities";
+import { isPlacedAway, isToxicScreen, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
 
@@ -53,9 +53,9 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       event.kind === "cast" && event.time_recorded && Boolean(event.cast_position));
     return {
       any: drawn.length > 0,
-      kept: drawn.some(cast => utilityOriginKey(cast.player_id, cast.ability_id) !== undefined),
+      kept: data !== null && screenDeploys(data).size > 0,
       aimed: drawn.some(cast => isToxicScreen(cast.ability_id) && cast.cast_direction),
-      afar: drawn.some(cast => isPlacedFromAfar(cast.ability_id)),
+      afar: drawn.some(cast => isPlacedAway(cast.ability_id)),
     };
   }, [data]);
   const key = `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
@@ -64,8 +64,8 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const explanations = [
     casts.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
     casts.aimed && "Green arrows estimate the way a Toxic Screen was cast, not how far it reached.",
-    casts.afar && "Dashed tags: utility placed from afar, such as Astra's stars or Brimstone's smokes. "
-      + "Where it was placed is not in the data.",
+    casts.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
+      + "Astra's stars, Brimstone's smokes or a Trapwire. Where it was placed is not in the data.",
   ].filter((note): note is string => Boolean(note));
   return (
     <div className="review-map-content">

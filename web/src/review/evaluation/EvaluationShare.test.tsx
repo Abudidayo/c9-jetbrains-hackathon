@@ -31,6 +31,7 @@ it("copies only explicitly included text in the fragment, keeping order and unic
     { id: "e", kind: "text", text: "A & B\n#2" },
   ]);
   expect(write).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("textbox", { name: "Public title" }), { target: { value: "Practice 🏆" } });
   fireEvent.click(screen.getByLabelText("Private note"));
   fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
   await screen.findByText("Public link copied.");
@@ -51,13 +52,15 @@ it("rejects an empty selection and oversized links", () => {
 
 it("offers manual copying if the browser blocks the clipboard", async () => {
   const write = openShare([]);
+  fireEvent.change(screen.getByRole("textbox", { name: "Public title" }), { target: { value: "Notes" } });
   write.mockRejectedValueOnce(new Error("Permission denied"));
   fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
-  await waitFor(() => expect(screen.getByRole("textbox")).toHaveAttribute("readonly"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Copy the link manually" }))
+    .toHaveAttribute("readonly"));
 });
 
-it("leaves out text that names the match, such as a title saved with the match in it", async () => {
-  // Invented match. A title like this could be saved before the match was only shown in the title's place.
+it("leaves out notes that name the match", async () => {
+  // Invented match.
   const write = openShare([
     { id: "a", kind: "heading", text: "Warm up" },
     { id: "b", kind: "text", text: "Recap of north  vs south - ASCENT, 1 Jan 2030" },
@@ -68,4 +71,36 @@ it("leaves out text that names the match, such as a title saved with the match i
   await screen.findByText("Public link copied.");
   const shared = JSON.parse(decodeURIComponent(new URL(write.mock.calls[0][0]).hash.slice(4)));
   expect(shared).toEqual([["h1", "Evaluation"], ["h2", "Warm up"]]);
+});
+
+const sharedLines = (write: ReturnType<typeof vi.fn>) =>
+  JSON.parse(decodeURIComponent(new URL(write.mock.calls[0][0]).hash.slice(4)));
+
+it("never shares the saved title, even one saved with only part of the match left in it", async () => {
+  // Invented match. An evaluation saved before D-036 could hold the match as its title; the coach removed the date.
+  const write = openShare([{ id: "a", kind: "heading", text: "Warm up" }],
+    "North vs South - Ascent", "North vs South - Ascent, 1 Jan 2030");
+  expect(screen.queryByText(/North vs South/i)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+  await screen.findByText("Public link copied.");
+  expect(write.mock.calls[0][0]).not.toMatch(/North|South|Ascent/i);
+  expect(sharedLines(write)).toEqual([["h1", "Evaluation"], ["h2", "Warm up"]]);
+});
+
+it("heads the link with the public title the coach types in the dialog, empty at first", async () => {
+  const write = openShare([{ id: "a", kind: "text", text: "Trade faster" }], "Saved title");
+  const title = screen.getByRole("textbox", { name: "Public title" });
+  expect(title).toHaveValue("");
+  fireEvent.change(title, { target: { value: "  Week 3 notes  " } });
+  fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+  await screen.findByText("Public link copied.");
+  expect(sharedLines(write)).toEqual([["h1", "Week 3 notes"], ["p", "Trade faster"]]);
+});
+
+it("won't copy a public title that names the match", () => {
+  openShare([{ id: "a", kind: "text", text: "Trade faster" }], "", "North vs South - Ascent, 1 Jan 2030");
+  fireEvent.change(screen.getByRole("textbox", { name: "Public title" }),
+    { target: { value: "north vs south - ascent, 1 jan 2030" } });
+  expect(screen.getByText("Write a public title that does not name this match.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy link" })).toBeDisabled();
 });

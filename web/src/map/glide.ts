@@ -59,9 +59,10 @@ function placeAt({ from, to, start }: Slide, now: number): Place {
 /**
  * Slides each player, with their place on the map (`anchor`), from where the map shows them now to a new place in a
  * fixed time, however far it is. A new place during a slide starts a new slide from where the player is then. Off
- * playback, or after another icon size or side of the map, each player shows at their place at once.
+ * playback, or after another icon size or side of the map, each player shows at their place at once. So does a dead
+ * player: a kill can record the death away from where the player last stood, and the mark belongs there, not on the way.
  */
-export function slideMarkers<T extends { player_id: string }>(
+export function slideMarkers<T extends { player_id: string; alive?: boolean | null }>(
   markers: Marker<T>[], previous: SlideState | null, now: number, glide: boolean, size = PORTRAIT_SIZE, rotation = 0,
 ) {
   const from = glide && previous?.size === size && previous.rotation === rotation ? previous : undefined;
@@ -69,7 +70,7 @@ export function slideMarkers<T extends { player_id: string }>(
   const shown = markers.map(marker => {
     const to = { anchor: marker.anchor, x: marker.x, y: marker.y };
     const last = from?.players.get(marker.player.player_id);
-    const slide = !last ? { from: to, to, start: now }
+    const slide = !last || marker.player.alive === false ? { from: to, to, start: now }
       : samePlace(last.to, to) ? last
         : { from: placeAt(last, now), to, start: now };
     players.set(marker.player.player_id, slide);

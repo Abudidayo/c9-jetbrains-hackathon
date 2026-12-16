@@ -8,25 +8,25 @@ const reader = import.meta.env.VITE_EVALUATION_READER_URL || "https://team-scout
 const comparable = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
- * The coach's own words that can be shared: the title they typed, headings and body text. The match shown in place of
- * an untitled evaluation is never part of the title (D-036), so it can't reach the link. A text that still names the
- * match, such as a title saved before that, is left out too, so the match stays on this machine.
+ * The notes that can be shared: headings and body text the coach wrote. The saved title never goes: one saved before
+ * D-036 can hold the match, whole or in part, so the dialog asks for a public title instead. Snapshots and little
+ * homie's text never go either. A note that still names the whole match is left out too, as extra safety.
  */
-function publicText(evaluation: Evaluation, matchTitle: string) {
-  const match = comparable(matchTitle);
+function publicNotes(evaluation: Evaluation, matchTitle: string) {
   const lines: [string, string][] = [];
   let namesMatch = false;
-  const add = (kind: string, text: string) => {
-    if (!text.trim()) return;
-    if (match && comparable(text).includes(match)) namesMatch = true;
-    else lines.push([kind, text.trim()]);
-  };
-  add("h1", evaluation.title);
   for (const block of evaluation.blocks) {
-    if (block.kind === "heading" || block.kind === "text") add(block.kind === "heading" ? "h2" : "p", block.text);
+    if ((block.kind !== "heading" && block.kind !== "text") || !block.text.trim()) continue;
+    if (names(block.text, matchTitle)) namesMatch = true;
+    else lines.push([block.kind === "heading" ? "h2" : "p", block.text.trim()]);
   }
   return { lines, namesMatch };
 }
+
+const names = (text: string, matchTitle: string) => {
+  const match = comparable(matchTitle);
+  return Boolean(match) && comparable(text).includes(match);
+};
 
 export function EvaluationShare({ evaluation, matchTitle = "" }: { evaluation: Evaluation; matchTitle?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -34,19 +34,23 @@ export function EvaluationShare({ evaluation, matchTitle = "" }: { evaluation: E
   const [lines, setLines] = useState<[string, string][]>([]);
   const [leftOut, setLeftOut] = useState(false);
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
+  // Typed by the coach for this link only. It starts empty every time and is never saved.
+  const [title, setTitle] = useState("");
 
   function preview() {
-    const text = publicText(evaluation, matchTitle);
-    setLines(text.lines);
-    setLeftOut(text.namesMatch);
+    const notes = publicNotes(evaluation, matchTitle);
+    setLines(notes.lines);
+    setLeftOut(notes.namesMatch);
     setExcluded(new Set());
+    setTitle("");
     setResult("ready");
     dialog.current?.showModal();
   }
 
-  const selected = lines.filter((_, i) => !excluded.has(i));
-  const empty = !selected.length;
-  if (selected[0]?.[0] !== "h1") selected.unshift(["h1", "Evaluation"]);
+  const titleNamesMatch = names(title, matchTitle);
+  const notes = lines.filter((_, i) => !excluded.has(i));
+  const empty = !notes.length && !title.trim();
+  const selected: [string, string][] = [["h1", title.trim() || "Evaluation"], ...notes];
   const link = reader + "#v1." + encodeURIComponent(JSON.stringify(selected));
   const tooLong = link.length > 32000;
 
@@ -75,8 +79,13 @@ export function EvaluationShare({ evaluation, matchTitle = "" }: { evaluation: E
       }}>
       <h2>Share evaluation</h2>
       <p>Anyone with the link can read the checked text. Leave out private details and match data.
-        Snapshots, captions and assistant replies stay local.</p>
+        The saved title, snapshots, captions and assistant replies stay local.</p>
       <p>This copy cannot be revoked or updated.</p>
+      <label className="share-title">Public title
+        <input type="text" value={title} placeholder="Evaluation" maxLength={200}
+          onChange={event => { setTitle(event.target.value); setResult("ready"); }} />
+      </label>
+      {titleNamesMatch && <p>Write a public title that does not name this match.</p>}
       {lines.length ? <div className="share-lines">
         {lines.map(([kind, text], i) => (
           <label key={i}>
@@ -90,7 +99,7 @@ export function EvaluationShare({ evaluation, matchTitle = "" }: { evaluation: E
             <span data-kind={kind}>{text}</span>
           </label>
         ))}
-      </div> : <p>Add a title, heading or body text to share.</p>}
+      </div> : <p>No headings or body text to share yet. A public title alone can be shared.</p>}
       {leftOut && <p>Text that names this match is left out, so the match stays on this machine.</p>}
       <div role="status">
         {tooLong && "This link is too long. Select fewer notes."}
@@ -101,7 +110,8 @@ export function EvaluationShare({ evaluation, matchTitle = "" }: { evaluation: E
       </div>
       <div className="share-actions">
         <button className="evaluation-button" type="button" onClick={() => dialog.current?.close()}>Close</button>
-        <button className="evaluation-button is-primary" type="button" disabled={empty || tooLong} onClick={copy}>
+        <button className="evaluation-button is-primary" type="button" disabled={empty || tooLong || titleNamesMatch}
+          onClick={copy}>
           Copy link
         </button>
       </div>

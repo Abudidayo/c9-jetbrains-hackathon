@@ -115,6 +115,17 @@ def test_loadouts_tell_an_empty_record_from_a_missing_one():
     assert missing.missing["abilities"] == "The player's ability inventory was not recorded."
 
 
+@pytest.mark.parametrize("unreadable", [{"charges": 2}, {"id": 7, "charges": 2}, "flash", None])
+def test_an_ability_inventory_with_an_entry_that_cannot_be_read_is_not_recorded_rather_than_empty(unreadable):
+    # Invented: the buy-phase record lists a charge but no ability it belongs to, so what Wren holds is unknown.
+    wren = {"id": "wren", "abilities": [unreadable]}
+    kite = {"id": "kite", "abilities": [{"id": "flash", "charges": 1}, unreadable]}
+    loadouts = player_loadouts([{"id": "blue", "players": [wren, kite]}])["blue"]
+    for loadout in loadouts:
+        assert loadout.abilities is None
+        assert loadout.missing["abilities"] == "The player's ability inventory was not recorded."
+
+
 def test_second_half_pistol_round_is_round_thirteen_only(tmp_path, monkeypatch):
     client = feed_with(tmp_path, monkeypatch, round_two=13, loadout=800)
     assert rows(client.get(ECONOMY, params={"kind": "pistol"})) == [

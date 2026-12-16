@@ -160,13 +160,15 @@ export function indexRound(timeline: Timeline) {
       } else {
         // Only recorded places: the player stays on the last one until the next is recorded.
         players.push(current);
-        const first = movement === "recorded" ? Math.max(0, index - TRAIL_SPOTS) : 0;
-        const trail = path.spots.slice(first, index).map((earlier, offset): TrailSpot => {
+        // A revival is recorded at the place of death again. It is one place on the trail, so look a little further back.
+        const first = movement === "recorded" ? Math.max(0, index - 2 * TRAIL_SPOTS) : 0;
+        const trail = path.spots.slice(first, index).flatMap((earlier, offset): TrailSpot[] => {
           const left = path.spots[first + offset + 1];
-          return { position: earlier.position, time: earlier.time, age: age(left) };
+          return samePlace(earlier.position, left.position) ? []
+            : [{ position: earlier.position, time: earlier.time, age: age(left) }];
         });
         motion.set(id, { heading: null, speed: 0, uncertain: false, since: age(spot),
-          trail: movement === "recorded" ? recent(trail) : trail });
+          trail: movement === "recorded" ? recent(trail).slice(-TRAIL_SPOTS) : trail });
       }
     }
     return { players, movement, motion, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
@@ -192,8 +194,11 @@ function pathOf(track: PlayerEntry[]) {
   for (const [entry, { time, value, arrival }] of track.entries()) {
     const position = value.position;
     const last = spots.at(-1);
-    // A sample carries the last recorded place, so the same place again is not a new record of it.
-    if (!position || (last && samePlace(last.position, position))) continue;
+    const before = track[entry - 1]?.value;
+    // A player revived, or known alive again with a place, moves on from this record, even at the same place.
+    const resumes = value.alive === true && before !== undefined && !(before.alive === true && before.position);
+    // Otherwise a sample carries the last recorded place, so the same place again is not a new record of it.
+    if (!position || (last && samePlace(last.position, position) && !resumes)) continue;
     spots.push({ time, position, entry, moves: false,
       exact: Boolean(arrival && samePlace(arrival.position, position)) });
   }

@@ -176,3 +176,25 @@ it.each([
   expect(frame(middle).players[0]).toBe(from);
   expect(frame(next.at).players[0]).toBe(to);
 });
+
+it("moves a revived player on from where they were revived", () => {
+  // Invented round: Wren dies at A at 0:10, is revived there at 0:12 and is recorded six metres away at 0:16.
+  const at = (s: number) => `2030-01-01T11:00:${String(s).padStart(2, "0")}Z`;
+  const start = { ...first, at: at(0) };
+  const dead = { ...start, at: at(10), previous_event_at: at(0), alive: false };
+  const revived = { ...dead, at: at(12), previous_event_at: at(10), alive: true };
+  const moved = { ...revived, at: at(16), previous_event_at: at(12), position: { x: 630, y: 10 } };
+  const frame = fromSamples(start, dead, revived, moved);
+
+  expect(frame(at(11)).players[0]).toBe(dead);
+  expect(frame(at(12)).players[0].position).toEqual(first.position);
+  const walking = frame(at(14));
+  expect(walking.players[0].position!.x).toBeGreaterThan(200);
+  expect(walking.players[0].position!.x).toBeLessThan(500);
+  expect(walking.motion?.get("wren")?.uncertain).toBe(false);
+  // Recorded spots and Routes keep one trail place for the place of death and revival.
+  for (const movement of ["recorded", "routes"] as const) {
+    expect(frame(at(14), movement).players[0]).toBe(revived);
+    expect(frame(at(16), movement).motion?.get("wren")?.trail.map(spot => spot.position)).toEqual([first.position]);
+  }
+});

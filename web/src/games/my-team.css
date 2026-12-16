@@ -1110,6 +1110,11 @@
   gap: 10px;
 }
 
-.my-team-roster-panel + .my-team-roster-failed {
+.my-team-roster-panel + .my-team-roster-failed,
+.my-team-roster-empty + .my-team-roster-failed {
   border-top: 0;
+}
+
+.my-team-roster-empty + .my-team-roster-failed {
+  padding-top: 0;
 }

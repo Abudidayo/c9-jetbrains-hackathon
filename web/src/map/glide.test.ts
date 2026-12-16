@@ -124,3 +124,16 @@ it("shows a new icon size or side of the map at once while sliding", () => {
   expect(slideMarkers(lone(500), state, 10, true, PORTRAIT_SIZE * iconScale.large).shown).toEqual(lone(500));
   expect(slideMarkers(lone(500), state, 10, true, PORTRAIT_SIZE, 180).shown).toEqual(lone(500));
 });
+
+it("shows a death at its recorded place at once, never sliding the death mark there", () => {
+  // Invented: Wren last stood at 300 and the kill records the death at 500.
+  const at = (x: number, alive: boolean | null) =>
+    playerMarkers([{ player_id: "wren", alive, position: { x, y: 400 } }], point => point);
+  const { state } = slideMarkers(at(300, true), null, 0, true);
+  const died = slideMarkers(at(500, false), state, 0, true);
+  expect(died.shown).toEqual(at(500, false));
+  expect(slideMarkers(at(500, false), died.state, SLIDE_MS / 2, true).shown).toEqual(at(500, false));
+  // A living player still slides.
+  const walking = slideMarkers(at(500, true), state, 0, true).state;
+  expect(slideMarkers(at(500, true), walking, SLIDE_MS / 2, true).shown[0].x).toBeCloseTo(400);
+});

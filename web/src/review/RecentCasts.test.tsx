@@ -91,13 +91,43 @@ it("keeps the first origin of a Toxic Screen switched on again elsewhere, throug
   expect(screen.queryByRole("img")).toBeNull();
 });
 
+it("never takes a Toxic Screen switched on elsewhere for where the wall starts", () => {
+  // Invented: Viper sends the screen out at 0:00 with no recorded position, then switches it on at 0:10 elsewhere.
+  const deploy = { ...cast, cast_position: null };
+  const again = { ...cast, at: "2030-01-01T12:00:10Z", cast_position: { x: 500, y: 800 } };
+  const { container, rerender } = render(markers(11, [deploy, again]));
+  // The switch-on shows briefly where she stood then, as any use does.
+  expect(screen.getByText("Toxic Screen")).toBeVisible();
+  rerender(markers(80, [deploy, again]));
+  expect(container.querySelector(".cast-pin")).toBeNull();
+  // Her inventory already showed the screen spent: the deploy itself was not recorded, so this use is a switch-on.
+  const spent = { ...timeline.players![0], at: "2030-01-01T12:00:05Z",
+    abilities: [{ id: "toxic-screen", charges: 0, missing: {} }] };
+  const { container: unrecorded } = render(<svg><RecentCasts timeline={{ ...timeline, events: [again],
+    players: [...timeline.players!, spent] }} start={start} seconds={80} coachTeamId="blue"
+    view={mapProjection(map, "attacker")} /></svg>);
+  expect(unrecorded.querySelector(".cast-pin")).toBeNull();
+});
+
+it("tags utility placed at a spot the player aimed at as used from here, dashed and with no ripple", () => {
+  // Invented: Vyse puts an Arc Rose through a wall.
+  const players = timeline.players!.map(player => ({ ...player, agent: "Vyse" }));
+  render(<svg><RecentCasts timeline={{ ...timeline, players, events: [{ ...cast, ability_id: "arc-rose",
+    cast_direction: null }] }} start={start} seconds={.5} coachTeamId="blue" view={mapProjection(map, "attacker")} /></svg>);
+  const rose = screen.getByRole("img", { name: "Ivory used Arc Rose from here; where it was placed is not in the data" });
+  const pin = rose.querySelector(".cast-pin")!;
+  expect(pin).toHaveAttribute("data-afar", "true");
+  expect(pin.querySelectorAll("circle")).toHaveLength(1);
+  expect(pin.querySelector("line")).toHaveAttribute("stroke-dasharray", "5 4");
+});
+
 it("never leaves a trap, device or thrown utility at the caster for the round", () => {
   // Invented: Vyse puts an Arc Rose through a wall, and other utility that is placed away from where its player stood.
   const placed = ["arc-rose", "trapwire", "turret", "trademark", "rendezvous", "sonic-sensor", "shear",
     "cyber-cage", "spycam", "poison-cloud", "nanoswarm", "dark-cover"];
   const events = placed.map(ability_id => ({ ...cast, ability_id, cast_direction: null }));
   const { container, rerender } = render(markers(1, events));
-  expect(screen.getByRole("img", { name: "Ivory used Arc rose here" })).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Ivory used Cyber cage here" })).toBeInTheDocument();
   rerender(markers(3, events));
   expect(container.querySelector(".cast-pin")).toBeNull();
   rerender(markers(60, events));
@@ -111,7 +141,7 @@ it("tags Astra's utility as cast from where she stood, dashed and with no ripple
   const players = timeline.players!.map(player => ({ ...player, agent: "Astra" }));
   const { container } = render(<svg><RecentCasts timeline={{ ...timeline, players, events }} start={start} seconds={.5}
     coachTeamId="blue" view={mapProjection(map, "attacker")} /></svg>);
-  const nebula = screen.getByRole("img", { name: "Ivory used Nebula from here. It was placed elsewhere, and where is not in the data" });
+  const nebula = screen.getByRole("img", { name: "Ivory used Nebula from here; where it was placed is not in the data" });
   const pin = nebula.querySelector(".cast-pin")!;
   expect(pin).toHaveAttribute("data-afar", "true");
   expect(pin.querySelectorAll("circle")).toHaveLength(1);

@@ -5,10 +5,10 @@ import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { getTeamLineups, listGames } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useApi } from "../../api/useApi";
+import { dayOf, opponentName, opponentOf } from "./gameName";
 
 type Game = components["schemas"]["Game"];
 
-const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 // The service combines games only when their map names are exactly the same, so the picker compares them the same way.
 const sameMap = (a: string | null, b: string | null) => a !== null && a === b;
 
@@ -132,15 +132,15 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
 }
 
 function GameRow({ game, teamId }: { game: Game; teamId: string | undefined }) {
-  const opponent = game.teams.find(team => team.id !== teamId);
+  const opponent = opponentOf(game, teamId);
   const us = game.teams.find(team => team.id === teamId)?.rounds_won;
   const them = opponent?.rounds_won;
   // Equal or missing scores name no winner, so the result is unavailable, as everywhere else in the app.
   const result = us == null || them == null || us === them ? null : us > them ? "Win" : "Loss";
-  const name = opponent?.name?.trim() || "Team unknown";
+  const name = opponentName(game, teamId);
   return (
     <>
-      <span className="heat-game-date">{game.started_at ? day.format(new Date(game.started_at)) : "Unknown"}</span>
+      <span className="heat-game-date">{dayOf(game) ?? "Unknown"}</span>
       <span className="heat-game-opponent">
         <TeamLogo name={name} className="heat-game-logo" /><span title={name}>{name}</span>
       </span>

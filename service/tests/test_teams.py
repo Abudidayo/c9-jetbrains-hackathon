@@ -609,16 +609,17 @@ def test_a_feed_the_service_can_no_longer_open_leaves_out_its_players(tmp_path):
     feed = games / "val/practice.json"
     api = signed_in_client(games, tmp_path / "work")
 
-    def games_with_players():
+    def coverage():
         overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
         assert overview["game_list"]["total_games"] == 1
-        return overview["games_with_players"]
+        return overview["games_checked"], overview["games_with_players"], overview["games_unreadable"]
 
-    assert games_with_players() == 1
+    assert coverage() == (1, 1, 0)
     feed.chmod(0)
-    assert games_with_players() == 0
+    # The roster is unknown, not empty: the game is said to be unreadable rather than a game with no players.
+    assert coverage() == (1, 0, 1)
     feed.chmod(0o600)
-    assert games_with_players() == 1
+    assert coverage() == (1, 1, 0)
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires named pipes")
@@ -634,7 +635,11 @@ def test_a_feed_that_is_not_a_regular_file_is_never_opened(tmp_path):
 
     api = signed_in_client(games, tmp_path / "work")
     overview = api.get("/teams/overview", params={"team_id": "blue", "source": "local"}).json()
-    assert (overview["game_list"]["total_games"], overview["games_with_players"]) == (1, 0)
+    assert (overview["game_list"]["total_games"], overview["games_with_players"], overview["games_unreadable"]) == (
+        1,
+        0,
+        1,
+    )
 
 
 @pytest.fixture
@@ -878,7 +883,7 @@ def test_a_game_with_unreadable_rounds_still_counts_for_the_record_and_cards(tmp
     overview = team.json()
     assert overview["record"] == {"wins": 1, "losses": 0, "scored_games": 1, "missing": {}}
     assert [item["game"]["id"] for item in overview["game_list"]["games"]] == [PRACTICE_ID]
-    assert (overview["players"], overview["games_with_players"]) == (None, 0)
+    assert (overview["players"], overview["games_with_players"], overview["games_unreadable"]) == (None, 0, 1)
 
 
 def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_path, monkeypatch):
@@ -915,16 +920,16 @@ def test_player_cache_remembers_an_unreadable_feed_but_retries_io_errors(tmp_pat
 
     for _ in range(2):
         result = overview()
-        assert (result["players"], result["games_with_players"]) == (None, 0)
+        assert (result["players"], result["games_with_players"], result["games_unreadable"]) == (None, 0, 1)
     assert reads == [PRACTICE_ID]
 
     feed.write_text(healthy)
     fail_next_read = True
     result = overview()
-    assert (result["players"], result["games_with_players"]) == (None, 0)
+    assert (result["players"], result["games_with_players"], result["games_unreadable"]) == (None, 0, 1)
     for _ in range(2):
         result = overview()
-        assert result["games_with_players"] == 1
+        assert (result["games_with_players"], result["games_unreadable"]) == (1, 0)
         assert [player["id"] for player in result["players"]] == ["kite"]
     assert reads == [PRACTICE_ID, PRACTICE_ID, PRACTICE_ID]
 

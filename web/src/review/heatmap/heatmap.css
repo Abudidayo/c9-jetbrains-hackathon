@@ -501,3 +501,6 @@
   .heat-portrait-big, .heat-games-button svg { transition: none; }
   .heat-empty, .heat-tip, .heat-panel, .heat-picks, .heat-games { animation: none; }
 }
+/* Squares of deaths a keyboard can open. They show only while focused. */
+.heat-target { fill: transparent; stroke: none; pointer-events: none; outline: none; }
+.heat-target:focus-visible { stroke: var(--color-accent); stroke-width: 3; }

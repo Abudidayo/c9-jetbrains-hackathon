@@ -2060,6 +2060,11 @@ export interface components {
              * @description The team's newest games whose records were checked for players. Fewer than the team's games while the rest are still to be read: ask again to read on.
              */
             games_checked: number;
+            /**
+             * Games Unreadable
+             * @description Games checked whose records could not be read, so their players are unknown rather than none. Counted within games_checked.
+             */
+            games_unreadable: number;
             /** Games With Players */
             games_with_players: number;
             /** Maps */

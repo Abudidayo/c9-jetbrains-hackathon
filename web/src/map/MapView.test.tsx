@@ -639,3 +639,19 @@ it("keeps a caller's explanations of its own marks behind Map notes with the map
   expect(button).toHaveAccessibleDescription("Dashed tags: invented marks placed from afar.");
   expect(document.querySelector("figcaption")!.firstElementChild).toHaveTextContent("Invented key");
 });
+
+it.each(["recorded", "routes"] as const)("draws a death at its recorded place at once in the %s style", movement => {
+  // Invented: Wren last stood at A and the kill records the death at B, 200 map units away.
+  const now = vi.spyOn(performance, "now").mockReturnValue(100);
+  const view = mapProjection(getMapByName("Ascent")!, "attacker");
+  const frame = (x: number, alive: boolean) => ({ ...emptyFrame, movement,
+    players: [{ ...player, alive, position: view.unproject({ x, y: 400 }) }] });
+  const map = (x: number, alive: boolean) =>
+    <MapView mapName="Ascent" coachTeamId="blue" hasSamples glide frame={frame(x, alive)} />;
+  const { rerender } = render(map(300, true));
+  now.mockReturnValue(150);
+  rerender(map(500, false));
+  const [x] = screen.getByRole("button", { name: /^Wren.*Dead/ }).closest("g")!.getAttribute("transform")!
+    .slice(10, -1).split(" ").map(Number);
+  expect(x).toBeCloseTo(500);
+});

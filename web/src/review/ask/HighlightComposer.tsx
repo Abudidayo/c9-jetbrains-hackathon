@@ -12,21 +12,28 @@ const EDGE = 8;
 const GUTTER = 16;
 
 const composerWidth = () => Math.min(WIDTH, window.innerWidth - 2 * GUTTER);
+// The box is never taller than the screen less 8 pixels above and below. A taller one scrolls its suggestions, so the
+// question field and Send stay in sight.
+const composerMaxHeight = () => Math.max(0, window.innerHeight - 2 * EDGE);
 
 /**
  * Where the box goes: beside what was highlighted, never over it. A box on the map prefers its right, as on the board,
  * unless that would reach over the panel beside the map (`stopAt`); a block of that panel prefers its left. It stays
- * inside the review, and never closer than 16 pixels to the edge of the screen.
+ * inside the review, never closer than 16 pixels to the side of the screen, and wholly on screen top to bottom.
  */
-function composerPlace(pick: Rect, height: number, width: number, bounds: Rect, prefer: "left" | "right", stopAt: number) {
+function composerPlace(pick: Rect, fullHeight: number, width: number, bounds: Rect, prefer: "left" | "right", stopAt: number) {
+  const maxHeight = composerMaxHeight();
+  const height = Math.min(fullHeight, maxHeight);
   const right = pick.right + GAP;
   const left = prefer === "right" && right + width <= Math.min(stopAt, bounds.right - EDGE) ? right : pick.left - GAP - width;
   const lowest = Math.max(bounds.left + EDGE, GUTTER);
   const highest = Math.min(bounds.right - EDGE, window.innerWidth - GUTTER) - width;
+  const top = Math.max(bounds.top + 10, Math.min(pick.top, bounds.bottom - height - 10));
   return {
     left: Math.max(lowest, Math.min(left, highest)),
-    top: Math.max(bounds.top + 10, Math.min(pick.top, bounds.bottom - height - 10)),
+    top: Math.max(EDGE, Math.min(top, window.innerHeight - EDGE - height)),
     width,
+    maxHeight,
   };
 }
 
@@ -62,7 +69,7 @@ interface ComposerProps {
  */
 export function HighlightComposer({ name, pick, prefer, bounds, stopAt, outlined, suggestions, canAsk, ask, cancel }: ComposerProps) {
   const [draft, setDraft] = useState("");
-  const [place, setPlace] = useState<{ left: number; top: number; width: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
   const [outline, setOutline] = useState<Rect | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -82,9 +89,14 @@ export function HighlightComposer({ name, pick, prefer, bounds, stopAt, outlined
       const picked = pick();
       setOutline(picked);
       const width = composerWidth();
-      // The height is read at the width the box will have, as a narrower box wraps its questions onto more lines.
+      // The height is read at the width the box will have, as a narrower box wraps its questions onto more lines, and
+      // in full, before any cap on it.
       element.style.width = `${width}px`;
-      setPlace(composerPlace(picked, element.offsetHeight, width, bounds(), prefer, stopAt()));
+      const cap = element.style.maxHeight;
+      element.style.maxHeight = "none";
+      const height = element.offsetHeight;
+      element.style.maxHeight = cap;
+      setPlace(composerPlace(picked, height, width, bounds(), prefer, stopAt()));
     };
     fit();
     window.addEventListener("resize", fit);
@@ -138,14 +150,14 @@ export function HighlightComposer({ name, pick, prefer, bounds, stopAt, outlined
           </button>
         </form>
         {suggestions.length > 0 && (
-          <>
+          <div className="ask-composer-picks">
             <h2 className="ask-composer-pick">Or pick one</h2>
             {suggestions.map((text) => (
               <button type="button" key={text} className="ask-composer-question" disabled={!canAsk} onClick={() => ask(text)}>
                 {text}
               </button>
             ))}
-          </>
+          </div>
         )}
       </div>
     </>

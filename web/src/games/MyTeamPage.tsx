@@ -11,6 +11,7 @@ import { TeamDisclosure, TeamEmpty, TeamGames, TeamBadge, TeamName, type Library
 import {
   countOf, gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel,
 } from "./teamLabels";
+import { rosterCoverage } from "./rosterCoverage";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -267,15 +268,22 @@ function useTeamRoster(teamId: string, source: Source, totalGames: number) {
     const { signal } = controller;
     void (async () => {
       let checked = -1;
+      let games = -1;
       try {
         for (;;) {
+          // Each answer counts over the team's games as they are then, newest first, so its coverage is always over
+          // one set of games. A game added or removed meanwhile starts the count again from the newest game.
           const overview = await getTeamOverview(teamId, source, signal, { limit: 0 });
           if (signal.aborted) return;
           setRoster({ overview, error: null });
-          if (overview.games_checked >= overview.game_list.total_games) return;
-          // Each answer checks at least one more game. One that doesn't would ask again forever.
-          if (overview.games_checked <= checked) throw new Error("The rest of this team's games could not be checked for players.");
+          const total = overview.game_list.total_games;
+          if (overview.games_checked >= total) return;
+          // Over the same games, each answer checks at least one more. One that doesn't would ask again forever.
+          if (total === games && overview.games_checked <= checked) {
+            throw new Error("The rest of this team's games could not be checked for players.");
+          }
           checked = overview.games_checked;
+          games = total;
         }
       } catch (cause) {
         if (signal.aborted) return;
@@ -324,15 +332,17 @@ function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: So
   const names = numberedLabels(
     overview?.players ?? [], (player) => player.id, (player) => ({ name: player.name?.trim() || "Unknown player" }),
   );
+  // Every count comes from one answer, so coverage never counts over more games than that answer had.
+  const total = overview?.game_list.total_games ?? totalGames;
   const checked = overview?.games_checked ?? 0;
-  const reading = !error && totalGames > 0 && (!overview || checked < totalGames);
-  // Counted over the games actually checked. Games a failed request never reached are said to be unchecked.
-  const found = overview?.games_with_players ?? 0;
-  const coverage = checked >= totalGames
-    ? `Players recorded in ${found} of ${gameCount(totalGames)}.`
-    : reading
-      ? `Players recorded in ${found} of the newest ${gameCount(checked)}; checking the other ${totalGames - checked}.`
-      : `Players recorded in ${found} of the newest ${gameCount(checked)}; the other ${totalGames - checked} could not be checked.`;
+  const unreadable = overview?.games_unreadable ?? 0;
+  const reading = !error && total > 0 && (!overview || checked < total);
+  // Counted over the games read. Games that could not be read, or that a failed request never reached, are said apart.
+  const coverage = rosterCoverage({
+    total, checked, unreadable, found: overview?.games_with_players ?? 0, rest: reading ? "checking" : "stopped",
+  });
+  // A game's records can fail to be read for a moment, so the coach can ask for them again.
+  const canRetry = Boolean(error) || (!reading && unreadable > 0);
   const players = overview?.players;
   return (
     <section ref={section} className="my-team-roster" aria-labelledby="my-team-players" aria-busy={reading}>
@@ -352,18 +362,16 @@ function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: So
       ) : reading ? (
         <>
           <LoadingPlaceholder variant="players" label="Loading players…" />
-          <p className="my-team-roster-note my-team-roster-progress">
-            {overview ? coverage : `Checking ${totalGames === 1 ? "the game" : `${totalGames} games`} for players, newest first.`}
-          </p>
+          <p className="my-team-roster-note my-team-roster-progress">{coverage}</p>
         </>
-      ) : !error && (
-        <p className="my-team-roster-empty">
-          No players recorded{totalGames > 0 && ` in ${totalGames === 1 ? "this game" : `these ${totalGames} games`}`}.
-        </p>
+      ) : (
+        <p className="my-team-roster-empty">{coverage}</p>
       )}
-      {error && (
-        <div className="my-team-roster-failed" role="alert">
-          <p>{players ? "The rest of the players could not be loaded." : "Players could not be loaded."} {error.message}</p>
+      {canRetry && (
+        <div className="my-team-roster-failed" role={error ? "alert" : undefined}>
+          {error && (
+            <p>{players ? "The rest of the players could not be loaded." : "Players could not be loaded."} {error.message}</p>
+          )}
           <button type="button" className="my-team-button" onClick={retry}>Try again</button>
         </div>
       )}

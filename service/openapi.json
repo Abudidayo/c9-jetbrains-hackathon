@@ -4329,6 +4329,11 @@
             "title": "Games Checked",
             "type": "integer"
           },
+          "games_unreadable": {
+            "description": "Games checked whose records could not be read, so their players are unknown rather than none. Counted within games_checked.",
+            "title": "Games Unreadable",
+            "type": "integer"
+          },
           "games_with_players": {
             "title": "Games With Players",
             "type": "integer"
@@ -4387,6 +4392,7 @@
           "players",
           "games_with_players",
           "games_checked",
+          "games_unreadable",
           "opponents",
           "maps",
           "game_list",

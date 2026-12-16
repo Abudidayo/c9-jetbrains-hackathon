@@ -291,7 +291,7 @@ function isTeamOverview(overview: unknown) {
     && isCount(recent.shown_games) && isCount(recent.dated_games) && isCount(recent.undated_games)
     && isCount(recent.total_games) && isMissingMap(recent.missing)
     && (players === null || (Array.isArray(players) && players.every(isTeamPlayer)))
-    && isCount(overview.games_with_players) && isCount(overview.games_checked)
+    && isCount(overview.games_with_players) && isCount(overview.games_checked) && isCount(overview.games_unreadable)
     && Array.isArray(opponents) && opponents.every((team: unknown) => isLibraryTeam(team) && isCount(team.games))
     && Array.isArray(maps) && maps.every((name: unknown) => typeof name === "string")
     && isTeamGames(overview.game_list) && isMissingMap(overview.missing);

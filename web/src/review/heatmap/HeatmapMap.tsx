@@ -1,7 +1,8 @@
-import { useContext, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useContext, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
-import { ApiError } from "../../api/client";
+import { ApiError, listGames } from "../../api/client";
 import type { components } from "../../api/schema";
+import { useApi } from "../../api/useApi";
 import { getMapByName, mapImageUrl, MapView, type MapLayer } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
 import { mapProjection, type MapProjection } from "../../map/projection";
@@ -9,6 +10,7 @@ import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "../../map/floor";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import { busiestPlaces, busiestText, heatAt, heatStyle, plural, thinPicture, unitWord, type HeatKind } from "./heatDrawing";
+import { gameName } from "./gameName";
 import { HeatSpots } from "./HeatSpots";
 import { drawnSpots, heatMapWords, partWords, pictureKey, shownOf } from "./shown";
 import type { HeatmapState } from "./useHeatmapState";
@@ -19,7 +21,8 @@ type HeatStats = components["schemas"]["HeatStats"];
 
 type Death = components["schemas"]["HeatDeath"];
 
-function DeathRow({ death, games }: { death: Death; games: string[] }) {
+/** `game` names the death's game when the heat is built from several, the way the games picker lists it. */
+function DeathRow({ death, game }: { death: Death; game: string | null }) {
   const seconds = death.seconds_from_drop;
   const time = seconds === null ? "Time unknown"
     : seconds < 0 ? `${-seconds}s before drop` : `${seconds}s after drop`;
@@ -31,7 +34,7 @@ function DeathRow({ death, games }: { death: Death; games: string[] }) {
       {death.label === "selfkill" ? " · Self-kill"
         : ` · ${death.label === "teamkill" ? "Teamkill by" : "Killed by"} ${player(death.killer, death.killer_agent)}`}
       <span>
-        {games.length > 1 && `Game ${games.indexOf(death.game_id) + 1} · `}
+        {game && `${game} · `}
         Round {death.round_number} · {time} · {partWords[death.part]}
       </span>
     </div>
@@ -93,6 +96,10 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
   const board = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ cell_x: number; cell_y: number; left: number; top: number; below: boolean; x: number; y: number; view: MapProjection } | null>(null);
+  // Details opened with a tap or from the keyboard stay open until Escape, another square or leaving the square.
+  const [pinned, setPinned] = useState<"tap" | "key" | null>(null);
+  const press = useRef<{ x: number; y: number } | null>(null);
+  const tipId = useId();
 
   const { teamId, playerId, kind } = state;
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
@@ -132,27 +139,73 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const hoveredName = hover && map
     ? busiestPlaces([{ ...hover, count: 0 }], cellSize, map.callouts, 1)[0]?.name
     : null;
+  // Deaths from added games are named as the games picker lists them, by date and opponent.
+  const severalGames = (data?.game_ids.length ?? 0) > 1;
+  const library = useApi(useCallback((signal: AbortSignal) =>
+    severalGames && kind === "deaths" ? listGames(signal) : Promise.resolve(null), [severalGames, kind]));
+  const deathGame = (death: Death) => {
+    if (!severalGames) return null;
+    if (death.game_id === game.id) return "This game";
+    const other = library.data?.games.find(item => item.id === death.game_id);
+    return other ? gameName(other, death.team_id) : library.loading ? "Another game" : "Game unavailable";
+  };
+  // The squares of deaths a keyboard can reach, busiest first.
+  const deathSquares = kind === "deaths" && view && art.image && layer
+    ? [...layer.cells].filter(cell => cell.count > 0).sort((a, b) => b.count - a.count)
+    : [];
 
-  // Point at the heat: the counted square whose drawn glow is under the pointer, the nearest one where glows overlap.
-  // Off the floor no heat is drawn, so nothing is answered there. Its tip sits over the square, so moving within one
-  // glow changes nothing on screen.
-  function point(event: PointerEvent<HTMLDivElement>) {
-    const svg = board.current?.querySelector<SVGSVGElement>(".map-board");
-    const screen = svg?.getScreenCTM?.();
-    if (!svg || !screen || !view || !art.image || !layer?.cells.length) return setHover(null);
-    const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
-    if (!onFloor(local, floor, view.rotation)) return setHover(null);
-    const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
-    if (!cell) return setHover(null);
+  const screenOf = () => board.current?.querySelector<SVGSVGElement>(".map-board")?.getScreenCTM?.() ?? null;
+
+  /** Opens the tip over a square. `local` is the point on the map the nearest deaths are counted from. */
+  function open(cell: { cell_x: number; cell_y: number }, local: { x: number; y: number }, clientY: number, screen: DOMMatrix) {
+    if (!view) return;
     setHover((previous) => {
       if (kind !== "deaths" && previous?.view === view && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
       const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
       const box = board.current!.getBoundingClientRect();
-      const below = event.clientY < box.top + box.height / 2;
+      const below = clientY < box.top + box.height / 2;
       const at = new DOMPoint(centre.x, centre.y + (below ? 1 : -1) * cellSide / 2).matrixTransform(screen);
       return { cell_x: cell.cell_x, cell_y: cell.cell_y, left: at.x - box.left, top: at.y - box.top,
         below, x: local.x, y: local.y, view };
     });
+  }
+
+  function close() {
+    setHover(null);
+    setPinned(null);
+  }
+
+  // Point at the heat: the counted square whose drawn glow is under the pointer, the nearest one where glows overlap.
+  // Off the floor no heat is drawn, so nothing is answered there. Its tip sits over the square, so moving within one
+  // glow changes nothing on screen.
+  function point(event: PointerEvent<HTMLDivElement>, how: "tap" | null = null) {
+    const screen = screenOf();
+    if (!screen || !view || !art.image || !layer?.cells.length) return close();
+    const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
+    if (!onFloor(local, floor, view.rotation)) return close();
+    const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
+    if (!cell) return close();
+    open(cell, local, event.clientY, screen);
+    setPinned(how);
+  }
+
+  // A tap has no hover, so it opens the square tapped. A drag that moves the finger is not a tap.
+  function tap(event: PointerEvent<HTMLDivElement>) {
+    const start = press.current;
+    press.current = null;
+    if (event.pointerType === "mouse" || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
+    point(event, "tap");
+  }
+
+  // From the keyboard, each marked square of deaths is a button that opens the same details as pointing at it.
+  function openFromKeys(event: KeyboardEvent<SVGPolygonElement>, cell: { cell_x: number; cell_y: number }) {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    const screen = screenOf();
+    if (!screen || !view) return;
+    const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
+    open(cell, centre, new DOMPoint(centre.x, centre.y).matrixTransform(screen).y, screen);
+    setPinned("key");
   }
 
   const square = (cell: { cell_x: number; cell_y: number }) => view && [[0, 0], [1, 0], [1, 1], [0, 1]]
@@ -189,14 +242,39 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>
       {thin && showHeat && <p className="heat-thin" {...notesPart}>{thin}</p>}
-      <div className="heat-board" ref={board} onPointerMove={point} onPointerLeave={() => setHover(null)}
-        data-stale={stale || undefined}>
+      <div className="heat-board" ref={board} data-stale={stale || undefined}
+        onPointerMove={(event) => { if (event.pointerType === "mouse" || !pinned) point(event); }}
+        onPointerDown={(event) => { press.current = { x: event.clientX, y: event.clientY }; }}
+        onPointerUp={tap}
+        onPointerLeave={() => { if (!pinned) setHover(null); }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !hover) return;
+          event.stopPropagation();
+          close();
+        }}>
         {map && view ? (
           <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId={coachTeamId} showPlayers={false}
             underlay={() => (
               <>
                 {heat}
                 {hover && hovered && <polygon className="heat-square" points={square(hover) ?? ""} />}
+                {deathSquares.length > 0 && layer && (
+                  <g className="heat-targets">
+                    {deathSquares.map(cell => {
+                      const opened = Boolean(hover && hovered && pinned === "key"
+                        && hover.cell_x === cell.cell_x && hover.cell_y === cell.cell_y);
+                      const near = map && busiestPlaces([cell], cellSize, map.callouts, 1)[0]?.name;
+                      return (
+                        <polygon key={`${cell.cell_x},${cell.cell_y}`} className="heat-target" points={square(cell) ?? ""}
+                          tabIndex={0} role="button" aria-expanded={opened}
+                          aria-controls={opened ? tipId : undefined} aria-describedby={opened ? tipId : undefined}
+                          aria-label={`${unitWord(cell.count, layer.unit)} in this square${near ? `, near ${near}` : ""}. Show who died`}
+                          onKeyDown={event => openFromKeys(event, cell)}
+                          onBlur={() => { if (opened) close(); }} />
+                      );
+                    })}
+                  </g>
+                )}
                 {deaths.map(({ x, y }, i) => (
                   <circle key={i} className="heat-death-point" cx={x} cy={y} r={i === 0 ? 5 : 3} />
                 ))}
@@ -219,13 +297,13 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
           </div>
         )}
         {hover && hovered && layer && (
-          <div className="heat-tip" data-below={hover.below || undefined}
+          <div className="heat-tip" id={tipId} data-below={hover.below || undefined}
             style={{ left: `clamp(min(160px, 50%), ${hover.left}px, max(50%, 100% - 160px))`, top: hover.top }}
-            aria-hidden="true">
+            aria-hidden={pinned ? undefined : true}>
             {hoveredName && <b>Near {hoveredName}</b>}
             <span>{unitWord(hovered, layer.unit)}{part} in this square, over {builtFrom}</span>
-            {data && deaths.slice(0, 3).map(({ death }, i) => <DeathRow key={i} death={death} games={data.game_ids} />)}
-            {deaths.length > 3 && <span>Showing the 3 nearest to the pointer</span>}
+            {deaths.slice(0, 3).map(({ death }, i) => <DeathRow key={i} death={death} game={deathGame(death)} />)}
+            {deaths.length > 3 && <span>Showing the 3 nearest to {pinned === "key" ? "the middle of the square" : "the pointer"}</span>}
           </div>
         )}
       </div>

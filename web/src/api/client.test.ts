@@ -30,6 +30,7 @@ const emptyOverview = {
   players: null,
   games_with_players: 0,
   games_checked: 0,
+  games_unreadable: 0,
   opponents: [],
   maps: [],
   game_list: noTeamGames,

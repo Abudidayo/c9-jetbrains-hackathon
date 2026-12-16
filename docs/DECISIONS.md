@@ -307,9 +307,11 @@ Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams
 
 - When both Cloud9 and Cloud9 GC are available, My team offers both rosters. A switch changes the current
   view without overwriting the coach's saved team. A game with either roster treats that roster as home.
-- Copy public link shows the coach a checklist of title, heading and body text. The selected text goes into
+- Copy public link shows the coach a checklist of heading and body text. The selected text goes into
   a read-only URL fragment. The reader has no connection to the local service. It neither loads a game nor
   accepts writes. Snapshot titles, images, notes on snapshots, match references, status, team IDs and assistant
   blocks are excluded. Coaches must exclude private or restricted text before copying.
+- The saved evaluation title never goes into the link (2026-12-15): one saved before D-036 can hold the match, so the
+  dialog has its own Public title, empty each time, that only the coach types.
 - The link is a fixed copy. It cannot be revoked. Deploy only the standalone reader in
   `web/public/evaluation/` to the viewer host. Do not upload the checkout or the local data directory.

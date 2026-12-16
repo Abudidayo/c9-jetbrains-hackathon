@@ -422,6 +422,19 @@ def listed_items(record) -> list | None:
     return items if isinstance(items, list) else None
 
 
+def held_abilities(abilities) -> list[Ability] | None:
+    """The abilities a record says its player holds. An empty list holds none. A list with an entry that doesn't name
+    its ability can't say what the player holds, so it counts as not recorded, never as fewer abilities."""
+    if not isinstance(abilities, list):
+        return None
+    held = []
+    for item in abilities:
+        if not isinstance(item, dict) or not text_id(item):
+            return None
+        held.append(Ability(id=item["id"], charges=charge_count(item.get("charges"))))
+    return held
+
+
 def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
     """What each player held at barrier drop. Neither later pickups nor earlier purchases count."""
     players = {}
@@ -448,13 +461,7 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),
-            abilities=[
-                Ability(id=item["id"], charges=charge_count(item.get("charges")))
-                for item in abilities
-                if isinstance(item, dict) and text_id(item)
-            ]
-            if isinstance(abilities, list)
-            else None,
+            abilities=held_abilities(abilities),
         )
         result.setdefault(team_id, []).append(loadout)
     return result

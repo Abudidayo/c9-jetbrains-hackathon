@@ -290,6 +290,19 @@
   background: var(--color-raised);
   box-shadow: 0 16px 40px rgb(0 0 0 / .55);
   animation: ask-pop .2s ease-out;
+  /* The page caps the height to the screen. The head and the question field stay; the suggestions scroll. */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 16px);
+}
+.ask-composer-head, .ask-composer-row { flex: none; }
+.ask-composer-picks {
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 0 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 @keyframes ask-pop {
   from { opacity: 0; transform: translateY(6px) scale(.98); }

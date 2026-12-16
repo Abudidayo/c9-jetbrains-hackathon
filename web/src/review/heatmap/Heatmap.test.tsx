@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { MAP_SIZE } from "../../map/projection";
@@ -835,4 +835,68 @@ it("shows the victim, killer, round and last recorded point for deaths in the ho
   expect(main.querySelectorAll(".heat-death-point")).toHaveLength(1);
   fireEvent.pointerLeave(main.querySelector(".heat-board")!);
   expect(main.querySelector(".heat-tip")).toBeNull();
+});
+
+describe("death details", () => {
+  const death: components["schemas"]["HeatDeath"] = {
+    team_id: "a", game_id: gameId, round_number: 12, seconds_from_drop: 38, side: "attacker", part: "after_plant",
+    victim_id: "ana", victim: "Ana", victim_agent: "Jett", killer: "Cy", killer_agent: "Omen", label: "kill",
+    cell_x: 0, cell_y: 0, position: { x: 180, y: 260 }, missing: {},
+  };
+
+  async function showDeaths(deaths: components["schemas"]["HeatDeath"][], gameIds = [gameId]) {
+    vi.stubGlobal("DOMPoint", class {
+      x: number;
+      y: number;
+      constructor(x: number, y: number) { this.x = x; this.y = y; }
+      matrixTransform() { return this; }
+    });
+    const { teams } = heat();
+    teams[0].deaths = { ...layer("deaths", [[0, 0, deaths.length]]), counted_over: scope(12, 13) };
+    const { user } = openHeatmap(url => answerFor(url, { teams, death_details: deaths, game_ids: gameIds }));
+    const panel = await heatmapTab(user);
+    await user.click(panel.getByRole("button", { name: "Deaths" }));
+    const main = screen.getByRole("region", { name: "Heat map" });
+    const board = Object.assign(main.querySelector(".map-board")!, { getScreenCTM: () => ({ inverse: () => null }) });
+    const spot = main.querySelector(".heat-slot[data-on=true] circle")!;
+    return { user, main, board, at: { clientX: Number(spot.getAttribute("cx")), clientY: Number(spot.getAttribute("cy")) } };
+  }
+
+  it("names each added game by its date and opponent, as the games picker does", async () => {
+    // Invented: the second death is from another game added to the heat map, played on 1 Feb 2030 against South.
+    const other = { ...death, game_id: "invented:ascent-two", victim: "Bo", round_number: 3 };
+    const { main, board, at } = await showDeaths([death, other], [gameId, "invented:ascent-two"]);
+    fireEvent.pointerMove(board, at);
+    const tip = main.querySelector(".heat-tip")!;
+    await waitFor(() => expect(tip).toHaveTextContent("1 Feb 2030 vs South · Round 3"));
+    expect(tip).toHaveTextContent("This game · Round 12");
+    expect(tip).not.toHaveTextContent(/Game \d/);
+  });
+
+  it("opens from the keyboard with Enter or Space and closes with Escape", async () => {
+    const { user, main } = await showDeaths([death]);
+    const area = within(main).getByRole("button", { name: /^1 death in this square.*Show who died/ });
+    expect(main.querySelector(".heat-tip")).toBeNull();
+    area.focus();
+    await user.keyboard("{Enter}");
+    const tip = main.querySelector(".heat-tip")!;
+    expect(tip).toHaveTextContent("Ana (Jett) · Killed by Cy (Omen)");
+    expect(tip).not.toHaveAttribute("aria-hidden");
+    expect(area).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(main.querySelector(".heat-tip")).toBeNull();
+    expect(area).toHaveFocus();
+    await user.keyboard(" ");
+    expect(main.querySelector(".heat-tip")).toHaveTextContent("Ana (Jett)");
+  });
+
+  it("opens with a tap and stays open after the finger lifts, until Escape", async () => {
+    const { main, board, at } = await showDeaths([death]);
+    fireEvent.pointerDown(board, { ...at, pointerType: "touch" });
+    fireEvent.pointerUp(board, { ...at, pointerType: "touch" });
+    fireEvent.pointerLeave(main.querySelector(".heat-board")!, { pointerType: "touch" });
+    expect(main.querySelector(".heat-tip")).toHaveTextContent("Ana (Jett) · Killed by Cy (Omen)");
+    fireEvent.keyDown(main.querySelector(".heat-board")!, { key: "Escape" });
+    expect(main.querySelector(".heat-tip")).toBeNull();
+  });
 });
