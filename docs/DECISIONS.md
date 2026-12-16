@@ -402,3 +402,41 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   known way, and fades with the speed. Standing, on an unknown way, dead, or in Recorded spots and Routes, there is
   no arrow. The Map key says "Arrow on a face: the way the player is moving, not where they look". This brings back
   an arrow removed on 2026-12-15 to match the prototype.
+
+## D-044 Fights in an area are counted by count_kills - Accepted
+
+Decided by Jessica on 2026-12-16 (C9-39, part 3c).
+
+- **Why:** the Duels panel has no places. The Heatmap is where kills and deaths have an area (D-040).
+- **Duels:** `duels` counts which rounds two opposing players fought in, how many fights they had, and how many
+  each player won. A fight is one kill between the players.
+- **Fight wording on Duels:** a claim names both players and makes the winner clear, as in "Fern won 2 of 3 fights
+  against Kite over 12 rounds" or "Kite died to Fern 2 times over 12 rounds". Fight counts use the player's wins
+  and the pair's fight total, and say the rounds they were counted over. A round named with a winner must contain
+  a fight that player won against the other, and so must each round the claim links to. With a fight count, which
+  is over all the pair's rounds, the claim may link to the others too, as long as one link is a round won. A round
+  named with a fight count comes after "including", since the count is over all the rounds counted, not only that
+  round; "including round 1 and round 2" includes both. The sentence has a fixed shape: the two players and
+  the result, then only its counts ("2 of 3 fights", "over 12 rounds"), the rounds it was in ("including round 2",
+  "in the second round"), the open game ("in this game") and "only a few rounds". Anything else after the result
+  could read as won too, as in "won 2 of 3 fights against Kite and the round", so it is turned down. A claim with
+  a fight result says nothing else, so a next sentence such as "Round 1." or "At 0:09." cannot be read with it.
+- **Without a winner:** a claim can give the pair's fight total or the number of rounds with a fight. The fight
+  total takes no count word such as "always", since it is all of their fights. The rounds with a fight take one as
+  any count of rounds does: "Fern and Kite always fought, 4 of 4 rounds". A clock time names a fight the row gives
+  at that time, as in "Fern and Kite fought at 0:15 in round 2"; a sentence with a winner gives none, since the
+  fight at that time may be the other player's. A fight is a kill, so no time says how long they fought ("fought for
+  15 seconds").
+- **Whole rounds:** `duels` counts over whole rounds, so a claim on it names no place, part of the round, time in
+  the round such as "in the first 30 seconds", weapon, the spike, an ability or what the players did, as in "fought
+  at B Site" or "killed Kite with an Operator". A fight in an area is a `count_kills` claim.
+- **Fight wording on the Heatmap:** on `count_kills`, "won a fight" describes a kill in the area: the Heatmap's
+  kills leave out self-kills and teamkills (D-031). Its deaths include them, so "lost a fight" is turned down and a
+  claim says died or deaths. A kill or death claim names no round, half, game or map that no word such as "in",
+  "of" or "including" ties to the count, as in "won a fight and the round" or "got a kill, the round too", and no
+  numbered round, open game or map right after a joining word, as in "and round 2" or "and Ascent", since that reads
+  as won. The count is still over rounds and is about the chosen team or player (D-040).
+- **What brought it about:** a fight result with how it came about, as in "killed Kite 2 times by baiting him", is
+  turned down as a word of cause (rule 5), as a round result already was.
+- **Round results:** the checker turns these down on `economy`, `duels`, `position_heat` and `count_kills`. The
+  checker uses lists of common wordings, as Jessica accepted on 2026-12-15.
