@@ -47,7 +47,7 @@ Open the web app and sign in to see the game list. With no local dataset, the se
 games: a short practice drill and a full match. See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
 
 Working with real match data needs the licensed GRID starter repository cloned **next to** this repo
-(`../stl-hackathon-2026-grid-starter`, or set `STL_DATA_DIR`). See `docs/DATA_LICENSING.md` and `docs/TESTING.md`.
+(`../stl-hackathon-2026-grid-starter`, or set `STL_DATA_DIR`). Git worktrees find it beside the main checkout. See `docs/DATA_LICENSING.md` and `docs/TESTING.md`.
 
 ## Sign in setup
 

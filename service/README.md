@@ -11,10 +11,12 @@ uv installs the locked dependencies and selects Python 3.14. The service binds t
 The [API contract](../docs/API_CONTRACT.md) describes the responses. A local web development server can proxy these
 routes to the service on the same machine.
 
-The default data source is `../stl-hackathon-2026-grid-starter`, relative to the repository root. Set `STL_DATA_DIR`
-to use another local starter clone. When the directory is absent or empty, the service uses the
+The default data source is `../stl-hackathon-2026-grid-starter`, relative to the repository root. In a git worktree
+that is missing, the service also looks beside the main checkout, so every worktree reads the same games. Set
+`STL_DATA_DIR` to use another local starter clone. When the directory is absent or empty, the service uses the
 [invented sample games](sample/README.md): a two-round practice drill and a full 22-round match. Setting
-`STL_DATA_DIR` to the absolute path to `service/sample` selects the drill alone. A partial starter produces an error when its missing index or feed is requested.
+`STL_DATA_DIR` to the absolute path to `service/sample` selects the drill alone. A partial starter produces an error
+when its missing index or feed is requested.
 
 Game cards come from the VALORANT series index and game metadata. Opening a game streams its local compressed feed
 and joins caster positions by event ID. The process keeps the index and most recently requested game in memory.

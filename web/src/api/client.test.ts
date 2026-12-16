@@ -37,7 +37,7 @@ const emptyOverview = {
   missing: {},
 } satisfies components["schemas"]["TeamOverview"];
 
-const libraryQuery = { source: "local", search: "", order: "newest" } as const;
+const libraryQuery = { source: "local", search: "", order: "newest", offset: 0 } as const;
 const emptyLibrary = {
   games: [], matching_games: 0, total_games: 0, teams: [], maps: [], unreadable: [], unreadable_games: 0,
 } satisfies components["schemas"]["LibraryGames"];
@@ -70,6 +70,31 @@ it("encodes the game ID and preserves a missing round list", async () => {
 
   await expect(getGame(inventedGame.id)).resolves.toEqual(detail);
   expect(fetchMock).toHaveBeenCalledWith("/api/games/invented%3Apractice%23one", { signal: undefined });
+});
+
+it("reads a round's clock, takes a round from a service without one, and refuses a clock it can't read", async () => {
+  // An invented round whose barriers drop 5 seconds in and which ends at 0:40.
+  const round = {
+    number: 1, started_at: "2030-01-01T12:00:00Z", ended_at: "2030-01-01T12:00:40Z", winner_team_id: null,
+    end_reason: null, teams: [], score_after: null, missing: {},
+  } satisfies components["schemas"]["Round"];
+  const clock = {
+    round_seconds: 100, spike_seconds: 45, stretches: [
+      { shows: "buy_phase", starts: 0, zero_at: 5, unknown: null },
+      { shows: "round", starts: 5, zero_at: 105, unknown: null },
+      { shows: "round_over", starts: 40, zero_at: null, unknown: null },
+    ],
+  } satisfies components["schemas"]["RoundClock"];
+  const detail = (rounds: unknown[]) => ({ game: inventedGame, rounds, missing: {} });
+  for (const rounds of [[{ ...round, clock }], [round], [{ ...round, clock: null }]]) {
+    fetchMock.mockResolvedValueOnce(Response.json(detail(rounds)));
+    await expect(getGame(inventedGame.id)).resolves.toEqual(detail(rounds));
+  }
+  for (const unreadable of [{ ...clock, stretches: [{ shows: "overtime", starts: 0, zero_at: null, unknown: null }] },
+    { ...clock, stretches: [{ ...clock.stretches[0], zero_at: "0:05" }] }, { ...clock, spike_seconds: null }]) {
+    fetchMock.mockResolvedValueOnce(Response.json(detail([{ ...round, clock: unreadable }])));
+    await expect(getGame(inventedGame.id)).rejects.toBeInstanceOf(ApiError);
+  }
 });
 
 it("loads the economy of one game through the encoded game ID", async () => {

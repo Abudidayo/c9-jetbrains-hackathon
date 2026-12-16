@@ -9,7 +9,44 @@ SAMPLE = Path(__file__).resolve().parents[1] / "sample"
 # `sample/generate_full_match.py` writes to `sample/full-match/`. Each has its own games and series index.
 FULL_MATCH = SAMPLE / "full-match"
 SAMPLE_COLLECTIONS = (SAMPLE, FULL_MATCH)
-DEFAULT_DATA = SAMPLE.parents[2] / "stl-hackathon-2026-grid-starter"
+REPO = SAMPLE.parents[1]
+STARTER = "stl-hackathon-2026-grid-starter"
+
+
+def main_checkout(repo: Path) -> Path:
+    """The main checkout when `repo` is a git worktree, else `repo` itself.
+
+    A worktree's `.git` is a file naming `<main>/.git/worktrees/<name>`, so the main checkout is read from it without
+    running git.
+    """
+    marker = repo / ".git"
+    if not marker.is_file():
+        return repo
+    text = marker.read_text(encoding="utf-8").strip()
+    if not text.startswith("gitdir:"):
+        return repo
+    gitdir = Path(text.removeprefix("gitdir:").strip())
+    if not gitdir.is_absolute():
+        gitdir = (repo / gitdir).resolve()
+    if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+        return gitdir.parent.parent.parent
+    return repo
+
+
+def default_data_dir(repo: Path = REPO) -> Path:
+    """The starter clone beside this checkout, or else beside the main checkout when this is a worktree.
+
+    Worktrees live away from the main checkout, so without the second place a worktree never finds the match data
+    and quietly shows only the invented sample.
+    """
+    beside = repo.parent / STARTER
+    if beside.is_dir():
+        return beside
+    shared = main_checkout(repo).parent / STARTER
+    return shared if shared.is_dir() else beside
+
+
+DEFAULT_DATA = default_data_dir()
 
 
 @dataclass(eq=False)

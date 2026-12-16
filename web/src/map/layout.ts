@@ -5,70 +5,16 @@ import type { GamePoint } from "./types";
 type Project = (point: GamePoint) => { x: number; y: number };
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
 
-// Positions and portraits share SVG units, so this distance scales with the rendered map. It is the medium icon size.
-export const PORTRAIT_SIZE = 48;
-
-const anchorClearance = (size: number) => size / 2 + 5;
-// Leave room for the spike badge and focus outline as well as the face.
-export const boardMargin = (size: number) => size / 2 + 8;
-// Enough rounds of pushing apart for the ten players of a round standing on one spot.
-const SPREAD_ROUNDS = 60;
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+// Positions and portraits share SVG units, so this size scales with the rendered map. It is the medium icon size: small
+// enough that players standing close, as at a round start, stay readable (Abudi, 2026-12-16).
+export const PORTRAIT_SIZE = 36;
 
 /**
- * Where to draw each player's icon: on their place on the map (`anchor`), or pushed aside just enough to keep icons
- * apart, inside the map and off other players' places. Icons push each other apart in proportion to how much they
- * overlap, so as players move the icons move with them a little at a time. They never regroup or swap all at once.
+ * Where to draw each player's icon: exactly on their place on the map, always. Icons of players standing close overlap;
+ * the map never moves an icon off its player's place to keep icons apart (Abudi, 2026-12-16).
  */
-export function playerMarkers<T extends { position: GamePoint | null }>(players: T[], project: Project, size = PORTRAIT_SIZE) {
-  const spacing = size + 8;
-  const clearance = anchorClearance(size);
-  const margin = boardMargin(size);
-  const inside = (value: number) => clamp(value, margin, MAP_SIZE - margin);
-  const markers = players.flatMap(player => {
-    if (!player.position) return [];
-    const anchor = project(player.position);
-    return [{ player, anchor, x: anchor.x, y: anchor.y }];
-  });
-  for (const marker of markers) {
-    marker.x = inside(marker.x);
-    marker.y = inside(marker.y);
-  }
-  for (let round = 0; markers.length > 1 && round < SPREAD_ROUNDS; round++) {
-    for (const [index, a] of markers.entries()) {
-      for (const [offset, b] of markers.slice(index + 1).entries()) {
-        let dx = a.x - b.x;
-        let dy = a.y - b.y;
-        let gap = Math.hypot(dx, dy);
-        if (gap >= spacing) continue;
-        if (gap === 0) {
-          // Players on one spot part each in their own direction.
-          const angle = (index + offset + 1) * GOLDEN_ANGLE;
-          [dx, dy, gap] = [Math.cos(angle), Math.sin(angle), 1];
-        }
-        const push = (spacing - gap) / 2 / gap;
-        a.x += dx * push;
-        a.y += dy * push;
-        b.x -= dx * push;
-        b.y -= dy * push;
-      }
-    }
-    for (const marker of markers) {
-      for (const other of markers) {
-        if (other === marker) continue;
-        const dx = marker.x - other.anchor.x;
-        const dy = marker.y - other.anchor.y;
-        const gap = Math.hypot(dx, dy);
-        if (gap > 0 && gap < clearance) {
-          marker.x += dx * (clearance - gap) / gap;
-          marker.y += dy * (clearance - gap) / gap;
-        }
-      }
-      marker.x = inside(marker.x);
-      marker.y = inside(marker.y);
-    }
-  }
-  return markers;
+export function playerMarkers<T extends { position: GamePoint | null }>(players: T[], project: Project) {
+  return players.flatMap(player => player.position ? [{ player, ...project(player.position) }] : []);
 }
 
 const NAME_GAP = 4;

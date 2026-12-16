@@ -6,13 +6,12 @@ import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
-import { ListEnd, type ListState } from "./MoreOnScroll";
+import { GameCardPages } from "./MoreOnScroll";
 import { gameCount, labelFor, labelText, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
 type Opponent = components["schemas"]["OpponentGames"];
-type TeamGameList = components["schemas"]["TeamGames"];
 type Order = NonNullable<TeamGameQuery["order"]>;
 type Result = NonNullable<TeamGameQuery["result"]>;
 
@@ -257,56 +256,6 @@ export function GameFilterPanel({
   );
 }
 
-/** The cards of one choice of filters. The next page loads as the coach scrolls near the end of the list. */
-function GameCardPages({ first, loadPage, filtered, card }: {
-  first: TeamGameList;
-  loadPage: (offset: number, signal: AbortSignal) => Promise<TeamGameList>;
-  filtered: boolean;
-  card: (result: TeamGameList["games"][number]) => ReactNode;
-}) {
-  const [later, setLater] = useState<TeamGameList["games"]>([]);
-  const [state, setState] = useState<ListState>("ready");
-  // The page that is loading, so the end of the list coming into view again never asks for it twice.
-  const pending = useRef<AbortController>(null);
-  const [exhausted, setExhausted] = useState(false);
-  useEffect(() => () => pending.current?.abort(), []);
-
-  const games = [...first.games, ...later];
-  const total = exhausted ? games.length : Math.max(first.matching_games, games.length);
-
-  async function loadMore() {
-    if (pending.current || games.length >= total) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setState("loading");
-    try {
-      const page = await loadPage(games.length, controller.signal);
-      const shown = new Set(games.map(({ game }) => game.id));
-      const added = page.games.filter(({ game }) => !shown.has(game.id));
-      setLater((previous) => [...previous, ...added]);
-      // The Library can lose games while the coach scrolls. An empty page is the end of the list.
-      if (!added.length) setExhausted(true);
-      setState("ready");
-    } catch {
-      if (!controller.signal.aborted) setState("failed");
-    } finally {
-      if (pending.current === controller) pending.current = null;
-    }
-  }
-
-  return (
-    <>
-      <ul className="my-team-game-grid" aria-label="Games" role="list">
-        {games.map((result) => <li key={result.game.id}>{card(result)}</li>)}
-      </ul>
-      <ListEnd
-        shown={games.length} total={total} pageSize={TEAM_PAGE_SIZE} state={state}
-        filtered={filtered} onMore={() => void loadMore()}
-      />
-    </>
-  );
-}
-
 export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }: {
   overview: TeamOverview;
   labels: Map<string, TeamLabel>;
@@ -428,6 +377,8 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
           key={JSON.stringify([opponent, map, result, order])}
           first={games}
           loadPage={loadPage}
+          pageSize={TEAM_PAGE_SIZE}
+          className="my-team-game-grid"
           filtered={filtered}
           card={({ game, outcome }) => (
             <GameCard

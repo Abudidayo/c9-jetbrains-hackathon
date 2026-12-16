@@ -50,15 +50,18 @@
   letter-spacing: .04em;
 }
 
-/* A dot on a player's true place and a thin line to their icon, when the icon is drawn away from it. */
-.map-leaders {
+/* The arrow on a moving player's face, in the team's colour with a dark edge so it reads on the map and on the face. */
+.map-facing {
   pointer-events: none;
-  fill: var(--color-ink);
-  stroke: var(--color-muted);
+  fill: var(--color-team-opponent);
+  stroke: var(--color-canvas);
   stroke-width: 1.5;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
-.map-leaders circle { stroke: rgba(0, 0, 0, .6); stroke-width: 1; }
-.map-leaders [data-dead="true"] { opacity: .45; }
+.map-facing[data-team="coach"] { fill: var(--color-team-coach); }
+/* The copy of the hovered or focused face over the others is only seen. */
+.map-player-top { pointer-events: none; }
 
 .map-motion, .map-trail, .map-route, .map-spike { pointer-events: none; }
 
@@ -102,7 +105,7 @@
   height: 100%;
   box-sizing: border-box;
   padding: 0;
-  border: 3px solid var(--color-team-opponent);
+  border: 2.5px solid var(--color-team-opponent);
   border-radius: 50%;
   background: var(--color-header);
   color: var(--color-ink);
@@ -133,10 +136,10 @@
 
 .map-carrier {
   position: absolute;
-  right: -7px;
-  bottom: -6px;
-  width: 23px;
-  height: 23px;
+  right: -6px;
+  bottom: -5px;
+  width: 18px;
+  height: 18px;
   padding: 1px;
   filter: drop-shadow(0 1px 2px var(--color-canvas)) drop-shadow(0 0 1px var(--color-canvas));
   color: var(--color-sample);
