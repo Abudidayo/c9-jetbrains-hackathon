@@ -54,3 +54,23 @@ it("shares the row between two names too long to fit side by side, each keeping 
     .toEqual(["Invented Northern Lights", "Invented Southern Cross"]);
   expect(row).toHaveTextContent("Invented Northern Lights");
 });
+
+it("labels an invented game as invented, and only an invented one", () => {
+  const { container, rerender } = render(
+    <MemoryRouter><GameCard game={inventedGame} status="Not started" coachTeamId={null} /></MemoryRouter>,
+  );
+  expect(container).toHaveTextContent("Invented game");
+  rerender(
+    <MemoryRouter><GameCard game={{ ...inventedGame, source: "local" }} status="Not started" coachTeamId={null} /></MemoryRouter>,
+  );
+  expect(container).not.toHaveTextContent("Invented game");
+});
+
+it("labels an invented game on a team's card on My team too", () => {
+  const { container } = render(
+    <MemoryRouter>
+      <GameCard game={inventedGame} status={null} coachTeamId={null} team={{ id: "invented-a", name: "North" }} />
+    </MemoryRouter>,
+  );
+  expect(container).toHaveTextContent("Invented game");
+});

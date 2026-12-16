@@ -29,7 +29,7 @@ export function ReviewTabs({ active, select, evaluationOpen, toggleEvaluation, e
   }
 
   return (
-    <div className="review-tabs">
+    <div className="review-tabs" data-scrolls-sideways>
       <div className="review-tab-list" role="tablist" aria-label="Game review">
         {tabs.map((tab, index) => (
           <button key={tab} id={`tab-${tab}`} role="tab" aria-selected={tab === active}

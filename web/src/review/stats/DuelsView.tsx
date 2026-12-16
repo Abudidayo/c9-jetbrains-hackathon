@@ -160,7 +160,7 @@ function DuelsGridView({ grid, state, caption, watch }: {
   return (
     <>
       {/* The grid scrolls sideways in its own box when the pane is narrow; the fight list below never does. */}
-      <div className="duels-scroll" role="region" aria-label="Fights grid, scrolls sideways" tabIndex={0}>
+      <div className="duels-scroll" data-scrolls-sideways role="region" aria-label="Fights grid, scrolls sideways" tabIndex={0}>
         <table className="duels-grid" style={{ "--duels-cols": grid.cols.length } as CSSProperties}>
           <caption className="sr-only">{caption}</caption>
           {/* A name cut short by the narrow column is given in full on hover. */}
@@ -252,6 +252,7 @@ function notesFor(grid: DuelsGrid) {
   }
   if (grid.excludedKillRounds.length) {
     const byRound = new Map<number, number>();
+    // zero-ok: a tally of the kills listed, so a round starts at none until its first kill is counted.
     for (const round of grid.excludedKillRounds) byRound.set(round, (byRound.get(round) ?? 0) + 1);
     const where = [...byRound].sort(([a], [b]) => a - b);
     const reason = "because a player's team could not be confirmed";

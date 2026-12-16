@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError, evaluationSavesSettled, getEvaluation, isNothingSaved, saveEvaluation, trackEvaluationSave,
 } from "../../api/client";
+import { blockLimit, textLimit } from "../../api/limits";
 import type { components } from "../../api/schema";
 
 export type EvaluationBlock = components["schemas"]["EvaluationBlock"];
@@ -35,10 +36,11 @@ export interface RemovedBlock {
 
 export const evaluationStatuses: EvaluationStatus[] = ["Not started", "In progress", "Done"];
 
-// What the local service takes (service/scouter/store.py): each text up to 20,000 characters, up to 500 blocks.
-export const textLimit = 20_000;
-export const blockLimit = 500;
+// What the service takes, read from its schema: the characters one text holds and the blocks one evaluation holds.
+export { blockLimit, textLimit };
 // The most drawing one snapshot keeps, as the length of its drawings written as compact JSON (SNAPSHOT_DRAWINGS_LIMIT).
+// service-value-ok: the service's schema gives this limit only in words, not as a number the web app can read.
+// Until it does, this copy must match service/scouter/store.py; the service refuses a larger snapshot either way.
 export const snapshotDrawingsLimit = 200_000;
 
 /** Whether a snapshot holds more drawing than one keeps. A snapshot saved before the limit still opens. */

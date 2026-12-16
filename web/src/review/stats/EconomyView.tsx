@@ -163,7 +163,7 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
           that level standing out. */}
       <BuyLevelNames rule={rule} top={top} />
 
-      <div className="economy-scroll" ref={scroll} onScroll={() => setTip(null)}>
+      <div className="economy-scroll" data-scrolls-sideways ref={scroll} onScroll={() => setTip(null)}>
         <div className="economy-plot">
           <svg className="economy-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             {bands.map((band) => (

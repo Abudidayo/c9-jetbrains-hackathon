@@ -262,6 +262,14 @@ a.game-card:hover {
   line-height: 16px;
   white-space: nowrap;
 }
+.game-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.game-invented { color: var(--color-sample); }
 
 .game-monogram {
   display: grid;

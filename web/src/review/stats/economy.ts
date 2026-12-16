@@ -70,11 +70,14 @@ export function roundAxis(...roundLists: readonly (readonly number[])[]) {
   return Array.from({ length: highest }, (_, index) => index + 1);
 }
 
-/** The three levels, named and bounded by the rule the service sent. Pistol rounds are marked on the points instead. */
+/**
+ * The three levels, bounded by the rule the service sent and named as every other place names the service's kinds
+ * (`kindNames`). Pistol rounds are marked on the points instead.
+ */
 export function buyBands(rule: EconomyRule, top: number) {
   return [
-    { id: "full", name: "Full buy", from: rule.full_buy_from, to: top },
-    { id: "half", name: "Half buy", from: rule.half_buy_from, to: rule.full_buy_from },
-    { id: "eco", name: "Eco", from: 0, to: rule.half_buy_from },
+    { id: "full", name: kindNames["full buy"], from: rule.full_buy_from, to: top },
+    { id: "half", name: kindNames["half buy"], from: rule.half_buy_from, to: rule.full_buy_from },
+    { id: "eco", name: kindNames.eco, from: 0, to: rule.half_buy_from },
   ] as const;
 }

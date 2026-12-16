@@ -359,6 +359,7 @@ def ability_changes(previous, feed_charges, post, delta, full, undone, reading):
             increments[key] = None
             charges[key] = None
         else:
+            # zero-ok: the frame has changed this ability by nothing until its first listed change
             increments[key] = charge_after(increments.get(key, 0), change)
             # A balance worked out below 0 can't be right, so it is unknown.
             charges[key] = charge_count(charge_after(feed_charges.get(key), increments[key]))
@@ -913,6 +914,15 @@ def map_id(entity) -> str | None:
     return game_id if isinstance(game_id, str) and game_id.strip() else None
 
 
+def event_kind(event) -> str:
+    """An event's type. A type that is missing, blank or not text can't be read, so neither can the event: read as an
+    event of no kind, a kill or a plant would go uncounted and look like none happened."""
+    kind = event.get("type") if isinstance(event, dict) else None
+    if not isinstance(kind, str) or not kind.strip():
+        raise ValueError("A match feed event has no type.")
+    return kind
+
+
 def routing_games(report) -> list:
     games = report.get("games") if isinstance(report, dict) else None
     return [game for game in games if map_id(game) is not None] if isinstance(games, list) else []
@@ -927,7 +937,7 @@ def game_events(envelopes: Iterable, entry: Entry, observe: Callable[[dict, dict
     current_game = None
     for envelope in envelopes:
         events = envelope["events"]
-        if not session or any(e["type"] == "grid-started-feed" for e in events):
+        if not session or any(event_kind(e) == "grid-started-feed" for e in events):
             session += 1
             current_game = None
         if session > entry.session:

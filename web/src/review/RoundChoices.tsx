@@ -94,7 +94,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
   return (
     <>
       {rounds?.length ? (
-        <fieldset ref={list} className="review-rounds">
+        <fieldset ref={list} className="review-rounds" data-scrolls-sideways>
           <legend className="sr-only">{pick ? "Pick rounds for the heat map" : "Choose a round"}</legend>
           {roundHalves(rounds, coachTeam).map((half, index, halves) => (
             <div key={half.key} role="group" aria-labelledby={`${id}-${index}`} className="review-half"

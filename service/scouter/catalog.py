@@ -86,8 +86,9 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
 def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None, feed: Path | None = None):
     series = {row["series_id"]: row for row in rows(root / "val/series.csv")}
     for row in rows(root / "meta/games.csv"):
-        if row["title"] != "val" or (row["session_valid"] or "").lower() != "true":
-            continue
+        title, valid = (row["title"] or "").strip(), (row["session_valid"] or "").strip().lower()
+        if (title and title != "val") or (valid and valid != "true"):
+            continue  # Another game's row, or a session the index marks as not valid.
         indexed_id = indexed_game_id(row)
         if game_id is not None and indexed_id != game_id:
             continue
@@ -97,6 +98,10 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
                 raise ValueError
         except ValueError:
             yield UnreadableGame(id=None, reason="This game is missing a usable ID.")
+            continue
+        if not title or not valid:
+            # A blank title or validity is not recorded, which is not the same as another game or an invalid session.
+            yield UnreadableGame(id=indexed_id, reason="The game index does not say whether this is a valid game.")
             continue
         try:
             info = series[row["series_id"]]
@@ -113,10 +118,22 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
 
 def catalog(root: Path, *, added: bool = False) -> Catalog:
     result = Catalog({}, [])
+    rows_by_id = {}
     for item in indexed_games(root, added=added):
         if isinstance(item, UnreadableGame):
             result.unreadable.append(item)
-        else:
-            _, _, entry = item
-            result.entries[entry.game.id] = entry
+            continue
+        row, info, entry = item
+        game_id = entry.game.id
+        if game_id in rows_by_id and rows_by_id[game_id] != (row, info):
+            # Two rows that give one game differently can't both be right, and picking one would hide the other.
+            if result.entries.pop(game_id, None) is not None:
+                result.unreadable.append(UnreadableGame(id=game_id, reason=TWO_ROWS))
+            continue
+        rows_by_id[game_id] = (row, info)
+        if not any(problem.id == game_id and problem.reason == TWO_ROWS for problem in result.unreadable):
+            result.entries[game_id] = entry
     return result
+
+
+TWO_ROWS = "The game index lists this game twice, with different details."

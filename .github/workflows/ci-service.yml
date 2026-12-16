@@ -20,4 +20,28 @@ jobs:
       - run: uv sync --locked --python 3.14
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
-      - run: uv run --locked pytest
+      # Missing data never becomes zero: no `or 0`, `.get(key, 0)` or `default=0` without `# zero-ok: <reason>`.
+      - name: No zero fallbacks in the counting code
+        run: uv run --locked python ../scripts/check_zero_fallbacks.py
+      # Everything but the missing-input variants, which the job below runs in parallel. This includes the bad-input
+      # tests (tests/test_malformed_inputs.py) and the zero-fallback lint's own tests.
+      - run: uv run --locked pytest -m "not variants"
+
+  missing-data:
+    name: Missing data is shown as unknown (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    defaults:
+      run:
+        working-directory: service
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.14
+      # Takes each input away from the invented game in turn and asks every route and counting tool about it.
+      - run: uv run --locked pytest -m variants -q
+        env:
+          MISSING_INPUT_SHARD: ${{ matrix.shard }}

@@ -1217,6 +1217,7 @@ def _says_when(text: str, level: str, match: re.Match[str]) -> bool:
     rounds" or "in 50% of rounds" it says which rounds the count is over, and rule 14 holds it to the round set."""
     if not _after_pistol(text, level, match):
         return False
+    # zero-ok: a text offset, not a count; with no break before the match its sentence starts the text
     start = max((stop.end() for stop in SENTENCE_BREAK.finditer(text, 0, match.start())), default=0)
     end = next((stop.start() for stop in SENTENCE_BREAK.finditer(text, match.end())), len(text))
     return PAIR.search(text, start, end) is None and PERCENTAGE.search(text, start, end) is None
@@ -1302,6 +1303,7 @@ class _Naming:
         return ASIDE_WORD.search(self.rest, max(0, team.start() - 40), team.start()) is not None
 
     def sentence_start(self, phrase: re.Match[str]) -> int:
+        # zero-ok: a text offset, not a count; with no break before the phrase its sentence starts the text
         return max((match.end() for match in SENTENCE_BREAK.finditer(self.rest, 0, phrase.start())), default=0)
 
     def sentence_end(self, phrase: re.Match[str]) -> int:

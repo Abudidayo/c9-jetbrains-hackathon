@@ -159,6 +159,7 @@
   transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
 }
 .heat-team .review-monogram { flex: none; }
+.heat-team-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .heat-team:hover { border-color: var(--color-border-hover); background: #182735; color: var(--color-ink); }
 .heat-team[aria-pressed="true"] {
   border-color: var(--color-accent);

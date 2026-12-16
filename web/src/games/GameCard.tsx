@@ -133,8 +133,10 @@ function useCrowdedMatchup(row: RefObject<HTMLElement | null>, names: string) {
       const score = element.querySelector<HTMLElement>(":scope > .game-score");
       if (teams.length !== 2 || !score) return;
       const style = getComputedStyle(element);
-      const room = element.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-      const gaps = 2 * (parseFloat(style.columnGap) || 0);
+      // zero-ok: a CSS length the browser reports as "normal" or "" takes no room, as 0 does.
+      const pixels = (length: string) => parseFloat(length) || 0;
+      const room = element.clientWidth - pixels(style.paddingLeft) - pixels(style.paddingRight);
+      const gaps = 2 * pixels(style.columnGap);
       const needed = teams.reduce((sum, team) => sum + naturalWidth(team), 0) + score.getBoundingClientRect().width + gaps;
       element.toggleAttribute("data-crowded", needed > room + .5);
     }
@@ -212,9 +214,14 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
           )}
         </span>
         <span className="game-meta">
-          {date && Number.isFinite(date.getTime()) ? (
-            <time className="game-chip" dateTime={game.started_at ?? undefined}>{formatDate.format(date)}</time>
-          ) : <span className="game-chip">Date unavailable</span>}
+          {/* An invented game says so on every card it appears on (AGENTS.md: samples are labelled as invented), beside
+              its date, so the art keeps its middle clear. */}
+          <span className="game-meta-row">
+            {game.source === "invented" && <span className="game-chip game-invented">Invented game</span>}
+            {date && Number.isFinite(date.getTime()) ? (
+              <time className="game-chip" dateTime={game.started_at ?? undefined}>{formatDate.format(date)}</time>
+            ) : <span className="game-chip">Date unavailable</span>}
+          </span>
           {library && (
             <span className="game-stage" title={game.event || "Tournament unavailable"}>
               <span className="sr-only">{game.event || "Tournament unavailable"}</span>

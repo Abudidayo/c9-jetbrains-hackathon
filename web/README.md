@@ -85,7 +85,7 @@ const { loading, error, data } = useApi(loadGame);
 ```
 
 After exporting a changed service schema, run `npm --prefix web run generate:api` and commit the generated
-`src/api/schema.ts`. Web CI checks that it matches `service/openapi.json`.
+`src/api/schema.ts` and `src/api/limits.ts`. Web CI checks that they match `service/openapi.json`.
 
 ## Checks
 
@@ -96,7 +96,11 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run e2e   # browser checks on the invented sample; run `npx playwright install chromium` once first
 ```
+
+[docs/TESTING.md](../docs/TESTING.md#web-checks) says what the lint's own rules and the browser checks enforce, and
+how to fix a failure.
 
 ## Hosted site
 

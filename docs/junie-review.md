@@ -8,8 +8,8 @@ pull request with several pushes costs one review. It runs on GitHub Actions, so
 1. When a pull request is ready, comment exactly `/junie review` on it.
 2. Within a minute an 👀 reaction shows the request was picked up. A few minutes later Junie's verdict appears as a
    comment: "Safe to merge", "Merge after fixes" or "Do not merge", with numbered findings and the cost.
-3. After fixing, push and comment `/junie review` again. A re-review looks at the pull request's whole diff against
-   `main` and checks the earlier findings first. Merging `main` into the branch doesn't add `main`'s changes to it.
+3. After fixing, push and comment `/junie review` again. A re-review looks only at what you changed since the last
+   review (see "Rounds" below), and says which earlier findings are fixed and which are still open.
 4. Each pull request gets 2 rounds. After that, move what is left to a Linear follow-up, or comment
    `/junie review force` for one more round.
 
@@ -21,20 +21,56 @@ Only comments from Abudidayo and Jessicacat0305 start a review. Pull requests th
 no Junie run, and the merge gate still checks them. Junie reviews against the pull request description, so say there
 what the Linear issue asks for.
 
+## Rounds
+
+- **Round 1** reviews the whole pull request against `main`.
+- **Each later round** reviews only the changes since the head the last review saw, which the last verdict comment
+  records. Changes that came in by merging `main` are left out, so they aren't reviewed again. Junie gets the last
+  round's findings, starts its reply with one line per finding ("Round 1 finding 2 - fixed" or "still open"), lists
+  the ones still open again in full, and keeps new findings to the changed lines and how they interact with the rest
+  of the code. It may read unchanged code to understand the change.
+- The verdict comment says what was reviewed, for example "Reviewed abc1234..def5678, the changes since round 1,
+  3 commits, 6 files". Commits count the author's own commits, not merges or `main`'s.
+- **A later round reviews the whole pull request again**, and the verdict comment says so and why, when:
+  - the head the last review saw is no longer in the branch's history, because the branch was force-pushed or rebased;
+  - `main`, merged into the branch since the last review, conflicts with the reviewed changes (outside
+    `docs/build-log.md`), so the new changes can't be told apart from `main`'s.
+- If the branch has only merged `main` or changed the build log since the last review, there is nothing new to review.
+  The run says so and uses no credits or round; the last verdict still stands, and the merge gate counts it.
+
+How the changes since the last review are worked out: the script applies the changes the last review saw to the
+version of `main` the branch includes now (`git merge-tree`). That is what the branch would hold had it only merged
+`main` since. Junie diffs that against the head. When the author didn't merge `main`, this is exactly the commits since
+the last review. When they did, `main`'s changes are on both sides and drop out, while anything the author changed in
+the merge itself still shows. It is the same comparison the merge gate uses to decide whether a review is still
+current, so "nothing new" for a round means "still current" for the gate. Reviewing the commit range `old..new` minus
+merge commits was the alternative; it misses changes made inside a merge and can't show a later commit that undoes an
+earlier one as one change.
+
 ## What happens behind the comment
 
 ```text
 PR comment "/junie review"
   -> .github/workflows/junie-review.yml (issue_comment, on GitHub's runner)
-  -> scripts/junie_review.py prepare   brief from .junie/review-brief.md, the diff and the pull request description
+  -> scripts/junie_review.py prepare   brief from .junie/review-brief.md: the range to review, the last round's
+                                       findings and the pull request description
   -> scripts/junie_review.py run       Junie CLI in a throwaway checkout of the pull request
   -> scripts/junie_review.py comment   verdict, findings and cost posted on the pull request
 ```
 
-- Junie doesn't check CI. The merge gate does.
-- Each verdict comment carries a hidden record (`<!-- junie-review {...} -->`): the head commit, round, verdict,
-  counts, model and credits. The next round, the gate and the build log all read it. Only records posted by
-  `github-actions[bot]` count, so a comment written by hand can't fake a verdict.
+- Junie doesn't check CI. The merge gate does. Junie also doesn't spend findings on the mechanical forms CI now
+  catches (missing data shown as zero, layout overflow, malformed input, jargon on screen, the invented-data label,
+  web and service type drift) unless the check plainly can't catch the case; `.junie/guidelines.md` has the list.
+- Each verdict comment carries a hidden record (`<!-- junie-review {...} -->`): the head commit, round, what was
+  reviewed (`scope`, `since`, `range`, and why a later round was a full review), verdict, counts, model and credits.
+  The next round, the gate and the build log all read it. Only records posted by `github-actions[bot]` count, so a
+  comment written by hand can't fake a verdict.
+- The script reads Junie's reply for the verdict and counts. Every `[P1]` or `[P2]` tag counts as a finding, even in
+  code, so a finding can't hide. A `Verdict:` inside inline code or quotes is a quote, not the verdict; all other
+  `Verdict:` mentions must agree, or the run fails instead of posting. Every reply recovered from PRs #23 to #74 is a
+  golden test in `scripts/fixtures/junie/` (`expected.json` says what each one must parse to, and why where it
+  differs from a count by hand). When a reply is read wrongly, add it there with the right result, then fix the
+  parser. Run the tests with `python3 -m unittest discover -s scripts -p 'test_*.py'`.
 - Costs come from Junie's own usage report for that run, never from an estimate.
 
 ### Safety
@@ -90,7 +126,7 @@ Once Junie's latest verdict is "Safe to merge":
    ```
 
    This writes one row per real Junie review of that pull request, from the review records: date, whose credits,
-   model, findings, verdict and credits.
+   model, the range reviewed, findings, verdict and credits.
 
 2. From an up-to-date `main` checkout, run the gate on the new head and merge only when it says ready:
 

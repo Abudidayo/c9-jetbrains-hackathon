@@ -55,9 +55,12 @@ From `service/`:
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked pytest
+uv run --locked python ../scripts/check_zero_fallbacks.py
 uv run --locked python export_openapi.py
 ```
 
-Tests use the invented game, including temporary compressed copies to exercise the starter reader. A test compares
+Tests use the invented game, including temporary compressed copies to exercise the starter reader. The full run
+includes about 1,150 missing-input variants (two minutes); `pytest -m "not variants"` leaves them out. The checks
+for missing and bad data are described in [docs/TESTING.md](../docs/TESTING.md#service-checks-for-missing-and-bad-data). A test compares
 the committed schema with the live API schema. The export command writes only the type definitions and route
 metadata to `openapi.json`.

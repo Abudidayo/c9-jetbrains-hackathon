@@ -80,7 +80,9 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
         {game.teams.map((team) => (
           <button key={team.id} type="button" className="heat-team" data-team={colours.get(team.id)}
             aria-pressed={team.id === state.teamId} onClick={() => state.setTeamId(team.id)}>
-            <TeamLogo name={team.name} className="review-monogram" />{team.name?.trim() || "Team unknown"}
+            <TeamLogo name={team.name} className="review-monogram" />
+            {/* A long name is cut short with an ellipsis; the whole name is the button's tooltip. */}
+            <span className="heat-team-name" title={team.name?.trim() || undefined}>{team.name?.trim() || "Team unknown"}</span>
           </button>
         ))}
       </div>
@@ -165,7 +167,8 @@ type MiniFacts = Pick<HeatMiniProps, "player" | "kind" | "thin" | "stale" | "uns
 /** What the small map of a player says about it, for its label and its hover text. */
 function miniWords(mini: MiniFacts, noTeamText: string | null) {
   const { layer, missing } = miniFacts(mini.player[mini.kind], mini.unsure);
-  const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
+  // Said only of a layer that was counted, over the rounds it was counted over.
+  const rounds = layer && plural(layer.counted_over.round_count, "round");
   const label = `${playerName(mini.player)}, ${miniSummary(mini, noTeamText)}`;
   // A thin small map carries no badge over its picture, as on the board. Its hover text and label say it instead.
   const title = missing ? layer?.missing.total : mini.stale ? undefined
@@ -179,6 +182,7 @@ export function HeatMini({ player, kind, spots, stale, unsure, art, view, layerK
   return (
     <>
       <span className="heat-mini-art">
+        {/* zero-ok: before the map's frame loads, the small map is framed unturned; nothing is drawn on it yet. */}
         <svg viewBox={smallMapFrame[view?.rotation ?? 0]} aria-hidden="true">
           {art && view && <image href={art.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
             transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
@@ -225,14 +229,15 @@ function EachPlayer({ game, state, players }: { game: Game; state: EachPlayerSta
   const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
   const art = useMapImage(mapImageUrl(game.map));
   const { data, stale, waitingForPicks } = state.answer;
-  const cellSize = data?.grid.cell_size ?? 400;
+  // The size of a square comes with the answer. With no answer there are no small maps to draw.
+  const cellSize = data?.grid.cell_size ?? null;
   // Kills or deaths with no recorded team, or rounds left out of the count, could be any player's: a player with
   // nothing placed is then never shown as a zero.
   const noTeam = data && state.kind !== "positions" ? noTeamNote(data.unassigned_by_kind, state.kind, data.game_ids.length > 1) : null;
   const leftOutHolds = Boolean(data && leftOutMayHold(data.excluded_rounds, state.teamId ?? "", state.kind));
 
   const minis = useMemo(() => {
-    if (!view) return [];
+    if (!view || cellSize === null) return [];
     const origin = view.project({ x: 0, y: 0 });
     const edge = view.project({ x: cellSize, y: 0 });
     return miniPictures(players, state.kind, cellSize, view.project, Math.hypot(edge.x - origin.x, edge.y - origin.y));

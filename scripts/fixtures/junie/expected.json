@@ -1,0 +1,833 @@
+{
+  "pr23-local.md": {
+    "verdict": "Unclear",
+    "findings": 0,
+    "nits": 0,
+    "note": "Local run before the reply format was settled: no \"Verdict:\" line, so Unclear."
+  },
+  "pr24-cost-test-a.md": {
+    "verdict": "Merge after fixes",
+    "findings": 6,
+    "nits": 0
+  },
+  "pr24-cost-test-b.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr24-cost-test-c.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 8
+  },
+  "pr24-local-1.md": {
+    "verdict": "Unclear",
+    "findings": 0,
+    "nits": 0,
+    "note": "Local run before the reply format was settled: no \"Verdict:\" line, so Unclear."
+  },
+  "pr24-local-2.md": {
+    "verdict": "Unclear",
+    "findings": 0,
+    "nits": 0,
+    "note": "Local run before the reply format was settled: no \"Verdict:\" line, so Unclear."
+  },
+  "pr24-local-3.md": {
+    "verdict": "Unclear",
+    "findings": 0,
+    "nits": 0,
+    "note": "Local run before the reply format was settled: no \"Verdict:\" line, so Unclear."
+  },
+  "pr24-local-4.md": {
+    "verdict": "Unclear",
+    "findings": 0,
+    "nits": 0,
+    "note": "Local run before the reply format was settled: no \"Verdict:\" line, so Unclear."
+  },
+  "pr24-local-5.md": {
+    "verdict": "Unclear",
+    "findings": 0,
+    "nits": 0,
+    "note": "Local run before the reply format was settled: no \"Verdict:\" line, so Unclear."
+  },
+  "pr25-local-recheck.md": {
+    "verdict": "Do not merge",
+    "findings": 8,
+    "nits": 0
+  },
+  "pr25-r1-t3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 12,
+    "nits": 0,
+    "note": "Quotes \"Verdict: Safe to merge after fixes\" in a finding; the quote must not make the reply Unclear."
+  },
+  "pr25-r2-t3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr25-r3-t3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr26-r1-t3.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr26-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr27-r1-local.md": {
+    "verdict": "Unclear",
+    "findings": 3,
+    "nits": 0,
+    "note": "Says \"Review verdict:\" instead of \"Verdict:\", so the verdict is Unclear and nothing is posted."
+  },
+  "pr28-r1-t3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr28-r1-unposted.md": {
+    "verdict": "Unclear",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr28-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr28-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr28-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr28-r4.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr28-r5.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr29-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr29-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr29-r3.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr30-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr30-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr30-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr30-r4.md": {
+    "verdict": "Do not merge",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr30-r5.md": {
+    "verdict": "Do not merge",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr30-r6.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr31-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr31-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr31-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr32-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0,
+    "note": "Counts 3, not 2: the reply quotes a [P1] tag inside a finding, and every tag counts by design."
+  },
+  "pr32-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0,
+    "note": "Counts 3, not 2: the reply quotes a [P1] tag inside a finding, and every tag counts by design."
+  },
+  "pr32-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0,
+    "note": "Counts 2, not 1: the reply quotes a [P1] tag inside a finding, and every tag counts by design."
+  },
+  "pr32-r4.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr33-r1-unposted.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0,
+    "note": "The parser at the time said Unclear, so it was not posted. The one-line summary is a valid verdict."
+  },
+  "pr33-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0,
+    "note": "Quotes a verdict in inline code in a finding; the quote must not make the reply Unclear."
+  },
+  "pr33-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0,
+    "note": "Quotes a verdict in inline code in a finding; the quote must not make the reply Unclear."
+  },
+  "pr33-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0,
+    "note": "Quotes verdicts in inline code in a finding; the quotes must not make the reply Unclear."
+  },
+  "pr33-r4.md": {
+    "verdict": "Merge after fixes",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr33-r5-unposted.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0,
+    "note": "The parser at the time said Unclear, so it was not posted. The quoted verdicts are now ignored."
+  },
+  "pr34-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr34-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr34-r3.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr35-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr35-r2.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr36-r1.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr37-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr38-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr39-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr39-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr40-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr40-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr41-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr41-r2-unposted.md": {
+    "verdict": "Unclear",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr41-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr43-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr43-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr44-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr44-r10.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr44-r11.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr44-r12.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr44-r13.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr44-r14.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr44-r15.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr44-r16.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr44-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr44-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr44-r4.md": {
+    "verdict": "Merge after fixes",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr44-r5.md": {
+    "verdict": "Merge after fixes",
+    "findings": 7,
+    "nits": 0
+  },
+  "pr44-r6.md": {
+    "verdict": "Merge after fixes",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr44-r7.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr44-r8.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr44-r9.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr45-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 6,
+    "nits": 0
+  },
+  "pr45-r2-unposted.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr45-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr45-r3.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr45-r4.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr45-r5.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr45-r6.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr45-r7.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr45-r8.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr45-r9.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr46-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr46-r10.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr46-r11.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr46-r12.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr46-r13.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr46-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr46-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr46-r4.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr46-r5.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr46-r6.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr46-r7.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr46-r8.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr46-r9.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr47-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr47-r2.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 1
+  },
+  "pr48-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr48-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr48-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr48-r4.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr48-r5.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr50-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr50-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr51-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr51-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr52-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr52-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr53-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr53-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr54-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 6,
+    "nits": 1
+  },
+  "pr54-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 6,
+    "nits": 1
+  },
+  "pr55-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr55-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr56-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 8,
+    "nits": 0
+  },
+  "pr56-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 6,
+    "nits": 1
+  },
+  "pr57-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 8,
+    "nits": 0
+  },
+  "pr57-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 7,
+    "nits": 0
+  },
+  "pr58-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr58-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr59-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr59-r2.md": {
+    "verdict": "Safe to merge",
+    "findings": 0,
+    "nits": 0
+  },
+  "pr60-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr60-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr61-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr61-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr62-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr63-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr64-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr64-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr64-r3.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr64-r4.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr65-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 6,
+    "nits": 0
+  },
+  "pr65-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr65-r3.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr65-r4.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr65-r5.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr65-r6.md": {
+    "verdict": "Merge after fixes",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr65-r7.md": {
+    "verdict": "Merge after fixes",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr66-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr66-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr67-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 3,
+    "nits": 0
+  },
+  "pr67-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr68-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr68-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 1,
+    "nits": 0
+  },
+  "pr69-r1.md": {
+    "verdict": "Merge after fixes",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr69-r2.md": {
+    "verdict": "Merge after fixes",
+    "findings": 2,
+    "nits": 0
+  },
+  "pr70-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 7,
+    "nits": 0
+  },
+  "pr70-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 6,
+    "nits": 0
+  },
+  "pr71-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 13,
+    "nits": 0
+  },
+  "pr71-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 12,
+    "nits": 0
+  },
+  "pr73-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr73-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr73-r3.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr74-r1.md": {
+    "verdict": "Do not merge",
+    "findings": 4,
+    "nits": 0
+  },
+  "pr74-r2.md": {
+    "verdict": "Do not merge",
+    "findings": 5,
+    "nits": 0
+  },
+  "pr74-r3.md": {
+    "verdict": "Do not merge",
+    "findings": 7,
+    "nits": 0
+  }
+}
