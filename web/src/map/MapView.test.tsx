@@ -543,6 +543,9 @@ it("keeps a caller's explanations of its own marks behind Map notes with the map
 });
 
 it("puts the key, the estimate, the explanations and the spike into a slot, and keeps only what is missing above", () => {
+  // The art is installed, so the only thing missing is Moth's position, on a fresh clone too.
+  vi.mocked(agentPortraitUrl).mockReturnValue("/game-assets/invented-agent.png");
+  vi.mocked(mapImageUrl).mockReturnValue("/game-assets/invented-map.png");
   const slot = document.createElement("ul");
   document.body.append(slot);
   const carried = { ...props.timeline, players: [player, { ...player, player_id: "moth", name: "Moth", position: null }],
