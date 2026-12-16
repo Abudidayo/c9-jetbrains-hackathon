@@ -315,3 +315,16 @@ Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams
   dialog has its own Public title, empty each time, that only the coach types.
 - The link is a fixed copy. It cannot be revoked. Deploy only the standalone reader in
   `web/public/evaluation/` to the viewer host. Do not upload the checkout or the local data directory.
+
+## D-042 How the map is turned and named (Appearance, C9-57) - Accepted
+
+Decided by Abudi on 2026-12-16 ("match the board"): the map follows the prototype's board.
+
+- **View from:** Attacker side shows the map picture as it comes, and Defender side turns it half round, on every map.
+  This replaces the earlier rule that turned each map so the chosen side's spawn was at the bottom, which left Ascent a
+  quarter turn off the board. Drawings, snapshot boxes and highlights are kept in game units, so they stay on the same
+  map spots whichever way the map is turned.
+- **Area names:** the map names only its main areas, in short words, as the board does on Ascent: each site with its
+  Main (or its Long and Short when it has no Main) and its Lobby, Mid once, and both spawns, plus Market on Ascent. They
+  are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
+  a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.

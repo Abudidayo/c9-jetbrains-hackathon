@@ -1,6 +1,6 @@
-import { calloutDisplayName } from "./callouts";
+import type { MainArea } from "./callouts";
 import { MAP_SIZE } from "./projection";
-import type { Callout, GamePoint } from "./types";
+import type { GamePoint } from "./types";
 
 type Project = (point: GamePoint) => { x: number; y: number };
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
@@ -85,20 +85,23 @@ export function nameplate(name: string, { x, y }: GamePoint, portraitSize: numbe
   };
 }
 
-export function areaLabels(callouts: readonly Callout[], project: Project) {
-  const labels: { name: string; site: boolean; x: number; y: number; width: number }[] = [];
-  for (const callout of callouts) {
-    const name = calloutDisplayName(callout);
-    const site = callout.region === "Site";
-    const width = name.length * (site ? 15 : 11) + 8;
-    const point = project(callout);
-    const x = clamp(point.x, width / 2, MAP_SIZE - width / 2);
-    // Try the recorded location first, then alternate below and above it in text-height steps.
-    for (let row = 0; row < 2 * Math.ceil(MAP_SIZE / 30); row++) {
-      const offset = Math.ceil(row / 2) * (row % 2 ? 30 : -30);
-      const y = clamp(point.y + offset, 15, MAP_SIZE - 15);
-      if (labels.some(label => Math.abs(x - label.x) < (width + label.width) / 2 && Math.abs(y - label.y) < 28)) continue;
-      labels.push({ name, site, x, y, width });
+/**
+ * Where to write the map's area names: on their spot, or the nearest free row below or above it, so no two names
+ * overlap. `size` is the names' height in map units. The width of a name is the board's: 11 of its 15 units a letter.
+ */
+export function areaLabels(areas: readonly MainArea[], project: Project, size: number) {
+  const labels: { name: string; x: number; y: number; width: number }[] = [];
+  const row = 2 * size;
+  for (const { name, point } of areas) {
+    const width = (name.length * 11 + 10) * size / 15;
+    const spot = project(point);
+    const x = clamp(spot.x, width / 2, MAP_SIZE - width / 2);
+    // Try the area's own spot first, then alternate below and above it a row at a time.
+    for (let step = 0; step < 2 * Math.ceil(MAP_SIZE / row); step++) {
+      const offset = Math.ceil(step / 2) * (step % 2 ? row : -row);
+      const y = clamp(spot.y + offset, size, MAP_SIZE - size);
+      if (labels.some(label => Math.abs(x - label.x) < (width + label.width) / 2 && Math.abs(y - label.y) < row - 2)) continue;
+      labels.push({ name, x, y, width });
       break;
     }
   }

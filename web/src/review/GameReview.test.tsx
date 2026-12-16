@@ -2035,10 +2035,14 @@ it("still draws a saved line, rectangle and circle, though they are no longer to
   const { layer, tools } = await openSavedShapes();
   await waitFor(() => expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument());
   expect(layer.querySelector('polyline[data-drawing="Line"]')).toHaveAttribute("stroke", "#2fd9b6");
-  expect(layer.querySelector('polyline[data-drawing="Rectangle"]')).toHaveAttribute("points", "200,200 400,200 400,300 200,300 200,200");
+  // Saved in game units, so a corner comes back on the board to within rounding.
+  const corners = layer.querySelector('polyline[data-drawing="Rectangle"]')!.getAttribute("points")!.split(" ")
+    .map(corner => corner.split(",").map(Number));
+  expect(corners).toEqual([[200, 200], [400, 200], [400, 300], [200, 300], [200, 200]]
+    .map(corner => corner.map(value => expect.closeTo(value, 6))));
   const circle = layer.querySelector('circle[data-drawing="Circle"]')!;
-  expect(circle).toHaveAttribute("r", "100");
-  expect(circle).toHaveAttribute("cx", "500");
+  expect(Number(circle.getAttribute("r"))).toBeCloseTo(100, 6);
+  expect(Number(circle.getAttribute("cx"))).toBeCloseTo(500, 6);
   for (const name of ["Line", "Rectangle", "Circle"]) expect(tools.queryByRole("button", { name })).not.toBeInTheDocument();
 });
 

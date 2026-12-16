@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import type { CSSProperties, ReactNode } from "react";
 import { AppearanceContext, iconScale } from "./appearance";
 import { areaLabels, nameplate, playerMarkers, PORTRAIT_SIZE } from "./layout";
+import { mainAreas } from "./callouts";
 import { readFloor, travelCone } from "./floor";
 import type { Floor } from "./floor";
 import { glideMarkers, slideMarkers } from "./glide";
@@ -271,11 +272,12 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     return () => animation?.cancel();
   }, [rotation, region]);
   const unit = useScreenUnit(board);
+  const labelSize = Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit);
   const labels = useMemo(() => map && view && <g className="map-areas"
-    style={{ "--map-label-size": `${Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit)}px` } as CSSProperties}>
-    {areaLabels(map.callouts, view.project).map(({ name, x, y }) =>
-      <text key={`${name}-${x}-${y}`} x={x} y={y}>{name}</text>)}
-  </g>, [map, view, unit]);
+    style={{ "--map-label-size": `${labelSize}px` } as CSSProperties}>
+    {areaLabels(mainAreas(map), view.project, labelSize).map(({ name, x, y }) =>
+      <text key={name} x={x} y={y}>{name}</text>)}
+  </g>, [map, view, labelSize]);
   const nameSize = Math.max(NAME_SIZE, TEXT_MIN_PIXELS * unit);
   const frameAt = useMemo(() => timeline && indexRound(timeline), [timeline]);
   const { players, spike, motion } = frame ?? (at && frameAt ? frameAt(at, chosen) : emptyFrame);

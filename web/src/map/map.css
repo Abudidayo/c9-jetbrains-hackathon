@@ -21,14 +21,12 @@
 
 .map-art { opacity: .46; }
 
-/* The area names, small and grey as on the board. A thin, soft edge keeps them readable on the map picture without
-   the heavy dark outline. */
+/* The area names, small and grey with a dark edge, as on the board: 15 units tall with a 4 unit edge. */
 .map-areas {
   pointer-events: none;
   fill: var(--color-sample-text);
   stroke: var(--color-canvas);
-  stroke-width: calc(var(--map-label-size, 15px) * .16);
-  stroke-opacity: .55;
+  stroke-width: calc(var(--map-label-size, 15px) * 4 / 15);
   stroke-linejoin: round;
   paint-order: stroke;
   text-anchor: middle;

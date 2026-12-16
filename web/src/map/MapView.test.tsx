@@ -64,9 +64,9 @@ it("puts each face and both layer slots on the same rotated map", () => {
   for (const mark of dots) {
     const x = mark.getAttribute("cx");
     const y = mark.getAttribute("cy");
-    // Raw normalized (0.533895, 0.223242), rotated clockwise 90 degrees.
-    expect(Number(x)).toBeCloseTo(795.400192, 5);
-    expect(Number(y)).toBeCloseTo(546.70848, 5);
+    // Raw normalized (0.533895, 0.223242): the attacker side shows the map picture as it comes.
+    expect(Number(x)).toBeCloseTo(546.70848, 5);
+    expect(Number(y)).toBeCloseTo(228.599808, 5);
     expect(wren.closest("g")).toHaveAttribute("transform", `translate(${x} ${y})`);
   }
   expect(dots[0].compareDocumentPosition(wren) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -181,8 +181,8 @@ it("fans coincident players out into separate pointer targets, each with a leade
     const [x, y] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
     // The dot is on the true place; the line runs from it to the edge of the icon, never across the face.
     const leader = drawn[index];
-    expect(leader.dot.x).toBeCloseTo(795.400192, 5);
-    expect(leader.dot.y).toBeCloseTo(546.70848, 5);
+    expect(leader.dot.x).toBeCloseTo(546.70848, 5);
+    expect(leader.dot.y).toBeCloseTo(228.599808, 5);
     expect([leader.x1, leader.y1]).toEqual([leader.dot.x, leader.dot.y]);
     expect(Math.hypot(leader.x2 - x, leader.y2 - y)).toBeCloseTo(PORTRAIT_SIZE / 2, 5);
     for (const centre of centres) expect(Math.hypot(x - centre.x, y - centre.y)).toBeGreaterThan(48);
@@ -270,8 +270,8 @@ it.each([
   let totalX = 0;
   let totalY = 0;
   for (const [i, { anchor, x, y }] of markers.entries()) {
-    const anchorX = 795.400192 + (xs[i] - 5000) * 0.00007 * 1024;
-    const anchorY = 546.70848;
+    const anchorX = 546.70848;
+    const anchorY = 228.599808 - (xs[i] - 5000) * 0.00007 * 1024;
     expect(anchor.x).toBeCloseTo(anchorX, 5);
     expect(anchor.y).toBeCloseTo(anchorY, 5);
     totalX += anchorX;
@@ -434,19 +434,29 @@ it("lets the most recent pointer or keyboard interaction choose the tooltip", as
   expect(screen.getByRole("tooltip")).toHaveTextContent("Wren");
 });
 
-it("keeps every named area at a distinct label position on both sides of every map", () => {
+it("names only the main areas, in short words, and keeps them apart on both sides of every map", () => {
   const { container, rerender } = render(looking({}, <MapView {...props} />));
+  // As on the prototype's board.
+  expect([...container.querySelectorAll(".map-areas text")].map(label => label.textContent).sort()).toEqual([
+    "A Lobby", "A Main", "A Site", "Attacker Spawn", "B Lobby", "B Main", "B Site", "Defender Spawn", "Market", "Mid",
+  ]);
   for (const map of snapshot.maps) {
+    const sites = [...new Set(map.callouts.filter(c => c.region === "Site").map(c => `${c.superRegion} Site`))];
     for (const side of ["attacker", "defender"] as const) {
       rerender(looking({ viewFrom: side }, <MapView {...props} mapName={map.name} />));
-      const labels = [...container.querySelectorAll(".map-areas text")];
-      expect(labels.length, map.name).toBe(map.callouts.length);
-      const points = labels.map(label => [label.getAttribute("x"), label.getAttribute("y")].join(","));
-      expect(new Set(points).size, map.name).toBe(points.length);
-      if (map.name === "Pearl") {
-        const club = screen.getByText("B Club");
-        const shops = screen.getByText("Mid Shops");
-        expect(Math.abs(Number(club.getAttribute("y")) - Number(shops.getAttribute("y")))).toBeGreaterThan(20);
+      const labels = [...container.querySelectorAll(".map-areas text")].map(label => ({
+        name: label.textContent!, x: Number(label.getAttribute("x")), y: Number(label.getAttribute("y")),
+      }));
+      const names = labels.map(label => label.name);
+      expect(names, map.name).toEqual(expect.arrayContaining([...sites, "Attacker Spawn", "Defender Spawn"]));
+      expect(labels.length, map.name).toBeLessThanOrEqual(12);
+      // No two names overlap: the board's width of 11 of its 15 units a letter, and a row of text between them.
+      const width = (name: string) => name.length * 11 + 10;
+      for (const [index, a] of labels.entries()) {
+        for (const b of labels.slice(index + 1)) {
+          const apart = Math.abs(a.x - b.x) >= (width(a.name) + width(b.name)) / 2 || Math.abs(a.y - b.y) >= 28;
+          expect(apart, `${map.name}, ${side}: ${a.name} and ${b.name}`).toBe(true);
+        }
       }
     }
   }
