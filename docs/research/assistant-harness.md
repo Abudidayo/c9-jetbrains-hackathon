@@ -144,7 +144,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 
 | Tool | What it does | Data it reads | Opens in |
 |---|---|---|---|
-| `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). The weapon waits until kills carry it (D-040). A kill there is a fight won, a death a fight lost (D-044). | kills, positions | Heatmap |
+| `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). The weapon waits until kills carry it (D-040). A kill there is a fight won (D-044). | kills, positions | Heatmap |
 | `duels` | Who wins which fights, player against player: how many fights two opposing players had and how many each won. A fight is one kill between opposing players, as on the Duels panel. Fights in an area come from `count_kills` (D-044). | kills | Duels |
 | `weapon_use` | What a player or team buys and gets kills with, by buy level and side. | kills, loadouts, items | Economy |
 | `ability_use` | Where an ability is used from, which way the player faced, and when in the round. Never where it landed. | abilities, casts | Utility |
@@ -235,8 +235,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 - A pattern under the minimum that does not say it is only a few rounds, or that uses a habit word, is turned down.
 - "Every", "always" or "most" without the count that backs it is turned down.
 - Fight-result wording must name the winner and match the fight count and named rounds on `duels`, and a claim on
-  `duels` names no place, part of the round, weapon or ability. On `count_kills`, "won a fight" describes a kill and
-  "lost a fight" describes a death, with the count still over rounds (D-044).
+  `duels` names no place, part of the round, weapon or ability. On `count_kills`, "won a fight" describes a kill,
+  with the count still over rounds, and "lost a fight" is turned down, as a death can be a self-kill (D-044).
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down.
 - A claim about other games that does not name them, or that mixes sides or buy levels, is turned down.

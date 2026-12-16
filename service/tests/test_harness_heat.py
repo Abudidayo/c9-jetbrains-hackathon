@@ -533,12 +533,15 @@ def test_checker_accepts_true_position_kill_and_death_claims(runner, three_areas
         ("kills", "won a fight", None),
         ("kills", "won fights", None),
         ("kills", "won a duel", None),
-        ("deaths", "lost a fight", None),
-        ("deaths", "lost fights", None),
+        # The Heatmap's deaths include self-kills and teamkills, which are no fights lost.
+        ("deaths", "lost a fight", "Say died or deaths"),
+        ("deaths", "lost fights", "Say died or deaths"),
         ("deaths", "won a fight", "The cited result counts deaths"),
         ("kills", "lost a fight", "The cited result counts kills"),
         ("kills", "won 3 fights", "Say rounds, not fights"),
         ("kills", "won round 2 and got a kill", "Remove 'won'"),
+        ("kills", "won a fight and the round", "joined on after 'won a fight'"),
+        ("kills", "won a fight and round 2", "joined on after 'won a fight'"),
         ("kills", "won a fight against Kite", "doesn't say who else was there"),
     ],
 )
@@ -559,6 +562,23 @@ def test_heatmap_fight_wording_gives_kills_or_deaths_over_rounds(runner, three_a
         assert verdict.passed, verdict.problems
     else:
         assert any(problem.rule == 1 and reason in problem.reason for problem in verdict.problems), verdict.problems
+
+
+@pytest.mark.parametrize("words", ["got a kill by baiting", "won a fight by baiting"])
+def test_heatmap_kill_wording_gives_no_cause(runner, three_areas, words):
+    result = count_in(
+        runner, "count_kills", kind="kills", player="Fern", team="red", area="B Site", part="before_plant"
+    )
+    (row,) = result.rows
+    text = f"Fern {words} at B Site before the plant in {row.count} of {row.out_of} rounds, only a few rounds."
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=GAME_ID,
+        coach_team_id="blue",
+    )
+    assert [problem.rule for problem in verdict.problems] == [5], verdict.problems
 
 
 @pytest.mark.parametrize(

@@ -1262,6 +1262,18 @@ def duel_claim_evidence():
         ("Fern killed Kite in 2 rounds out of 3 fights", "Give fights"),
         ("Fern won 2 of 3 fights against Kite and won the round", "Remove 'won'"),
         ("Fern won 2 of 3 fights against Kite at B Main", "come from count_kills"),
+        # Nothing is joined on after the result, which would be won too.
+        ("Fern won 2 of 3 fights against Kite and the round", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite and round 2", "Say who won and against whom"),
+        ("Fern won 2 of 3 fights against Kite and Wren", "Say who won and against whom"),
+        ("Fern killed Kite 2 times, and Wren too", "Say who won and against whom"),
+        ("Fern won a fight against Kite in rounds 1 and 2", "round where Fern won a fight"),
+        # A round in a sentence with no count of its own goes on about the result before it.
+        ("Fern beat Kite 2 times; rounds 1 and 2", "round where Fern won a fight"),
+        ("Fern beat Kite 2 times. Round 1", "round where Fern won a fight"),
+        ("Fern beat Kite 2 times. Round 2", None),
+        # A time isn't tied to the winner.
+        ("Fern killed Kite 2 times, at 0:09", "Give fights instead of '0:09'"),
     ],
 )
 def test_duels_claims_use_fights_for_wins_and_rounds_for_round_counts(duel_claim_evidence, text, reason):
@@ -1293,8 +1305,10 @@ def test_duels_claims_do_not_say_where_when_or_with_what(duel_claim_evidence, te
     results, result, row = duel_claim_evidence
     draft = Draft(claims=[Claim(text=f"{text}, only a few rounds.", result=result.name, rounds=row.rounds)])
     verdict = check_draft(draft, results, question="Who won the fights?", open_game_id=GAME_ID, coach_team_id="blue")
-    assert [problem.rule for problem in verdict.problems] == [1]
-    assert verdict.problems[0].reason.startswith(f"Remove {words}. The cited result counts fights between the two")
+    assert any(
+        problem.rule == 1 and problem.reason.startswith(f"Remove {words}. The cited result counts fights between")
+        for problem in verdict.problems
+    ), verdict.problems
 
 
 @pytest.mark.parametrize(
@@ -1308,6 +1322,10 @@ def test_duels_claims_do_not_say_where_when_or_with_what(duel_claim_evidence, te
         ("Fern won all fights against Kite, 2 of 3 fights", "all"),
         ("Fern never beat Kite, 2 of 3 fights", "never"),
         ("Fern beat Kite, 2 of 3 fights. They fought in every round, 2 of 4 rounds", "every"),
+        # Without a winner a fight count is all of the pair's fights, which backs no count word.
+        ("Fern and Kite always fought, 3 times", "always"),
+        ("Fern and Kite usually fought, 3 times", "usually"),
+        ("Fern and Kite often fought, 3 fights", "often"),
     ],
 )
 def test_duel_count_words_use_wins_out_of_fights(duel_claim_evidence, text, unbacked):

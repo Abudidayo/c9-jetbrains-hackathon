@@ -372,12 +372,19 @@ Decided by Jessica on 2026-12-16 (C9-39, part 3c).
   each player won. A fight is one kill between the players.
 - **Fight wording on Duels:** a claim names both players and makes the winner clear, as in "Fern won 2 of 3 fights
   against Kite" or "Kite died to Fern 2 times". Fight counts use the player's wins and the pair's fight total. A
-  round named with a winner must contain a fight that player won against the other. Without a winner, a claim
-  can give the pair's fight total or the number of rounds with a fight.
+  round named with a winner, or in a short sentence right after, as in "Round 2.", must contain a fight that player
+  won against the other. Nothing is joined on after the result with "and" or "with", since that would be won too
+  ("won 2 of 3 fights against Kite and the round"), and the sentence gives no clock time. Without a winner, a claim
+  can give the pair's fight total or the number of rounds with a fight, but no count word such as "always": the
+  total is all of their fights.
 - **Whole rounds:** `duels` counts over whole rounds, so a claim on it names no place, part of the round, time,
   weapon, the spike, an ability or what the players did, as in "fought at B Site" or "killed Kite with an
   Operator". A fight in an area is a `count_kills` claim.
-- **Fight wording on the Heatmap:** on `count_kills`, winning a fight describes a kill in the area and losing a
-  fight describes a death there. The count is still over rounds and is about the chosen team or player (D-040).
+- **Fight wording on the Heatmap:** on `count_kills`, "won a fight" describes a kill in the area: the Heatmap's
+  kills leave out self-kills and teamkills (D-031). Its deaths include them, so "lost a fight" is turned down and a
+  claim says died or deaths. Nothing is joined on after "won a fight", as in "and the round". The count is still
+  over rounds and is about the chosen team or player (D-040).
+- **What brought it about:** a fight result with how it came about, as in "killed Kite 2 times by baiting him", is
+  turned down as a word of cause (rule 5), as a round result already was.
 - **Round results:** the checker turns these down on `economy`, `duels`, `position_heat` and `count_kills`. The
   checker uses lists of common wordings, as Jessica accepted on 2026-12-15.
