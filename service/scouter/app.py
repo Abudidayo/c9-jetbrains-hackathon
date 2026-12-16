@@ -12,7 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
-from .duels import collect_duel_evidence, count_duels
+from .duels import collect_duel_evidence, count_duels, names_a_player
 from .economy import economy
 from .feed import read_game
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
@@ -50,9 +50,12 @@ from .totals import GameTotals
 from .utility import collect_utility_evidence, count_utility
 
 
-def distinct_player_ids(player_ids: list[str] | None) -> list[str] | None:
+def duel_player_ids(player_ids: list[str] | None) -> list[str] | None:
+    """The players to filter Duels pairs by: distinct, and none blank, as a blank ID names no player."""
     if player_ids is not None and len(player_ids) != len(set(player_ids)):
         raise ValueError("Player IDs must be distinct.")
+    if player_ids is not None and not all(names_a_player(player_id) for player_id in player_ids):
+        raise ValueError("A blank player ID names no player.")
     return player_ids
 
 
@@ -236,7 +239,7 @@ def create_app(
         player_id: Annotated[
             list[str] | None,
             Query(max_length=2, description="Filter pairs by up to two distinct player IDs."),
-            AfterValidator(distinct_player_ids),
+            AfterValidator(duel_player_ids),
         ] = None,
     ) -> DuelStats:
         return duels_for_games(game_id, player_id)
