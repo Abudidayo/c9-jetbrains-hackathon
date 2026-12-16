@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { saveGameWork, saveMyTeam } from "./api/client";
 import type { components } from "./api/schema";
 import { App } from "./App";
+import { hostedStartGame } from "./hostedStart";
 import { inventedGame as apiInventedGame, inventedGameList } from "./api/fixtures";
 import { agentPortraitUrl, mapImageUrl } from "./map";
 import { watchScrolling } from "./games/scrollWatch.testing";
@@ -184,9 +185,17 @@ async function cardOpponents(part = ".game-team-label") {
   return cards.map((card) => card.querySelector(`.game-team:last-child ${part}`)?.textContent);
 }
 
+it("opens the invented full match on the hosted site", async () => {
+  await openApp("/", true, true);
+
+  await waitFor(() => expect(fetchApi.mock.calls.map(([path]) => path)).toContain(`/api/games/${hostedStartGame}`));
+  expect(screen.queryByRole("heading", { name: "Library" })).not.toBeInTheDocument();
+  expect(screen.getByRole("complementary", { name: "Demo notices" })).toBeVisible();
+});
+
 it("opens the invented game list with both notices on the hosted site", async () => {
   respondWithGames([inventedGame]);
-  const user = await openApp("/", true, true);
+  const user = await openApp("/library", true, true);
 
   expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
   expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
@@ -227,7 +236,7 @@ it("shows the hosted tab's work while moving between Library and My team without
     content: { title: "Invented practice review", blocks: [] },
     status: "Done",
   });
-  const user = await openApp("/", true, true);
+  const user = await openApp("/library", true, true);
 
   expect(await screen.findByText("Done")).toBeVisible();
   expectLibraryQuery({ source: "invented", search: "", order: "newest", statuses: { [inventedGame.id]: "Done" } });

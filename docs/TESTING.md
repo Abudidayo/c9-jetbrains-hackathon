@@ -15,7 +15,7 @@ CI also runs the tests for the Junie review script (`docs/junie-review.md`):
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
-The service workflow runs Ruff and pytest against the invented practice game. Run the same checks locally with
+The service workflow runs Ruff and pytest against the invented sample games. Run the same checks locally with
 the [service development commands](../service/README.md#development).
 
 ## Rules

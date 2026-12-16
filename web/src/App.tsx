@@ -6,6 +6,7 @@ import { MyTeamPage } from "./games/MyTeamPage";
 import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
 import { HeaderSlot } from "./headerSlot";
+import { hostedStartPath } from "./hostedStart";
 import { GameReview } from "./review/GameReview";
 
 interface AppProps {
@@ -63,7 +64,7 @@ export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const routes = (
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} hosted={hosted} />}>
-        <Route index element={<Navigate to={hosted ? "/library" : "/my-team"} replace />} />
+        <Route index element={<Navigate to={hosted ? hostedStartPath : "/my-team"} replace />} />
         <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
         <Route path="library">
           <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />

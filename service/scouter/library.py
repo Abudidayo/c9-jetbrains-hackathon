@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
-from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games
+from .catalog import SAMPLE, Catalog, Entry, catalog, indexed_games, sample_catalog
 from .feed import InvalidRounds, RoundData, read_game, supplement_casts
 from .models import ErrorResponse, Game, GameDetail, UnreadableGame
 
@@ -478,7 +478,7 @@ class Library:
 
     @cached_property
     def sample_games(self):
-        return catalog(SAMPLE)
+        return sample_catalog()
 
     def read_originals(self) -> Catalog:
         if self._originals is not None:

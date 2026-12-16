@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
-from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
+from .catalog import DEFAULT_DATA, Entry, sample_catalog
 from .duels import collect_duel_evidence, count_duels, names_a_player
 from .economy import economy
 from .feed import read_game
@@ -138,13 +138,11 @@ def create_app(
         app.include_router(library_router(library))
     read_lock = library.lock if library is not None else nullcontext()
 
-    @cache
-    def sample_catalog():
-        return catalog(SAMPLE)
+    hosted_catalog = cache(sample_catalog)
 
     def get_catalog(*, refresh: bool = False):
         if library is None:
-            return sample_catalog()
+            return hosted_catalog()
         return library.catalog(refresh=refresh)
 
     def read_entry(entry: Entry):

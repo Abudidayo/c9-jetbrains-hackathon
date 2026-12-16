@@ -27,7 +27,9 @@ BLOCKED_SUFFIXES = {".zst", ".jsonl", ".parquet", ".sqlite", ".sqlite3", ".db", 
 BLOCKED_PREFIXES = ("stl-hackathon-2026-grid-starter/", "frontend/public/data/", "public-build/")
 ALLOWED_IN_DATA = {"data/README.md"}
 MAX_BYTES = 512 * 1024
-ALLOWED_LARGE: set[str] = set()
+# Invented data only. The full sample match is written by service/sample/generate_full_match.py, which reads no match
+# data; its feed records every player's moves over 22 rounds, so it is about 1 MB.
+ALLOWED_LARGE: set[str] = {"service/sample/full-match/val/showmatch.json"}
 PUBLIC_EXAMPLE_IDS = {"2748743"}
 TEXT_SUFFIXES = {".py", ".md", ".json", ".csv", ".tsv", ".txt", ".ts", ".tsx", ".js", ".jsx", ".html", ".css", ".yml",
                  ".yaml", ".toml", ".svg"}
