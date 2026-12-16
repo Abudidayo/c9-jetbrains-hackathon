@@ -25,6 +25,12 @@
   padding-block: 0;
 }
 
+/* The next page's placeholder cards line up with the Library's cards. */
+.library-page .game-list-more .loading-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 284px), 1fr));
+  padding-block: 0;
+}
+
 .game-grid .add-game-link {
   width: 100%;
 }
@@ -480,7 +486,13 @@ a.game-card:hover {
 }
 
 @media (min-width: 84rem) {
-  .game-grid {
+  .game-grid,
+  .library-page .game-list-more .loading-cards {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* One row of placeholders, as wide as a row of cards. */
+  .library-page .game-list-more .loading-cards > span:nth-child(n + 5) {
+    display: none;
   }
 }

@@ -104,10 +104,14 @@ either side. `team_name` matches a team recorded by that name without an ID; suc
 `teams`, with an empty `id`, apart from any team with an ID and the same name. `map_name` and `evaluation` match the
 recorded map and evaluation status. Blank team IDs and names, and the letter case of map names and the spaces around
 them, are read as in My team (below). Omit a filter or send null to include all values. `order` is `newest` by
-default or `oldest`. Games without a recorded date appear last in either order.
+default or `oldest`. Games without a recorded date appear last in either order. `offset` (zero-based) and `limit`
+(1-100) return one page of the matching games after sorting and filtering, as on the My team games route (below). An
+offset past the last match returns no games. Omitting them lists every match. The Library page asks for 24 games at a
+time and the next page as the coach scrolls, sending the same query, and on the hosted site the same `statuses`, with
+each page.
 
 The read-only response contains `games` (each with `game` and its evaluation `status`), `matching_games`, and
-`total_games`. `teams` and `maps` are the choices from all readable games in the selected source, A-Z. Each team
+`total_games`. The counts, `teams`, `maps` and `unreadable` always cover the whole source, never only the page. `teams` and `maps` are the choices from all readable games in the selected source, A-Z. Each team
 has a count of the distinct games it played in that source. `unreadable` and `unreadable_games` report unreadable
 index entries across the catalog, as in `GET /games`.
 

@@ -1465,8 +1465,15 @@ export interface components {
         /** LibraryQuery */
         LibraryQuery: {
             evaluation?: components["schemas"]["EvaluationStatus"] | null;
+            /** Limit */
+            limit?: number | null;
             /** Map Name */
             map_name?: string | null;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
             /** @default newest */
             order: components["schemas"]["GameOrder"];
             /**

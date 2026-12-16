@@ -316,6 +316,8 @@ export async function getTeamLineups(teamId: string, source: TeamSource, mapName
 }
 
 export const TEAM_PAGE_SIZE = 12;
+// The Library's cards come a page at a time too: 24 fills whole rows of two, three or four cards.
+export const LIBRARY_PAGE_SIZE = 24;
 
 export async function getTeamOverview(teamId: string, source: TeamSource, signal?: AbortSignal,
   options: Pick<operations["getTeamOverview"]["parameters"]["query"], "limit" | "include_players"> = {}) {
