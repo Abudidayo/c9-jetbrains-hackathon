@@ -261,18 +261,48 @@ def test_heat_round_exclusions(drill_replay, change, part, reason):
 
 
 @pytest.mark.parametrize(("layer", "tool", "filters", "team_id"), LAYERS)
-def test_an_unplaced_moment_kill_or_death_excludes_the_whole_round(drill_replay, layer, tool, filters, team_id):
+def test_an_unplaced_moment_kill_or_death_leaves_the_round_out_of_areas_without_one(
+    drill_replay, layer, tool, filters, team_id
+):
     detail, data = drill_replay
     pid = {"positions": "kite", "kills": "moth", "deaths": "wren"}[layer]
     changed = edit_replay(data[1], lambda p: p.model_copy(update={"position": None}) if p.player_id == pid else p)
     result = count_in(variant_runner(detail, data | {1: changed}), tool, team=team_id, area="A Site", **filters)
-    assert numbers(result) == [2, 3]
-    assert [(loss.round_number, loss.reason) for loss in result.excluded_rounds] == [
+    assert numbers(result) == [1, 2, 3] and not result.excluded_rounds
+    (row,) = result.rows
+    assert [(loss.round_number, loss.reason) for loss in row.left_out] == [
         (1, f"some {result.unit} have no recorded place")
     ]
+    assert row.out_of == row.sample.round_count == 2 and row.area_share is None
 
 
-def test_unassigned_kill_excludes_team_round_but_keeps_player_round(drill_replay):
+def test_a_round_counts_where_the_heatmap_draws_a_kill_though_another_has_no_place(starter):
+    root, _ = starter
+    events = drill()
+    at = next(i for i, event in enumerate(events) if event["occurredAt"] == stamp(60))
+    events.insert(at, kill(55, "fern", "kite"))
+    write_feed(root, events)
+    detail, data = read_playable_game(catalog(root).entries[GAME_ID])
+    changed = data | {
+        1: edit_replay(data[1], lambda p: p.model_copy(update={"position": None}) if p.player_id == "moth" else p)
+    }
+    # The Heatmap draws Fern's kill in round 1 and notes Moth's, which has no place.
+    shown = count_heat([collect_heat_evidence(detail, changed)], HeatQuery(rounds=(1,), team_id="red", show=("kills",)))
+    assert (shown.teams[0].kills.total, shown.teams[0].kills.unplaced) == (1, 1)
+    result = count_in(variant_runner(detail, changed), "count_kills", team="red", kind="kills")
+    assert numbers(result) == [1, 2, 3] and not result.excluded_rounds
+    drawn = [row for row in result.rows if 1 in {ref.round_number for ref in row.rounds}]
+    assert len(drawn) == 1 and drawn[0].left_out == [] and drawn[0].out_of == 3
+    others = [row for row in result.rows if row not in drawn]
+    assert others and all(
+        [(loss.round_number, loss.reason) for loss in row.left_out] == [(1, "some kills have no recorded place")]
+        and row.out_of == 2
+        for row in others
+    )
+    assert all(row.area_share is None for row in result.rows)
+
+
+def test_unassigned_kill_leaves_the_team_round_out_of_areas_but_keeps_the_player_round(drill_replay):
     detail, data = drill_replay
     changed = edit_replay(
         data[1], event=lambda e: e.model_copy(update={"killer_id": "ghost"}) if isinstance(e, Kill) else e
@@ -281,8 +311,10 @@ def test_unassigned_kill_excludes_team_round_but_keeps_player_round(drill_replay
     selected = find_rounds(runner)
     team = runner.run("count_kills", kind="kills", round_set=selected.name, team="red")
     player = runner.run("count_kills", kind="kills", round_set=selected.name, team="red", player="Moth")
-    assert numbers(team) == [2, 3] and numbers(player) == [1, 2, 3]
-    assert team.excluded_rounds[0].reason == "some kills have no recorded team"
+    assert numbers(team) == [1, 2, 3] and numbers(player) == [1, 2, 3] and not team.excluded_rounds
+    assert {(loss.round_number, loss.reason) for row in team.rows for loss in row.left_out} == {
+        (1, "some kills have no recorded team")
+    }
 
 
 def test_teamkill_and_self_kill_are_deaths_only(starter):
@@ -585,6 +617,46 @@ def test_an_agent_only_when_the_player_played_it_in_every_game(drill_replay, mon
         claim = f"Kite ({agent}) was recorded in A Site in {row.count} of {row.out_of} rounds across 2 games."
         # Rule 14 asks for a round set with one side and buy level for any claim across games; it isn't tested here.
         assert (1 in judge(runner, result, claim, row.rounds)) == (len(set(agents)) > 1), claim
+    # A count of the open game alone gives the agent Kite played there.
+    (game_row,) = next(split.rows for split in result.by_game if split.game.game_id == GAME_ID)
+    for agent in sorted(set(agents)):
+        claim = f"Kite ({agent}) was recorded in A Site in {game_row.count} of {game_row.out_of} rounds."
+        assert (1 in judge(runner, result, claim, game_row.rounds)) == (agent != agents[0]), claim
+
+
+@pytest.mark.parametrize("unit", ["recorded moments", "moments", "positions", "places"])
+def test_a_count_is_over_rounds_not_moments(runner, three_areas, unit):
+    result = count_in(runner, "position_heat", player="Kite", area="A Site")
+    (row,) = result.rows
+    claim = f"Kite was recorded in A Site in {row.count} of {row.out_of} {unit}, only a few rounds."
+    assert 1 in judge(runner, result, claim, row.rounds)
+
+
+def reasons(runner, result, text, rounds):
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=rounds)])
+    verdict = check_draft(draft, runner.results, question="What happened?", open_game_id=GAME_ID, coach_team_id="blue")
+    return [problem.reason for problem in verdict.problems]
+
+
+@pytest.mark.parametrize("two_games", [False, True])
+def test_another_team_only_as_the_one_faced_the_round_sets_team_too(drill_replay, two_games):
+    # The round set is Cloud9's. Team Liquid plays only the open game, so the count is over that game either way.
+    runner = two_drills(*drill_replay) if two_games else variant_runner(*drill_replay)
+    result = count_in(runner, "count_kills", team="red", kind="kills")
+    assert bool(result.by_opponent) == two_games
+    row = result.rows[0]
+    count = f"in {row.area} in {row.count} of {row.out_of} rounds"
+    faced = "Name 'Cloud9' only after 'against' or 'vs'"
+    for text in (f"Team Liquid killed Cloud9 {count}.", f"Team Liquid got a kill on Cloud9's side {count}."):
+        assert any(faced in reason for reason in reasons(runner, result, text, row.rounds)), text
+    text = f"Team Liquid got a kill {count} against Cloud9."
+    assert not any(faced in reason for reason in reasons(runner, result, text, row.rounds)), text
+    # On Cloud9's own count, Team Liquid too.
+    deaths = count_in(runner, "count_kills", kind="deaths")
+    row = deaths.rows[0]
+    count = f"in {row.area} in {row.count} of {row.out_of} rounds"
+    text = f"Cloud9 died to Team Liquid {count}."
+    assert any("Name 'Team Liquid' only after" in reason for reason in reasons(runner, deaths, text, row.rounds))
 
 
 def test_a_count_with_no_area_backs_no_claim(runner, three_areas):

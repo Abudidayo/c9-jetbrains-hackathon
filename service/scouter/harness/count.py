@@ -125,7 +125,10 @@ class HeatRow(CountRow):
     player_id: str | None = Field(description="This count is for the whole team.")
     area_count: int | None = Field(description="No round was available to count.")
     total_count: int | None = Field(description="No round was available to count.")
-    area_share: float | None = Field(description="There were no recorded events or moments to calculate a share.")
+    area_share: float | None = Field(
+        description="There were no recorded events or moments to calculate a share, or some have no recorded place or "
+        "team."
+    )
     players: list[DuelCountPlayer]
 
 
@@ -137,6 +140,8 @@ class HeatCount(CountResult):
     rule: str
     # Every player recorded in the counted games, on both teams, so a claim can't name one the count isn't about.
     game_players: list[DuelCountPlayer]
+    # The counted team's name in each game, so a claim names another team only as the one faced.
+    team_names: list[str]
 
 
 @dataclass
@@ -191,7 +196,9 @@ def roster_players(games: Iterable[GameEvidence]) -> list[DuelCountPlayer]:
 
 def heat_in_round(
     game: GameHeat, number: int, team_id: str, player_id: str | None, layer: HeatLayerKind, part: RoundPart | None
-) -> tuple[Counter[Cell], str | None]:
+) -> tuple[Counter[Cell], str | None, str | None]:
+    """The squares of the team's or player's moments, kills or deaths in a round, as the Heatmap draws them, the reason
+    some of them aren't drawn, and the reason the round can't be counted at all."""
     stats = count_heat(
         [game],
         HeatQuery(
@@ -199,16 +206,17 @@ def heat_in_round(
         ),
     )
     if stats.excluded_rounds:
-        return Counter(), HEAT_ROUND_REASONS[stats.excluded_rounds[0].reason]
+        return Counter(), None, HEAT_ROUND_REASONS[stats.excluded_rounds[0].reason]
     tally = getattr(stats.teams[0], layer)
     if not tally.counted_over.round_count:
         reason = "the player was not recorded" if player_id else "no player of the team was recorded"
-        return Counter(), f"{reason} in this round"
+        return Counter(), None, f"{reason} in this round"
+    cells = Counter({(cell.cell_x, cell.cell_y): cell.count for cell in tally.cells})
     if tally.unplaced:
-        return Counter(), f"some {UNITS[layer]} have no recorded place"
+        return cells, f"some {UNITS[layer]} have no recorded place", None
     if player_id is None and any(loss.kind == layer for loss in stats.unassigned_by_kind):
-        return Counter(), f"some {UNITS[layer]} have no recorded team"
-    return Counter({(cell.cell_x, cell.cell_y): cell.count for cell in tally.cells}), None
+        return cells, f"some {UNITS[layer]} have no recorded team", None
+    return cells, None, None
 
 
 def heat_area(cell: Cell, places: list[MapPlace]) -> str:
@@ -380,15 +388,18 @@ class CountTools:
             subject = label = team
         unit = UNITS[layer]
         round_areas: dict[RoundRef, Counter[str]] = {}
+        unsure: dict[RoundRef, str] = {}
         cell_areas: dict[Cell, str] = {}
         for game_id, (heat, refs) in evidence.items():
             team_id = selected_teams[game_id].id
             for ref in refs:
                 self.find.check_time()
-                cells, reason = heat_in_round(heat, ref.round_number, team_id, player_id, layer, part)
+                cells, missing, reason = heat_in_round(heat, ref.round_number, team_id, player_id, layer, part)
                 if reason is not None:
                     excluded.append(exclude(ref, reason))
                     continue
+                if missing is not None:
+                    unsure[ref] = missing
                 counts = round_areas[ref] = Counter()
                 for cell, count in cells.items():
                     if cell not in cell_areas:
@@ -408,25 +419,33 @@ class CountTools:
             members = [member for member in players if member.game_id in game_ids]
             team_ids = {selected_teams[g].id for g in game_ids if g in selected_teams}
             team_id = next(iter(team_ids)) if len(team_ids) == 1 else None
-            return [
-                HeatRow(
-                    label=f"{label}, {place}",
-                    names=[subject, place],
-                    area=place,
-                    team_id=team_id,
-                    player_id=player_id,
-                    count=len(hits[place]) if sample.round_count else None,
-                    out_of=sample.round_count,
-                    rounds=hits[place],
-                    left_out=[],
-                    sample=sample,
-                    area_count=totals[place] if sample.round_count else None,
-                    total_count=total if sample.round_count else None,
-                    area_share=totals[place] / total if total else None,
-                    players=members,
+            # Some of the moments, kills or deaths the Heatmap doesn't draw, so no share is known.
+            known_share = not any(ref in unsure for ref in sample.rounds)
+            rows = []
+            for place in areas:
+                # A round with something the Heatmap doesn't draw counts for the areas where the rest was, and is left
+                # out of the others: it may have been there.
+                left_out = [ref for ref in sample.rounds if ref in unsure and place not in round_areas[ref]]
+                over = Sample(rounds=[ref for ref in sample.rounds if ref not in left_out], game_ids=sample.game_ids)
+                rows.append(
+                    HeatRow(
+                        label=f"{label}, {place}",
+                        names=[subject, place],
+                        area=place,
+                        team_id=team_id,
+                        player_id=player_id,
+                        count=len(hits[place]) if over.round_count else None,
+                        out_of=over.round_count,
+                        rounds=hits[place],
+                        left_out=[exclude(ref, unsure[ref]) for ref in left_out],
+                        sample=over,
+                        area_count=totals[place] if sample.round_count else None,
+                        total_count=total if sample.round_count else None,
+                        area_share=totals[place] / total if total and known_share else None,
+                        players=members,
+                    )
                 )
-                for place in areas
-            ]
+            return rows
 
         sample = Sample(rounds=list(round_areas), game_ids=[])
         games = self._game_labels(refs_by_game)
@@ -468,6 +487,7 @@ class CountTools:
                 "and an area's count adds up its squares."
             ),
             game_players=game_players,
+            team_names=list(dict.fromkeys(team_name(team) for team in selected_teams.values())),
         )
 
     def _breakdown(
