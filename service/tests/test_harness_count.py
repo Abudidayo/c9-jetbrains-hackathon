@@ -1287,7 +1287,11 @@ def duel_claim_evidence():
         # A fight count says the rounds it was counted over, and a round named with it is one of them.
         ("Fern won 2 of 3 fights against Kite", "such as 'over 2 rounds'"),
         ("Fern and Kite had 3 fights", "such as 'over 2 rounds'"),
-        ("Fern won 2 of 3 fights against Kite over 12 rounds", "with 2 rounds, the rounds counted"),
+        ("Fern won 2 of 3 fights against Kite over 12 rounds", "with 'over 2 rounds', the rounds counted"),
+        # "In 2 rounds" could be the rounds the wins were in: Fern's were all in one.
+        ("Fern killed Kite 2 times in 2 rounds", "Give fights instead of '2'"),
+        ("Fern won 2 of 3 fights against Kite in 2 rounds", "Give fights instead of '2'"),
+        ("Fern won 2 of 3 fights against Kite during 2 rounds", "Say who won and against whom"),
         ("Fern won 2 of 3 fights against Kite over 2 rounds in round 2", "Say 'including round 2'"),
         ("Fern killed Kite 2 times over 2 rounds in round 2", "Say 'including round 2'"),
         ("Fern and Kite had 3 fights over 2 rounds in round 2", "Say 'including round 2'"),

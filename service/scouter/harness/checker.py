@@ -331,9 +331,9 @@ HABIT_RESULT = (
     rf"{RESULT_VERBS}"
 )
 # A round result and what brought it about: "won 5 of 12 rounds by stacking B", "held B with the Turret", and the
-# other way round, "by stacking B, they won 5 of 12 rounds". A claim names where and when between the result and how
-# it came about: "won a fight at B Site before the plant in round 2, by baiting". "Won by defusing" is how the round
-# ended, which the data has.
+# other way round, "by stacking B, they won 5 of 12 rounds". How it came about can be anywhere later in the sentence,
+# as a claim names where and when in between: "won a fight at B Site before the plant in 1 of 3 rounds, including round
+# 2, by baiting". "Won by defusing" is how the round ended, which the data has.
 MEANS = (
     r"(?:by\s+(?!(?:defus|detonat|eliminat)ing)[\w'-]+ing|(?:by|through|via|with|using)\s+(?:[\w'-]+\s+){0,3}?"
     rf"(?:{HABITS}|{ABILITY_THINGS}))"
@@ -346,7 +346,7 @@ FIGHT_VERBS = (
 RESULT_THROUGH = (
     r"(?:win|wins|won|winning|lose|loses|lost|losing|take|takes|took|taking|hold|holds|held|holding|retake|retakes|"
     rf"retook|retaking|secure|secures|secured|securing|keep|keeps|kept|keeping|{FIGHT_VERBS})"
-    rf"(?:[\s,]+[\w'%:-]+){{0,14}}?[\s,]+{MEANS}|"
+    rf"(?:[\s,]+[\w'%:-]+)*?[\s,]+{MEANS}|"
     rf"{MEANS}(?:[\s,]+[\w'%:-]+){{0,5}}?[\s,]+"
     rf"(?:won|wins?|lost|loses?|took|takes?|held|holds?|secured|secures?|kept|keeps?|retook|retakes?|{FIGHT_VERBS})"
 )
@@ -633,8 +633,9 @@ PAIR = _whole(
 FIGHT_UNITS = r"(?:fights?|duels?)"
 FIGHT_COUNT = _whole(rf"({NUM})\s+(?P<unit>{FIGHT_UNITS}|times|kills?)")
 HEAT_FIGHT_COUNT = _whole(rf"({NUM})\s+(?P<unit>{FIGHT_UNITS})")
-# The rounds the fights on Duels were counted over: "Fern won 2 of 3 fights against Kite over 12 rounds".
-FIGHT_SAMPLE = _whole(rf"(?:over|across|in|during|throughout)\s+({NUM})\s+rounds?")
+# The rounds the fights on Duels were counted over: "Fern won 2 of 3 fights against Kite over 12 rounds". "In 2 rounds"
+# could be the rounds the fights were in, so it isn't one.
+FIGHT_SAMPLE = _whole(rf"(?:over|across)\s+({NUM})\s+rounds?")
 # The words right after a count, up to the first that can't be part of what it counts, such as "in" or "was".
 PAIR_STOP = (
     r"(?:in|on|at|across|over|from|of|for|and|or|but|to|with|by|before|after|during|against|vs|versus|when|while|"
@@ -2367,7 +2368,7 @@ FIGHT_RESULT_TAIL = re.compile(
     rf"(?:\s*,?\s*(?:"
     rf"(?:in\s+)?{NUM}\s+(?:(?:rounds?\s+)?out\s+of|of)\s+{NUM}\s+(?:[^\W\d_]+\s+){{0,2}}?(?:rounds?|{FIGHT_UNITS})|"
     rf"(?:in\s+)?{NUM}\s+(?:times|kills?|rounds?|{FIGHT_UNITS})|"
-    rf"(?:over|across|during|throughout)\s+{NUM}\s+rounds?|"
+    rf"(?:over|across)\s+{NUM}\s+rounds?|"
     r"(?:(?:in|including|during)\s+)?(?:the\s+)?\x00+(?:\s*,?\s*(?:and|or)\s+(?:the\s+)?\x00+)*|"
     r"\(\s*\x00+\s*\)|"
     r"(?:at\s+)?\x01+|"
@@ -2828,7 +2829,7 @@ def _claim_sample(
                 )
             for sample in samples:
                 if _number(sample[1]) != row.rounds:
-                    problems.append(f"Replace '{sample[0]}' with {row.rounds} rounds, the rounds counted.")
+                    problems.append(f"Replace '{sample[0]}' with 'over {row.rounds} rounds', the rounds counted.")
         sample_problems.update(dict.fromkeys(problems))
         if not problems and MIN_ROUNDS <= row.rounds < SMALL_SAMPLE_ROUNDS:
             suffix = f" in {size} games" if size > 1 else ""

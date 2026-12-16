@@ -628,6 +628,8 @@ def test_heatmap_kill_wording_gives_no_round_or_game_won(runner, three_areas, te
         "Fern won a fight by baiting at B Site before the plant in {count} of {out_of} rounds, only a few rounds.",
         # A comma between the result and how it came about.
         "Fern won a fight at B Site before the plant in {count} of {out_of} rounds, by baiting, only a few rounds.",
+        "Fern won a fight at B Site before the plant in {count} of {out_of} rounds, including round 2, by baiting, "
+        "only a few rounds.",
     ],
 )
 def test_heatmap_kill_wording_gives_no_cause(runner, three_areas, template):
