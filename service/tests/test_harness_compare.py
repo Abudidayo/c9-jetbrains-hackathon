@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from test_harness_abilities import _two_games
 from test_harness_count import SECOND, by_buy, two_game_runner
@@ -300,22 +302,41 @@ ECO = {"side": "defense", "buy_level": "eco"}
 FULL = {"side": "defense", "buy_level": "full buy"}
 
 
-def compared_claims(first, second, *, compared=True, crossed=False, same_games=True, team=None, open_game=False):
-    """The answer to a question about the full invented match while another game is open: one claim on each of two
-    counts of ability uses, and with `open_game` one on the open game's eco. With `crossed`
-    each count is one side of a comparison of its own."""
-    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME_ID, "blue")
+FULL_MATCH = "showmatch.1.ascent"
+REMATCH = "showmatch.2.ascent"
+
+
+def full_match_runner():
+    """The full invented match and a copy of it, with another game open."""
+    listing = sample_catalog()
+    entry = listing.entries[FULL_MATCH]
+    copy = replace(entry, game=entry.game.model_copy(update={"id": REMATCH}))
+    source = CatalogGameSource(listing)
+
+    def read(entry):
+        detail, data = source.read_game(FULL_MATCH if entry.game.id == REMATCH else entry.game.id)
+        return detail.model_copy(update={"game": entry.game}), data
+
+    runner = ToolRunner(CatalogGameSource(Catalog({**listing.entries, REMATCH: copy}, []), read), GAME_ID, "blue")
     runner.run("check_coverage", team="blue")
+    return runner
+
+
+def compared_claims(
+    first, second, *, compared=True, crossed=None, find=({"game_id": FULL_MATCH},), team=None, open_game=False
+):
+    """The answer to a question about the full invented match while another game is open: one claim on each of two
+    counts of ability uses, and with `open_game` one on the open game's eco. With `crossed` each count is set beside
+    the other buy level given for it, not beside the other count. `find` gives the games of each, if not the same."""
+    runner = full_match_runner()
     sets = []
-    games = runner.run("find_games", game_id="showmatch.1.ascent")
-    for filters in (first, second):
+    for filters, chosen in zip((first, second), find * 2 if len(find) == 1 else find, strict=True):
+        games = runner.run("find_games", **chosen)
         sets.append(runner.run("find_rounds", game_set=games.name, **{"team": "sentinels", **filters}))
-        if not same_games:
-            games = runner.run("find_games", game_id="showmatch.1.ascent")
     filters = {} if team is None else {"team": team}
     if crossed:
         counts = []
-        for rounds, other in zip(sets, ("full buy", "eco"), strict=True):
+        for rounds, other in zip(sets, crossed, strict=True):
             sides = {"team": rounds.team_id, "side": "attack" if rounds.side == "attacker" else "defense"}
             twin = runner.run("find_rounds", game_set=games.name, **sides, buy_level=other)
             counts.append(runner.run("compare", tool="ability_use", first=rounds.name, second=twin.name).first)
@@ -334,8 +355,10 @@ def compared_claims(first, second, *, compared=True, crossed=False, same_games=T
     for count, rounds in zip(counts, (first, second), strict=True):
         row = next(row for row in count.rows if row.count and row.names)
         who, ability = row.names[:2]
-        text = f"{who} used {ability} in {row.count} of {row.out_of} {{rounds}}. Only a few rounds."
-        claims.append((count.name, text, row.rounds[:1], f"{rounds['side']} {rounds['buy_level']} rounds"))
+        cited = list({ref.game_id: ref for ref in row.rounds}.values())
+        across = f" across {len(cited)} games" if len(cited) > 1 else ""
+        text = f"{who} used {ability} in {row.count} of {row.out_of} {{rounds}}{across}. Only a few rounds."
+        claims.append((count.name, text, cited, f"{rounds['side']} {rounds['buy_level']} rounds"))
 
     def judge(words=None):
         return check_draft(
@@ -354,8 +377,16 @@ def compared_claims(first, second, *, compared=True, crossed=False, same_games=T
     return judge
 
 
-def test_two_buy_levels_of_another_game_may_be_put_side_by_side():
-    judge = compared_claims(ECO, FULL)
+@pytest.mark.parametrize(
+    "find",
+    [
+        ({"game_id": FULL_MATCH},),
+        # Found twice, and once with a game Sentinels didn't play: still the same two games.
+        ({}, {"team": "sentinels"}),
+    ],
+)
+def test_two_buy_levels_of_another_game_may_be_put_side_by_side(find):
+    judge = compared_claims(ECO, FULL, find=find)
     assert judge().passed, judge().problems
     # Without the buy level the two counts read as if they were over the same rounds.
     verdict = judge("rounds")
@@ -367,12 +398,19 @@ def test_two_buy_levels_of_another_game_may_be_put_side_by_side():
     "first,second,options,words",
     [
         (ECO, FULL, {"compared": False}, None),
-        (ECO, FULL, {"same_games": False}, None),
+        (ECO, FULL, {"find": ({"game_id": FULL_MATCH}, {"game_id": REMATCH})}, None),
         ({**ECO, "side": "attack"}, FULL, {}, None),
         ({**ECO, "side": "attack"}, ECO, {}, None),
         # Each count is in a comparison of its own side or team, not in one with the other count.
-        ({**ECO, "side": "attack"}, FULL, {"crossed": True}, None),
-        ({**ECO, "side": "attack", "team": "cloud9"}, {**FULL, "side": "attack"}, {"crossed": True}, None),
+        ({**ECO, "side": "attack"}, FULL, {"crossed": ("full buy", "eco")}, None),
+        (
+            {**ECO, "side": "attack", "team": "cloud9"},
+            {**FULL, "side": "attack"},
+            {"crossed": ("full buy", "eco")},
+            None,
+        ),
+        # Each was set beside the half buys, and not beside the other.
+        ({**ECO, "side": "attack"}, {**FULL, "side": "attack"}, {"crossed": ("half buy", "half buy")}, None),
         # The open game's eco rounds, with no full buys of its own to set beside the other game's.
         (ECO, FULL, {"open_game": True}, None),
         # Sentinels bought the levels, so they say nothing about how Cloud9 bought.
@@ -382,3 +420,43 @@ def test_two_buy_levels_of_another_game_may_be_put_side_by_side():
 def test_other_mixes_of_rounds_beyond_the_open_game_are_still_refused(first, second, options, words):
     verdict = compared_claims(first, second, **options)(words)
     assert [(problem.part, problem.rule) for problem in verdict.problems] == [("draft", 14)]
+
+
+def test_the_buy_counted_does_not_say_which_rounds_it_was_counted_over():
+    runner = full_match_runner()
+    games = runner.run("find_games", game_id=FULL_MATCH)
+    sets = [runner.run("find_rounds", game_set=games.name, team="sentinels", **filters) for filters in (ECO, FULL)]
+    result = runner.run("compare", tool="economy", first=sets[0].name, second=sets[1].name)
+    counts = [
+        (count.name, by_buy(count)["sentinels", level], level, played)
+        for count, level, played in (
+            (result.first, "eco", "played an eco"),
+            (result.second, "full buy", "had a full buy"),
+        )
+    ]
+
+    def judge(text):
+        claims = [
+            Claim(
+                result=name,
+                text=text.format(level=level, played=played, count=f"{row.count} of {row.out_of}")
+                + " Only a few rounds.",
+                rounds=row.rounds[:1],
+            )
+            for name, row, level, played in counts
+        ]
+        return check_draft(
+            Draft(claims=claims),
+            runner.results,
+            question="What do Sentinels buy?",
+            open_game_id=GAME_ID,
+            coach_team_id="blue",
+        )
+
+    for text in (
+        "On defense {level} rounds, Sentinels {played} in {count} rounds.",
+        "Sentinels {played} in {count} {level} rounds.",
+    ):
+        assert judge(text).passed, judge(text).problems
+    verdict = judge("Sentinels {played} in {count} defense rounds.")
+    assert [(problem.part, problem.rule) for problem in verdict.problems] == [("claim 1", 14), ("claim 2", 14)]

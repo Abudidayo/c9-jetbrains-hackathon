@@ -1193,6 +1193,9 @@ def test_a_count_may_say_the_side_and_the_buy_level_of_its_rounds(runner, level)
     results = count_results(runner, over, count_row(over, 5), buy_level=level)
     verdict = check_claim(f"They held B in 5 of 12 defense {level} rounds.", results, "C1")
     assert verdict.passed, verdict.problems
+    # These say what the other team bought.
+    for words in (f"against an {level}", f"versus their {level}", f"facing a {level}"):
+        assert rules(check_claim(f"They held B in 5 of 12 defense rounds {words}.", results, "C1")) == {14}, words
     # A count of buys is another count.
     assert rules(check_claim(f"They held B in 5 of 12 defense {level}s.", results, "C1")) == {1}
 
