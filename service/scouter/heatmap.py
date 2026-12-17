@@ -81,7 +81,8 @@ class Reading:
     at: float
     cell: Cell | None
     position: Position | None = field(default=None, kw_only=True)
-    order: int = 0  # The feed frame it was recorded in, which orders readings and kills within one instant.
+    # The feed frame it was recorded in, which orders readings and kills within one instant.
+    order: int = 0  # zero-ok: a frame number, not a count; readings built without one share the first frame
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,7 +313,7 @@ def scope_of(rounds: Rounds, game_order: list[str]) -> HeatScope:
 @dataclass(slots=True)
 class Layer:
     cells: Counter[Cell] = field(default_factory=Counter)
-    unplaced: int = 0
+    unplaced: int = 0  # zero-ok: a tally that starts at none counted; layer_result nulls it with no round
     rounds: Rounds = field(default_factory=dict)  # The rounds this layer was counted over.
 
     def add(self, cell: Cell | None) -> None:

@@ -1,6 +1,8 @@
 name: Junie review
 
 # Comment "/junie review" (or "/junie review force") on a pull request to get a Junie review. See docs/junie-review.md.
+# Round 1 reviews the whole pull request; later rounds review only the changes since the last review, read from the
+# record on the last verdict comment. The full history (fetch-depth: 0) is what lets the script find that commit.
 #
 # Safety: issue_comment always runs this file and the scripts from the default branch, never the pull request's copy.
 # The pull request is fetched as data into a throwaway checkout. Junie reads it there without loading its .junie

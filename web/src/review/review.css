@@ -639,6 +639,28 @@
   }
 }
 
+@media (max-width: 52rem) {
+  /* Stacked, the map keeps a square board the width of the screen (never taller than most of the window) under its
+     notes, instead of sharing a short row with them: at 320px the notes once left it 47px tall. */
+  .review-map { min-height: 0; }
+  .review-map-content, .heat-map { position: relative; inset: auto; }
+  .review-map-content > .map-view, .heat-board > .map-view { position: relative; inset: auto; height: auto; }
+  .review-map-content .map-board, .heat-board .map-board { height: auto; max-height: 75vh; }
+  .review-heat-side { border-left: 0; border-top: 1px solid var(--color-border); }
+  /* Little homie and its tools wait under the board, not over its edge, where players stand at the spawns. The coach
+     can still drag it onto the map. */
+  .review-map:has(> .ask-dock) { padding-bottom: 60px; }
+  .review-map > .ask-dock { bottom: 4px; }
+}
+
+/* On a phone the side panel and the tools each take the whole width, one under the other, so their labels and names
+   keep room. The round's details come straight after the map, the drawing tools last. */
+@media (max-width: 36rem) {
+  .review-grid { grid-template-columns: minmax(0, 1fr); }
+  .review-tools { order: 1; }
+  .review-grid > .ask-panel { grid-area: 2 / 1; }
+}
+
 @media (max-width: 30rem) {
   .review-round-bar {
     grid-template-areas: "legend score" "rounds rounds" "lead lead" "clock clock" "result result";

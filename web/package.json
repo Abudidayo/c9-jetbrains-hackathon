@@ -9,11 +9,12 @@
   "scripts": {
     "dev": "vite",
     "fetch:assets": "node src/map/fetch-map-metadata.ts --assets",
-    "generate:api": "openapi-typescript ../service/openapi.json --output src/api/schema.ts",
+    "generate:api": "openapi-typescript ../service/openapi.json --output src/api/schema.ts && node src/api/generate-limits.ts",
     "build": "npm run typecheck && vite build",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

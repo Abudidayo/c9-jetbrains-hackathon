@@ -197,16 +197,18 @@ def test_concurrent_independent_writers_and_reader_see_whole_documents(tmp_path)
     documents = [document([str(index) * 16_384]) for index in range(4)]
     assert client(tmp_path).put(path, json=documents[0]).status_code == 204
     barrier = Barrier(len(documents) + 1)
+    # Each writer has its own app, built here: FastAPI hides a pydantic warning while it builds an app with
+    # warnings.catch_warnings(), which is not thread-safe, so building apps in the threads made the test flaky.
+    writers = [client(tmp_path) for _ in documents]
+    reader = client(tmp_path)
 
-    def write(saved):
-        api = client(tmp_path)
+    def write(api, saved):
         barrier.wait(timeout=10)
         for _ in range(5):
             assert api.put(path, json=saved).status_code == 204
 
     with ThreadPoolExecutor(max_workers=len(documents)) as pool:
-        writes = [pool.submit(write, saved) for saved in documents]
-        reader = client(tmp_path)
+        writes = [pool.submit(write, api, saved) for api, saved in zip(writers, documents, strict=True)]
         barrier.wait(timeout=10)
         for _ in range(10):
             assert reader.get(path).json() in documents

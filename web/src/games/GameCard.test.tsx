@@ -57,6 +57,26 @@ it("shares the row between two names too long to fit side by side, each keeping 
   expect(row).toHaveTextContent("Invented Northern Lights");
 });
 
+it("labels an invented game as invented, and only an invented one", () => {
+  const { container, rerender } = render(
+    <MemoryRouter><GameCard game={inventedGame} status="Not started" /></MemoryRouter>,
+  );
+  expect(container).toHaveTextContent("Invented game");
+  rerender(
+    <MemoryRouter><GameCard game={{ ...inventedGame, source: "local" }} status="Not started" /></MemoryRouter>,
+  );
+  expect(container).not.toHaveTextContent("Invented game");
+});
+
+it("labels an invented game on a team's card on My team too", () => {
+  const { container } = render(
+    <MemoryRouter>
+      <GameCard game={inventedGame} status={null} team={{ id: "invented-a", name: "North" }} />
+    </MemoryRouter>,
+  );
+  expect(container).toHaveTextContent("Invented game");
+});
+
 it("keeps the board's 10px gap between each name and the score, \"Rounds won\" included", () => {
   const css = readFileSync(resolve(import.meta.dirname, "games.css"), "utf8");
   const rule = (selector: string) => css.match(new RegExp(`\\n${selector.replace(/[.[\]]/g, "\\$&")} \\{([^}]*)\\}`))?.[1];

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field, field_validator
 
 from .round_parts import RoundPart
 
@@ -192,12 +192,24 @@ class GameDetail(Observation):
         return detail
 
 
+# Game units (centimetres). No map comes near this, so a coordinate beyond it is a recording error, not a place.
+MAX_COORDINATE = 1_000_000
+
+
 class Position(BaseModel):
-    # A position that isn't a finite number can't be placed, so it is unreadable, like one given as text.
+    # A position that isn't a finite number can't be placed, so it is unreadable, like one given as text. So is one
+    # far off any map.
     model_config = ConfigDict(allow_inf_nan=False)
 
     x: float
     y: float
+
+    @field_validator("x", "y")
+    @classmethod
+    def on_a_map(cls, value: float) -> float:
+        if abs(value) > MAX_COORDINATE:
+            raise ValueError("A coordinate this far out is on no map.")
+        return value
 
 
 class PlayerSample(Observation):

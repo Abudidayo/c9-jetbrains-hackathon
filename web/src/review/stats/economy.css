@@ -269,6 +269,9 @@ p.economy-counted { margin-top: 10px; }
   white-space: nowrap;
 }
 .economy-team-title .review-team[data-team] { gap: 9px; color: inherit; }
+/* A team name too long for the pane wraps onto more lines instead of pushing the pane wider. */
+.economy-team-title { flex-shrink: 1; white-space: normal; }
+.economy-team-title .review-team { min-width: 0; }
 .economy-team-title .review-monogram { width: 20px; height: 20px; font-size: 9px; }
 .economy-team-side {
   display: inline-flex;

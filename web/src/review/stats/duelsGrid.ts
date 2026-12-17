@@ -77,6 +77,8 @@ function sides(stats: DuelStats, gameId: string, teamId: string, otherTeamId: st
 const pairKey = (a: string, b: string) => [a, b].sort().join("\u0000");
 
 function roundsIn(pair: DuelPair, gameId: string) {
+  // zero-ok: the pair was counted over no round of a game its answer does not list. The grid never writes this 0:
+  // a cell over no rounds says no rounds were counted.
   return pair.counted_over.games.find((game) => game.game_id === gameId)?.round_numbers.length ?? 0;
 }
 
@@ -96,6 +98,8 @@ export function buildDuelsGrid(
     cols: opponent.placed,
     // Both sides see the same players, so one list is enough.
     onBothTeams: coach.onBothTeams,
+    // zero-ok: the duels were counted over no round of a game their answer does not list, and the grid then says
+    // "No rounds counted", never 0.
     roundsCounted: stats.counted_over.games.find((game) => game.game_id === gameId)?.round_numbers.length ?? 0,
     excludedRounds: stats.excluded_rounds.filter((round) => round.game_id === gameId),
     excludedKillRounds: stats.excluded_kills.filter((kill) => kill.game_id === gameId).map((kill) => kill.round_number),

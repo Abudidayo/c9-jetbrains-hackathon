@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "../../api/schema";
-import { miniPictures, shownOf } from "./shown";
+import { heatMapWords, miniPictures, miniSummary, shownOf } from "./shown";
 
 type HeatPlayer = components["schemas"]["HeatPlayer"];
 
@@ -63,4 +63,48 @@ it("never shows the team's numbers in place of a picked player who is not in the
   const gone = shownOf(data, { teamId: "a", playerId: "dee", kind: "positions" }, teams);
   expect(gone.player).toBeUndefined();
   expect(gone.layer).toBeNull();
+});
+
+describe("heatMapWords", () => {
+  // An invented answer for team "a" with one kills layer, and nothing left out or without a team.
+  const answerWith = (kills: components["schemas"]["HeatLayer"]) => ({
+    game_ids: ["g"], filters: { side: "attacker", part: null, rounds: null }, excluded_rounds: [], unassigned_by_kind: [],
+    teams: [{ team_id: "a", players: [], positions: null, kills, deaths: null }],
+  }) as unknown as Parameters<typeof shownOf>[0];
+  const kills = (total: number | null, unplaced: number | null) => ({
+    unit: "kills" as const, total, unplaced, cells: [], counted_over: scope(6), missing: {},
+  });
+  const teams = [{ id: "a", name: "North", rounds_won: null, missing: {} }];
+  const wordsFor = (layer: ReturnType<typeof kills>) => {
+    const data = answerWith(layer);
+    const shown = shownOf(data, { teamId: "a", playerId: null, kind: "kills" }, teams);
+    return heatMapWords({ data, shown, teamId: "a", kind: "kills", side: "attacker" });
+  };
+
+  it("never says a team had none when how many had no recorded position is itself not recorded", () => {
+    // None placed, and the count of kills with no position is missing: some may have had no position.
+    const words = wordsFor(kills(0, null));
+    expect(words.empty).toBe("No kills on attack were placed for North over 6 rounds of this game.");
+    expect(words.empty).not.toMatch(/have no kills/);
+  });
+
+  it("says a team had none only when nothing was counted, placed or not", () => {
+    expect(wordsFor(kills(0, 0)).empty).toBe("North have no kills on attack over 6 rounds of this game.");
+    expect(wordsFor(kills(0, 2)).empty).toMatch(/^North have 2 kills on attack over 6 rounds of this game, /);
+  });
+
+  it("says nothing was built from any rounds when there is no layer", () => {
+    const data = answerWith(kills(3, 0));
+    const shown = shownOf(data, { teamId: "a", playerId: null, kind: "deaths" }, teams);
+    const words = heatMapWords({ data, shown, teamId: "a", kind: "deaths", side: "attacker" });
+    expect(words.empty).toBe("Not recorded.");
+    expect(words.builtFrom).toBeNull();
+  });
+});
+
+it("says a player's small map is not recorded, with no round count, when the layer is missing", () => {
+  const few = player("few", 8, [[0, 0, 20]]);
+  const words = (kind: "positions" | "kills") => miniSummary({ player: few, kind, thin: false, stale: false, unsure: false }, null);
+  expect(words("kills")).toBe("not recorded");
+  expect(words("positions")).toBe("20 moments over 8 rounds");
 });

@@ -269,11 +269,12 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
     [data, teamId, playerId, kind, detail.game.teams]);
   const projection = useProjection(detail.game.map);
   const { layer } = shown;
-  const cellSize = data?.grid.cell_size ?? 400;
-  const thin = layer ? thinPicture(shown.roundCount, layer.total, layer.unit) : null;
+  // The size of a square comes with the answer. With no answer there is nothing to draw.
+  const cellSize = data?.grid.cell_size ?? null;
+  const thin = layer ? thinPicture(layer.counted_over.round_count, layer.total, layer.unit) : null;
   // The Heatmap tab's own words, so the picture says what it was counted over as the tab does.
   const words = heatMapWords({ data, shown, teamId, kind: choice.kind, side: choice.side });
-  const spots = useMemo(() => projection
+  const spots = useMemo(() => projection && cellSize !== null
     ? drawnSpots(layer, choice.kind, cellSize, projection.project, cellSideOf(projection, cellSize), { thin: Boolean(thin) }).spots
     : [], [projection, layer, choice.kind, cellSize, thin]);
   if (noPicks) return <Missing>No rounds were picked for this heat map.</Missing>;
@@ -320,9 +321,10 @@ function HeatPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind:
   const teamId = choice.team_id ?? game.coachTeamId;
   const data = answer.data ?? null;
   const players = useMemo(() => data?.teams.find((team) => team.team_id === teamId)?.players ?? [], [data, teamId]);
-  const cellSize = data?.grid.cell_size ?? 400;
+  // The size of a square comes with the answer. With no answer there is nothing to draw.
+  const cellSize = data?.grid.cell_size ?? null;
   // Drawn on the scale of the whole team's small maps, as the coach saw it.
-  const mini = useMemo(() => projection
+  const mini = useMemo(() => projection && cellSize !== null
     ? miniPictures(players, choice.kind, cellSize, projection.project, cellSideOf(projection, cellSize))
       .find((item) => item.player.player_id === choice.player_id)
     : undefined, [projection, players, choice.kind, cellSize, choice.player_id]);
@@ -554,7 +556,7 @@ function HeatNotesPicture({ view, game }: { view: Extract<SnapshotView, { kind: 
   const words = heatMapWords({ data, shown, teamId, kind: choice.kind, side: choice.side });
   const { layer } = shown;
   const showHeat = Boolean(layer?.total);
-  const thin = layer && showHeat ? thinPicture(shown.roundCount, layer.total, layer.unit) : null;
+  const thin = layer && showHeat ? thinPicture(layer.counted_over.round_count, layer.total, layer.unit) : null;
   const pictureMissing = art.status === "failed";
   const places = showHeat && pictureMissing ? busiestText(layer, getMapByName(game.detail.game.map) ?? null, data.grid.cell_size) : null;
   return (
@@ -657,7 +659,7 @@ export function SnapshotPicture({ view, game }: { view: SnapshotView; game: Pict
   // room a snapshot has (an Economy chart of many rounds on a phone).
   if (isMapView(view)) return picture;
   return (
-    <div ref={box} className="snapshot-scroll" tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined}
+    <div ref={box} className="snapshot-scroll" data-scrolls-sideways tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined}
       aria-label={scrolls ? "Snapshot, scroll sideways to see all of it" : undefined}>
       {picture}
     </div>

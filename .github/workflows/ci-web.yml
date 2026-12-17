@@ -22,11 +22,59 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      # The types and limits the web app reads from the service's schema are regenerated and must match what is
+      # committed (docs/TESTING.md, "Web and service never drift").
       - name: Check generated API types
         run: |
-          git ls-files --error-unmatch -- src/api/schema.ts
+          git ls-files --error-unmatch -- src/api/schema.ts src/api/limits.ts
           npm run generate:api
-          git diff --exit-code -- src/api/schema.ts
+          git diff --exit-code -- src/api/schema.ts src/api/limits.ts
+      # Includes the Team Scouter rules: no copies of service rules, no `?? 0` without a reason (docs/TESTING.md).
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  browser:
+    name: Browser checks (layout, plain words, invented label)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      # The checks run the service on the invented sample only, as the hosted site and as a coach's own app.
+      - name: Install the service
+        working-directory: service
+        run: uv sync --locked --python 3.14
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Chromium
+        id: chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # The runner image already has Chrome's system libraries, so a cached Chromium needs nothing more.
+      - name: Install Chromium
+        if: steps.chromium.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Run the browser checks
+        run: npm run e2e
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-checks-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7
