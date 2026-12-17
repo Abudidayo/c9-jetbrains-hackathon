@@ -82,8 +82,11 @@ def _set_exclusions(round_set: RoundSet) -> list[str]:
 
 
 def not_counted(row: CountRow, result: CountResult, round_set: RoundSet) -> list[str]:
-    """The rounds a row says nothing about, each group with the reason, to show with its sentence."""
-    return list(dict.fromkeys([*_set_exclusions(round_set), *_count_exclusions(result), *_exclusions(row.left_out)]))
+    """The rounds a row says nothing about, each group with the reason, to show with its sentence. Rounds that the game
+    has no record of come first, as no number names them."""
+    gaps = [game.reason for game in round_set.unavailable_games]
+    left_out = [*_set_exclusions(round_set), *_count_exclusions(result), *_exclusions(row.left_out)]
+    return list(dict.fromkeys([*gaps, *left_out]))
 
 
 def shown_rows(

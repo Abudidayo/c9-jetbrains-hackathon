@@ -344,6 +344,8 @@ def test_claims_reject_cause_and_promises(runner, text):
         "Haunt beats this setup.",
         "Cloudburst blocks 2 angles.",
         "Cloudburst blocks two angles.",
+        "Cloudburst blocks \u00bd of the site.",
+        "Cloudburst blocks \u2461 angles.",
         "Cloudburst blocks most angles.",
         "Cloudburst hides the approach at 0:34.",
         "Cloudburst hides the approach on 1 Jan.",

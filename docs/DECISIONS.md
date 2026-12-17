@@ -586,12 +586,15 @@ C9-53. The steps below come from trying a real model on invented questions, whic
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
-  chosen row fits all of them at once, the draft goes back. This reads common wordings only, as the checker does.
+  chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
+  plant", needs rows about that team. This reads common wordings only, as the checker does.
 - **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
   checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
   count that fits.
-- **What the data lacks is answered by code,** before the model is asked, with a question it can answer.
+- **What the data lacks is answered by code,** before the model is asked.
+- **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
+  something. With nothing to suggest, or no time left to look, it suggests nothing.
 - **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always
   empty, or by how the round ended, as the records have it in free text the model would have to guess. `check_coverage`,
   `find_games` and `map_areas` aren't offered either: the app runs the first two, and the place names are in the tool

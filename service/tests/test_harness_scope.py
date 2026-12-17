@@ -5,7 +5,7 @@ import pytest
 from scouter.catalog import sample_catalog
 from scouter.harness.results import RoundSet
 from scouter.harness.runner import ToolRunner
-from scouter.harness.scope import AskedRounds, buys_in, sides_in, winner_in
+from scouter.harness.scope import AskedRounds, buys_in, doer_in, sides_in, winner_in
 from scouter.harness.source import CatalogGameSource
 
 GAME = "showmatch.1.ascent"
@@ -23,7 +23,7 @@ def counted():
     def count(rounds, tool="count_kills", **args):
         # The app's own steps have no call limit.
         name = runner.prepare("find_rounds", game_set="G1", **rounds).name
-        result = runner.prepare(tool, round_set=name, **({"kind": "deaths"} if tool == "count_kills" else {}), **args)
+        result = runner.prepare(tool, round_set=name, **({"kind": "deaths"} if tool == "count_kills" else {}) | args)
         return result.rows[0], next(item for item in runner.results if isinstance(item, RoundSet) and item.name == name)
 
     return count
@@ -55,7 +55,12 @@ def counted():
         ("Where do they die on the pistol?", [(THEM | DEFENSE | {"pistol": True}, {})], True),
         ("Where do they die on non-pistol rounds?", [(THEM | DEFENSE | {"pistol": True}, {})], False),
         ("Where do they die on non-pistol rounds?", [(THEM | DEFENSE | {"pistol": False}, {})], True),
-        ("Where do they die?", [(US | ATTACK, {})], True),
+        ("Where do people die?", [(US | ATTACK, {})], True),
+        # What one team did isn't answered with what the other did, even in the same rounds.
+        ("Where do they die?", [(US | ATTACK, {})], False),
+        ("Where did Sentinels get kills on defense?", [(US | ATTACK, {"kind": "kills"})], False),
+        ("Where did Sentinels get kills on defense?", [(US | ATTACK, THEM | {"kind": "kills"})], True),
+        ("Where did we keep dying on attack?", [(THEM | DEFENSE, {})], False),
         ("Where do we die in the rounds we lost?", [(US, {})], False),
         ("Where do we die in the rounds we lost?", [(US | {"winner": "team"}, {})], False),
         ("Where do we die in the rounds we lost?", [(US | {"winner": "opponent"}, {})], True),
@@ -99,6 +104,25 @@ def test_the_reason_names_the_rounds(counted):
 )
 def test_buy_levels_in_a_question(question, levels):
     assert buys_in(question) == levels
+
+
+@pytest.mark.parametrize(
+    "question, doer",
+    [
+        ("Where did Sentinels get kills on defense?", "sentinels"),
+        ("How often do they plant?", "sentinels"),
+        ("Where did the Sentinels plant?", "sentinels"),
+        ("Where do we keep dying?", "blue"),
+        ("What do they usually buy after a pistol?", "sentinels"),
+        # Both teams, or advice, which needs what the other team does.
+        ("Where do we plant and where do they plant?", None),
+        ("How do we stop them planting B?", None),
+        ("How do we kill them on A?", None),
+        ("What waits for us on attack?", None),
+    ],
+)
+def test_whose_kills_or_plants_a_question_asks_for(question, doer):
+    assert doer_in(question, TEAMS, "blue") == doer
 
 
 @pytest.mark.parametrize(

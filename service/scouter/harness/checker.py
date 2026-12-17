@@ -3817,7 +3817,9 @@ def _ability_names() -> re.Pattern[str]:
 def _has_numbers(text: str) -> bool:
     """Whether text that may hold no number has a number or a count word. "ZERO/point" and "Double tap" are names."""
     text = _blank(_ability_names(), text)
-    return next(_tokenize(text), None) is not None or bool(_count_words(text))
+    # "\u00bd" and "\u2461" are numbers that the patterns, which read digits, don't see.
+    symbols = any(char.isnumeric() and not char.isdecimal() for char in text)
+    return symbols or next(_tokenize(text), None) is not None or bool(_count_words(text))
 
 
 def _check_option(

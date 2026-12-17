@@ -1,20 +1,22 @@
 """Exercise the entire answer flow without a real model."""
 
 import json
+from dataclasses import replace
+from functools import wraps
 from pathlib import Path
 
 import pytest
 from scripted_model import ScriptedModel, call
 from test_harness_runner import Clock
 
-from scouter.catalog import sample_catalog
+from scouter.catalog import Catalog, sample_catalog
 from scouter.harness import answer as flow
 from scouter.harness.answer import MAX_DRAFTS, MAX_TURNS, answer_question
 from scouter.harness.checker import Problem
 from scouter.harness.model import ModelReply, ModelTimeout, ModelUnavailable, ToolCall
 from scouter.harness.prompt import Asked
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, ToolRunner
-from scouter.harness.source import CatalogGameSource
+from scouter.harness.source import CatalogGameSource, read_entry
 from scouter.harness.tool_list import ToolList
 
 GAME = "showmatch.1.ascent"
@@ -112,6 +114,55 @@ def test_rounds_that_could_not_be_counted_are_said_beside_the_fact():
     claim = ask(model, question="Where does our Breach face with Fault Line?").claims[0]
     assert claim.out_of == 11 and "in 6 of 11 attack rounds" in claim.text
     assert len(claim.not_counted) == 1 and claim.not_counted[0].startswith("Left out round 10: ")
+
+
+def test_rounds_the_recording_lacks_are_said_beside_the_fact():
+    problem = "Some rounds are missing from this invented recording."
+
+    def reader(entry):
+        detail, rounds = read_entry(entry)
+        return detail.with_rounds_problem(problem), rounds
+
+    model = ScriptedModel([*COUNT_CALLS, call("write_answer", rows=[GOOD])])
+    answer = ask(model, source=CatalogGameSource(sample_catalog(), reader=reader))
+    assert answer.claims[0].not_counted == [problem]
+
+
+def test_a_team_that_shares_its_name_is_shown_without_its_id():
+    listing = sample_catalog()
+    entry = listing.entries[GAME]
+    # Invented: another game in the library has a different team also called Sentinels.
+    teams = [team.model_copy(update={"id": f"other-{team.id}"}) for team in entry.game.teams]
+    other = replace(entry, game=entry.game.model_copy(update={"id": "invented.other", "teams": teams}))
+    source = CatalogGameSource(Catalog({GAME: entry, "invented.other": other}, []))
+    model = ScriptedModel([*COUNT_CALLS, call("write_answer", rows=[GOOD])])
+    answer = ask(model, source=source)
+    assert "Sentinels (id sentinels) on defense" in model.turns[0].messages[0]["content"]
+    assert (answer.claims[0].text, answer.claims[0].counted_over) == (GOOD_TEXT, "Sentinels on defense")
+    assert "(id" not in answer.model_dump_json()
+
+
+def test_options_alone_are_an_answer():
+    haunt, promise = (
+        {"agent": "Fade", "ability": "Haunt", "text": text}
+        for text in ("Haunt can reveal players it sees.", "Haunt wins the site.")
+    )
+    kit = call("agent_abilities", agents=["Fade"])
+    question = "What can our Fade use to reveal enemies here?"
+    for options in ([haunt], [haunt, promise]):
+        answer = ask(ScriptedModel([kit, *[call("write_answer", options=options)] * MAX_DRAFTS]), question=question)
+        assert (answer.status, answer.claims) == ("answered", [])
+        assert [option.text for option in answer.options] == [haunt["text"]]
+        assert answer.left_out is (len(options) > 1)
+    # Facts that passed before the options were put right stay with them.
+    drafts = [call("write_answer", rows=[GOOD], options=[promise]), call("write_answer", options=[haunt])]
+    answer = ask(ScriptedModel([*COUNT_CALLS, kit, *drafts]))
+    assert ([claim.text for claim in answer.claims], len(answer.options)) == ([GOOD_TEXT], 1)
+    # Options drafted with facts that all failed had nothing to stand on.
+    answer = ask(
+        ScriptedModel([kit, *[call("write_answer", rows=[UNKNOWN], options=[haunt])] * MAX_DRAFTS]), question=question
+    )
+    assert (answer.status, answer.options) == ("no_answer", [])
 
 
 @pytest.mark.parametrize(
@@ -288,6 +339,36 @@ def test_question_suggestion_uses_only_open_map_names(highlights, instead):
     assert answer.ask_instead == instead
 
 
+def test_a_suggested_question_has_an_answer_in_this_game(monkeypatch):
+    asked = "Where were Sentinels recorded before the plant?"
+    # Not the question that just got no answer.
+    assert ask(ScriptedModel([GIVE_UP] * 2), question=asked).ask_instead != asked
+    from scouter.harness.count import CountTools
+
+    count = CountTools.position_heat
+
+    @wraps(count)
+    def no_positions(*args, **kwargs):
+        result = count(*args, **kwargs)
+        return result.model_copy(update={"rows": []})
+
+    monkeypatch.setattr(CountTools, "position_heat", no_positions)
+    for answer, instead in (
+        (
+            ask(ScriptedModel([GIVE_UP] * 2), highlighted=["B Site"]),
+            "Where did Sentinels stand when they used their abilities?",
+        ),
+        # What the data never has comes with its own question.
+        (
+            ask(ScriptedModel(), question="Did they hear our footsteps?", highlighted=["B Site"]),
+            "Which abilities did Sentinels use before the plant?",
+        ),
+    ):
+        assert answer.ask_instead == instead
+        # Looking for a question to suggest isn't part of the answer.
+        assert all(entry.arguments.get("split_by") != "area" for entry in answer.calls)
+
+
 def test_tool_budget_leaves_out_the_apps_own_steps_and_is_announced_once():
     counts = [
         call("count_kills", round_set=f"R{number}", kind=kind) for kind in ("kills", "deaths") for number in range(1, 7)
@@ -297,13 +378,9 @@ def test_tool_budget_leaves_out_the_apps_own_steps_and_is_announced_once():
     answer = ask(model)
     assert answer.status == "ran_out"
     assert [entry.tool for entry in answer.calls] == [*READY, *["count_kills"] * MAX_TOOL_CALLS]
-    # The first row of each of the last three counts about the rounds the question names, Sentinels' defense.
-    assert [claim.counted_over for claim in answer.claims] == [
-        "Cloud9 on attack",
-        "Sentinels on defense",
-        "Cloud9 on attack",
-    ]
-    assert [" died in " in claim.text for claim in answer.claims] == [True, True, False]
+    # The first row of each of the last counts of what the question asks about, Sentinels on defense.
+    assert [claim.counted_over for claim in answer.claims] == ["Sentinels on defense"] * 2
+    assert [" died in " in claim.text for claim in answer.claims] == [True, False]
     notice = {"role": "user", "content": "Tool calls have run out. Use write_answer."}
     for turn in model.turns[1:]:
         assert turn.messages.count(notice) == 1
@@ -349,8 +426,6 @@ def test_time_can_run_out_during_tool_and_keep_the_finished_count(monkeypatch):
         return result
 
     # Keep the signature visible to schema generation.
-    from functools import wraps
-
     monkeypatch.setattr(CountTools, "count_kills", wraps(count_kills)(slow))
     model = ScriptedModel([COUNT_CALLS])
     answer = ask(model, clock=clock)
@@ -373,6 +448,7 @@ def test_unreadable_game_reports_no_answer_without_calling_model():
     for result in (ask(ScriptedModel(), source=source), ask(ScriptedModel(), game="missing")):
         assert result.status == "no_answer"
         assert result.message == "I couldn't read the open game."
+        assert result.ask_instead is None
 
 
 def test_compact_schemas_and_compare_rejects_filters_for_a_different_count():

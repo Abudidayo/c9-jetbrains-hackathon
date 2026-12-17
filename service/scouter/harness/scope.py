@@ -47,6 +47,16 @@ WON_OR_LOST = re.compile(
 OTHER_ROUNDS = re.compile(
     r"\b(?:after|before|until|should|could|would|might|may|must|can|to|almost|nearly)\b", re.IGNORECASE
 )
+# "Where did we get kills", "how often do they plant": the counts have to be about that team. "How do we" asks for
+# advice, which needs the other team's counts.
+DONE = (
+    r"(?:(?:get|got|getting|keep|kept|usually|mostly|often|always|ever|first|our|their|the|most|a|more|any)\s+){0,3}"
+    r"(?:kills?|die|died|dying|deaths?|plant|planted|planting|defuse|defused|defusing|buy|bought|buying|stand|stood|"
+    r"standing)\b"
+)
+ASKS_WHAT_WAS_DONE = re.compile(
+    rf"(?<!\bhow\s)\b(?:do|does|did|have|has|had|are|were)\s+(?:the\s+)?(\S+(?:\s+\S+){{0,2}}?)\s+{DONE}", re.IGNORECASE
+)
 NOT = re.compile(r"\b(?:not|never)\b|n['\u2019]t\b", re.IGNORECASE)
 
 
@@ -97,6 +107,17 @@ def winner_in(question: str, teams: dict[str, str | None], coach_team_id: str) -
     return next(team_id for team_id in teams if (team_id in subject) == won)
 
 
+def doer_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> str | None:
+    """The one team whose kills, deaths, plants, buys or positions a question asks for."""
+    doers = set()
+    for match in ASKS_WHAT_WAS_DONE.finditer(question):
+        for team_id, name in teams.items():
+            words = WE if team_id == coach_team_id else THEY
+            if words.fullmatch(match[1]) or (name and match[1].casefold() == name.casefold()):
+                doers.add(team_id)
+    return doers.pop() if len(doers) == 1 else None
+
+
 @dataclass(frozen=True)
 class AskedRounds:
     sides: list[Side]
@@ -105,17 +126,28 @@ class AskedRounds:
     team_names: list[str]
     winner: str | None
     winner_name: str | None
+    doer: str | None
+    doer_name: str | None
 
     @classmethod
     def of(cls, question: str, teams: dict[str, str | None], coach_team_id: str) -> Self:
         team_ids = _teams_in(question, teams, coach_team_id)
         names = [name for team_id, name in teams.items() if team_id in team_ids and name]
         winner = winner_in(question, teams, coach_team_id)
-        return cls(sides_in(question), buys_in(question), team_ids, names, winner, teams.get(winner))
+        doer = doer_in(question, teams, coach_team_id)
+        return cls(
+            sides_in(question), buys_in(question), team_ids, names, winner, teams.get(winner), doer, teams.get(doer)
+        )
+
+    def _by_the_doer(self, row: CountRow) -> bool:
+        # A row of fights is about both teams.
+        return self.doer is None or getattr(row, "team_id", None) in (None, self.doer)
 
     def _fits(self, row: CountRow, rounds: RoundSet, side: Side | None, buy: str | None) -> bool:
         """Whether one team played this side at this buy level in the counted rounds. Both teams play the same rounds,
-        so "Cloud9 on defense" also fits a count of what Sentinels did in those rounds."""
+        so "what waits for Cloud9 on defense" also fits a count of what Sentinels did in those rounds."""
+        if not self._by_the_doer(row):
+            return False
         if self.winner and (rounds.winner is None or (rounds.winner == "team") != (rounds.team_id == self.winner)):
             return False
         counted = getattr(row, "team_id", None) or rounds.team_id
@@ -142,6 +174,9 @@ class AskedRounds:
         sides, buys = self.sides or [None], self.buys or [None]
         if all(covered([side], buys) for side in sides) and all(covered(sides, [buy]) for buy in buys):
             return None
+        if not any(self._by_the_doer(row) for row, _ in counts):
+            name = self.doer_name or "one team"
+            return f"The question asks what {name} did, but these rows are about the other team. Count {name} instead."
         named = " ".join(filter(None, (" and ".join(map(side_label, self.sides)), " and ".join(self.buys))))
         team = f" for {self.team_names[0]}" if len(self.team_names) == 1 else ""
         won = f" won by {self.winner_name or 'one team'}" if self.winner else ""

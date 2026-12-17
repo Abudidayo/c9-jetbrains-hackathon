@@ -31,19 +31,17 @@ NO_ANSWER = "I couldn't find an answer in this game."
 RAN_OUT = "I ran out of time or steps before I could finish the answer."
 UNREADABLE = "I couldn't read the open game."
 SENT_BACK = "Is there a count that fits? If so, run it and send its rows. If not, send cannot_answer again."
-GAP_QUESTIONS = dict(
-    zip(
-        DOES_NOT_HAVE,
-        (
-            "Where were they recorded before the plant?",
-            "Where did they stand when they used their abilities?",
-            "Which abilities did they use before the plant?",
-            "What did they buy on defense?",
-            "Where did they get their kills?",
-        ),
-        strict=True,
-    )
-)
+# Questions to suggest, each with the count on the other team's rounds that answers it: one for each thing the data
+# never has, in that order.
+SUGGESTIONS = {
+    "Where were {they} recorded before the plant?": ("position_heat", {"part": "before_plant"}),
+    "Where did {they} stand when they used their abilities?": ("ability_use", {"split_by": "area"}),
+    "Which abilities did {they} use before the plant?": ("ability_use", {"part": "before_plant"}),
+    "How often did {they} save?": ("economy", {}),
+    "Where did {they} get their kills?": ("count_kills", {"kind": "kills"}),
+}
+GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))
+IN_A_PLACE = "In which rounds were {they} recorded in {place} before the plant?"
 
 
 class AnswerClaim(Observation):
@@ -109,7 +107,10 @@ class _Question:
         )
         self.calls: list[RanTool] = []
         self.counted: dict[str, str] = {}
-        self.ask_instead = "Where did the attacking team plant the spike?"
+        # Set once the game could be read.
+        self.game_set: str | None = None
+        self.other: tuple[str, str] | None = None
+        self.places: list[str] = []
         self.good_claims: list[CitedClaim] = []
         self.good_options: list[Option] = []
 
@@ -130,11 +131,39 @@ class _Question:
         draft = Draft(claims=[item.claim for item in claims], options=list(options), not_in_data=gap)
         return check_draft(draft, self.runner.results, **self.context)
 
+    def suggestion(self, first: str | None = None) -> str | None:
+        """A question this game can answer, proven by running its count. None when there is none, or no time to look.
+        These counts aren't part of the answer, so they aren't among its calls."""
+        if self.other is None:
+            return None
+        team_id, they = self.other
+        asked = self.context["question"].casefold()
+        options = [(question.format(they=they), *count) for question, count in SUGGESTIONS.items()]
+        for place in self.places[:1]:
+            in_place = IN_A_PLACE.format(they=they, place=place)
+            options.insert(0, (in_place, "position_heat", {"part": "before_plant", "area": place}))
+        if first:
+            options.sort(key=lambda option: option[0] != first.format(they=they))
+        try:
+            rounds = self.runner.prepare("find_rounds", game_set=self.game_set, team=team_id)
+            for question, tool, args in options:
+                if question.casefold() == asked:
+                    continue
+                try:
+                    counted = self.runner.prepare(tool, round_set=rounds.name, team=team_id, **args)
+                except ValueError:
+                    continue
+                if any(row.count for row in counted.rows):
+                    return question
+        except LimitReached, ValueError:
+            pass
+        return None
+
     def no_answer(self, *, unreadable: bool = False) -> Answer:
         return Answer(
             status="no_answer",
             message=UNREADABLE if unreadable else NO_ANSWER,
-            ask_instead=self.ask_instead,
+            ask_instead=self.suggestion(),
             calls=self.calls,
         )
 
@@ -147,7 +176,8 @@ class _Question:
             tool=result.tool,
             opens_in=result.opens_in,
             filters=result.filters,
-            counted_over=rounds.definition,
+            # The id tells two teams with one name apart for the tools. The coach has one of them open.
+            counted_over=rounds.definition.replace(f" (id {rounds.team_id})", ""),
             not_counted=not_counted(row, result, rounds),
             count=row.count,
             out_of=row.out_of,
@@ -250,9 +280,13 @@ class _Question:
         verdict = self.check(claims, options)
         failed = {problem.part for problem in verdict.problems}
         good = [item for i, item in enumerate(claims, 1) if f"claim {i}" not in failed]
+        good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
         if good and not self._rounds_not_covered(good):
             self.good_claims = good
-            self.good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
+            self.good_options = good_options
+        elif good_options and not args.get("rows"):
+            # Options alone can answer "what can our Fade use here?". Facts that passed before stay with them.
+            self.good_options = good_options
         parts = {f"claim {i}": key for i, key in enumerate(keys, 1)}
         problems += [
             problem.model_copy(update={"part": parts.get(problem.part, problem.part)}) for problem in verdict.problems
@@ -261,9 +295,9 @@ class _Question:
         return Verdict(problems=problems, notes=verdict.notes), feedback
 
     def finish(self, *, ran_out: bool = False) -> Answer:
-        """Show what passed in the last draft with usable claims. Without one, a question that ran out of time or calls
-        shows the first fact of its latest counts."""
-        if self.good_claims:
+        """Show what passed in the last usable draft. Without one, a question that ran out of time or calls shows the
+        first fact of its latest counts."""
+        if self.good_claims or self.good_options:
             verdict = self.check(self.good_claims, self.good_options)
             if not verdict.passed:
                 # A whole-draft problem can make individually good claims incompatible together.
@@ -274,11 +308,12 @@ class _Question:
                         claims.append(claim)
                         verdict = checked
                 for option in self.good_options:
-                    if claims and (checked := self.check(claims, [*options, option])).passed:
+                    if (claims or not self.good_claims) and (checked := self.check(claims, [*options, option])).passed:
                         options.append(option)
                         verdict = checked
                 self.good_claims, self.good_options = claims, options
-            if self.good_claims and verdict.passed and not self._rounds_not_covered(self.good_claims):
+            covered = not (self.good_claims and self._rounds_not_covered(self.good_claims))
+            if (self.good_claims or self.good_options) and verdict.passed and covered:
                 return self.answered(verdict, left_out=True, ran_out=ran_out)
         if not ran_out:
             return self.no_answer()
@@ -297,7 +332,7 @@ class _Question:
         return Answer(
             status="ran_out",
             message=RAN_OUT,
-            ask_instead=self.ask_instead,
+            ask_instead=self.suggestion(),
             calls=self.calls,
             claims=[self.fact(item) for item in found] if verdict and verdict.passed else [],
             notes=verdict.notes if verdict and verdict.passed else [],
@@ -327,18 +362,19 @@ def answer_question(
     if not games.games or games.games[0].rounds is None:
         return question.no_answer(unreadable=True)
     game = games.games[0]
-    other = next((name for key, name in teams.items() if key != coach_team_id and name), "the other team")
+    other_id = next((key for key in teams if key != coach_team_id), coach_team_id)
     places = {place.name for place in places_for_map(game.label.map)}
     highlighted = [place for place in dict.fromkeys(asked.highlighted) if place in places]
-    question.ask_instead = (
-        f"In which rounds were {other} recorded in {highlighted[0]} before the plant?"
-        if highlighted
-        else f"Where were {other} recorded before the plant?"
-    )
+    question.game_set, question.places = games.name, highlighted
+    question.other = other_id, teams.get(other_id) or "the other team"
     for item, instead in GAP_QUESTIONS.items():
-        if question.check(gap=NotInData(item=item, instead=instead)).passed:
+        if question.check(gap=NotInData(item=item, instead=instead.format(they="they"))).passed:
             return Answer(
-                status="not_in_data", item=item, message=NOT_IN_DATA, ask_instead=instead, calls=question.calls
+                status="not_in_data",
+                item=item,
+                message=NOT_IN_DATA,
+                ask_instead=question.suggestion(instead),
+                calls=question.calls,
             )
     tools = ToolList(game, coach_team_id, teams)
     read_tools, write_tool = tools.schemas(), tools.schemas(only_write=True)
@@ -346,7 +382,6 @@ def answer_question(
     drafts = 0
     limit_announced = False
     try:
-        other_id = next((key for key in teams if key != coach_team_id), coach_team_id)
         messages = first_messages(
             asked, game, teams, coach_team_id, question.open(other_id, coach_team_id, games.name, highlighted)
         )
@@ -380,7 +415,9 @@ def answer_question(
                         drafts += 1
                         verdict, content = question.draft(args)
                         if verdict.passed:
-                            return question.answered(verdict)
+                            # Options sent alone after facts that passed are checked again together with them.
+                            alone = question.good_claims and not args.get("rows")
+                            return question.finish() if alone else question.answered(verdict)
                         if drafts == MAX_DRAFTS:
                             return question.finish(ran_out=not runner.remaining_calls)
                     else:
