@@ -22,6 +22,7 @@ from ..teams import nonblank_text
 from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
 from ..utility import RULE as UTILITY_RULE
 from .ability_count import (
+    UNKNOWN_PLAYER,
     AbilityCount,
     AbilityScope,
     has_recorded_ability,
@@ -439,9 +440,7 @@ class CountTools:
         players = [member for member in roster if player_id in (None, member.player_id)]
         selected = next(iter(selected_teams.values()), None)
         if player_id is not None:
-            subject = label = next(
-                (player_name for member in players if (player_name := nonblank_text(member.player_name))), player_id
-            )
+            subject = label = recorded_names(players).get(player_id, UNKNOWN_PLAYER)
         elif player is not None:
             subject = label = player.strip()
         elif selected is not None:
@@ -494,7 +493,7 @@ class CountTools:
                 rows.append(
                     HeatRow(
                         label=f"{label}, {place}",
-                        names=[subject, place],
+                        names=[subject, place] if subject != UNKNOWN_PLAYER else [],
                         area=place,
                         team_id=team_id,
                         player_id=player_id,
@@ -594,6 +593,10 @@ class CountTools:
                     excluded.append(exclude(ref, reason))
 
         roster = [member for member in game_players if member.team_id == selected[member.game_id].id]
+        return evidence, game_players, roster, available
+
+    def _ability_sources(self, selected, replays, excluded, part):
+        evidence, game_players, roster, available = self._utility_sources(selected, replays, excluded, part)
         # With none of the team's players recorded in a game, nothing says which of its uses were theirs.
         recorded_in = {member.game_id for member in roster}
         excluded.extend(
@@ -640,7 +643,7 @@ class CountTools:
         )
         area = self._named_place(area, area_names, map_name)
         facing = self._named_place(facing, area_names, map_name, "faced place")
-        evidence, game_players, roster, available = self._utility_sources(selected, replays, excluded, part)
+        evidence, game_players, roster, available = self._ability_sources(selected, replays, excluded, part)
         game_places = {
             game_id: places if spatial else [place for place in places_for_map(detail.game.map) if place.name.strip()]
             for game_id, (detail, _, _) in replays.items()
@@ -745,7 +748,7 @@ class CountTools:
         team, refs_by_game, selected, replays, excluded, unread, *_ = self._count_sources(
             round_set, team, spatial=False
         )
-        evidence, game_players, roster, available = self._utility_sources(selected, replays, excluded, part)
+        evidence, game_players, roster, available = self._ability_sources(selected, replays, excluded, part)
         sample = Sample(rounds=available, game_ids=[])
         team_labels = {}
         for entry in selected.values():
@@ -1150,22 +1153,17 @@ class CountTools:
             fights = [duel_event(fight, starts) for fight in kept]
             fought_in = {(fight.game_id, fight.round_number) for fight in fights}
             rounds = [mention(ref) for ref in over.rounds if (ref.game_id, ref.round_number) in fought_in]
-            names, playing = [], []
+            fighters, playing = [], []
             for player_id in pair.player_ids:
                 local = [player for player in players_by_id[player_id] if player.game_id in game_ids]
                 # A game with no roster, as when none of its rounds could be read, has the player's name from the
                 # round set's other games.
-                names.append(
-                    next(
-                        (player.player_name for player in (*local, *players_by_id[player_id]) if player.player_name),
-                        player_id,
-                    )
-                )
+                fighters.append(recorded_names([*local, *players_by_id[player_id]]).get(player_id, UNKNOWN_PLAYER))
                 playing.extend(local)
             rows.append(
                 DuelRow(
-                    label=" against ".join(names),
-                    names=names,
+                    label=" against ".join(fighters),
+                    names=fighters if UNKNOWN_PLAYER not in fighters else [],
                     player_ids=pair.player_ids,
                     players=playing,
                     count=len(rounds) if over.round_count else None,

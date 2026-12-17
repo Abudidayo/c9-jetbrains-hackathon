@@ -211,7 +211,7 @@ def test_a_planter_the_records_put_on_two_teams_is_left_out_of_their_own_count_f
     ]
 
 
-def test_a_blank_player_name_falls_back_to_the_player_id():
+def test_a_player_with_no_recorded_name_is_never_called_by_their_id():
     detail, data = drill()
     info = data[1]
 
@@ -221,7 +221,25 @@ def test_a_blank_player_name_falls_back_to_the_player_id():
 
     data[1] = EditedRound(info, unnamed)
     (row,) = count(variant_runner(detail, data), split_by="player").rows
-    assert row.names == ["kite", "planted the spike"]
+    assert (row.player_id, row.count, row.names) == ("kite", 1, [])
+    assert (row.label, row.subject) == ("Unknown player planted the spike", "Unknown player")
+
+
+def test_a_team_with_no_recorded_players_still_has_its_plants_counted():
+    detail, data = drill()
+
+    def without_kite(timeline):
+        players = [player for player in timeline.players if player.player_id != "kite"]
+        return timeline.model_copy(update={"players": players})
+
+    for number, info in data.items():
+        teams = {key: team for key, team in info.reported_teams.items() if key != "kite"}
+        unseen = EditedRound(replace(info, reported_teams=teams), without_kite)
+        data[number] = edit(unseen, spike(info, player="stranger"))
+    # Only the attacking team can plant, so whoever it was, the plant is the team's.
+    (row,) = count(variant_runner(detail, data)).rows
+    assert (row.names[0], row.count, row.out_of) == ("Cloud9", row.out_of, len(row.sample.rounds))
+    assert row.count
 
 
 def test_a_round_set_that_found_no_game_is_an_empty_count():

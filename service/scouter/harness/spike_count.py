@@ -11,7 +11,7 @@ from ..models import Spike, UsualTime
 from ..places import nearest_place
 from ..teams import nonblank_text
 from ..utility import PLANT_ACTION, seconds_since, shown, usual_time
-from .ability_count import time_text
+from .ability_count import UNKNOWN_PLAYER, time_text
 from .find import exclude, given_reasons, round_ending, spike_was_planted, unsure_end
 from .results import CountResult, CountRow, DuelCountPlayer, RoundMention, Sample
 
@@ -157,7 +157,9 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
             games = members.get((team_id, pid), {})
             if player_id is not None and not games:
                 continue
-            subject = next((name for name in games.values() if name), None) or pid or player or label
+            subject = next((name for name in games.values() if name), None) or (
+                UNKNOWN_PLAYER if pid is not None else player or label
+            )
             places = set()
             possible = False
             for record in team_rounds:
@@ -213,7 +215,7 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
                 else:
                     left_out.append(exclude(ref, reason))
             typical = usual_time(times)
-            names = [subject, verb, *([place] if place else [])]
+            names = [subject, verb, *([place] if place else [])] if subject != UNKNOWN_PLAYER else []
             rows.append(
                 SpikeRow(
                     label=f"{subject} {verb}" + (f" at {place}" if place else ""),
@@ -231,6 +233,6 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
                     time_text=time_text(typical, "plant") if typical else None,
                 )
             )
-        return sorted(rows, key=lambda row: (-len(row.rounds), row.names))
+        return sorted(rows, key=lambda row: (-len(row.rounds), row.label))
 
     return rows_for

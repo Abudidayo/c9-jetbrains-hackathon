@@ -4162,6 +4162,11 @@ def check_draft(
             )
             claim_games.append((games, facts))
             continue
+        if facts.tool is not None and facts.rows and not facts.named:
+            add(
+                part, 1, "The records don't name the player this count is for, so it backs no claim. Use another count."
+            )
+            continue
         text = _blank_names(name_pattern, original)
         word_text = _blank_names(word_name_pattern, original)
         gap = next(iter(_gaps(original, map_names, gap_names)), None)

@@ -3280,3 +3280,37 @@ def test_spike_claim_cannot_use_a_name_two_players_share(spike_claims):
     player.game_players.append(planter.model_copy(update={"player_id": "other-kite"}))
     verdict = check_claim(text, runner.results, player.name)
     assert any("share a name" in problem.reason for problem in verdict.problems)
+
+
+class NamelessKite(EditedRound):
+    """An invented round where nothing gives Kite's name: not its timeline, nor the observations the Heatmap reads."""
+
+    def __init__(self, data):
+        super().__init__(data, lambda timeline: timeline.model_copy(update={"players": self._blank(timeline.players)}))
+
+    @staticmethod
+    def _blank(people):
+        return [p.model_copy(update={"name": None}) if p.player_id == "kite" else p for p in people]
+
+    def replay(self):
+        return ((self._blank(samples), event) for samples, event in self._data.replay())
+
+
+@pytest.mark.parametrize(
+    "tool,filters,label,said",
+    [
+        ("duels", {}, "Fern against Unknown player", "{} won 1 of 1 fight against Fern in 1 of 2 rounds."),
+        ("position_heat", {"player": "kite"}, "Unknown player, ", "{} was recorded in B Main in 1 of 2 rounds."),
+        ("ability_use", {"player": "kite"}, "Unknown player, Cloudburst", "{} used Cloudburst in 1 of 2 rounds."),
+    ],
+)
+def test_no_claim_can_use_the_count_of_a_player_with_no_recorded_name(tool, filters, label, said):
+    detail, data = drill()
+    runner = variant_runner(detail, {number: NamelessKite(info) for number, info in data.items()})
+    runner.run("check_coverage", team="blue")
+    result = runner.run(tool, round_set=find_rounds(runner).name, **filters)
+    assert result.rows and all(row.label.startswith(label) and row.names == [] for row in result.rows)
+    assert "kite" not in result.definition
+    for name in ("Unknown player", "Kite", "kite", "Cloud9"):
+        verdict = check_claim(f"{said.format(name)} Only a few rounds.", runner.results, result.name)
+        assert 1 in rules(verdict), name
