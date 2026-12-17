@@ -56,8 +56,34 @@ def path_problems(files: list[str]) -> list[str]:
     return bad
 
 
+def main_checkout(repo: Path) -> Path:
+    """The main checkout when `repo` is a git worktree, else `repo` itself (as `main_checkout` in the service's
+    catalog.py; this script stays standard library only, so it can't import it)."""
+    marker = repo / ".git"
+    if not marker.is_file():
+        return repo
+    text = marker.read_text(encoding="utf-8").strip()
+    if not text.startswith("gitdir:"):
+        return repo
+    gitdir = Path(text.removeprefix("gitdir:").strip())
+    if not gitdir.is_absolute():
+        gitdir = (repo / gitdir).resolve()
+    if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+        return gitdir.parent.parent.parent
+    return repo
+
+
+def default_data_dir(repo: Path) -> Path:
+    """The data repo beside this checkout, else beside the main checkout, so a worktree checks against the same data
+    the service reads."""
+    own = repo.parent / "stl-hackathon-2026-grid-starter"
+    if own.is_dir():
+        return own
+    return main_checkout(repo).parent / "stl-hackathon-2026-grid-starter"
+
+
 def real_series_ids() -> set[str]:
-    data_dir = Path(os.environ.get("STL_DATA_DIR", REPO.parent / "stl-hackathon-2026-grid-starter"))
+    data_dir = Path(os.environ.get("STL_DATA_DIR") or default_data_dir(REPO))
     ids: set[str] = set()
     for game in ("val", "lol"):
         index = data_dir / game / "series.csv"
