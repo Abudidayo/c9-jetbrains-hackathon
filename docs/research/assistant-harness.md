@@ -153,7 +153,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 | `spike` | In how many attack rounds a team or player planted the spike, where they stood and when, and in how many defense rounds with a plant they defused it (D-047). Who carries it waits for a look at the real records. | bomb, positions | Replay |
 | `ability_order` | Which two abilities a team uses within a few seconds of each other, 5 unless the question says otherwise, and in what order (D-046). | abilities, casts | Chat |
 | `responses_to` | For a set of rounds showing one play, what the other side did: abilities used in the area and from where, how many players, and how each round ended. Split per team. | abilities, casts, kills, rounds | Chat |
-| `compare` | The same measure on two round sets, side by side, each with its sample size. | any of the above | Chat |
+| `compare` | The same count on two round sets, side by side, each with its sample size (D-048). A claim cites one of the two counts. | any of the counts above | Chat |
 
 ### Reference - not match data
 
@@ -245,6 +245,7 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
   and the count (D-046).
 - A claim on `spike` has one fixed sentence too: who planted or defused, the place when its count has one, and the count,
   with "with a plant" after a count of defuses (D-047).
+- A claim that cites `compare` itself is turned down: it cites one of its two counts (D-048).
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down.
 - A claim about other games that does not name them, or that mixes sides or buy levels, is turned down.

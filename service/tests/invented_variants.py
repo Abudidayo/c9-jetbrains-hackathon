@@ -65,6 +65,8 @@ HARNESS: tuple[tuple[str, str, dict], ...] = (
     ("plants", "spike", {"round_set": "attack", "action": "plant"}),
     ("plant places", "spike", {"round_set": "attack", "action": "plant", "split_by": "area"}),
     ("defuses", "spike", {"round_set": "defense", "action": "defuse"}),
+    ("compare buys", "compare", {"tool": "economy", "first": "R", "second": "attack"}),
+    ("compare abilities", "compare", {"tool": "ability_use", "first": "R", "second": "attack"}),
 )
 
 
@@ -188,10 +190,15 @@ def harness_reads(root: Path, game: str) -> Iterator[tuple[str, Outcome]]:
         return
     pairs = tuple(step for step in HARNESS if step[1] == "ability_order")
     spikes = tuple(step for step in HARNESS if step[0] in {"attack", "defense"} or step[1] == "spike")
-    yield from harness_question(source, game, tuple(step for step in HARNESS if step not in (*pairs, *spikes)))
+    comparisons = tuple(step for step in HARNESS if step[1] == "compare")
+    yield from harness_question(
+        source, game, tuple(step for step in HARNESS if step not in (*pairs, *spikes, *comparisons))
+    )
     # A fresh question keeps all the tools under the production tool-call limit.
     yield from harness_question(source, game, (*HARNESS[1:3], *pairs), dependencies={"G", "R"})
     yield from harness_question(source, game, (HARNESS[1], *spikes), dependencies={"G", "attack", "defense"})
+    attack = next(step for step in spikes if step[0] == "attack")
+    yield from harness_question(source, game, (*HARNESS[1:3], attack, *comparisons), dependencies={"G", "R", "attack"})
 
 
 def harness_question(source, game, steps, *, dependencies=()):
@@ -204,7 +211,7 @@ def harness_question(source, game, steps, *, dependencies=()):
         resolved = {
             key: names.get(value, value) if isinstance(value, str) else value for key, value in arguments.items()
         }
-        if any(resolved.get(key) in step_names for key in ("game_set", "round_set")):
+        if any(resolved.get(key) in step_names for key in ("game_set", "round_set", "first", "second")):
             if step not in dependencies:
                 yield label, Outcome(424, "An earlier step it needs was refused.")
             continue
@@ -225,7 +232,7 @@ def harness_question(source, game, steps, *, dependencies=()):
         # A count is read with the round set and game set it names, so what they mark unknown counts for it too.
         sources = {
             source: answers[source]
-            for source in ("G", arguments.get("round_set", "R"))
+            for source in ("G", arguments.get("round_set", "R"), arguments.get("first"), arguments.get("second"))
             if source != step and source in answers
         }
         yield label, Outcome(200, {"result": answers[step], **sources})

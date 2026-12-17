@@ -133,6 +133,7 @@ from pydantic import BaseModel, computed_field
 from ..agents import AGENT_NAMES, agent_name, name_key
 from ..places import known_maps, places_for_map
 from ..weapons import MAIN_GUNS, SIDEARMS
+from .compare import Comparison
 from .draft import Claim, Draft, Option
 from .find import DOES_NOT_HAVE
 from .results import Coverage, GameSet, PlayerAgent, RoundSet
@@ -1805,6 +1806,8 @@ def _read_results(results: Sequence[BaseModel]):
     round_sets = {result.name: result for result in results if isinstance(result, RoundSet)}
     splits_of: dict[str, list] = {}
     for result in results:
+        if isinstance(result, Comparison):
+            continue
         dump = result.model_dump()
         sample = dump.get("sample") or {}
         result_name = getattr(result, "name", None)
@@ -4142,9 +4145,18 @@ def check_draft(
     def add(part, rule, reason):
         problems.append(Problem(part=part, rule=rule, reason=reason))
 
+    comparisons = {result.name: result for result in results if isinstance(result, Comparison)}
     claim_games: list[tuple[set[str], _Evidence]] = []
     for index, claim in enumerate(draft.claims, 1):
         part = f"claim {index}"
+        if comparison := comparisons.get(claim.result):
+            add(
+                part,
+                12,
+                f"'{comparison.name}' puts two counts side by side. Cite '{comparison.first.name}' "
+                f"or '{comparison.second.name}', the count this claim is about.",
+            )
+            continue
         facts = evidence.get(claim.result)
         if facts is None:
             add(part, 12, f"'{claim.result}' isn't a result for this question. Cite a result from this question.")
