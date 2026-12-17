@@ -751,9 +751,6 @@ class RoundData:
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
         guns = reported_guns(event, team_players(teams) if full else [])
         action = None if reverse else reported_event(event, moment, supplement, recorded_at is not None)
-        if isinstance(action, Spike) and action.actor_position is None and action.player_id in posts:
-            # The event's own record of the player can lack the place that the team's report gives.
-            action.actor_position = own_position(posts[action.player_id][1].get("position"))
         cast = action if isinstance(action, Cast) else None
         reading, cost, measured, listed = None, None, False, []
         caster, ability_id = text_id(actor), text_id(target)
@@ -846,6 +843,12 @@ class RoundData:
         players = [PlayerUpdate(pid, tuple(edits)) for pid, edits in edits_by_player.items() if edits]
         for update in players:
             update.apply(self.states)
+        if isinstance(action, Spike) and action.actor_position is None:
+            # The event's own record of the player can lack the place its team's report or changes give. Replay then
+            # draws the player there, so the spike action was there too.
+            reports = (found.get(action.player_id, (None, {}))[1] for found in (posts, deltas))
+            if any(report.get("position") for report in reports):
+                action.actor_position = own_position(self.states.get(action.player_id, {}).get("position"))
         frame = None
         if players or action:
             frame = ReplayFrame(moment, self.previous_event_at, players, action, own_changes, measured)

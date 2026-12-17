@@ -2225,19 +2225,23 @@ def test_picking_up_and_dropping_the_spike_are_spike_actions(starter):
     ]
 
 
-def test_a_spike_action_without_its_own_place_uses_the_one_in_the_teams_report(starter):
-    drop = item_moved(14, "player-dropped-item")
-    drop["events"][0] |= {
-        "actor": {"type": "player", "id": "kite"},
-        "seriesState": {
-            "games": [
-                {"id": "ascent", "teams": [{"id": "blue", "players": [{"id": "kite", "position": {"x": 7, "y": 8}}]}]}
-            ]
-        },
-    }
+@pytest.mark.parametrize(
+    "state,delta,place",
+    [
+        ({"position": {"x": 7, "y": 8}}, None, {"x": 7, "y": 8}),
+        (None, {"position": {"x": 7, "y": 8}}, {"x": 7, "y": 8}),
+        ({"position": {"x": 7}}, {"position": {"y": 8}}, {"x": 7, "y": 8}),
+        ({"alive": True}, None, None),
+    ],
+    ids=["report", "changes", "both", "neither"],
+)
+def test_a_spike_action_without_its_own_place_uses_the_one_reported_with_it(starter, state, delta, place):
+    actor, target = {"type": "player", "id": "kite"}, {"type": "item", "id": "spike"}
+    at = "2026-01-01T12:00:14Z"
+    drop = observation(at, "player-dropped-item", actor=actor, target=target, state=state, delta=delta)
     replay = insert_round_updates(starter, "player-completed-plantBomb", [drop])
     dropped = next(event for event in replay["events"] if event["kind"] == "spike")
-    assert dropped["actor_position"] == {"x": 7, "y": 8}
+    assert dropped["actor_position"] == place
 
 
 def test_undoing_a_spike_pickup_or_drop_takes_it_back(starter):
