@@ -122,6 +122,9 @@ def test_an_inventory_with_an_item_that_cannot_be_read_is_not_recorded(unreadabl
     (loadout,) = player_loadouts([{"id": "blue", "players": [quill]}])["blue"]
     assert loadout.guns is None
     assert loadout.missing["guns"] == "The player's inventory was not recorded."
+    # The counts still know the gun that can be read. The API doesn't give it.
+    assert loadout.known_guns == (["Ghost"] if readable else [])
+    assert "known_guns" not in loadout.model_dump()
 
 
 @pytest.mark.parametrize("unreadable", [{"charges": 2}, {"id": 7, "charges": 2}, "flash", None])

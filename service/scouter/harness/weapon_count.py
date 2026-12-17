@@ -84,23 +84,23 @@ def had_rounds(replays, selected, roster, excluded, check_time):
             for player in players:
                 if player.guns is None:
                     record.gaps.append((player.player_id, None, "a player's gun inventory was not recorded"))
-                else:
-                    record.hits.extend((player.player_id, gun, None) for gun in player.guns)
+                record.hits.extend((player.player_id, gun, None) for gun in player.known_guns)
     return records
 
 
-def kill_rounds(available, replays, evidence, selected, excluded, check_time):
+def kill_rounds(available, replays, evidence, selected, check_time):
     records = {}
     for ref in available:
         check_time()
         game_id = ref.game_id
         info = replays[game_id][1][ref.round_number]
-        events = info.timeline(game_id).events
-        if events is None:
-            excluded.append(exclude(ref, "round timeline not recorded"))
-            continue
         game = evidence[game_id]
         record = records[ref] = WeaponRound(selected[game_id].id)
+        events = info.timeline(game_id).events
+        if events is None:
+            # Without the round's start, the kills the feed kept still say who got them and with what.
+            events = [event for _, event in info.replay() if event]
+            record.gaps.append((None, None, "round start not recorded"))
         for event in events:
             check_time()
             if not isinstance(event, Kill) or event.label != "kill":
@@ -120,8 +120,8 @@ def kill_rounds(available, replays, evidence, selected, excluded, check_time):
             if event.weapon_unknown:
                 record.gaps.append((pid, None, event.weapon_unknown))
             else:
-                # A kill counts without its time, as when the round's times can't be used.
-                timed = event.time_recorded and not info.times_unusable
+                # A kill counts without its time, as when the round's start is missing or its times can't be used.
+                timed = event.time_recorded and not info.times_unusable and info.started_at is not None
                 seconds = shown(seconds_since(info.started_at, event.at)) if timed else None
                 record.hits.append((pid, event.weapon, seconds))
         if unsure := unsure_end(info):
@@ -209,6 +209,15 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
             )
         return sorted(rows, key=lambda row: (-len(row.rounds), row.label))
 
+    def may_lack_a_row(ref, team_id, who, which):
+        if which is None:
+            return True
+        counted = [player_id]
+        if split_by:
+            team = [pid for (tid, pid), games in members.items() if tid == team_id and ref.game_id in games]
+            counted = team if who is None else [who]
+        return any((team_id, pid, which) not in groups for pid in counted)
+
     unlisted = []
     if gun is None:
         for ref, record in records.items():
@@ -216,7 +225,7 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
             hidden = (
                 reason
                 for who, which, reason in record.gaps_of(player_id)
-                if which is None or (record.team_id, who if split_by else player_id, which) not in groups
+                if may_lack_a_row(ref, record.team_id, who, which)
             )
             if reason := absent(ref, record, player_id) or next(hidden, None):
                 unlisted.append(exclude(ref, reason))

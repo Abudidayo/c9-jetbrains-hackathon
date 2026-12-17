@@ -934,7 +934,7 @@ class CountTools:
         if action == "had":
             records = had_rounds(replays, selected, roster, excluded, self.find.check_time)
         else:
-            records = kill_rounds(available, replays, evidence, selected, excluded, self.find.check_time)
+            records = kill_rounds(available, replays, evidence, selected, self.find.check_time)
         player_id, roster, missing_subject = self._count_player(player, roster, unread)
         if missing_subject:
             excluded.extend(exclude(ref, missing_subject) for ref in records)

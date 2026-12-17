@@ -472,16 +472,13 @@ def held_abilities(abilities) -> list[Ability] | None:
     return held
 
 
-def held_guns(items: list | None) -> list[str] | None:
-    """The guns in a record of everything its player holds. A list with no recognised gun holds none. As for abilities,
-    a list with an entry that doesn't name its item can't say what the player holds, so it counts as not recorded."""
-    if items is None:
-        return None
-    for item in items:
-        texts = (item.get("name"), item.get("id")) if isinstance(item, dict) else ()
-        if not any(isinstance(text, str) and text.strip() for text in texts):
-            return None
-    return carried_guns(items)
+def names_every_item(items: list) -> bool:
+    """Whether each entry of an inventory names its item. One that doesn't could be a gun."""
+    return all(
+        isinstance(item, dict)
+        and any(isinstance(text, str) and text.strip() for text in (item.get("name"), item.get("id")))
+        for item in items
+    )
 
 
 def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
@@ -500,11 +497,16 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
         character = as_object(player.get("character"))
         agent = character.get("name") or character.get("id")
         abilities = player.get("abilities")
+        items = listed_items(player)
+        known_guns = carried_guns(items or [])
         loadout = PlayerLoadout(
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
             agent=agent_name(agent) if isinstance(agent, str) else None,
-            guns=held_guns(listed_items(player)),
+            # An inventory with no recognised gun holds none. As for abilities, one with an entry that can't be read
+            # can't say what the player holds, so it counts as not recorded.
+            guns=known_guns if items is not None and names_every_item(items) else None,
+            known_guns=known_guns,
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),

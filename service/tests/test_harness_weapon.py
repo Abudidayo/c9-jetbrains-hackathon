@@ -9,7 +9,7 @@ from test_harness_find import GAME_ID, EditedRound, variant_runner
 from test_harness_spike import drill
 
 from scouter.catalog import sample_catalog
-from scouter.feed import reported_event
+from scouter.feed import player_loadouts, reported_event
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
 from scouter.models import Kill, ReplayPlayer
@@ -52,7 +52,12 @@ def loadouts(info, guns):
         economy=info.economy
         | {
             "blue": info.economy["blue"]
-            | {"players": [first.model_copy(update={"player_id": pid, "guns": held}) for pid, held in guns.items()]}
+            | {
+                "players": [
+                    first.model_copy(update={"player_id": pid, "guns": held, "known_guns": held or []})
+                    for pid, held in guns.items()
+                ]
+            }
         },
     )
 
@@ -246,9 +251,11 @@ def test_an_undone_kill_does_not_count_and_one_with_no_readable_time_does():
     (row,) = count(variant_runner(detail, data), "kill", gun="Operator").rows
     assert (row.count, row.out_of, row.rounds[0].seconds) == (1, 1, None)
     data[1] = replace(info, started_at=None)
-    result = count(variant_runner(detail, data), "kill", gun="Operator")
-    assert (result.rows[0].count, result.rows[0].out_of) == (None, 0)
-    assert result.excluded_rounds[0].reason == "round timeline not recorded"
+    runner = variant_runner(detail, data)
+    (row,) = count(runner, "kill", gun="Operator").rows
+    assert (row.count, row.out_of, row.rounds[0].seconds) == (1, 1, None)
+    (row,) = count(runner, "kill", gun="Ghost").rows
+    assert (row.count, row.out_of, row.left_out[0].reason) == (None, 0, "round start not recorded")
 
 
 @pytest.mark.parametrize("filters", [{}, {"player": "Kite"}, {"split_by": "player"}])
@@ -276,8 +283,23 @@ def test_an_unknown_players_kill_hides_only_a_gun_that_has_no_row(pid, gun):
     result = count(runner, "kill")
     assert [(row.gun, row.count, row.out_of) for row in result.rows] == [("Operator", 1, 1)]
     assert len(result.unlisted) == (gun == "Ghost")
-    # Split by player, the kill may belong in the row of a teammate who has none.
-    assert len(count(runner, "kill", split_by="player").unlisted) == 1
+    # Split by player, it can hide a row of its named killer, or of any teammate who has none with that gun.
+    assert len(count(runner, "kill", split_by="player").unlisted) == (pid == "nobody" or gun == "Ghost")
+
+
+def test_a_gun_read_from_an_incomplete_inventory_counts_and_the_rest_stays_unknown():
+    detail, data = drill()
+    info = data[1]
+    items = [{"id": "operator"}, None]
+    team = {"id": "blue", "players": [{"id": "kite", "inventory": {"items": items}}]}
+    data[1] = replace(info, economy=info.economy | {"blue": {"players": player_loadouts([team])["blue"]}})
+    runner = variant_runner(detail, data)
+    for gun, tally in (("Operator", (1, 1)), ("Vandal", (None, 0))):
+        (row,) = count(runner, gun=gun).rows
+        assert (row.count, row.out_of) == tally
+    result = count(runner)
+    assert [(row.gun, row.count) for row in result.rows] == [("Operator", 1)]
+    assert len(result.unlisted) == 1
 
 
 def test_an_ability_kill_by_an_unknown_player_hides_no_gun():

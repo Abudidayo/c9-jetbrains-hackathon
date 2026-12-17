@@ -130,6 +130,8 @@ class PlayerLoadout(Observation):
     # The description is the reason given when a field is null. An empty list is recorded: no recognised gun, or no
     # ability, which the app shows as none.
     guns: list[str] | None = Field(description="The player's inventory was not recorded.")
+    # For the counts only: the guns the inventory names, also when `guns` is null because another entry can't be read.
+    known_guns: list[str] = Field([], exclude=True)
     armor: int | None = Field(description="The player's armor points were not recorded.")
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
     credits: int | None = Field(description="The player's remaining credits were not recorded.")
