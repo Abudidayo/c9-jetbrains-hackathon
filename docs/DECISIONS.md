@@ -470,8 +470,8 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3d).
   facing B Main, in 5 of 12 defense rounds". The sides, games, map, date, opponent and round numbers the other counts
   can name may be in it too. The checker reads the sentence piece by piece and turns down anything left over, so it
   needs no list of forbidden words. The verb is always "used", also for a count of 0: "used Turret in 0 of 12 rounds".
-- **A player with no recorded name:** a count for that player calls them "Unknown player", never their ID, and no claim
-  can use it. A count for their agent names the agent, as for any player.
+- **A player with no recorded name:** in every count tool, a count for that player calls them "Unknown player", never
+  their ID, and no claim can use it. A count for their agent names the agent, as for any player.
 - **The same agent on both teams:** the sentence then says whose agent it is, with the player in brackets, as in
   "Jett (Kite) used Cloudburst", or with the opponent or opponents.
 - **Several games:** a game whose records never show the ability counts as 0 only when another game of the result shows
@@ -503,3 +503,30 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3d).
   for either order. "Of each other" stays, as "within 5 seconds after the plant" would say when in the round it was. The
   checker reads it the way it reads a claim on `ability_use` (D-045), so the seconds are always said.
 - **Where it shows:** in the chat, as no panel shows it.
+
+## D-047 How plants and defuses are counted and said - Accepted
+
+Decided by Jessica on 2026-12-17 (C9-39, part 3e).
+
+- **Plants:** `spike` counts the rounds in which a team, or one player, planted the spike, over its attack rounds. Only
+  a completed plant counts, the one the Replay shows. A player's count has every such round of the games they were
+  recorded in, also one that doesn't show them: the records still say that nobody planted in it, or that someone else
+  did. The game's own list of players counts as a record of them.
+- **Defuses:** it counts the rounds in which a team, or one player, defused the spike, over its defense rounds with a
+  plant. Only a completed defuse counts.
+- **One side:** a team plants on attack and defuses on defense, so the round set must have that side. A round set of
+  both sides is refused, with the side to ask for.
+- **Where:** the place is the nearest named place within 15 metres of where the player stood when they planted or
+  defused, as on the Utility panel. The Replay draws the planted spike there too. The records name no plant site. A
+  count split by place lists the rounds whose plant or defuse has no named place, with the reason, and keeps its whole
+  count when no place can split it.
+- **When:** the usual time of the plants (D-034), after the barriers dropped.
+- **Missing is not zero:** a round is left out, with the reason, when the records show the spike was planted or defused
+  but not the action itself, when they may stop before the round's end, or, for a count of one player or place, when the
+  action doesn't say who or where.
+- **One fixed sentence:** "Sentinels planted the spike at B Site in 5 of 12 attack rounds", or "Kite defused the spike
+  in 2 of 5 defense rounds with a plant". The place comes before the count, as "with a plant at B Site" would say where
+  the plant was. The checker reads it the way it reads a claim on `ability_use` (D-045).
+- **Who carries it is not counted yet:** GRID's public list of events has a player picking up an item, and none for the
+  spike alone. The service reads only the second, which so far only the invented match has. It waits for a look at the
+  real records.

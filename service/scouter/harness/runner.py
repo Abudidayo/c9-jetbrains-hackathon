@@ -65,6 +65,7 @@ class ToolRunner:
             "count_kills": ("C", partial(self._count_rounds, counts.count_kills)),
             "position_heat": ("C", partial(self._count_rounds, counts.position_heat)),
             "ability_use": ("C", partial(self._count_rounds, counts.ability_use)),
+            "spike": ("C", partial(self._count_rounds, counts.spike)),
             "ability_order": ("C", partial(self._count_rounds, counts.ability_order)),
             "map_areas": (None, map_areas),
         }

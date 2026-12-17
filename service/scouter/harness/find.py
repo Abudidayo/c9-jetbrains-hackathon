@@ -271,6 +271,15 @@ def spike_was_planted(round_: Round, data: RoundData, events: Sequence[RoundEven
     return any(round_ending(reason) in {"defused", "exploded"} for reason in reasons)
 
 
+def unsure_end(data: RoundData) -> str | None:
+    """Why something the round lacks may still have happened in it. A round whose end was not recorded may have been cut
+    short, and one whose end was reported again may have had the events in between, so it may have come after the
+    round's records stop."""
+    if not data.ended:
+        return "round end not recorded"
+    return "round end recorded more than once" if data.ended_again else None
+
+
 @dataclass
 class Tally:
     """A coverage row as it is counted: the rounds it was checked in, the ones that record the item, and the ones it
@@ -830,15 +839,7 @@ class FindTools:
                         tally.leave_out(ref, "round records not available")
                     continue
                 timeline = timelines[round_.number]
-                # A round whose end was not recorded may have been cut short, and one whose end was reported again
-                # may have had the events in between, so what such a round lacks may have come after its records stop.
-                unsure = (
-                    "round end not recorded"
-                    if not data.ended
-                    else "round end recorded more than once"
-                    if data.ended_again
-                    else None
-                )
+                unsure = unsure_end(data)
                 players = [player for player in timeline.players or [] if player.team_id in game_teams]
                 if players:
                     positions.check(ref, any(player.position is not None for player in players), unsure=unsure)
