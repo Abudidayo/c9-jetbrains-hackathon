@@ -31,9 +31,11 @@ def test_game_list_uses_invented_sample_without_data(client):
     response = client.get("/games")
     assert response.status_code == 200
     assert response.json()["unreadable"] == []
-    (game,) = response.json()["games"]
-    assert game["source"] == "invented"
-    assert game["id"] == "practice.1.ascent"
+    games = {game["id"]: game for game in response.json()["games"]}
+    # The practice drill and the full match (tests/test_full_match.py).
+    assert set(games) == {"practice.1.ascent", "showmatch.1.ascent"}
+    assert {game["source"] for game in games.values()} == {"invented"}
+    game = games["practice.1.ascent"]
     assert [game[k] for k in ("map", "event", "stage")] == ["Ascent", "Invented practice game", "Two-round drill"]
     assert game["started_at"] == "2026-01-01T12:00:00Z"
     assert game["score_scope"] == "all rounds in this game"
@@ -229,8 +231,11 @@ def test_hosted_mode_uses_only_the_bundled_invented_game(starter, tmp_path, monk
     listing = client.get("/games")
     assert listing.status_code == 200
     assert listing.json()["unreadable"] == []
-    (game,) = listing.json()["games"]
-    assert (game["id"], game["source"]) == ("practice.1.ascent", "invented")
+    games = listing.json()["games"]
+    assert {(game["id"], game["source"]) for game in games} == {
+        ("practice.1.ascent", "invented"),
+        ("showmatch.1.ascent", "invented"),
+    }
     assert client.get(GAME).status_code == 200
     assert client.get(ROUND + "1").status_code == 200
     assert client.get("/games", headers={"Host": "other.example"}).status_code == 400
