@@ -3808,7 +3808,10 @@ def _ability_lists(results: Sequence[BaseModel]) -> dict[str, dict[str, str]]:
 
 @cache
 def _ability_names() -> re.Pattern[str]:
-    return _names_pattern(ability_names())
+    """Ability names as the results write them or with only the first letter a capital, such as "Double tap". In "double
+    tap the defuse key" it is no name."""
+    names = ability_names()
+    return _names_pattern(names | {name.capitalize() for name in names}, case=True)
 
 
 def _has_numbers(text: str) -> bool:

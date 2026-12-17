@@ -566,5 +566,7 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
 - **Today's text:** a game update can change what an ability does. The text is from the date in the file, also when the
   game on screen is older, as an option is for the next game. Run the script again after such an update: the data
   service takes its ability names from these files too, and the app from the art it installs. `npm run fetch:assets`
-  says when a file is out of date.
+  says when a file is out of date. Until someone then refreshes the files, the Utility panel can show a renamed
+  ability's new name while little homie still uses the old one. Setup doesn't refresh them itself, as it would change
+  files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.

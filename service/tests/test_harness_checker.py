@@ -456,6 +456,7 @@ def test_an_agent_with_no_listed_abilities_gives_no_option(runner):
         ("Cloudburst hides the entrance after ZERO/point.", True),
         ("Cloudburst hides the entrance before the Double Tap.", True),
         ("Cloudburst hides the entrance before the Double tap.", True),
+        ("Cloudburst hides the entrance while you double tap the defuse key.", False),
         ("Cloudburst hides zero angles.", False),
         ("Cloudburst hides double the angles.", False),
     ],
