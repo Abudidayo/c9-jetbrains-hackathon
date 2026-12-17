@@ -130,7 +130,9 @@ function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
 function onScreen(element: HTMLElement | null): Rect {
   const box = element?.getBoundingClientRect();
   return {
+    // zero-ok: with no review on screen the note keeps to the window's own edges, which start at 0.
     left: Math.max(0, box?.left ?? 0),
+    // zero-ok: as above, the window's top edge.
     top: Math.max(0, box?.top ?? 0),
     right: Math.min(window.innerWidth, box?.right ?? window.innerWidth),
     bottom: Math.min(window.innerHeight, box?.bottom ?? window.innerHeight),

@@ -227,6 +227,7 @@ function PlayerRow({ player, name, open, onToggle }: {
   const detail = useId();
   const kd = player.kd;
   const kills = kd && `${countOf(kd.kills, "kill")}, ${countOf(kd.deaths, "death")}`;
+  // zero-ok: with no agents recorded there are none beyond the row to count, so no "+N" is shown.
   const more = Math.max(0, (player.agents?.length ?? 0) - agentsInRow);
   return (
     <li className="my-team-player" data-open={open || undefined}>
@@ -355,11 +356,15 @@ function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: So
   );
   // Every count comes from one answer, so coverage never counts over more games than that answer had.
   const total = overview?.game_list.total_games ?? totalGames;
+  // zero-ok: before the first answer no game has been checked or read. rosterCoverage never writes these as counts
+  // then: with none checked it says the games are being checked, or could not be checked.
   const checked = overview?.games_checked ?? 0;
+  // zero-ok: as above, before the first answer no game has been found unreadable.
   const unreadable = overview?.games_unreadable ?? 0;
   const reading = !error && total > 0 && (!overview || checked < total);
   // Counted over the games read. Games that could not be read, or that a failed request never reached, are said apart.
   const coverage = rosterCoverage({
+    // zero-ok: with no answer `checked` is 0, and a found count is never written for games not checked.
     total, checked, unreadable, found: overview?.games_with_players ?? 0, rest: reading ? "checking" : "stopped",
   });
   // A game's records can fail to be read for a moment, so the coach can ask for them again.
@@ -370,7 +375,7 @@ function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: So
       <div className="my-team-section-bar"><h2 id="my-team-players">Players</h2></div>
       {players ? (
         <div className="my-team-roster-panel">
-          <ul className="my-team-players" aria-label="Players" role="list">
+          <ul className="my-team-players" data-scrolls-sideways aria-label="Players" role="list">
             {players.map((player) => (
               <PlayerRow
                 key={player.id} player={player} name={labelText(names.get(player.id)!)}

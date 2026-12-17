@@ -345,6 +345,11 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   transform: translateX(-50%);
 }
 .snapshot-later:hover .snapshot-tip, .snapshot-later:focus-within .snapshot-tip { opacity: 1; }
+/* In the stacked layout, centred over its button the tip would run past the note's right edge, so it lines up with
+   the button's right edge instead. */
+@media (max-width: 52rem) {
+  .snapshot-later .snapshot-tip { left: auto; right: 0; max-width: min(280px, calc(100vw - 64px)); transform: none; }
+}
 
 /* ---- The picture of a snapshot ---- */
 .snapshot-picture { position: relative; }

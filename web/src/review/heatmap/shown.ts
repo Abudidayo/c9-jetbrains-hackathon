@@ -35,28 +35,31 @@ export function heatMapWords({ data, shown, teamId, kind, side: askedSide }: {
   const side = sideWords[asked?.side ?? askedSide];
   const part = asked?.part ? ` ${partWords[asked.part]}` : "";
   const pickedRounds = asked?.rounds ?? null;
-  const { layer, roundCount, who } = shown;
+  const { layer, who } = shown;
   const scope = pickedRounds
     ? pickedRounds.length === 1 ? `round ${pickedRounds[0]}` : "the picked rounds"
     : several ? "these games" : "this game";
-  const builtFrom = pickedRounds
-    ? plural(roundCount, "picked round")
-    : `${plural(roundCount, "round")} of ${several ? "these games" : "this game"}`;
+  // The rounds the layer drawn was counted over. Each layer has its own: with no layer, nothing was built from any.
+  const roundCount = layer?.counted_over.round_count;
+  const builtFrom = roundCount === undefined ? null
+    : pickedRounds ? plural(roundCount, "picked round")
+      : `${plural(roundCount, "round")} of ${several ? "these games" : "this game"}`;
   // What the count shown was counted for, from the answer's own filters: the side, the part and the rounds.
   const counted = (count: number, unit: HeatUnit) => `${unitWord(count, unit)} on ${side}${part}`;
   const total = layer?.total;
-  const unplaced = layer?.unplaced ?? 0;
-  // Kills or deaths with no recorded team, and rounds left out, could hold some of this layer: then a zero over the
-  // rounds counted is never written as none at all.
+  // Null when how many were counted with no recorded position is itself not recorded.
+  const unplaced = layer ? layer.unplaced : null;
+  // Kills or deaths with no recorded team, and rounds left out, could hold some of this layer, and so could kills or
+  // deaths with no recorded position when their number is not recorded: then a zero placed is never written as none.
   const noTeam = data && kind !== "positions" ? noTeamNote(data.unassigned_by_kind, kind, several) : null;
   const leftOutHolds = Boolean(data && leftOutMayHold(data.excluded_rounds, teamId ?? "", kind));
-  const nonePlaced = total === 0 && unplaced === 0 && Boolean(noTeam || leftOutHolds);
+  const nonePlaced = total === 0 && (unplaced === null || (unplaced === 0 && Boolean(noTeam || leftOutHolds)));
   // Why nothing is drawn, once the answer is here. Nothing drawn is never shown as an empty map.
   let empty: string | null = null;
   if (!data) empty = null;
   else if (!layer) empty = "Not recorded.";
   else if (total === null) empty = `Not recorded: ${who} played no counted rounds on ${side} in ${scope}.`;
-  else if (total === 0 && unplaced > 0) {
+  else if (total === 0 && unplaced !== null && unplaced > 0) {
     empty = `${who} ${shown.player ? "has" : "have"} ${counted(unplaced, layer.unit)} over ${builtFrom}, ${placeNotRecorded(unplaced)}.`;
   } else if (nonePlaced) {
     empty = [
@@ -90,9 +93,8 @@ export interface Shown {
   player: HeatPlayer | undefined;
   /** The team's name, or the player's. */
   who: string;
+  /** The layer asked for, with the rounds it was counted over (`counted_over`). */
   layer: HeatLayer | null;
-  /** The rounds the layer shown was counted over. */
-  roundCount: number;
 }
 
 export function shownOf(data: HeatStats | null, state: Pick<HeatmapState, "teamId" | "playerId" | "kind">,
@@ -108,7 +110,6 @@ export function shownOf(data: HeatStats | null, state: Pick<HeatmapState, "teamI
     player,
     who: player ? playerName(player) : teamName,
     layer: subject?.[kind] ?? null,
-    roundCount: subject?.[kind]?.counted_over.round_count ?? 0,
   };
 }
 
@@ -162,7 +163,7 @@ export function miniPictures(players: HeatPlayer[], kind: HeatKind, cellSize: nu
 export function miniFacts(layer: HeatLayer | null | undefined, unsure: boolean) {
   const total = layer?.total;
   const missing = total === null || total === undefined;
-  const placeless = total === 0 && (layer?.unplaced ?? 0) > 0;
+  const placeless = total === 0 && typeof layer?.unplaced === "number" && layer.unplaced > 0;
   return { layer: layer ?? null, total: missing ? null : total, missing, placeless, unsure: total === 0 && !placeless && unsure };
 }
 
@@ -175,7 +176,8 @@ export function miniSummary({ player, kind, thin, stale, unsure }: {
 }, noTeamText: string | null) {
   const facts = miniFacts(player[kind], unsure);
   const { layer } = facts;
-  const rounds = plural(layer?.counted_over.round_count ?? 0, "round");
+  // Said only of a layer that was counted, over the rounds it was counted over.
+  const rounds = layer && plural(layer.counted_over.round_count, "round");
   return stale ? "updating"
     : facts.missing ? "not recorded"
       : facts.placeless ? `${unitWord(layer!.unplaced!, layer!.unit)} over ${rounds}, ${placeNotRecorded(layer!.unplaced!)}`

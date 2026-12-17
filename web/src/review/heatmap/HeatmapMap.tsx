@@ -105,22 +105,23 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const { teamId, playerId, kind } = state;
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
     [data, teamId, playerId, kind, game.teams]);
-  const { layer, roundCount, who } = shown;
-  const cellSize = data?.grid.cell_size ?? 400;
+  const { layer, who } = shown;
+  // The size of a square comes with the answer. With no answer there is nothing to draw or point at.
+  const cellSize = data?.grid.cell_size ?? null;
   // Every label says what the answer drawn was counted for, from its own filters: while the answer for new filters is
   // on its way the one drawn is for the old filters, and it must not be named by the new ones.
   const words = heatMapWords({ data, shown, teamId: state.teamId, kind: state.kind, side: state.side });
   const { part, builtFrom } = words;
-  const thin = layer ? thinPicture(roundCount, layer.total, layer.unit) : null;
+  const thin = layer ? thinPicture(layer.counted_over.round_count, layer.total, layer.unit) : null;
 
   const cellSide = useMemo(() => {
-    if (!view) return 0;
+    if (!view || cellSize === null) return 0;
     const origin = view.project({ x: 0, y: 0 });
     const edge = view.project({ x: cellSize, y: 0 });
     return Math.hypot(edge.x - origin.x, edge.y - origin.y);
   }, [view, cellSize]);
   // The heat only changes with the answer and what is shown, not with the pointer, so it is worked out once for each.
-  const spots = useMemo(() => view ? drawnSpots(layer, kind, cellSize, view.project, cellSide, { thin: Boolean(thin) }).spots : [],
+  const spots = useMemo(() => view && cellSize !== null ? drawnSpots(layer, kind, cellSize, view.project, cellSide, { thin: Boolean(thin) }).spots : [],
     [view, layer, kind, cellSize, cellSide, thin]);
   const counts = useMemo(() => new Map(layer?.cells.map((cell) => [`${cell.cell_x},${cell.cell_y}`, cell.count])), [layer]);
   // The square pointed at, looked up again in the layer drawn now, so a square of an earlier picture is never named.
@@ -137,11 +138,11 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       })
       .sort((a, b) => a.distance - b.distance);
   }, [data, hover, hovered, kind, playerId, teamId, view]);
-  const hoveredName = hover && map
+  const hoveredName = hover && map && cellSize !== null
     ? busiestPlaces([{ ...hover, count: 0 }], cellSize, map.callouts, 1)[0]?.name
     : null;
   // Deaths from added games are named as the games picker lists them, by date and opponent.
-  const severalGames = (data?.game_ids.length ?? 0) > 1;
+  const severalGames = Boolean(data && data.game_ids.length > 1);
   const library = useApi(useCallback((signal: AbortSignal) =>
     severalGames && kind === "deaths" ? listGames(signal) : Promise.resolve(null), [severalGames, kind]));
   const deathGame = (death: Death) => {
@@ -159,7 +160,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
 
   /** Opens the tip over a square. `local` is the point on the map the nearest deaths are counted from. */
   function open(cell: { cell_x: number; cell_y: number }, local: { x: number; y: number }, clientY: number, screen: DOMMatrix) {
-    if (!view) return;
+    if (!view || cellSize === null) return;
     setHover((previous) => {
       if (kind !== "deaths" && previous?.view === view && previous.cell_x === cell.cell_x && previous.cell_y === cell.cell_y) return previous;
       const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
@@ -181,7 +182,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   // glow changes nothing on screen.
   function point(event: PointerEvent<HTMLDivElement>, how: "tap" | null = null) {
     const screen = screenOf();
-    if (!screen || !view || !art.image || !layer?.cells.length) return close();
+    if (!screen || !view || cellSize === null || !art.image || !layer?.cells.length) return close();
     const local = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
     if (!onFloor(local, floor, view.rotation)) return close();
     const cell = heatAt({ x: local.x, y: local.y }, layer.cells, cellSize, view.project, heatStyle[kind].radius * cellSide);
@@ -203,15 +204,15 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     const screen = screenOf();
-    if (!screen || !view) return;
+    if (!screen || !view || cellSize === null) return;
     const centre = view.project({ x: (cell.cell_x + 0.5) * cellSize, y: (cell.cell_y + 0.5) * cellSize });
     open(cell, centre, new DOMPoint(centre.x, centre.y).matrixTransform(screen).y, screen);
     setPinned("key");
   }
 
-  const square = (cell: { cell_x: number; cell_y: number }) => view && [[0, 0], [1, 0], [1, 1], [0, 1]]
+  const square = (cell: { cell_x: number; cell_y: number }) => view && cellSize !== null ? [[0, 0], [1, 0], [1, 1], [0, 1]]
     .map(([dx, dy]) => view.project({ x: (cell.cell_x + dx) * cellSize, y: (cell.cell_y + dy) * cellSize }))
-    .map(({ x, y }) => `${x},${y}`).join(" ");
+    .map(({ x, y }) => `${x},${y}`).join(" ") : null;
 
   const total = layer?.total;
   const message = error ? null
@@ -224,7 +225,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     ...words.notes,
     state.droppedPlayer && `${state.droppedPlayer} is not in ${words.several ? "these games" : "this game"}, so the whole team is shown.`,
   ].filter((note): note is string => Boolean(note));
-  const placesText = busiestText(layer, map ?? null, cellSize);
+  const placesText = cellSize === null ? "" : busiestText(layer, map ?? null, cellSize);
   // Games that cannot be counted together are refused. Asking again gives the same answer, so the way out is back.
   const refused = error instanceof ApiError && error.status === 422;
   const heatKey = pictureKey(data, state, String(Boolean(thin)));
@@ -265,7 +266,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
                     {deathSquares.map(cell => {
                       const opened = Boolean(hover && hovered && pinned === "key"
                         && hover.cell_x === cell.cell_x && hover.cell_y === cell.cell_y);
-                      const near = map && busiestPlaces([cell], cellSize, map.callouts, 1)[0]?.name;
+                      const near = map && cellSize !== null && busiestPlaces([cell], cellSize, map.callouts, 1)[0]?.name;
                       return (
                         <polygon key={`${cell.cell_x},${cell.cell_y}`} className="heat-target" points={square(cell) ?? ""}
                           tabIndex={0} role="button" aria-expanded={opened}
