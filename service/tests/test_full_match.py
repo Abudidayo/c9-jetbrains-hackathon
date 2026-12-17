@@ -102,6 +102,24 @@ def test_every_round_replays_five_players_a_side_on_the_map(hosted):
             assert corners[0][0] < nx < corners[1][0] and corners[0][1] < ny < corners[1][1], (number, sample)
 
 
+def test_whoever_plants_the_spike_is_the_last_to_have_picked_it_up(hosted):
+    plants = 0
+    for number in ROUNDS:
+        timeline = hosted.get(f"{GAME}/rounds/{number}").json()
+        carrier = None
+        for event in timeline["events"]:
+            if event["kind"] != "spike":
+                continue
+            if event["action"] == "player-pickedUp-item":
+                carrier = event["player_id"]
+            elif event["action"] == "player-completed-plantBomb":
+                assert event["player_id"] == carrier is not None, number
+                plants += 1
+        # Picking the spike up or dropping it says nothing about a player's guns, so they stay known.
+        assert all(sample["weapon"] for sample in timeline["players"] if sample["alive"]), number
+    assert plants > 0
+
+
 def test_duels_count_every_kill_over_every_round(hosted):
     stats = hosted.get(f"{GAME}/stats/duels").json()
     kills = sum(

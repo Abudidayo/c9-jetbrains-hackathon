@@ -527,9 +527,9 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3e).
 - **One fixed sentence:** "Sentinels planted the spike at B Site in 5 of 12 attack rounds", or "Kite defused the spike
   in 2 of 5 defense rounds with a plant". The place comes before the count, as "with a plant at B Site" would say where
   the plant was. The checker reads it the way it reads a claim on `ability_use` (D-045).
-- **Who carries it is not counted yet:** GRID's public list of events has a player picking up an item, and none for the
-  spike alone. The service reads only the second, which so far only the invented match has. It waits for a look at the
-  real records.
+- **Who carries it is not counted yet:** a look at real records on 2026-12-17 showed that the feed records the spike
+  being picked up and dropped as it does any other item, with the item's id `spike`. The service reads those now, so
+  the Replay shows who carries it. `spike` still counts plants and defuses only.
 
 ## D-048 How two counts are put side by side - Accepted
 
