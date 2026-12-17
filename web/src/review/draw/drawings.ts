@@ -157,3 +157,10 @@ export function readDrawings(document: unknown): Drawing[] {
   }
   throw new Error("The saved drawings for this game could not be read.");
 }
+
+/** What a drawing is called to someone who can't see it, such as in "Erased the note 'Smoke here'". */
+export function describeDrawing(drawing: Drawing) {
+  if (drawing.kind === "Text") return `the note "${drawing.label}"`;
+  if (isLabel(drawing)) return `the ${drawing.kind.toLowerCase()} marker "${drawing.label}"`;
+  return `the ${drawing.kind === "Pen" ? "pen line" : drawing.kind.toLowerCase()}`;
+}

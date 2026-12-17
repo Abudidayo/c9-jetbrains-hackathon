@@ -4,12 +4,14 @@ import { ApiError, getDrawings, isNothingSaved, saveDrawings } from "../../api/c
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
 import {
-  drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, sameDrawingsInAnyOrder, withUnansweredSaves,
+  describeDrawing, drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, sameDrawingsInAnyOrder, withUnansweredSaves,
 } from "./drawings";
 import type { Colour, Drawing, DrawTool, Size, Tool, UnansweredSave } from "./drawings";
 
 type History = { past: Drawing[][]; present: Drawing[]; future: Drawing[][] };
 type DrawingState = { synced: Drawing[]; latest: Drawing[]; revision: number; unanswered: UnansweredSave[] };
+/** The drawing being carried, and whether it is over the erase area. */
+export type Carry = { id: string; over: boolean } | null;
 type Rebase = (base: Drawing[], theirs: Drawing[]) => void;
 
 const drawingStates = new Map<string, DrawingState>();
@@ -179,6 +181,10 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   const [size, setSize] = useState<Size>("Medium");
   const [markerLabel, setMarkerLabel] = useState("");
   const [textPoint, setTextPoint] = useState<GamePoint | null>(null);
+  // While a drawing is being carried, the erase area shows.
+  const [carry, setCarry] = useState<Carry>(null);
+  // What the last drag to the erase area took away, for screen readers.
+  const [erasedNote, setErasedNote] = useState("");
   const current = history ?? { past: [], present: data ?? [], future: [] };
   const enabled = data !== null && available;
 
@@ -285,6 +291,12 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   return {
     drawings: current.present, enabled, tool, select, colour, setColour, size, setSize, markerLabel, setMarkerLabel,
     textPoint, setTextPoint, submitText, onKeyDown, commit, undo,
+    carry, setCarry, erasedNote,
+    // A drawing dropped on the erase area is a normal change, so Undo brings it back.
+    eraseCarried: (drawings: Drawing[], from: Drawing[], erased: Drawing) => {
+      commit(drawings, from);
+      setErasedNote(`Erased ${describeDrawing(erased)}. Undo brings it back.`);
+    },
     canUndo: current.past.length > 0,
     clear: () => { if (current.present.length) commit([]); },
     loading, error, retryLoad: () => setAttempt(value => value + 1),
