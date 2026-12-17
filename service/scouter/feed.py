@@ -791,7 +791,10 @@ class RoundData:
         own_changes = {cast.player_id: {cast.ability_id: cost}} if cast else {}
         if affected is not None:
             edits_by_player[affected] = [Edit("alive", None, target_alive, owner="action")]
+        placed = set()  # The players whose place this event's report or changes give.
         for team_id, player_id, post, delta, full_player in patches:
+            if post.get("position") or delta.get("position"):
+                placed.add(player_id)
             old = self.states.get(player_id, {})
             if player_id == affected:
                 # Compare observations against the event so one that agrees with it adds no second change.
@@ -846,8 +849,7 @@ class RoundData:
         if isinstance(action, Spike) and action.actor_position is None:
             # The event's own record of the player can lack the place its team's report or changes give. Replay then
             # draws the player there, so the spike action was there too.
-            reports = (found.get(action.player_id, (None, {}))[1] for found in (posts, deltas))
-            if any(report.get("position") for report in reports):
+            if action.player_id in placed:
                 action.actor_position = own_position(self.states.get(action.player_id, {}).get("position"))
         frame = None
         if players or action:
