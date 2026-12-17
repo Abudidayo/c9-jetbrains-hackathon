@@ -205,6 +205,23 @@ def test_an_ability_with_no_readable_name_is_not_matched():
     assert all("unnamed" not in row.label for row in result.rows)
 
 
+def test_a_player_with_no_recorded_name_is_matched_by_id():
+    detail, data = drill()
+
+    def nameless(timeline):
+        players = [player.model_copy(update={"name": None}) for player in timeline.players]
+        return timeline.model_copy(update={"players": players})
+
+    runner = variant_runner(detail, {number: EditedRound(record, nameless) for number, record in data.items()})
+    first, second = round_sets(runner, second={"side": "attack"})
+    result = runner.run("compare", tool="duels", first=first.name, second=second.name)
+    (row,) = result.rows
+    assert row.label == "Unknown player against Unknown player"
+    assert (row.first.out_of, row.second.out_of) == tuple(
+        count.rows[0].out_of for count in (result.first, result.second)
+    )
+
+
 def test_checker_accepts_and_refuses_the_two_counts_as_it_does_direct_counts():
     runners = [ToolRunner(sample_source(), GAME_ID, "blue") for _ in range(2)]
     sets = []

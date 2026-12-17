@@ -82,11 +82,17 @@ ROW_KEYS = {
 }
 
 
+def _has_unreadable_ability(row: CountRow) -> bool:
+    if isinstance(row, AbilityRow):
+        return row.ability is None
+    return isinstance(row, AbilityPairRow) and None in (row.first.ability, row.second.ability)
+
+
 def _by_key(result: CountResult) -> dict[Hashable, CountRow]:
     rows = {}
     for row in result.rows:
         # Nothing says whether a row with no readable ability name is the other count's too.
-        if not row.names:
+        if _has_unreadable_ability(row):
             continue
         key = ROW_KEYS[type(row)](row)
         if key in rows:
