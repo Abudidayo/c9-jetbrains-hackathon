@@ -65,6 +65,10 @@ chosen tab) stays Cloud9 blue.
 
 Changed by Abudi on 2026-12-11: the coach's team was Cloud9 blue and is now the prototype's teal.
 
+Changed on 2026-12-16 at Abudi's request ("match the board"): the game cards in the Library and on My team no longer
+colour the teams. They name both teams in the same off-white, as the Library board does, so the colours are for the
+game review. D-041 still decides which team takes the coach's colour there.
+
 Which team is the coach's in this build: D-041.
 
 ## D-028 The Library includes original and added games - Accepted
@@ -242,6 +246,20 @@ Proposed on 2026-12-11 (C9-54) and decided by Abudi on 2026-12-14.
 - The cost: a snapshot shows what the data says now. A game whose record changes (a re-import) changes its
   snapshots. A bitmap would keep the old look, but it would be match data kept in the evaluation. The data behind
   the pictures is asked for once per visit to the review, so a re-import shows on the next visit.
+- **The in-game clock (2026-12-16, Abudi):** a snapshot of a moment in the Replay (the map or a team's roster) says
+  what the in-game clock showed then, on a line under its title:
+  - "Buy phase: 0:05 left" before the barriers drop;
+  - "1:12 left in the round" after they drop;
+  - "Spike planted: 0:32 of 0:45 left" after the plant;
+  - "Spike defused", "Spike exploded" or "Round over" once the spike or the round has ended.
+
+  The service sends each round's `clock` (`service/scouter/round_clock.py`). It is built from the recorded barrier
+  drop, plant, defuse, explosion and round end, and from the game's fixed timers: 1:40 after the barriers drop and
+  45 seconds on the spike. The line is worked out again each time the snapshot is shown and is never saved, so the
+  title holds no time taken from the match, and snapshots saved earlier show it too. New titles no longer carry the
+  moment ("Map - B Lobby, round 12"). When the barrier drop or the plant time wasn't recorded, or the round's times
+  were moved, the line says the time left is unknown and why, never 0:00. Snapshots from the other tabs draw no
+  moment, so they have no clock.
 
 ## D-038 How little homie works - Accepted
 
@@ -345,23 +363,49 @@ Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams
   a read-only URL fragment. The reader has no connection to the local service. It neither loads a game nor
   accepts writes. Snapshot titles, images, notes on snapshots, match references, status, team IDs and assistant
   blocks are excluded. Coaches must exclude private or restricted text before copying.
-- The saved evaluation title never goes into the link (2026-12-15): one saved before D-036 can hold the match, so the
-  dialog has its own Public title, empty each time, that only the coach types.
+- The Public title starts as the saved evaluation title (2026-12-16, Abudi: sharing failed "even when I already have
+  a title") when that title does not name the match. A title or a note names the match when it holds the whole match,
+  the other team's name (both teams' when the coach's team is not known), the day it was played ("1 Jan 2030",
+  "1 January 2030", "2030-01-01") or the final score ("13-11", either order). Such a title leaves the box empty, with
+  "Your title names the match, so type a public one." Such a note is left out of the checklist. The coach's own team
+  name and the map alone do not name the match. The coach can edit the Public title; it is never saved back. This
+  replaces the 2026-12-15 rule that the box was always empty.
 - The link is a fixed copy. It cannot be revoked. Deploy only the standalone reader in
   `web/public/evaluation/` to the viewer host. Do not upload the checkout or the local data directory.
 
 ## D-043 How the map is turned and named (Appearance, C9-57) - Accepted
 
-Decided by Abudi on 2026-12-16 ("match the board"): the map follows the prototype's board.
+Area names decided by Abudi on 2026-12-16 ("match the board"). View from decided by Abudi on 2026-12-16, over the
+board: "Defender and attacker spawn should always be bottom and up ... never left and right."
 
-- **View from:** Attacker side shows the map picture as it comes, and Defender side turns it half round, on every map.
-  This replaces the earlier rule that turned each map so the chosen side's spawn was at the bottom, which left Ascent a
-  quarter turn off the board. Drawings, snapshot boxes and highlights are kept in game units, so they stay on the same
-  map spots whichever way the map is turned.
+- **View from:** the spawns are always at the top and bottom of the map, never left and right, on every map. Attacker
+  side puts the attacker spawn at the bottom and the defender spawn at the top; Defender side turns the map half round,
+  so the defender spawn is at the bottom. Each map is turned in quarter turns by where its spawn callouts sit
+  (`getOrientation` in `web/src/map/orientation.ts`). This overrides the board, which shows Ascent as the picture comes,
+  with its spawns left and right. A map without both spawn callouts cannot be put on a side, so it is shown as the
+  picture comes from either side. Drawings, snapshot boxes and highlights are kept in game units, so they stay on the
+  same map spots whichever way the map is turned.
 - **Area names:** the map names only its main areas, in short words, as the board does on Ascent: each site with its
   Main (or its Long and Short when it has no Main) and its Lobby, Mid once, and both spawns, plus Market on Ascent. They
   are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
   a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.
+- **Map key:** Abudi, 2026-12-16, removed the lines above the replay map to give it room ("I want the map to feel a
+  bit bigger"). The facts moved into the Appearance menu's Map key: which colour is which team, X marks a death,
+  ability tags mark where a player cast and not where it landed, movement between recorded spots is estimated, how
+  cones and other marks are drawn, and the spike's state (such as "Spike carrier unknown"). Only what is missing, such
+  as a player with no position or map art that isn't installed, stays above the map. Snapshot pictures keep the key
+  in their caption.
+- **Faces on exact places:** Abudi, 2026-12-16: a player's face is always drawn exactly on their recorded or estimated
+  place, never spread apart, and with no lines or dots back to a place ("I should not see that ever"). Faces of
+  players standing close overlap; the hovered or focused face is drawn on top and the tooltip still names the player.
+  Faces are smaller so a group stays readable: 36 map units for Medium (Small and Large keep the prototype's ratios,
+  26.4 and 48), down from 48.
+- **Arrow on a face:** Abudi, 2026-12-16. The feed records no facing or view direction for players, only an aim at a
+  cast, so the arrow shows the way the player is moving: the heading Smooth estimates between recorded places, the
+  same one the travel cones use. It shows only in Smooth, while the player moves at a tenth of a run or faster on a
+  known way, and fades with the speed. Standing, on an unknown way, dead, or in Recorded spots and Routes, there is
+  no arrow. The Map key says "Arrow on a face: the way the player is moving, not where they look". This brings back
+  an arrow removed on 2026-12-15 to match the prototype.
 
 ## D-044 Fights in an area are counted by count_kills - Accepted
 

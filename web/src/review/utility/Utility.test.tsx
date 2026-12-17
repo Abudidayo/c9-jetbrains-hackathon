@@ -1,6 +1,4 @@
 import "@testing-library/jest-dom/vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -199,7 +197,8 @@ it("opens on the opponent's player who used something, and their most used abili
   // Tiles in the order of the keys a player presses (Dark Cover is E, Paranoia is Q), each with its count.
   const tiles = within(screen.getByRole("group", { name: "Abilities" })).getAllByRole("button");
   // Cy's inventory was not recorded in round 13, so the Paranoia is counted over round 12 only.
-  expect(tiles.map((tile) => tile.textContent)).toEqual(["Paranoia0 of 1 known", "Dark Cover2 of 2"]);
+  // Most used first, as on the board.
+  expect(tiles.map((tile) => tile.textContent)).toEqual(["Dark Cover2 of 2", "Paranoia0 of 1 known"]);
   expect(screen.getByText(/Cy used it in 2 of 2 rounds/)).toHaveTextContent(
     "Cy used it in 2 of 2 rounds, between 0:05 and 0:40 (3 of 3 timed uses).",
   );
@@ -762,16 +761,23 @@ it("has no view of combinations or set throws anywhere in the review", async () 
   expect(document.body.textContent).not.toMatch(/lineup|line-up|combo/i);
 });
 
-it("ends a team name too long for its button in an ellipsis, with the whole name a hover away", async () => {
+// As on the board (Lineups): the faces open the panel, the team is two logo tiles at the end of their row, and the
+// side and part of the round come after the abilities.
+it("opens with the faces, the team tiles beside them, then the abilities and the filters", async () => {
   await openUtilityTab();
-  const south = await within(panel()).findByRole("button", { name: "South" });
+  const view = within(panel());
+  const south = await view.findByRole("button", { name: "South" });
   expect(south).toHaveAttribute("title", "South");
-  expect(south.querySelector(".utility-team-name")).toHaveTextContent("South");
-  const utilityCss = readFileSync(resolve(process.cwd(), "src/review/utility/utility.css"), "utf8");
-  const nameRule = utilityCss.match(/\.utility-team-name\s*\{([^}]*)\}/)?.[1] ?? "";
-  expect(nameRule).toMatch(/overflow:\s*hidden/);
-  expect(nameRule).toMatch(/text-overflow:\s*ellipsis/);
-  expect(nameRule).toMatch(/white-space:\s*nowrap/);
+  expect(south).toHaveTextContent("S");
+  const faces = await view.findByRole("group", { name: "Players" });
+  const teams = view.getByRole("group", { name: "Team" });
+  expect(faces.closest(".utility-who")).toBe(teams.closest(".utility-who"));
+  const order = [faces, view.getByRole("group", { name: "Abilities" }), view.getByRole("group", { name: "Side" }),
+    view.getByRole("group", { name: "Part of the round" })];
+  for (const [index, group] of order.slice(1).entries()) {
+    expect(order[index].compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  expect(panel().firstElementChild?.firstElementChild).toBe(faces.closest(".utility-who"));
 });
 
 it("shows a team's logo on its Utility button, and the initials of a team without one", async () => {

@@ -39,6 +39,9 @@ class LibraryQuery(BaseModel):
     evaluation: EvaluationStatus | None = None
     order: GameOrder = "newest"
     statuses: dict[str, EvaluationStatus] | None = None
+    # A page of the matching games, as My team pages its games. Without a limit every match is listed.
+    offset: int = Field(0, ge=0)
+    limit: int | None = Field(None, ge=1, le=100)
 
 
 class LibraryGame(Observation):
@@ -111,6 +114,14 @@ def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | Non
     entries = [entry for entry in listing.entries.values() if entry.game.source == query.source]
     chosen_map = map_key(query.map_name)
     words = plain_text(query.search).split()
+    # A game's status is read once: for the evaluation filter, or for a card on this page.
+    statuses: dict[str, EvaluationStatus | None] = {}
+
+    def status(game_id: str) -> EvaluationStatus | None:
+        if game_id not in statuses:
+            statuses[game_id] = status_for(game_id, query, store)
+        return statuses[game_id]
+
     matches = []
     for entry in entries:
         game = entry.game
@@ -121,15 +132,16 @@ def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | Non
         text = searchable(game)
         if not all(word in text for word in words):
             continue
-        status = status_for(game.id, query, store)
-        if query.evaluation is None or status == query.evaluation:
-            matches.append(LibraryGame(game=game, status=status))
+        if query.evaluation is None or status(game.id) == query.evaluation:
+            matches.append(game)
 
-    dated = [match for match in matches if match.game.started_at is not None]
-    dated.sort(key=lambda match: game_date_key(match.game), reverse=query.order == "newest")
-    undated = [match for match in matches if match.game.started_at is None]
+    dated = [game for game in matches if game.started_at is not None]
+    dated.sort(key=game_date_key, reverse=query.order == "newest")
+    undated = [game for game in matches if game.started_at is None]
+    end = None if query.limit is None else query.offset + query.limit
+    page = (dated + undated)[query.offset : end]
     return LibraryGames(
-        games=dated + undated,
+        games=[LibraryGame(game=game, status=status(game.id)) for game in page],
         matching_games=len(matches),
         total_games=len(entries),
         teams=team_choices(entries),

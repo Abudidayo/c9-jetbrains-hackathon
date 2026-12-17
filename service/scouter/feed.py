@@ -29,6 +29,7 @@ from .models import (
     Timeline,
 )
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
+from .round_clock import round_clock
 from .score import running_score
 from .weapons import SIDEARMS, carried_gun, carried_guns
 
@@ -850,6 +851,13 @@ class RoundData:
             end_reason=self.reason,
             teams=teams,
             score_after=score_after,
+            clock=round_clock(
+                self.started_at,
+                self.barriers_dropped_at,
+                self.ended_at,
+                (frame.action for frame in self.frames if frame.action and not frame.reversed_action),
+                times_unusable=self.times_unusable,
+            ),
         )
 
     def replay(self, *, every_player=False) -> Iterator[tuple[list[PlayerSample], RoundEvent | None]]:

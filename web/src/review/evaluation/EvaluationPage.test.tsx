@@ -795,21 +795,39 @@ it("shows the match in the title's place without making it text the coach saves"
   expect(JSON.stringify(service.saves)).not.toMatch(/North|South|Ascent|2030/);
 });
 
-it("never puts the saved title or the match in a public link, even when the coach adds to the title shown", async () => {
+it("starts a public link with the coach's own title and never puts the match in it", async () => {
   const { user, page } = await openEvaluation();
   const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const dialog = page.querySelector<HTMLDialogElement>("dialog.share-evaluation")!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  const publicTitle = () => within(dialog).getByRole("textbox", { name: "Public title" });
+
+  // The title the page shows is the match, so the coach is asked for a public one.
+  await user.click(within(page).getByRole("button", { name: "Copy public link" }));
+  expect(publicTitle()).toHaveValue("");
+  expect(within(dialog).getByText("Your evaluation shows the match as its title, so type a public one.")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Close" }));
+
+  // A title the coach writes, even after the match shown, is theirs and starts the public title.
   const title = await within(page).findByRole("textbox", { name: "Title" });
   await user.click(title);
   await user.keyboard("{End} review");
-  const dialog = page.querySelector<HTMLDialogElement>("dialog.share-evaluation")!;
-  dialog.showModal = () => { dialog.open = true; };
   await user.click(within(page).getByRole("button", { name: "Copy public link" }));
-  await user.type(within(dialog).getByRole("textbox", { name: "Public title" }), "Week 3");
+  expect(publicTitle()).toHaveValue("review");
   await user.click(within(dialog).getByRole("button", { name: "Copy link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
   const shared = decodeURIComponent(new URL(writeText.mock.calls[0][0]).hash);
-  expect(shared).toContain("Week 3");
-  expect(shared).not.toMatch(/review|North|South|Ascent|2030/);
+  expect(shared).toContain("review");
+  expect(shared).not.toMatch(/North|South|Ascent|2030/);
+
+  // A saved title that names the match is held back.
+  await user.click(within(dialog).getByRole("button", { name: "Close" }));
+  await user.clear(title);
+  await user.type(title, "Recap vs South");
+  await user.click(within(page).getByRole("button", { name: "Copy public link" }));
+  expect(publicTitle()).toHaveValue("");
+  expect(within(dialog).getByText("Your title names the match, so type a public one.")).toBeVisible();
 });
 
 it("dismisses the status menu without closing Evaluations or changing status", async () => {

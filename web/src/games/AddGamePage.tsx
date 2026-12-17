@@ -397,7 +397,6 @@ export function AddGamePage() {
                   <GameCard
                     game={state?.phase === "added" || state?.phase === "existing" ? state.game ?? game : game}
                     linked={canOpen}
-                    coachTeamId={team.data?.team_id ?? null}
                     status={evaluations.error ? null : (evaluations.data?.[game.id] ?? defaultStatus)}
                   />
                   <GameActions

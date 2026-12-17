@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
-import { getMyTeam, isNothingSaved, listLibraryGames, type LibraryQuery } from "../api/client";
+import { LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
+import { GameCardPages } from "./MoreOnScroll";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
 import { gameCount, teamFromKey, teamKey } from "./teamLabels";
 import "./my-team.css";
@@ -14,7 +15,8 @@ interface GamePageProps {
 }
 
 const defaultFilters = { order: "newest" } satisfies Partial<LibraryQuery>;
-type LibraryFilters = Omit<LibraryQuery, "source" | "search">;
+type LibraryFilters = Omit<LibraryQuery, "source" | "search" | "offset" | "limit">;
+type LibrarySearch = Omit<LibraryQuery, "offset" | "limit">;
 const evaluations = [
   ["", "All"], ["Not started", "Not started"], ["In progress", "In progress"], ["Done", "Done"],
 ] as const;
@@ -33,8 +35,7 @@ function AddGameTile() {
   );
 }
 
-function GameList({ coachTeamId, source, canAddGames }: {
-  coachTeamId: string | null;
+function GameList({ source, canAddGames }: {
   source: LibraryQuery["source"];
   canAddGames?: boolean;
 }) {
@@ -43,11 +44,16 @@ function GameList({ coachTeamId, source, canAddGames }: {
   const [searched, setSearched] = useState("");
   const [filters, setFilters] = useState<LibraryFilters>(defaultFilters);
   const searchInput = useRef<HTMLInputElement>(null);
-  const load = useCallback((signal: AbortSignal) => (
-    listLibraryGames({ source, search: searched, ...filters }, signal)
-  ), [source, searched, filters]);
+  // The first page of games. The answer keeps the search it was for, so later pages are of the same search.
+  const load = useCallback(async (signal: AbortSignal) => {
+    const query: LibrarySearch = { source, search: searched, ...filters };
+    const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal);
+    return { query, list };
+  }, [source, searched, filters]);
   const { data, loading, error } = useApi(load);
-  const [library, setLibrary] = useState(data);
+  const [answer, setAnswer] = useState(data);
+  // Each answer shown starts its cards again from its first page.
+  const [answers, setAnswers] = useState(0);
 
   useEffect(() => {
     if (search === searched) return;
@@ -58,7 +64,11 @@ function GameList({ coachTeamId, source, canAddGames }: {
   // While the coach types, an answer to an earlier search is already out of date.
   const waiting = loading || search !== searched;
   // The last answer stays on screen until the next one is in, so the cards don't flash on every change.
-  if (!waiting && data && data !== library) setLibrary(data);
+  if (!waiting && data && data !== answer) {
+    setAnswer(data);
+    setAnswers(answers + 1);
+  }
+  const library = answer?.list;
   const problem = waiting ? null : error;
   const shown = problem ? null : library;
   const teamChosen = filters.team_id != null || filters.team_name != null;
@@ -155,7 +165,22 @@ function GameList({ coachTeamId, source, canAddGames }: {
           </TeamDisclosure>
         </div>
       )}
-      {!empty && (canAddGames || (waiting && !library) || problem || Boolean(shown?.matching_games)) && (
+      {answer && shown && shown.matching_games > 0 ? (
+        <GameCardPages
+          key={answers}
+          first={shown}
+          loadPage={(offset, signal) => (
+            listLibraryGames({ ...answer.query, offset, limit: LIBRARY_PAGE_SIZE }, signal)
+          )}
+          pageSize={LIBRARY_PAGE_SIZE}
+          filtered={shown.matching_games !== shown.total_games}
+          className="game-grid"
+          lead={canAddGames && <AddGameTile />}
+          busy={waiting}
+          paused={waiting}
+          card={({ game, status }) => <GameCard game={game} status={status} />}
+        />
+      ) : !empty && (canAddGames || (waiting && !library) || problem) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
           {canAddGames && <AddGameTile />}
           {waiting && !library && (
@@ -164,9 +189,6 @@ function GameList({ coachTeamId, source, canAddGames }: {
             </li>
           )}
           {problem && <li className="game-list-message" role="alert">{problem.message}</li>}
-          {shown?.games.map(({ game, status }) => (
-            <li key={game.id}><GameCard game={game} status={status} coachTeamId={coachTeamId} /></li>
-          ))}
         </ul>
       )}
       {empty && (
@@ -193,8 +215,6 @@ function GameList({ coachTeamId, source, canAddGames }: {
 }
 
 export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
-  const team = useApi(getMyTeam);
-  const noSavedTeam = isNothingSaved(team.error);
   const source = sampleDataLoaded ? "invented" : "local";
 
   return (
@@ -204,10 +224,7 @@ export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
       {canAddGames && (
         <p className="mt-2 text-muted">Every game on this computer, in one place. Open one to review it.</p>
       )}
-      {team.error && !noSavedTeam && (
-        <p className="mt-2 text-muted" role="alert">Could not load your team choice.</p>
-      )}
-      <GameList key={source} coachTeamId={team.data?.team_id ?? null} source={source} canAddGames={canAddGames} />
+      <GameList key={source} source={source} canAddGames={canAddGames} />
     </div>
   );
 }

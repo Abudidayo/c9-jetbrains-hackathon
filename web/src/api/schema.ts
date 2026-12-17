@@ -668,6 +668,31 @@ export interface components {
              */
             time_recorded: boolean;
         };
+        /** @enum {string} */
+        ClockShows: "buy_phase" | "round" | "spike" | "spike_defused" | "spike_detonated" | "round_over";
+        /**
+         * ClockStretch
+         * @description What the in-game clock shows from `starts` until the next stretch starts: the buy phase counting down to the
+         *     barrier drop, the round time, the spike's time after the plant, or what ended the spike or the round.
+         */
+        ClockStretch: {
+            shows: components["schemas"]["ClockShows"];
+            /**
+             * Starts
+             * @description Seconds from the start of the round, as on the Replay's round clock.
+             */
+            starts: number;
+            /**
+             * Unknown
+             * @description Why this clock's time left can't be told, in plain words. Null when it can, or when there is no clock to tell.
+             */
+            unknown: string | null;
+            /**
+             * Zero At
+             * @description When this clock reaches 0:00, in seconds from the start of the round. Null once the spike or the round has ended, or when `unknown` says why the time left can't be told.
+             */
+            zero_at: number | null;
+        };
         /** Coach */
         Coach: {
             /** Email */
@@ -1465,8 +1490,15 @@ export interface components {
         /** LibraryQuery */
         LibraryQuery: {
             evaluation?: components["schemas"]["EvaluationStatus"] | null;
+            /** Limit */
+            limit?: number | null;
             /** Map Name */
             map_name?: string | null;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
             /** @default newest */
             order: components["schemas"]["GameOrder"];
             /**
@@ -1767,6 +1799,8 @@ export interface components {
         };
         /** Round */
         Round: {
+            /** @description The round's start was not recorded, so the time left can't be told. */
+            clock?: components["schemas"]["RoundClock"] | null;
             /** End Reason */
             end_reason: string | null;
             /** Ended At */
@@ -1788,6 +1822,25 @@ export interface components {
             teams: components["schemas"]["RoundTeam"][];
             /** Winner Team Id */
             winner_team_id: string | null;
+        };
+        /**
+         * RoundClock
+         * @description The in-game clock through the round, from the recorded barrier drop, plant, defuse, detonation and round end,
+         *     and the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it.
+         */
+        RoundClock: {
+            /**
+             * Round Seconds
+             * @description The round time after the barriers drop, a rule of the game.
+             */
+            round_seconds: number;
+            /**
+             * Spike Seconds
+             * @description The spike's time from the plant to the detonation, a rule of the game.
+             */
+            spike_seconds: number;
+            /** Stretches */
+            stretches: components["schemas"]["ClockStretch"][];
         };
         RoundEvent: components["schemas"]["Cast"] | components["schemas"]["Kill"] | components["schemas"]["Spike"];
         /**
@@ -1978,6 +2031,39 @@ export interface components {
              */
             rounds_won: number | null;
         };
+        /**
+         * TeamAlive
+         * @description How many of a team's players were alive from `at` until the team's next entry (`scouter.alive`).
+         */
+        TeamAlive: {
+            /**
+             * Alive
+             * @description The record doesn't say whether one of these players was alive.
+             */
+            alive: number | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Counted Over
+             * @default the team's players the Replay shows at this moment
+             * @constant
+             */
+            counted_over: "the team's players the Replay shows at this moment";
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Players
+             * @description The team's players the Replay shows from `at`, which the count is over.
+             */
+            players: number;
+            /** Team Id */
+            team_id: string;
+        };
         /** TeamBuy */
         TeamBuy: {
             /**
@@ -2155,6 +2241,11 @@ export interface components {
         };
         /** Timeline */
         Timeline: {
+            /**
+             * Alive
+             * @description Each change in how many of a team's players were alive, in time order.
+             */
+            readonly alive: components["schemas"]["TeamAlive"][];
             /**
              * Events
              * @description The round event stream was unavailable.

@@ -14,7 +14,7 @@ const sample = (seconds: number, x: number, y: number, more: Partial<Player> = {
   alive: true, at: at(seconds), previous_event_at: seconds ? at(seconds - .01) : null, position: { x, y }, ...more,
 });
 const round = (...players: Player[]) =>
-  indexRound({ game_id: "invented-test", round_number: 1, players, events: [], missing: {} });
+  indexRound({ game_id: "invented-test", round_number: 1, players, events: [], missing: {}, alive: [] });
 const place = (frame: ReturnType<ReturnType<typeof round>>) => frame.players[0].position!;
 const range = (from: number, to: number, step: number) =>
   Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, index) => from + index * step);

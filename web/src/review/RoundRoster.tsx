@@ -3,7 +3,7 @@ import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
 import { abilityInfo, agentAbilities, type AbilityInfo } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
-import type { RoundFrame } from "../map/frame";
+import type { RoundFrame, TeamAlive } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
@@ -114,6 +114,25 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
 
 const teamName = (team: Team) => team.name?.trim() || "Unknown team";
 
+/**
+ * "3 alive" in the team's heading, as on the board, counted by the service at this moment (`scouter/alive.py`) over the
+ * players the roster shows. An unknown count shows as "? alive" with the reason. A team with no count yet, or with no
+ * player shown, has nothing to count, so the count is left out.
+ */
+function AliveCount({ count }: { count?: TeamAlive }) {
+  if (!count?.players) return null;
+  const shown = `${count.players} ${count.players === 1 ? "player" : "players"} shown`;
+  const text = count.alive === null
+    ? `Not known how many of ${shown} are alive at this moment. ${count.missing.alive ?? ""}`.trim()
+    : `${count.alive} of ${shown} alive at this moment`;
+  return (
+    <span className="review-roster-alive" title={text}>
+      <span aria-hidden="true">{count.alive ?? "?"} alive</span>
+      <span className="sr-only">{text}</span>
+    </span>
+  );
+}
+
 /** The players of a round's teams at a moment, by team, in the order the round frame lists them. */
 function rosterByTeam(players: Player[]) {
   const byTeam = new Map<string, Player[]>();
@@ -127,10 +146,12 @@ function rosterByTeam(players: Player[]) {
 
 /**
  * One team in the round at a moment: its side, who is alive, and each player's abilities. A snapshot of the team is
- * drawn by the same code. `carrier` is the player who has the spike, if any.
+ * drawn by the same code. `carrier` is the player who has the spike, if any, and `alive` the service's count of who is
+ * alive at this moment.
  */
-export function RosterTeam({ team, round, roster, colours, carrier, loading }: {
-  team: Team; round: Round; roster: Player[]; colours: TeamColours; carrier: string | null; loading: boolean;
+export function RosterTeam({ team, round, roster, colours, carrier, alive, loading }: {
+  team: Team; round: Round; roster: Player[]; colours: TeamColours; carrier: string | null; alive?: TeamAlive;
+  loading: boolean;
 }) {
   const info = round.teams.find(item => item.team_id === team.id);
   const name = teamName(team);
@@ -140,6 +161,7 @@ export function RosterTeam({ team, round, roster, colours, carrier, loading }: {
       {...snapshotPart(part, `Replay: ${name} players`)}>
       <div className="review-roster-team-head">
         <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
+        {!loading && <AliveCount count={alive} />}
         {/* As on the board, the team's own camera shows at the end of its heading on hover. */}
         <PartCamera target={part} label={`${name} players`} className="review-roster-camera" />
       </div>
@@ -162,7 +184,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
     const coach = teams.find(team => colours.get(team.id) === "coach");
     return coach ? [coach, ...teams.filter(team => team !== coach)] : teams;
   }, [colours, teams]);
-  const { players, spike } = frame;
+  const { players, spike, alive } = frame;
   const carrier = spike.kind === "carried" ? spike.playerId : null;
   const byTeam = rosterByTeam(players);
 
@@ -175,7 +197,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
       </div>
       {round && orderedTeams.map(team => (
         <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}
-          carrier={carrier} loading={loading} />
+          carrier={carrier} alive={alive.get(team.id)} loading={loading} />
       ))}
       {round && !loading && !players.length && <p className="review-roster-empty">
         {hasSamples && round.started_at ? "No player details yet." : "Player details unavailable."}

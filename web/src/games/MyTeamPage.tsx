@@ -437,10 +437,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
         // Players come first so a narrow screen shows them above the games; a wide one moves them to the side.
         <div className="my-team-body" key={current.id}>
           <TeamRoster teamId={current.id} source={source} totalGames={data.game_list.total_games} />
-          <TeamGames
-            overview={data} labels={labels} source={source}
-            coachTeamId={coachTeamId} canAddGames={canAddGames}
-          />
+          <TeamGames overview={data} labels={labels} source={source} canAddGames={canAddGames} />
         </div>
       )}
     </>

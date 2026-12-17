@@ -45,7 +45,8 @@ export function utilityView(stats: UtilityStats,
     ?? players[0];
   const abilities = (player ? rowsOf(player) : [])
     .map((row) => ({ row, info: abilityInfo(row.agent, row.ability_id) }))
-    .sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
+    // Most used first, as on the board (Lineups), and in key order on a tie.
+    .sort((a, b) => roundsUsed(b.row) - roundsUsed(a.row) || abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
   // First choice: the ability used in the most rounds, and in key order on a tie. A chosen ability with no row for
   // this player in this answer is named, so it is never swapped silently.
   const chosenAbility = abilities.find((item) => item.row.ability_id === state.abilityId);

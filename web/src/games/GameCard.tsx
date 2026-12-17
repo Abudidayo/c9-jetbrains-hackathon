@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
-import { homeTeamIn } from "../teams/cloud9";
 import { TeamLogo } from "../teams/TeamLogo";
 import { teamInitials } from "../teams/teamLogos";
 import { labelText, nameLabel, teamKey, type TeamLabel as PageLabel } from "./teamLabels";
@@ -12,8 +11,6 @@ import "./games.css";
 interface GameCardProps {
   game: components["schemas"]["Game"];
   status: components["schemas"]["EvaluationStatus"] | null;
-  // The coach's saved team. Each card colours Cloud9 instead when Cloud9 played in that game (D-041).
-  coachTeamId: string | null;
   outcome?: components["schemas"]["TeamGameResult"]["outcome"];
   // What the page calls a team. Without it, the card shows the name this game recorded.
   labelOf?: (team?: Team) => PageLabel;
@@ -56,11 +53,11 @@ function CardPicture({ src }: { src: string | undefined }) {
     : <span className="game-art-empty">No map picture</span>;
 }
 
-function TeamLabel({ team, coachTeamId, labelOf }: { team?: Team } & Pick<GameCardProps, "coachTeamId" | "labelOf">) {
-  const side = !coachTeamId || !team ? undefined : team.id === coachTeamId ? "coach" : "opponent";
+// Both names in the same colour, as on the board (LibA): the team colours (D-027) are for the game review.
+function TeamLabel({ team, labelOf }: { team?: Team } & Pick<GameCardProps, "labelOf">) {
   const label = labelOf?.(team) ?? nameLabel(team);
   return (
-    <span className="game-team" data-side={side}>
+    <span className="game-team">
       <TeamLogo name={label.unnamed ? null : label.name} className="game-monogram" />
       <span className="game-team-label" title={labelText(label)}>
         <span className="game-team-name">{label.name}</span>
@@ -86,7 +83,7 @@ function Versus({ own, opponent, scored, labelOf }: {
     <span className="game-matchup game-versus">
       <span className="game-versus-team">
         <span className="game-versus-word">vs</span>
-        <TeamLabel team={opponent} coachTeamId={null} labelOf={labelOf} />
+        <TeamLabel team={opponent} labelOf={labelOf} />
       </span>
       <span className="game-score" title={scoreLabel}>
         <span className="sr-only">{scoreLabel}</span>
@@ -153,19 +150,18 @@ function useCrowdedMatchup(row: RefObject<HTMLElement | null>, names: string) {
   }, [row, names]);
 }
 
-// Both teams, in the order the game recorded them, with the coach's team in its colour.
-function Matchup({ teams, coachTeamId, labelOf }: { teams: Team[] } & Pick<GameCardProps, "coachTeamId" | "labelOf">) {
+// Both teams, in the order the game recorded them.
+function Matchup({ teams, labelOf }: { teams: Team[] } & Pick<GameCardProps, "labelOf">) {
   const [first, second] = teams;
   const firstScore = first?.rounds_won ?? null;
   const secondScore = second?.rounds_won ?? null;
   const hasScore = firstScore !== null && secondScore !== null;
   const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
-  const cardTeamId = homeTeamIn(teams, coachTeamId)?.id ?? null;
   const row = useRef<HTMLSpanElement>(null);
   useCrowdedMatchup(row, teams.map((team) => labelText(labelOf?.(team) ?? nameLabel(team))).join("\n"));
   return (
     <span className="game-matchup" ref={row}>
-      <TeamLabel team={first} coachTeamId={cardTeamId} labelOf={labelOf} />
+      <TeamLabel team={first} labelOf={labelOf} />
       <span className="game-score" title={scoreLabel}>
         <span className="sr-only">{scoreLabel}</span>
         <span className="game-score-value" aria-hidden="true">
@@ -175,12 +171,12 @@ function Matchup({ teams, coachTeamId, labelOf }: { teams: Team[] } & Pick<GameC
         </span>
         <span className="game-score-label" aria-hidden="true">Rounds won</span>
       </span>
-      <TeamLabel team={second} coachTeamId={cardTeamId} labelOf={labelOf} />
+      <TeamLabel team={second} labelOf={labelOf} />
     </span>
   );
 }
 
-export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked = true, team }: GameCardProps) {
+export function GameCard({ game, status, outcome, labelOf, linked = true, team }: GameCardProps) {
   const date = game.started_at ? apiDate(game.started_at) : null;
   const recordedStage = game.stage?.trim() || null;
   const stage = stageLabel(recordedStage);
@@ -240,7 +236,7 @@ export function GameCard({ game, status, coachTeamId, outcome, labelOf, linked =
       </span>
       {own
         ? <Versus own={own} opponent={opponent} scored={!twin} labelOf={labelOf} />
-        : <Matchup teams={game.teams} coachTeamId={coachTeamId} labelOf={labelOf} />}
+        : <Matchup teams={game.teams} labelOf={labelOf} />}
     </>
   );
 

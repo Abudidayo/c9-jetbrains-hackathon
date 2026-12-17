@@ -11,8 +11,9 @@ uv installs the locked dependencies and selects Python 3.14. The service binds t
 The [API contract](../docs/API_CONTRACT.md) describes the responses. A local web development server can proxy these
 routes to the service on the same machine.
 
-The default data source is `../stl-hackathon-2026-grid-starter`, relative to the repository root. Set `STL_DATA_DIR`
-to use another local starter clone. When the directory is absent or empty, the service uses the
+The default data source is `../stl-hackathon-2026-grid-starter`, relative to the repository root. In a git worktree
+that is missing, the service also looks beside the main checkout, so every worktree reads the same games. Set
+`STL_DATA_DIR` to use another local starter clone. When the directory is absent or empty, the service uses the
 [invented practice game](sample/README.md). To select the demo explicitly, set `STL_DATA_DIR` to the absolute
 path to `service/sample`. A partial starter produces an error when its missing index or feed is requested.
 

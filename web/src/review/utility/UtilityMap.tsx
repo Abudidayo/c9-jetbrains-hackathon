@@ -26,7 +26,7 @@ const LIST_MOST_ROWS = 6;
 const LIST_BORDER = 2;
 
 const emptyTimeline: components["schemas"]["Timeline"] = {
-  game_id: "", round_number: 0, players: [], events: [], missing: {},
+  game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [],
 };
 const emptyTime = "1970-01-01T00:00:00Z";
 

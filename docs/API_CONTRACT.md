@@ -30,7 +30,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 |---|---|---|
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
-| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
+| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events` and `alive` | One round of that game |
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
 | `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team took into each round of that game, and the kind of round |
@@ -62,6 +62,15 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
 - A `Round` has `number`, `started_at`, `ended_at`, `winner_team_id`, `end_reason`, `teams` and `score_after`. The
   winner and win type come from the round result. Each team's `team_id` links to the card and its `side` applies to
   this round. `credits` and `loadout_value` are the team's recorded totals at the end of this round's buy phase.
+- A round's `clock` says what the in-game clock showed through the round, so a moment can be told by its time left.
+  `round_seconds` (100) and `spike_seconds` (45) are rules of the game, kept in `service/scouter/round_clock.py`.
+  `stretches` are in order, each with `starts` in seconds from the round's start (the Replay's round clock); a moment
+  is in the last one that starts at or before it. `shows` is `buy_phase` (counting down to the barrier drop), `round`
+  (from the barrier drop), `spike` (from the plant), or what came after: `spike_defused`, `spike_detonated` or
+  `round_over`. `zero_at` is when that stretch's clock reaches 0:00, null after the spike or round ended and when
+  `unknown` says in words why the time left can't be told: the barrier drop or the plant time was not recorded, or
+  the round's times were borrowed or moved (`times_unusable`). `clock` is null with a reason in `missing` when the
+  round's start was not recorded.
 - `score_after` lists each team's `team_id` and the `rounds_won` from round 1 up to and including this round, in the
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
@@ -104,10 +113,14 @@ either side. `team_name` matches a team recorded by that name without an ID; suc
 `teams`, with an empty `id`, apart from any team with an ID and the same name. `map_name` and `evaluation` match the
 recorded map and evaluation status. Blank team IDs and names, and the letter case of map names and the spaces around
 them, are read as in My team (below). Omit a filter or send null to include all values. `order` is `newest` by
-default or `oldest`. Games without a recorded date appear last in either order.
+default or `oldest`. Games without a recorded date appear last in either order. `offset` (zero-based) and `limit`
+(1-100) return one page of the matching games after sorting and filtering, as on the My team games route (below). An
+offset past the last match returns no games. Omitting them lists every match. The Library page asks for 24 games at a
+time and the next page as the coach scrolls, sending the same query, and on the hosted site the same `statuses`, with
+each page.
 
 The read-only response contains `games` (each with `game` and its evaluation `status`), `matching_games`, and
-`total_games`. `teams` and `maps` are the choices from all readable games in the selected source, A-Z. Each team
+`total_games`. The counts, `teams`, `maps` and `unreadable` always cover the whole source, never only the page. `teams` and `maps` are the choices from all readable games in the selected source, A-Z. Each team
 has a count of the distinct games it played in that source. `unreadable` and `unreadable_games` report unreadable
 index entries across the catalog, as in `GET /games`.
 
@@ -185,6 +198,14 @@ hosted team choice lives in tab memory.
   to fill gaps in players' names, kill labels and team colours. When a kill names its killer or a spike action its
   player before their first sample, Replay shows them from that event onward if their team is known. Their status,
   position and equipment are unavailable until their own samples begin.
+- `alive` lists each change in how many of a team's players were alive, in time order, as `scouter/alive.py` counts
+  them from this round's `players`, `events` and `roster`. Each entry has `at`, `team_id`, `players` and `alive`, and
+  holds until that team's next entry; before a team's first entry the Replay shows none of its players. `players` is
+  how many of the team's players the Replay shows from `at` (`counted_over`): those with a sample at or before it, in
+  that sample's team, and those shown early from a kill or spike action as above. A player's state is their last
+  sample at or before `at`, so at a time with several samples the last decides. `alive` is null, with the reason in
+  `missing`, while any of those players has no recorded status, including a player shown early. It is never counted
+  as zero then. The Replay roster shows it as "3 alive" in the team's heading.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own

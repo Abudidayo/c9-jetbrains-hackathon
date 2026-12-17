@@ -141,7 +141,13 @@
   contain: size;
   overflow-y: auto;
   scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
 }
+/* The hosted site's notices sit at the foot of the tools column, in the room the board leaves under the tools, so
+   the review keeps the whole window. A short window scrolls the column to them. */
+.review-notices { margin-top: auto; padding-top: 20px; }
+.review-notices .site-notices { flex-direction: column; gap: 6px; }
 .review-grid h2 {
   margin: 0;
   color: var(--color-muted);
@@ -191,14 +197,19 @@
 .review-roster-team .loading-players > span::after { width: 52%; margin: 0; }
 .review-roster-team-head {
   display: flex;
+  /* A team name too long to share its line with "3 alive" keeps its words whole: the count moves under it. */
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 0 10px;
   min-height: 32px;
   border-bottom: 1px solid var(--color-border-strong);
   color: var(--color-muted);
   font-size: 13px;
 }
+/* "3 alive", as on the board: right-aligned in the heading, before the camera. */
+.review-roster-alive { flex: none; margin-left: auto; color: var(--color-muted); font-size: 13px; font-weight: 400; white-space: nowrap; }
 .review-roster-camera { margin: -4px -4px -4px auto; }
+.review-roster-alive + .review-roster-camera { margin-left: 0; }
 .review-roster-team h3 {
   display: flex;
   flex-wrap: wrap;
@@ -335,7 +346,8 @@
 .review-round-bar {
   flex: none;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr) 196px;
+  /* The last column grows to fit a long result such as "Team Liquid won, all of Cloud9 killed" on one line. */
+  grid-template-columns: 236px minmax(0, 1fr) minmax(196px, max-content);
   grid-template-rows: 45px minmax(38px, auto);
   grid-template-areas: "legend rounds score" "lead clock result";
   align-content: center;
@@ -592,7 +604,7 @@
   pointer-events: none;
 }
 
-.review-round-result { align-self: center; color: var(--team-colour, var(--color-muted)); font-size: 13px; }
+.review-round-result { align-self: center; color: var(--team-colour, var(--color-muted)); font-size: 13px; text-wrap: balance; }
 
 /* Off the Replay the clock, its controls, the score and the result change nothing: dimmed and still, as in the
    prototype. The round chips stay bright, as the Economy view and Pick rounds still use them. */
