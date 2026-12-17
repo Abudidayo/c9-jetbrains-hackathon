@@ -1,7 +1,7 @@
 """Ability rows from the Utility panel's evidence."""
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -13,6 +13,7 @@ from ..duels import names_a_player
 from ..models import AbilityUse, Position, RoundRef, UsualTime
 from ..places import MapPlace, faced_place
 from ..round_parts import RoundPart
+from ..teams import nonblank_text
 from ..utility import GameEvidence, count_utility, usual_time
 from .find import exclude
 from .results import CountResult, CountRow, DuelCountPlayer, RoundMention, Sample
@@ -35,6 +36,7 @@ class AbilityRow(CountRow):
     area: str | None = Field(description="The row does not select a place where the player stood.")
     facing: str | None = Field(description="The row does not select a place the player faced.")
     team_id: str
+    on_both_teams: bool = Field(description="Whether the other team also played this agent in a counted game.")
     use_count: int | None = Field(description="Some uses in the counted rounds could not be placed or faced.")
     usual_time: UsualTime | None = Field(description="No use had a recorded time after the barriers dropped.")
     time_text: str | None = Field(description="No use had a recorded time after the barriers dropped.")
@@ -82,6 +84,22 @@ def normalized(evidence: GameEvidence) -> GameEvidence:
             if names_a_player(use.player_id)
         ],
     )
+
+
+type AgentAbility = tuple[str, str | None, str | None, str]  # team ID, agent, player ID with no agent, ability
+
+
+def recorded_abilities(games: Iterable[GameEvidence]) -> set[AgentAbility]:
+    """The abilities any game records for an agent, held or used. One that no game records is not known to be unused."""
+    return {
+        (team, agent_name(agent) if agent else None, None if agent else player, name_key(item))
+        for game in games
+        for (team, player, agent), items in (
+            *game.held.items(),
+            *(((use.team_id, use.player_id, use.agent), (use.ability_id,)) for use in game.uses),
+        )
+        for item in items
+    }
 
 
 @dataclass
@@ -162,6 +180,7 @@ def rows_of(
     players: list[DuelCountPlayer],
     player_id: str | None,
     ability_agents: dict[str, str],
+    recorded: set[AgentAbility],
     scope: AbilityScope,
     places: dict[str, list[MapPlace]],
     check_time: Callable[[], None],
@@ -178,7 +197,7 @@ def rows_of(
         subject = (
             agent
             if individual is None
-            else next((member.player_name for member in members if member.player_name), individual)
+            else next((name for member in members if (name := nonblank_text(member.player_name))), individual)
         )
         assert subject is not None
         in_games = defaultdict(set)
@@ -208,20 +227,17 @@ def rows_of(
                         names.setdefault(name_key(use.ability_id), ability_name(agent, use.ability_id))
 
         # Supply each requested key to Utility even in games where this player had no record of that ability.
-        # Keep actual records separate so an ability never seen in this sample stays unknown.
+        # `recorded` keeps an ability that no game records unknown, not unused.
         tallies = defaultdict(list)
-        actual = set()
         all_uses = defaultdict(list)
         uncertain_cast = defaultdict(dict)
         for game_id, (evidence, keys) in records.items():
             check_time()
             view = normalized(evidence)
             for key in keys:
-                actual.update(view.held.get(key, ()))
                 view.held.setdefault(key, set()).update(names)
             for use in view.uses:
                 if (use.team_id, use.player_id, use.agent) in keys:
-                    actual.add(use.ability_id)
                     if use.ability_id in names:
                         all_uses[use.ability_id].append(located(use, places[game_id]))
             for row in count_utility([view], team_id=team_id, part=scope.part).abilities:
@@ -229,7 +245,7 @@ def rows_of(
                     tallies[row.ability_id].append(row.overall)
             # Utility can place a blank ID on a team, but a blank ID cannot identify the caster.
             for use in evidence.uses:
-                if not names_a_player(use.player_id) and scope.part in (None, use.part):
+                if use.team_id == team_id and not names_a_player(use.player_id) and scope.part in (None, use.part):
                     ref = RoundRef(game_id=game_id, round_number=use.round_number)
                     uncertain_cast[name_key(use.ability_id)][ref] = "a use of this ability does not say who used it"
             for use, part in zip(evidence.excluded_uses, evidence.excluded_use_parts, strict=True):
@@ -244,6 +260,13 @@ def rows_of(
                 ref = RoundRef(game_id=game_id, round_number=use.round_number)
                 uncertain_cast[name_key(use.ability_id)][ref] = reason
 
+        # A player's row names one team. An agent's row doesn't when the other team played the agent too.
+        both_teams = {
+            game_id
+            for game_id, (evidence, _) in records.items()
+            for other_team, _, character in (*evidence.roster, *evidence.names)
+            if individual is None and other_team != team_id and character and agent_name(character) == agent
+        }
         wanted_refs = {ref for ref in sample.rounds if ref.game_id in in_games}
         for key, name in names.items():
             check_time()
@@ -264,7 +287,7 @@ def rows_of(
                 for cast in uses:
                     if reason := cast.unknown(area, facing):
                         reasons[cast.ref] = reason
-                if key not in actual:
+                if (team_id, agent, individual if agent is None else None, key) not in recorded:
                     for ref in played:
                         reasons.setdefault(ref, "this ability was not recorded in these rounds")
                 over = Sample(
@@ -301,6 +324,7 @@ def rows_of(
                         area=area,
                         facing=facing,
                         team_id=team_id,
+                        on_both_teams=any(ref.game_id in both_teams for ref in over.rounds),
                         use_count=len(found) if exact else None,
                         usual_time=typical,
                         time_text=time_text(typical) if typical else None,

@@ -259,6 +259,86 @@ def test_substitutes_join_agent_rows_and_agent_changes_stay_separate(new_player,
         assert {ref.game_id for row in split.rows for ref in row.rounds} == {split.game.game_id}
 
 
+def test_the_games_of_a_result_add_up_to_its_total_when_one_never_shows_the_ability():
+    runner = _two_games("kite", "Jett")
+    source = runner.source
+    detail, data = source.read_game(SECOND)
+
+    def without_cloudburst(timeline):
+        players = [
+            player.model_copy(
+                update={"abilities": [item for item in player.abilities or [] if name_key(item.id) != "cloudburst"]}
+            )
+            for player in timeline.players
+        ]
+        events = [event for event in timeline.events if not isinstance(event, Cast)]
+        return timeline.model_copy(update={"players": players, "events": events})
+
+    edited = {number: EditedRound(round_data, without_cloudburst) for number, round_data in data.items()}
+    listing = Catalog(source.entries, [])
+    runner = ToolRunner(
+        CatalogGameSource(
+            listing, lambda entry: (detail, edited) if entry.game.id == SECOND else source.read_game(entry.game.id)
+        ),
+        GAME_ID,
+        "blue",
+    )
+    result = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst")
+    (total,) = result.rows
+    parts = {split.game.game_id: split.rows[0] for split in result.by_game}
+    assert (parts[SECOND].count, parts[SECOND].out_of) == (0, 2)
+    assert total.count == sum(row.count for row in parts.values())
+    assert total.out_of == sum(row.out_of for row in parts.values())
+
+
+def test_a_blank_player_name_falls_back_to_the_player_id():
+    detail, data = sample_source().read_game(GAME_ID)
+    blank = {number: _edit(d, samples=lambda s: s.model_copy(update={"name": " "})) for number, d in data.items()}
+    runner = variant_runner(detail, blank)
+    (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, player="kite", ability="Cloudburst").rows
+    assert row.names == ["kite", "Cloudburst"]
+
+
+def test_a_use_with_no_player_counts_against_its_own_team_only():
+    detail, data = sample_source().read_game(GAME_ID)
+    other = next(team.id for team in detail.game.teams if team.id != "blue")
+
+    def nameless(team):
+        def edit(timeline):
+            cast = next(event for event in data[1].timeline(GAME_ID).events if isinstance(event, Cast))
+            stranger = timeline.players[0].model_copy(update={"player_id": " ", "team_id": team, "name": None})
+            return timeline.model_copy(
+                update={
+                    "players": [*timeline.players, stranger],
+                    "events": [*timeline.events, cast.model_copy(update={"player_id": " "})],
+                }
+            )
+
+        return edit
+
+    for team, out_of in (("blue", 1), (other, 2)):
+        runner = variant_runner(detail, {**data, 2: EditedRound(data[2], nameless(team))})
+        (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst").rows
+        assert (row.count, row.out_of) == (1, out_of), team
+
+
+def test_an_agent_row_says_when_the_other_team_played_the_agent_too():
+    detail, data = sample_source().read_game(GAME_ID)
+    other = next(team.id for team in detail.game.teams if team.id != "blue")
+
+    def same_agent(sample):
+        return sample.model_copy(update={"agent": "Jett"}) if sample.team_id == other else sample
+
+    for rounds, shared in ((data, False), ({n: _edit(d, samples=same_agent) for n, d in data.items()}, True)):
+        runner = variant_runner(detail, rounds)
+        selected = find_rounds(runner)
+        (row,) = runner.run("ability_use", round_set=selected.name, agent="Jett", ability="Cloudburst").rows
+        assert row.on_both_teams == shared
+        # The player's own row says whose use it is.
+        (row,) = runner.run("ability_use", round_set=selected.name, player="kite", ability="Cloudburst").rows
+        assert not row.on_both_teams
+
+
 def test_two_maps_are_allowed_for_a_total_but_not_a_spatial_split():
     runner = _two_games("reserve", "Jett", "Bind")
     selected = find_rounds(runner)

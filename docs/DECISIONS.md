@@ -467,4 +467,8 @@ Proposed on 2026-12-17 (C9-39, part 3d). Jessica confirms it before the pull req
   when the count has them, its part of the round, its time and the count, as in "Killjoy used the Turret from B Site,
   facing B Main, in 5 of 12 defense rounds". The sides, games, map, date, opponent and round numbers the other counts
   can name may be in it too. The checker reads the sentence piece by piece and turns down anything left over, so it needs no
-  list of forbidden words.
+  list of forbidden words. The verb is always "used", also for a count of 0: "used Turret in 0 of 12 rounds".
+- **The same agent on both teams:** the sentence then says whose agent it is, with the player in brackets, as in
+  "Jett (Kite) used Cloudburst", or with the opponent.
+- **Several games:** a game whose records never show the ability counts as 0 only when another game of the result shows
+  that agent with it, so the games add up to the total. An ability no game shows is not known.

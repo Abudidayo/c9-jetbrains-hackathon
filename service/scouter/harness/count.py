@@ -21,7 +21,7 @@ from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
 from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
 from ..utility import RULE as UTILITY_RULE
-from .ability_count import AbilityCount, AbilityScope, rows_of
+from .ability_count import AbilityCount, AbilityScope, recorded_abilities, rows_of
 from .find import FindTools, exclude, game_label, round_ref, team_name
 from .results import (
     CountByGame,
@@ -641,6 +641,7 @@ class CountTools:
             raise ValueError(f"No ability matches {ability!r}.")
 
         scope = AbilityScope(area, facing, split_by, part, ability)
+        recorded = recorded_abilities(evidence.values())
 
         def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:
             return rows_of(
@@ -649,6 +650,7 @@ class CountTools:
                 [member for member in roster if member.game_id in game_ids],
                 player_id,
                 ability_agents,
+                recorded,
                 scope,
                 game_places,
                 self.find.check_time,

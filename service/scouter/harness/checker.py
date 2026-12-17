@@ -1002,6 +1002,7 @@ class _CountRow:
     ability_time: str | None = None
     ability_facing: str | None = None
     ability_alias: str | None = None
+    ability_both_teams: bool = False
 
     @classmethod
     def read(cls, row: dict, sample: dict):
@@ -1035,6 +1036,7 @@ class _CountRow:
                     naming["ability_alias"] = alias.translate(QUOTES)
             naming["ability_time"] = row["time_text"]
             naming["ability_facing"] = row["facing"]
+            naming["ability_both_teams"] = row["on_both_teams"]
         if names:
             if isinstance(row_sample, dict) and "rounds" in row_sample:
                 over = _round_keys(row_sample["rounds"])
@@ -3641,7 +3643,13 @@ def _check_claim(
         for problem in _definition_problems(text, round_set, counted, counts):
             report(14, problem)
     if games - {open_game_id}:
-        missing = games - cited
+        # A game where the count found nothing has no round to cite. A count of 0 cites the rounds it was counted over.
+        found_elsewhere = [(row.games, {game_id for game_id, _ in row.counted}) for row in chosen.values() if row.count]
+        missing = {
+            game_id
+            for game_id in games - cited
+            if not any(game_id in over and game_id not in found for over, found in found_elsewhere)
+        }
         if missing:
             descriptions = [_game_description(game_id, labels) for game_id in sorted(missing)]
             report(15, f"Add a round reference from each missing game ({' / '.join(descriptions)}).")
@@ -3722,14 +3730,16 @@ _ABILITY_SIDE = r"(?:attack(?:ing)?|offen[cs]e|offensive|defen[cs]e|defending|de
 _ABILITY_ROUNDS = rf"(?:{_ABILITY_SIDE}\s+)?(?:{BUY_WORDS}\s+)?rounds?"
 _ABILITY_PAIR = _whole(rf"in\s+({NUM})\s+(?:out\s+of|of)\s+({NUM})\s+(?:known\s+)?{_ABILITY_ROUNDS}")
 _ABILITY_ROUND_SCOPE = _whole(rf"(?:on|in)\s+(?={_ABILITY_SIDE}\b|{BUY_WORDS}\b){_ABILITY_ROUNDS}")
-_ABILITY_GAME_SCOPE = _whole(rf"in\s+(?:{THIS_GAME.pattern}|(?:(?:the|their|its|his|her)\s+)?{OTHER_GAMES.pattern})")
+# The bare words that SIDE_WORDS reads, so the side is checked: it doesn't read "on the offensive".
+_ABILITY_SIDE_SCOPE = _whole(r"on\s+(?:the\s+)?(?:attack|offen[cs]e|defen[cs]e)")
+# No other word between "other" and "games": OTHER_GAMES lets "in their other lost games" through for the other counts.
+_ABILITY_GAME_SCOPE = _whole(
+    rf"in\s+(?:{THIS_GAME.pattern}|(?:(?:the|their|its|his|her)\s+)?"
+    r"(?:other|previous|past|earlier|prior|older)\s+(?:games?|match|matches))"
+)
 _ABILITY_DATE = _whole(rf"on\s+(?:the\s+)?{DATE.pattern}")
 _ABILITY_GAMES = _whole(rf"across\s+({NUM})\s+games?")
-_ABILITY_VERB = re.compile(
-    rf"(?:(?P<negative>did\s+not\s+use|didn't\s+use|never\s+used)|(?:{COUNT_WORD_PATTERN.pattern}\s+)?used)"
-    r"\s+(?:(?:the|his|her|their|its|a|an)\s+)?",
-    re.I,
-)
+_ABILITY_VERB = re.compile(r"used\s+(?:(?:the|his|her|their|its|a|an)\s+)?", re.I)
 _ABILITY_FEW = re.compile(r"(?:[.,]\s*|\s+)only\s+a\s+few\s+rounds\.?\s*$", re.I)
 _ABILITY_INCLUDE = _whole(rf"including\s+(?:the\s+)?{ROUND.pattern}")
 _ABILITY_ROUND_LINK = re.compile(rf"\s*(?:,\s*(?:and\s+)?|and\s+)(?:the\s+)?{ROUND.pattern}", re.I)
@@ -3792,7 +3802,7 @@ def _ability_sentence(
                 return True
         for key, pattern in (
             ("round scope", _ABILITY_ROUND_SCOPE),
-            ("round scope", _whole(rf"on\s+(?:the\s+)?{_ABILITY_SIDE}")),
+            ("round scope", _ABILITY_SIDE_SCOPE),
             ("game scope", _ABILITY_GAME_SCOPE),
             ("date", _ABILITY_DATE),
         ):
@@ -3823,9 +3833,7 @@ def _ability_sentence(
         return fail("Say that the caster used the ability")
     offset = join.end()
     if not (verb := take(_ABILITY_VERB)):
-        return fail("Say that the caster used the ability")
-    if verb["negated"] is not None:
-        return fail("Put the count word directly before 'used'")
+        return fail("Say that the caster 'used' the ability, even for a count of 0")
     offset = verb.end()
     # An ability can itself start with an article. Try the verb without that article too.
     ability = literal(row.names[1])
@@ -3892,6 +3900,11 @@ def _ability_sentence(
             "Keep only the counted ability use, its recorded places, its time and the rounds it was counted over"
         )
 
+    if row.ability_both_teams and not seen & {"alias", "opponent"}:
+        player = (
+            f"the player in brackets, as in '{row.names[0]} ({row.ability_alias})', or " if row.ability_alias else ""
+        )
+        return fail(f"Both teams played {row.names[0]}, so name {player}the opponent")
     if row.area and "area" not in seen:
         return fail(f"Add 'from {row.area}' to name the area counted")
     if row.ability_facing and "facing" not in seen:
@@ -3900,8 +3913,6 @@ def _ability_sentence(
         return fail(f"Add '{HEAT_PART_NAMES[facts.part]}' to name the part of the round counted")
     if pair is None:
         return fail("Give the count in the form 'in 5 of 12 rounds'")
-    if verb["negative"] and _number(pair[1]) != 0:
-        return fail("Use 'did not use' or 'never used' only with a count of 0")
     if row.count is None:
         return fail("No round could be counted for that row")
     if (_number(pair[1]), _number(pair[2])) != (row.count, row.rounds):
@@ -3912,15 +3923,20 @@ def _ability_sentence(
     return sentence, offset, ""
 
 
-def _ability_example(row: _CountRow, facts: _Evidence) -> str:
+def _ability_example(row: _CountRow | None, facts: _Evidence) -> str:
+    if row is None or row.count is None or (row.ability_both_teams and not row.ability_alias):
+        return ""
     subject, ability, *_ = row.names
+    if row.ability_both_teams:
+        subject += f" ({row.ability_alias})"
     area = f" from {row.area}" if row.area else ""
     facing = f", facing {row.ability_facing}," if row.ability_facing else ""
     part = f" {HEAT_PART_NAMES[facts.part]}" if facts.part else ""
     rounds = "round" if row.rounds == 1 else "rounds"
     games = f" across {len(row.games)} games" if len(row.games) > 1 else ""
     few = " Only a few rounds." if row.rounds < MIN_ROUNDS else ""
-    return f"{subject} used {ability}{area}{facing}{part} in {row.count} of {row.rounds} {rounds}{games}.{few}"
+    sentence = f"{subject} used {ability}{area}{facing}{part} in {row.count} of {row.rounds} {rounds}{games}.{few}"
+    return f" For example, '{sentence}'"
 
 
 def _check_ability_claim(
@@ -3950,8 +3966,7 @@ def _check_ability_claim(
     )
     if len(matches) != 1:
         reason = "Name one ability count in the sentence" if matches else best[1]
-        hint = f" For example, '{_ability_example(example, facts)}'" if example else ""
-        report(1, f"{reason}.{hint}")
+        report(1, f"{reason}.{_ability_example(example, facts)}")
         return set()
     (candidates,) = matches.values()
     parsed = candidates[0]
@@ -3962,7 +3977,7 @@ def _check_ability_claim(
 
     def explain(rule: int, reason: str):
         if rule == 1:
-            reason += f" For example, '{_ability_example(row, facts)}'"
+            reason += _ability_example(row, facts)
         report(rule, reason)
 
     return _check_claim(

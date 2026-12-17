@@ -2665,9 +2665,9 @@ def test_ability_claim_accepts_only_the_recorded_facts_in_either_order(ability_c
         ("Killjoy used Turret from B Site facing B Main in 6 of 12 rounds.", "count"),
         ("Killjoy used Turret from B Site facing B Main in 5 of 12 attack rounds.", "round set"),
         ("Killjoy (Fern) used Turret from B Site facing B Main in 5 of 12 rounds.", "brackets"),
-        ("Killjoy didn't use Turret from B Site facing B Main in 5 of 12 rounds.", "count of 0"),
-        ("Killjoy placed Turret from B Site facing B Main in 5 of 12 rounds.", "used the ability"),
-        ("Killjoy not killed in every used Turret from B Site facing B Main in 5 of 12 rounds.", "count word"),
+        ("Killjoy didn't use Turret from B Site facing B Main in 5 of 12 rounds.", "'used' the ability"),
+        ("Killjoy placed Turret from B Site facing B Main in 5 of 12 rounds.", "'used' the ability"),
+        ("Killjoy not killed in every used Turret from B Site facing B Main in 5 of 12 rounds.", "'used' the ability"),
         ("Killjoy used Turret and Alarmbot from B Site facing B Main in 5 of 12 rounds.", "Keep only"),
         ("Killjoy used Turret from B Site facing B Main at 0:05 in 5 of 12 rounds.", "exact time text"),
         (
@@ -2747,13 +2747,16 @@ def test_ability_claim_requires_the_counted_part_and_handles_a_zero(ability_clai
     results, result, row = ability_claim
     row = row.model_copy(update={"count": 0, "rounds": []})
     count = result.model_copy(update={"rows": [row], "part": "after_plant"})
-    where = "Killjoy did not use Turret from B Site facing B Main in 0 of 12 rounds"
+    where = "Killjoy used Turret from B Site facing B Main in 0 of 12 rounds"
     ref = RoundMention(game_id=OPEN, round_number=1)
     for words, passes in (
         (f"After the plant, {where}.", True),
         (f"{where}.", False),
         (f"{where} before the plant.", False),
         (f"{where} after the plant, including round 1.", False),
+        # "Not used in 0 of 12 rounds" says the opposite of the count.
+        (f"After the plant, {where.replace('used', 'did not use')}.", False),
+        (f"After the plant, {where.replace('used', 'never used')}.", False),
     ):
         draft = Draft(claims=[Claim(text=words, result=count.name, rounds=[ref])])
         verdict = judge(draft, [*results, count])
@@ -2805,6 +2808,104 @@ def test_ability_claim_can_name_the_date_or_the_other_games_it_counts(ability_cl
         draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds[:1])])
         verdict = judge(draft, [result, *results])
         assert {problem.rule for problem in verdict.problems} == ({rule} if rule else set()), (text, verdict.problems)
+
+
+@pytest.mark.parametrize("side", ["attacker", "defender"])
+@pytest.mark.parametrize(
+    "scope,says",
+    [
+        ("On attack", "attacker"),
+        ("On the offense", "attacker"),
+        ("On attacking rounds", "attacker"),
+        ("On offensive eco rounds", "attacker"),
+        ("On defence", "defender"),
+        ("On the defense", "defender"),
+        ("In defending rounds", "defender"),
+        # Not read as a side, so turned down whichever side was counted.
+        ("On the offensive", None),
+        ("On attacking", None),
+        ("On the defensive", None),
+        ("On defending", None),
+    ],
+)
+def test_ability_claim_side_is_the_side_counted(ability_claim, side, scope, says):
+    results, result, row = ability_claim
+    results = [
+        item.model_copy(update={"side": side}) if isinstance(item, RoundSet) and item.name == result.round_set else item
+        for item in results
+    ]
+    text = f"{scope}, Killjoy used Turret from B Site facing B Main in 5 of 12 rounds."
+    verdict = judge(Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds[:1])]), [*results, result])
+    assert verdict.passed == (says == side), verdict.problems
+
+
+def test_ability_claim_other_games_takes_no_word_about_which_games():
+    from test_harness_abilities import SECOND, _two_games
+    from test_harness_count import find_rounds
+
+    runner = _two_games("reserve", "Jett")
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack", pistol=True)
+    result = runner.run("ability_use", round_set=selected.name, ability="Cloudburst")
+    split = next(split for split in result.by_game if split.game.game_id == SECOND)
+    rounds = split.rows[0].rounds
+    for scope, passes in (
+        ("in their other games", True),
+        ("in previous matches", True),
+        ("in their other lost games", False),
+        ("in their past Bind games", False),
+        ("in their past Team Liquid games", False),
+        ("in their earlier defense games", False),
+    ):
+        text = f"Jett used Cloudburst in 1 of 1 attack pistol round {scope}. Only a few rounds."
+        verdict = judge(Draft(claims=[Claim(text=text, result=result.name, rounds=rounds)]), runner.results)
+        assert verdict.passed == passes, (text, verdict.problems)
+
+
+@pytest.mark.parametrize("tool", ["ability_use", "position_heat"])
+def test_a_count_cites_no_round_from_a_game_it_found_nothing_in(tool):
+    from test_harness_abilities import SECOND, _two_games
+    from test_harness_count import find_rounds
+
+    runner = _two_games("reserve", "Jett")
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack", pistol=True)
+    if tool == "ability_use":
+        result = runner.run(tool, round_set=selected.name, ability="Cloudburst")
+        text = "Jett used Cloudburst in {} of 2 attack pistol rounds across 2 games. Only a few rounds."
+    else:
+        result = runner.run(tool, round_set=selected.name, area="B Site")
+        text = "Cloud9 was recorded in B Site in {} of 2 attack pistol rounds across 2 games. Only a few rounds."
+    here, there = (RoundMention(game_id=game_id, round_number=1) for game_id in (OPEN, SECOND))
+    for found, refs, rules in (
+        ([here], [here], set()),
+        ([here, there], [here], {15}),
+        ([], [here, there], set()),
+        ([], [here], {15}),
+    ):
+        row = result.rows[0].model_copy(update={"count": len(found), "rounds": found})
+        count = result.model_copy(update={"rows": [row], "by_game": [], "by_opponent": []})
+        draft = Draft(claims=[Claim(text=text.format(len(found)), result=count.name, rounds=refs)])
+        verdict = judge(draft, [item for item in runner.results if item is not result] + [count])
+        assert {problem.rule for problem in verdict.problems} == rules, verdict.problems
+
+
+def test_ability_claim_says_whose_agent_when_both_teams_played_it(ability_claim):
+    results, result, row = ability_claim
+    where = "used Turret from B Site facing B Main in 5 of 12 rounds"
+    for shared, text, passes in (
+        (False, f"Killjoy {where}.", True),
+        (True, f"Killjoy {where}.", False),
+        (True, f"Killjoy (Kite) {where}.", True),
+        (True, f"Killjoy {where} against Team Liquid.", True),
+    ):
+        count = result.model_copy(update={"rows": [row.model_copy(update={"on_both_teams": shared})]})
+        verdict = judge(Draft(claims=[Claim(text=text, result=count.name, rounds=row.rounds[:1])]), [*results, count])
+        assert verdict.passed == passes, verdict.problems
+        if not passes:
+            (problem,) = verdict.problems
+            assert "Both teams played Killjoy" in problem.reason
+            assert "For example, 'Killjoy (Kite) used Turret" in problem.reason
 
 
 def test_ability_claim_needs_a_nameable_row(ability_claim):
