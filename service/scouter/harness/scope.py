@@ -48,11 +48,11 @@ OTHER_ROUNDS = re.compile(
     r"\b(?:after|before|until|should|could|would|might|may|must|can|to|almost|nearly)\b", re.IGNORECASE
 )
 # "Where did we get kills", "how often do they plant": the counts have to be about that team. "How do we" asks for
-# advice, which needs the other team's counts.
+# advice, which needs the other team's counts, and "did they kill Kite" is as much about where Kite died.
 DONE = (
     r"(?:(?:get|got|getting|keep|kept|usually|mostly|often|always|ever|first|our|their|the|most|a|more|any)\s+){0,3}"
-    r"(?:kills?|die|died|dying|deaths?|plant|planted|planting|defuse|defused|defusing|buy|bought|buying|stand|stood|"
-    r"standing)\b"
+    r"(?:kills|(?<=\sa\s)kill|(?<=first\s)kill|die|died|dying|deaths?|plant|planted|planting|defuse|defused|defusing|"
+    r"buy|bought|buying|stand|stood|standing)\b"
 )
 ASKS_WHAT_WAS_DONE = re.compile(
     rf"(?<!\bhow\s)\b(?:do|does|did|have|has|had|are|were)\s+(?:the\s+)?(\S+(?:\s+\S+){{0,2}}?)\s+{DONE}", re.IGNORECASE
