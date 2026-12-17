@@ -706,11 +706,11 @@ def test_heatmap_kill_wording_gives_no_cause(runner, three_areas, template):
         ("positions", "Kite was recorded as Sova", "no agent but the one Kite played"),
         ("team deaths", "Cloud9's Killjoy died", "counts Cloud9 as a team, not by agent"),
         # The app's kills carry no weapon yet.
-        ("kills", "Fern got an Operator kill", "which weapon"),
-        ("kills", "Fern got a kill with the Op", "which weapon"),
-        ("kills", "Fern got a kill with a rifle", "which weapon"),
-        ("kills", "Fern knifed Kite", "which weapon"),
-        ("deaths", "Wren died to a Sheriff", "which weapon"),
+        ("kills", "Fern got an Operator kill", "Use weapon_use for guns"),
+        ("kills", "Fern got a kill with the Op", "Use weapon_use for guns"),
+        ("kills", "Fern got a kill with a rifle", "Use weapon_use for guns"),
+        ("kills", "Fern knifed Kite", "Use weapon_use for guns"),
+        ("deaths", "Wren died to a Sheriff", "Use weapon_use for guns"),
         # Not the spike, abilities, or what the players did there.
         ("kills", "Fern planted and got a kill", "not the spike or abilities"),
         ("positions", "Kite planted the spike", "not the spike or abilities"),
