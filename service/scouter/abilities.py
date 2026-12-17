@@ -3,10 +3,15 @@
 import json
 import re
 from functools import cache
+from typing import Literal
+
+from pydantic import BaseModel
 
 from .agents import agent_name, name_key
 from .places import MAP_DATA
 
+# What each ability does, in Riot's own words, from the same public list and script as the catalog's names (D-049).
+ABILITY_TEXT = MAP_DATA.with_name("ability-descriptions.json")
 UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
 
 
@@ -24,6 +29,37 @@ def _catalog() -> dict[str, dict[str, str]]:
         }
         for agent in json.loads(MAP_DATA.read_text())["agents"]
     }
+
+
+class AbilityText(BaseModel):
+    name: str
+    kind: Literal["ability", "ultimate", "passive"]
+    description: str | None
+
+
+@cache
+def _ability_texts() -> dict[str, tuple[AbilityText, ...]]:
+    kinds = {"Ultimate": "ultimate", "Passive": "passive"}
+    return {
+        agent_name(agent["id"]): tuple(
+            AbilityText(
+                name=_sentence_name(ability["name"]),
+                kind=kinds.get(ability["slot"], "ability"),
+                description=ability["description"],
+            )
+            for ability in agent["abilities"]
+        )
+        for agent in json.loads(ABILITY_TEXT.read_text())["agents"]
+    }
+
+
+def ability_texts(agent: str) -> tuple[AbilityText, ...]:
+    """Each ability of an agent and what it does, or none for an agent the list doesn't have."""
+    return _ability_texts().get(agent_name(agent), ())
+
+
+def ability_names() -> set[str]:
+    return {name for names in _catalog().values() for name in names.values()}
 
 
 def ability_name(agent: str | None, ability_id: str) -> str | None:

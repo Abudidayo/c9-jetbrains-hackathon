@@ -1,10 +1,10 @@
 // npm run fetch:assets installs public catalog metadata, minimaps, card art, portraits, gun pictures and team logos
 // locally.
-// Running the script without --assets refreshes the tracked metadata-only fallback.
+// Running the script without --assets refreshes the tracked metadata-only fallback and the tracked ability text.
 // Only setup and maintenance contact VALORANT API and the vlr.gg image host.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Callout, MapInfo } from "./types";
 
@@ -35,11 +35,25 @@ interface MapMetadataSnapshot {
   agents: readonly AgentInfo[];
 }
 
+/**
+ * The committed file `src/map/data/ability-descriptions.json`: what each ability does, in Riot's own words (D-049).
+ * Only the Python service reads it, so it has its own file and never becomes part of the web app's code.
+ */
+interface AbilityDescriptions {
+  source: { agentsUrl: string; retrievedOn: string };
+  agents: readonly {
+    id: string;
+    name: string;
+    abilities: readonly { slot: AbilitySlot; name: string; description: string | null }[];
+  }[];
+}
+
 export const MAPS_URL = "https://valorant-api.com/v1/maps";
 export const AGENTS_URL = "https://valorant-api.com/v1/agents?isPlayableCharacter=true";
 /** Every gun, for its kill-feed picture. Prices are a fixed table in the app, not taken from here. */
 export const WEAPONS_URL = "https://valorant-api.com/v1/weapons";
 export const SNAPSHOT_PATH = fileURLToPath(new URL("./data/map-metadata.json", import.meta.url));
+export const DESCRIPTIONS_PATH = fileURLToPath(new URL("./data/ability-descriptions.json", import.meta.url));
 /** The committed list of public team names and their vlr.gg logos (`src/teams/README.md`, D-039). */
 export const TEAM_LOGOS_PATH = fileURLToPath(new URL("../teams/team-logos.json", import.meta.url));
 const ASSETS_DIRECTORY = fileURLToPath(new URL("./game-assets/", import.meta.url));
@@ -76,6 +90,7 @@ interface RawAbility {
   slot: string;
   displayName: string;
   displayIcon: string | null;
+  description?: string | null;
 }
 
 interface RawAgent {
@@ -139,11 +154,14 @@ export function toMapInfo(map: RawMap): MapInfo & { imageUrl: string } {
 const isAbilitySlot = (slot: string): slot is AbilitySlot =>
   (ABILITY_SLOTS as readonly string[]).includes(slot);
 
-export function toAgentInfo(agent: RawAgent): AgentInfo {
-  const abilities = (agent.abilities ?? [])
+const listedAbilities = (agent: RawAgent) =>
+  (agent.abilities ?? [])
     .filter((a): a is RawAbility & { slot: AbilitySlot } => isAbilitySlot(a.slot))
-    .map((a) => ({ slot: a.slot, name: a.displayName, iconUrl: a.displayIcon ?? null }))
     .sort((a, b) => ABILITY_SLOTS.indexOf(a.slot) - ABILITY_SLOTS.indexOf(b.slot));
+
+export function toAgentInfo(agent: RawAgent): AgentInfo {
+  const abilities = listedAbilities(agent)
+    .map((a) => ({ slot: a.slot, name: a.displayName, iconUrl: a.displayIcon ?? null }));
   const iconUrl = agent.displayIcon ?? agent.displayIconSmall ?? "";
   return {
     id: agent.uuid,
@@ -170,9 +188,29 @@ export function buildSnapshot(
   };
 }
 
-/** The same snapshot with the retrieval date blanked, to tell "data changed" from "only the date changed". */
-export function withoutDate(snapshot: MapMetadataSnapshot): string {
-  return JSON.stringify({ ...snapshot, source: { ...snapshot.source, retrievedOn: "" } });
+/** Riot's text without its colour tags, such as `<whitebold>Haunt</>`, and on one line. */
+export const plainText = (text: string) => text.replace(/<[^<>]*>/g, "").replace(/\s+/g, " ").trim();
+
+export function buildAbilityDescriptions(rawAgents: RawAgent[], retrievedOn: string): AbilityDescriptions {
+  return {
+    source: { agentsUrl: AGENTS_URL, retrievedOn },
+    agents: rawAgents
+      .map((agent) => ({
+        id: agent.uuid,
+        name: agent.displayName,
+        abilities: listedAbilities(agent).map((a) => ({
+          slot: a.slot, name: a.displayName, description: plainText(a.description ?? "") || null,
+        })),
+      }))
+      .sort((a, b) => byText(a.name, b.name) || byText(a.id, b.id)),
+  };
+}
+
+type Dated = { source: { retrievedOn: string } };
+
+/** The same file with the retrieval date blanked, to tell "data changed" from "only the date changed". */
+export function withoutDate(file: Dated): string {
+  return JSON.stringify({ ...file, source: { ...file.source, retrievedOn: "" } });
 }
 
 async function fetchData<T>(url: string): Promise<T> {
@@ -183,12 +221,22 @@ async function fetchData<T>(url: string): Promise<T> {
   return body.data;
 }
 
-function readCommitted(): MapMetadataSnapshot | null {
+function readCommitted(path: string): Dated | null {
   try {
-    return JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8")) as MapMetadataSnapshot;
+    return JSON.parse(readFileSync(path, "utf8")) as Dated;
   } catch {
     return null;
   }
+}
+
+function saveIfChanged(path: string, fresh: Dated) {
+  const committed = readCommitted(path);
+  if (committed && withoutDate(committed) === withoutDate(fresh)) {
+    console.log(`${basename(path)} is already up to date (retrieved ${committed.source.retrievedOn}); left untouched.`);
+    return;
+  }
+  writeFileSync(path, JSON.stringify(fresh, null, 2) + "\n");
+  console.log(`wrote src/map/data/${basename(path)}`);
 }
 
 function writeAtomic(file: string, contents: string | Buffer) {
@@ -366,16 +414,8 @@ async function fetchAndInstall(assets: boolean) {
     await installAssets(ASSETS_DIRECTORY, rawMaps, rawAgents, today, rawWeapons);
     return;
   }
-  const fresh = buildSnapshot(rawMaps, rawAgents, today);
-  const committed = readCommitted();
-  if (committed && withoutDate(committed) === withoutDate(fresh)) {
-    console.log(`Snapshot already up to date (retrieved ${committed.source.retrievedOn}); left untouched.`);
-    return;
-  }
-  writeFileSync(SNAPSHOT_PATH, JSON.stringify(fresh, null, 2) + "\n");
-  console.log(
-    `wrote ${fresh.maps.length} maps and ${fresh.agents.length} agents to src/map/data/map-metadata.json`,
-  );
+  saveIfChanged(SNAPSHOT_PATH, buildSnapshot(rawMaps, rawAgents, today));
+  saveIfChanged(DESCRIPTIONS_PATH, buildAbilityDescriptions(rawAgents, today));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -113,6 +113,9 @@ nearest its first team. A result with no split, such as one over one game, is re
 after those words played the games of the count they go with. A team's name that is a buy level where it is, as in
 "played an eco", names no team.
 
+An option names one of its agent's abilities, as agent_abilities gave them for this question. The checker doesn't
+compare the option's sentence with what that tool says the ability does.
+
 Game labels carry game_id, team_one, team_two, map and date. Their team and map names, the player_name and agent
 in player records, and the agent display names are treated as names in prose. A name inside a longer name, such as
 Cloud9 in Cloud9 Blue, is read as the longer name. GameSet rows supply the players recorded in each game.
@@ -131,12 +134,14 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, computed_field
 
+from ..abilities import ability_names
 from ..agents import AGENT_NAMES, agent_name, name_key
 from ..places import known_maps, places_for_map
 from ..weapons import MAIN_GUNS, SIDEARMS
 from .compare import Comparison
 from .draft import Claim, Draft, Option
 from .find import DOES_NOT_HAVE, TEAM_NOT_IN_GAME
+from .reference import AgentAbilities
 from .results import Coverage, GameSet, PlayerAgent, RoundSet
 
 MIN_ROUNDS = 4
@@ -3789,16 +3794,38 @@ def _gives_an_order(text: str, match: re.Match[str]) -> bool:
     )
 
 
+def _ability_lists(results: Sequence[BaseModel]) -> dict[str, dict[str, str]]:
+    """The abilities `agent_abilities` gave for each agent in this question. Names are matched by their key."""
+    return {
+        name_key(kit.agent): {name_key(ability.name): ability.name for ability in kit.abilities}
+        for result in results
+        if isinstance(result, AgentAbilities)
+        for kit in result.agents
+    }
+
+
+@cache
+def _ability_names() -> re.Pattern[str]:
+    return _names_pattern(ability_names(), case=True)
+
+
+def _has_numbers(text: str) -> bool:
+    """Whether text that may hold no number has a number or a count word. "ZERO/point" and "Double Tap" are names."""
+    text = _blank(_ability_names(), text)
+    return next(_tokenize(text), None) is not None or bool(_count_words(text))
+
+
 def _check_option(
     option: Option,
     text: str,
     mentioned_agents: Iterable[str],
     players: dict[str, list[PlayerAgent]],
+    abilities: dict[str, dict[str, str]],
     open_game_id: str,
     coach_team_id: str,
     report: Report,
 ):
-    if next(_tokenize(text), None) or _count_words(text) or VAGUE_AMOUNTS.search(text):
+    if _has_numbers(text) or VAGUE_AMOUNTS.search(text):
         report(5, "Remove numbers and count words from the option.")
     if causes := _cause_words(text):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
@@ -3824,6 +3851,16 @@ def _check_option(
             report(5, f"Name a game from find_games where one of the coach's players played {agent}.")
         elif open_game_id in players:
             report(5, f"Use an agent from the open game or name a game where the coach's team played {agent}.")
+
+    own = name_key(agent_name(option.agent))
+    if own in eligible:
+        agent = agents[own]
+        if (listed := abilities.get(own)) is None:
+            report(5, f"Run agent_abilities for {agent} and take the option from what it says an ability does.")
+        elif not listed:
+            report(5, f"What {agent}'s abilities do isn't known. Use another agent.")
+        elif name_key(option.ability) not in listed:
+            report(5, f"'{option.ability}' isn't one of {agent}'s abilities: {', '.join(listed.values())}.")
 
 
 # Each piece consumes its own words. Only these pieces can follow the caster and ability.
@@ -4296,6 +4333,7 @@ def check_draft(
                 f"The claims count over: {' / '.join(dict.fromkeys(definitions.values()))}.",
             )
 
+    abilities = _ability_lists(results)
     for index, option in enumerate(draft.options, 1):
         part = f"option {index}"
         own_names = {name.strip() for name in (option.agent, agent_name(option.agent), option.ability) if name.strip()}
@@ -4304,7 +4342,9 @@ def check_draft(
         mentioned_agents = (
             match[0] for match in agent_names.finditer(original) if not _gives_an_order(original, match)
         )
-        _check_option(option, text, mentioned_agents, players, open_game_id, coach_team_id, partial(add, part))
+        _check_option(
+            option, text, mentioned_agents, players, abilities, open_game_id, coach_team_id, partial(add, part)
+        )
 
     question_gaps = _gaps(question, map_names, _names_pattern(other_names - agents))
     if question_gaps and draft.not_in_data is None:
@@ -4329,7 +4369,7 @@ def check_draft(
         instead = _blank(name_pattern, reply.instead.translate(QUOTES))
         if not reply.instead.rstrip().endswith("?"):
             add("draft", 4, "End the question the data can answer with a question mark.")
-        if next(_tokenize(instead), None) or _count_words(instead):
+        if _has_numbers(instead):
             add("draft", 4, "Remove numbers and count words from the question the data can answer.")
         if gap := next(iter(_gaps(reply.instead, map_names, gap_names)), None):
             add("draft", 4, f"Ask a different question. The data doesn't have '{gap}'.")
