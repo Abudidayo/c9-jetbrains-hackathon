@@ -299,6 +299,9 @@ hosted team choice lives in tab memory.
   A borrowed time, an event skipped before the first readable time, or an event moved earlier or later excludes
   the whole round with `times_unusable`. This includes player updates, round boundaries, the barrier drop and
   their undos. Two timestamps for the same instant count as equal. Replay and Economy keep the round.
+  One kind of event doesn't exclude the round, however many it has: an ultimate orb
+  (`player-completed-captureUltimateOrb`) stamped up to 5 seconds before the event ahead of it (D-052). Replay still
+  places it at that event's time.
   Round start, round end and barrier-drop times stay null when their own timestamp is missing or unreadable.
   Each event belongs to the map its own record names (a map or round start or end, or an undo of one), else to
   the last map in its changes, else to the only map in its report, else to the map in progress. The first named

@@ -2,7 +2,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from itertools import takewhile
 from pathlib import Path
 from typing import get_args
@@ -116,6 +116,8 @@ KILL_EVENTS = {
     "player-teamkilled-player": "teamkill",
     "player-selfkilled-player": "selfkill",
 }
+# How far behind the event before it each ultimate orb can be written and leave the round's times usable (D-052).
+LATE_ORB = timedelta(seconds=5)
 RESPAWN_EVENTS = {"game-respawned-player", "player-respawned-player"}
 # The sides a round can record for a team.
 SIDES: tuple[Side, ...] = get_args(Side.__value__)
@@ -147,6 +149,16 @@ def placed_time(recorded: datetime | None, floor: datetime | None, ceiling: date
     if ceiling is not None and recorded > ceiling:
         recorded = ceiling
     return floor if floor is not None and recorded < floor else recorded
+
+
+def is_late_orb(kind, recorded_at: datetime | None, moment: datetime) -> bool:
+    """Whether this is an ultimate orb the feed wrote down a moment after it was taken, behind events that came later
+    (D-052)."""
+    return (
+        kind == "player-completed-captureUltimateOrb"
+        and recorded_at is not None
+        and timedelta(0) < moment - recorded_at <= LATE_ORB
+    )
 
 
 def moves_spike(event) -> bool:
@@ -720,7 +732,8 @@ class RoundData:
             # Events reported together share the same previous event time.
             self.previous_event_at, self.event_at = self.event_at, moment
         if moment != recorded_at:
-            self.times_unusable = True
+            if not is_late_orb(kind, recorded_at, moment):
+                self.times_unusable = True
             # This event follows the earlier reports at this instant. Its move can only happen now.
             self.previous_event_at = moment
         feed_states = self.states
