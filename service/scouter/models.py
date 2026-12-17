@@ -245,6 +245,9 @@ class Kill(BaseModel):
     victim_id: str
     # The feed's own label for the kill. Duels trust it over rosters; it is not part of the API.
     label: Literal["kill", "teamkill", "selfkill"] = Field("kill", exclude=True)
+    # The gun the kill was made with, for the counts only. None with no `weapon_unknown` is a kill without a gun.
+    weapon: str | None = Field(None, exclude=True)
+    weapon_unknown: str | None = Field("a kill did not record its weapon", exclude=True)
 
 
 class Spike(Observation):

@@ -405,7 +405,17 @@ ALL_REMOVALS = shard(removals())
 def test_an_input_taken_away_is_shown_as_unknown(removal, full_answers, tmp_path):
     root = invented_game(tmp_path / "game")
     take_away(root, removal)
-    problems = judge(full_answers, dict(read_everything(root)))
+    answers = dict(read_everything(root))
+    if removal.how == "remove" and removal.path[-2:] == ("weaponKills", "vandal"):
+        # Removing the only entry leaves a present, empty object, the feed's explicit record of a kill with no gun.
+        read = "harness weapon_use gun kills"
+        body = full_answers[read].body
+        result = body["result"]
+        (row,) = result["rows"]
+        expected = body | {"result": result | {"rows": [row | {"count": 0, "rounds": []}]}}
+        full_answers = full_answers | {read: Outcome(200, expected)}
+        assert answers[read] == full_answers[read]
+    problems = judge(full_answers, answers)
     rules = [rule for rule in OPEN if re.search(rule.removal, removal.id)]
     known = [(read, how) for read, how in problems if any(re.search(rule.read, read) for rule in rules)]
     fixed = [rule.reason for rule in rules if not any(re.search(rule.read, read) for read, _ in known)]

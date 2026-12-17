@@ -35,6 +35,7 @@ def round_sets(runner, *, first=None, second=None):
         ("ability_use", {"split_by": "area"}),
         ("ability_order", {"within_seconds": 7}),
         ("spike", {"action": "plant"}),
+        ("weapon_use", {"action": "had", "split_by": "player"}),
     ],
 )
 def test_compare_counts_are_the_same_as_direct_counts(tool, filters):
@@ -460,3 +461,34 @@ def test_the_buy_counted_does_not_say_which_rounds_it_was_counted_over():
         assert judge(text).passed, judge(text).problems
     verdict = judge("Sentinels {played} in {count} defense rounds.")
     assert [(problem.part, problem.rule) for problem in verdict.problems] == [("claim 1", 14), ("claim 2", 14)]
+
+
+def test_weapon_rows_pair_by_gun_across_teams():
+    runner = ToolRunner(sample_source(), GAME_ID, "blue")
+    first, second = round_sets(runner, second={"team": "Team Liquid"})
+    result = runner.run(
+        "compare",
+        tool="weapon_use",
+        first=first.name,
+        second=second.name,
+        filters={"action": "had", "gun": "Operator"},
+    )
+    (row,) = result.rows
+    assert row.label == "had an Operator at the end of the buy phase"
+    assert row.first is not None and row.second is not None
+    assert (row.first.count, row.second.count) == (0, 0)
+
+
+def test_weapon_player_rows_stay_separate_across_teams():
+    runner = ToolRunner(sample_source(), GAME_ID, "blue")
+    first, second = round_sets(runner, second={"team": "Team Liquid"})
+    result = runner.run(
+        "compare",
+        tool="weapon_use",
+        first=first.name,
+        second=second.name,
+        filters={"action": "had", "gun": "Operator", "split_by": "player"},
+    )
+    left, right = result.rows
+    assert left.first is not None and left.second is None
+    assert right.first is None and right.second is not None

@@ -10,6 +10,7 @@ from test_harness_find import EditedRound, variant_runner
 from test_harness_spike import DEFUSE, spike
 from test_harness_spike import drill as spike_drill
 from test_harness_spike import edit as edit_spikes
+from test_harness_weapon import edit_kills, kill, loadouts
 
 from scouter.agents import AGENT_NAMES
 from scouter.harness.checker import NOT_IN_DATA, check_draft, data_gap
@@ -3414,3 +3415,61 @@ def test_no_claim_can_use_the_count_of_a_player_with_no_recorded_name(tool, filt
     for name in ("Unknown player", "Kite", "kite", "Cloud9"):
         verdict = check_claim(f"{said.format(name)} Only a few rounds.", runner.results, result.name)
         assert 1 in rules(verdict), name
+
+
+@pytest.fixture
+def weapon_claims():
+    detail, data = spike_drill()
+    one = loadouts(data[1], {"kite": ["Operator"]})
+    data[1] = edit_kills(one, kill(one))
+    runner = variant_runner(detail, data)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack")
+    had = runner.run("weapon_use", round_set=selected.name, action="had", gun="Operator")
+    killed = runner.run("weapon_use", round_set=selected.name, action="kill", player="Kite", gun="Operator")
+    return runner, had, killed
+
+
+@pytest.mark.parametrize(
+    "idx,sentence",
+    [
+        (1, "Cloud9 had an Operator at the end of the buy phase in 1 of 1 attack round."),
+        (2, "Kite got a kill with an Operator in 1 of 1 attack round."),
+    ],
+)
+def test_weapon_claim_accepts_the_cited_weapon_action_and_count(weapon_claims, idx, sentence):
+    runner, *_ = weapon_claims
+    verdict = check_claim(f"{sentence} Only a few rounds.", runner.results, weapon_claims[idx].name)
+    assert verdict.passed, [(problem.rule, problem.reason) for problem in verdict.problems]
+
+
+@pytest.mark.parametrize(
+    "idx,sentence",
+    [
+        (1, "Cloud9 bought an Operator in 1 of 1 attack round."),
+        (2, "Kite got a kill with a Vandal in 1 of 1 attack round."),
+        (2, "Kite got a kill with a Operator in 1 of 1 attack round."),
+        (2, "Kite (Sova) got a kill with an Operator in 1 of 1 attack round."),
+        (2, "Kite got a kill with an Operator in 0 of 1 attack round."),
+        (2, "Kite got a kill with an Operator in 1 of 1 defense round."),
+        (2, "Kite got a kill with an Operator at B Site in 1 of 1 attack round."),
+        (2, "Kite got a kill with an Operator at 0:20 in 1 of 1 attack round."),
+        (2, "Kite got a kill with an Operator in 1 of 1 attack round with a plant."),
+    ],
+)
+def test_weapon_claim_rejects_changed_details(weapon_claims, idx, sentence):
+    runner, *_ = weapon_claims
+    verdict = check_claim(f"{sentence} Only a few rounds.", runner.results, weapon_claims[idx].name)
+    assert not verdict.passed
+    assert all("spike" not in problem.reason for problem in verdict.problems)
+
+
+def test_economy_claim_cannot_add_a_named_gun(weapon_claims):
+    runner, had, _ = weapon_claims
+    result = runner.run("economy", round_set=had.round_set)
+    allowed = "Cloud9 had a pistol round in 1 of 1 attack round. Only a few rounds."
+    verdict = check_claim(allowed, runner.results, result.name)
+    assert verdict.passed
+    verdict = check_claim(allowed.replace("pistol round", "pistol round with an Operator"), runner.results, result.name)
+    assert not verdict.passed
+    assert any("Use weapon_use" in problem.reason for problem in verdict.problems)
