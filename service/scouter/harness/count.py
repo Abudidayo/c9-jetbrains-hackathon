@@ -32,7 +32,7 @@ from .ability_count import (
     rows_of,
 )
 from .ability_order import AbilityOrderCount, pair_rows
-from .find import FindTools, exclude, game_label, round_ref, side_label, team_name
+from .find import TEAM_NOT_IN_GAME, FindTools, exclude, game_label, round_ref, side_label, team_name
 from .results import (
     CountByGame,
     CountByOpponent,
@@ -347,9 +347,9 @@ class CountTools:
                 elif not matches or any(found is None for _, found in matches):
                     reason = "team not recorded"
                 else:
-                    reason = "team not found in this game"
+                    reason = TEAM_NOT_IN_GAME
                 # Without the team, the game's players aren't known: the player may be one of them.
-                unread = unread or reason != "team not found in this game"
+                unread = unread or reason != TEAM_NOT_IN_GAME
                 excluded.extend(exclude(ref, reason) for ref in refs)
                 continue
             selected = teams[0]
@@ -1044,7 +1044,7 @@ class CountTools:
                 elif not matches or any(found is None for _, found in matches):
                     reason = "team not recorded"
                 else:
-                    reason = "team not found in this game"
+                    reason = TEAM_NOT_IN_GAME
                 excluded.extend(exclude(ref, reason) for ref in refs)
                 continue
 

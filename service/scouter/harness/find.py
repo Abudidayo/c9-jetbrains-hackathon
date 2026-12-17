@@ -64,6 +64,7 @@ DOES_NOT_HAVE = (
 )
 # A spike action that needs a planted spike: any step of a defuse, such as "player-completed-beginDefuseBomb" in
 # GRID's event list, or the explosion. Compared in lower case.
+TEAM_NOT_IN_GAME = "team not found in this game"
 AFTER_PLANT = re.compile(r"defusebomb|explodebomb")
 # The words the Replay reads a round's end reason from (web/src/review/roundResult.ts).
 NEUTRAL_WORDS = frozenset(
@@ -664,7 +665,7 @@ class FindTools:
                 elif teams or any(found is None for _, found in checks):
                     reason = "team not recorded"
                 else:
-                    reason = "team not found in this game"
+                    reason = TEAM_NOT_IN_GAME
                 excluded.extend(exclude(ref, reason) for ref in row.rounds or [])
                 if row.rounds is None:
                     problems.append(ExcludedGame(label=row.label, reason=reason))

@@ -113,6 +113,9 @@ nearest its first team. A result with no split, such as one over one game, is re
 after those words played the games of the count they go with. A team's name that is a buy level where it is, as in
 "played an eco", names no team.
 
+An option names one of its agent's abilities, as agent_abilities gave them for this question. The checker doesn't
+compare the option's sentence with what that tool says the ability does.
+
 Game labels carry game_id, team_one, team_two, map and date. Their team and map names, the player_name and agent
 in player records, and the agent display names are treated as names in prose. A name inside a longer name, such as
 Cloud9 in Cloud9 Blue, is read as the longer name. GameSet rows supply the players recorded in each game.
@@ -126,15 +129,19 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from functools import cache, partial
-from itertools import chain
+from itertools import chain, combinations
+from typing import NamedTuple
 
 from pydantic import BaseModel, computed_field
 
+from ..abilities import ability_names
 from ..agents import AGENT_NAMES, agent_name, name_key
 from ..places import known_maps, places_for_map
 from ..weapons import MAIN_GUNS, SIDEARMS
+from .compare import Comparison
 from .draft import Claim, Draft, Option
-from .find import DOES_NOT_HAVE
+from .find import DOES_NOT_HAVE, TEAM_NOT_IN_GAME
+from .reference import AgentAbilities
 from .results import Coverage, GameSet, PlayerAgent, RoundSet
 
 MIN_ROUNDS = 4
@@ -648,10 +655,11 @@ ROUND = _whole(
 )
 UNNUMBERED_ROUND = _whole(r"(?:last|final|closing|opening)\s+round")
 ROUND_VALUES = _whole(NUM)
-# Up to two words between a count and what it counts, such as "12 defense rounds", but not "12 rounds in 2 games".
+# Up to two words between a count and what it counts, such as "12 defense rounds", but not "12 rounds in 2 games". A buy
+# level of two words counts as one: "12 defense full buy rounds".
 UNIT_MODIFIERS = (
     r"(?:(?!(?:in|on|at|across|over|from|of|for|both|all|the|those|these|their|its|and|or|to|with|by|"
-    r"rounds?|games?|maps?|match(?:es)?)\s)[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
+    r"rounds?|games?|maps?|match(?:es)?)\s)(?:(?:full|half|forced?)\s+buy|[^\W\d_]+(?:-[^\W\d_]+)*)\s+){0,2}"
 )
 PAIR = _whole(
     rf"({NUM})\s+(?:(?:rounds?\s+)?out\s+of|of|in)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})"
@@ -1602,7 +1610,7 @@ def _read_names(
     set_level = None
     set_team = _set_team(round_set)
     if round_set is not None:
-        set_level = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
+        set_level = _set_level(round_set)
     counts = list(PAIR.finditer(naming.rest))
     # Inside a count, as in "1 of 2 eco rounds", a buy word says which rounds the count is out of, not what was bought.
     in_counts = {position for count in counts for position in range(count.start(), count.end())}
@@ -1805,6 +1813,8 @@ def _read_results(results: Sequence[BaseModel]):
     round_sets = {result.name: result for result in results if isinstance(result, RoundSet)}
     splits_of: dict[str, list] = {}
     for result in results:
+        if isinstance(result, Comparison):
+            continue
         dump = result.model_dump()
         sample = dump.get("sample") or {}
         result_name = getattr(result, "name", None)
@@ -3049,29 +3059,35 @@ def _round_opponents(
     return found
 
 
+def _round_levels(text: str, level: str, counted: Set[int], counts: Sequence[re.Match[str]]) -> Iterator[re.Match[str]]:
+    """The words for a buy level that say which rounds a claim is about: see _definition_problems."""
+    in_counts = {position for count in counts for position in range(count.start(), count.end())}
+    for match in BUY_LEVEL_WORDS[level].finditer(text):
+        if (match.start() not in counted or match.start() in in_counts) and not _says_when(text, level, match):
+            yield match
+
+
 def _definition_problems(
     text: str,
     round_set: RoundSet,
     counted: Set[int] = frozenset(),
     counts: Sequence[re.Match[str]] = (),
+    *,
+    own_buys: bool = False,
 ) -> list[str]:
     """Side and buy words that say other rounds than the round set has, read from the round set's team. A buy word
     that starts at one of the counted positions says what was counted, as in "Cloud9 played an eco in 1 of 2 rounds",
     unless it is inside a count, as in "1 of 2 eco rounds", where it says which rounds the count is out of. "After the
-    pistol round" next to a count says the rounds after it, which a round set of pistol rounds doesn't have."""
-    buy = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
-    in_counts = {position for count in counts for position in range(count.start(), count.end())}
+    pistol round" next to a count says the rounds after it, which a round set of pistol rounds doesn't have. With
+    `own_buys` the claim can only give the buys of the round set's team, so "against an eco" says other rounds too."""
+    buy = _set_level(round_set)
     wrong = []
     for side, pattern in SIDE_WORDS.items():
         if side != round_set.side:
             wrong.extend(match[0] for match in pattern.finditer(text))
     for level, pattern in BUY_LEVEL_WORDS.items():
         if level != buy:
-            wrong.extend(
-                match[0]
-                for match in pattern.finditer(text)
-                if (match.start() not in counted or match.start() in in_counts) and not _says_when(text, level, match)
-            )
+            wrong.extend(match[0] for match in _round_levels(text, level, counted, counts))
         elif level == "pistol":
             # Next to a count, "after the pistol round" says the count is over the rounds after it.
             wrong.extend(
@@ -3079,6 +3095,12 @@ def _definition_problems(
                 for match in pattern.finditer(text)
                 if (when := WHEN_WORD.search(text, max(0, match.start() - 40), match.start()))
                 and not _says_when(text, level, match)
+            )
+        elif own_buys:
+            wrong.extend(
+                text[faced.start() : match.end()]
+                for match in pattern.finditer(text)
+                if (faced := FACED_BUY.search(text, max(0, match.start() - 50), match.start()))
             )
     if round_set.pistol is not False:
         wrong.extend(match[0] for match in NON_PISTOL.finditer(text))
@@ -3396,6 +3418,13 @@ def _check_text_times(
             report(1, f"Replace '{match[0]}' with {reason}.")
 
 
+class _Checked(NamedTuple):
+    """A claim's games, and whether it says the buy level of the rounds it is counted over."""
+
+    games: set[str]
+    says_level: bool = False
+
+
 def _check_claim(
     claim: Claim,
     facts: _Evidence,
@@ -3411,10 +3440,10 @@ def _check_claim(
     word_text: str | None = None,
     areas: frozenset[str] = frozenset(),
     mentions: Sequence[str] = (),
-) -> set[str]:
-    """Report the claim's problems, and return the games it is counted over. On a result whose rows have names, the
-    naming says which rows the claim names: it names one, and its counts and rounds come from that row. The word text
-    is the claim with only the names blanked out that can't be read as a word for what happened."""
+) -> _Checked:
+    """Report the claim's problems, and return what the rules over the whole answer need. On a result whose rows have
+    names, the naming says which rows the claim names: it names one, and its counts and rounds come from that row. The
+    word text is the claim with only the names blanked out that can't be read as a word for what happened."""
     if gap:
         report(4, f"Remove the claim about '{gap}'. The data doesn't have that.")
     # Select the count rows before checking round references. Return reference problems first.
@@ -3647,21 +3676,18 @@ def _check_claim(
             "such as round 4.",
         )
     _scope_problems(text, numbers, chosen, cited, open_game_id, labels, teams, facts, report)
+    says_level = False
     if (round_set := facts.round_set) is not None:
         counts = [*numbers.pairs, *(match for match, _ in numbers.percentage_frames)]
-        label = round_set.team_label
-        # With another team of the same name, the label and the count's team names give the id too.
-        own = (_id_key(label) if ID_SUFFIX.search(label) else _team_key(label)) if label else None
-        if (
-            facts.tool in (HEAT_TOOLS | FIXED_SENTENCE_TOOLS)
-            and own is not None
-            and facts.counted_teams
-            and own not in facts.counted_teams
-        ):
+        # A count of buys reads "against an eco" itself: see _read_names.
+        own_buys = naming is None or not naming.levels
+        if _counts_the_other_team(facts):
+            own_buys = False
             # A count of the other team. The round set's buy level is what its own team bought, except for a pistol
             # round, which both teams play.
             level = round_set.buy_level
             if level not in (None, "pistol") and (words := BUY_LEVEL_WORDS[level].search(text)):
+                label = round_set.team_label
                 report(14, f"Remove '{words[0]}': it says what {label} bought, not the team this counts.")
             if round_set.side is not None:
                 # A side word says the counted team's side, the other one.
@@ -3670,8 +3696,10 @@ def _check_claim(
                 round_set = round_set.model_copy(
                     update={"side": side, "definition": f"{round_set.definition}, so the counted team was on {played}"}
                 )
-        for problem in _definition_problems(text, round_set, counted, counts):
+        for problem in _definition_problems(text, round_set, counted, counts, own_buys=own_buys):
             report(14, problem)
+        if (level := _set_level(round_set)) is not None:
+            says_level = next(_round_levels(text, level, counted, counts), None) is not None
     if games - {open_game_id}:
         # A game where the count found nothing has no round to cite. A count of 0 cites any round it was counted over.
         found_elsewhere = [
@@ -3692,16 +3720,62 @@ def _check_claim(
                 report(14, "Use a round set with one buy level or only pistol rounds for a claim about other games.")
         elif not facts.is_find:
             report(14, "Count over a round set with one side and one buy level for a claim about other games.")
-    return games
+    return _Checked(games, says_level)
+
+
+def _counts_the_other_team(facts: _Evidence) -> bool:
+    """Whether a count is of the team the round set's own team played against."""
+    label = facts.round_set.team_label if facts.round_set is not None else None
+    if not label or not facts.counted_teams or facts.tool not in HEAT_TOOLS | FIXED_SENTENCE_TOOLS:
+        return False
+    # With another team of the same name, the label and the count's team names give the id too.
+    own = _id_key(label) if ID_SUFFIX.search(label) else _team_key(label)
+    return own is not None and own not in facts.counted_teams
+
+
+def _set_level(round_set: RoundSet) -> str | None:
+    return "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
 
 
 def _definition(facts: _Evidence) -> tuple[tuple | None, str] | None:
     """The side and buy level a claim's rounds were picked by, and how the round set says them. None for a game set
     or a coverage result, which count nothing."""
     if (round_set := facts.round_set) is not None:
-        buy = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
-        return (round_set.side, buy, round_set.pistol is False), round_set.definition
+        return (round_set.side, _set_level(round_set), round_set.pistol is False), round_set.definition
     return None if facts.is_find else (None, "a count with no round set")
+
+
+def _team_games(round_set: RoundSet) -> tuple[frozenset[str | None], str | None]:
+    """The games a round set looked for its rounds in, and the team they are about. Two game sets can hold the same
+    games, and a game without the team adds nothing."""
+    searched = {ref.game_id for ref in round_set.rounds}
+    searched |= {ref.game_id for ref in round_set.excluded_rounds if ref.reason != TEAM_NOT_IN_GAME}
+    searched |= {game.label.game_id for game in round_set.unavailable_games if game.reason != TEAM_NOT_IN_GAME}
+    return frozenset(searched), round_set.team_id
+
+
+def _compared_buy_levels(counted: Sequence[_Evidence], comparisons: Iterable[Comparison], evidence: dict) -> bool:
+    """Whether the claims set buy levels against each other only as `compare` did (D-048): one team on one side, in the
+    same games. An answer with more than one team or set of games counts each of them at the same levels."""
+    compared = defaultdict(set)
+    for comparison in comparisons:
+        first, second = (evidence[count.name] for count in (comparison.first, comparison.second))
+        if None in (first.round_set, second.round_set):
+            continue
+        if (scope := _team_games(first.round_set)) == _team_games(second.round_set):
+            compared[scope].add(frozenset({_definition(first)[0], _definition(second)[0]}))
+    levels = defaultdict(set)
+    for facts in counted:
+        if facts.round_set is None or _counts_the_other_team(facts):
+            return False
+        levels[_team_games(facts.round_set)].add(_definition(facts)[0])
+    return (
+        len({facts.round_set.side for facts in counted}) == 1
+        and len({frozenset(found) for found in levels.values()}) == 1
+        and all(
+            frozenset(pair) in compared[scope] for scope, found in levels.items() for pair in combinations(found, 2)
+        )
+    )
 
 
 # Agent names that are also everyday verbs. At the start of a sentence and followed by an object or "back", the word
@@ -3720,16 +3794,43 @@ def _gives_an_order(text: str, match: re.Match[str]) -> bool:
     )
 
 
+def _ability_lists(results: Sequence[BaseModel]) -> dict[str, dict[str, str]]:
+    """The abilities `agent_abilities` described for each agent in this question. Names are matched by their key."""
+    return {
+        name_key(kit.agent): {
+            name_key(ability.name): ability.name for ability in kit.abilities if ability.description is not None
+        }
+        for result in results
+        if isinstance(result, AgentAbilities)
+        for kit in result.agents
+    }
+
+
+@cache
+def _ability_names() -> re.Pattern[str]:
+    """Ability names as the results write them or with only the first letter a capital, such as "Double tap". In "double
+    tap the defuse key" it is no name."""
+    names = ability_names()
+    return _names_pattern(names | {name.capitalize() for name in names}, case=True)
+
+
+def _has_numbers(text: str) -> bool:
+    """Whether text that may hold no number has a number or a count word. "ZERO/point" and "Double tap" are names."""
+    text = _blank(_ability_names(), text)
+    return next(_tokenize(text), None) is not None or bool(_count_words(text))
+
+
 def _check_option(
     option: Option,
     text: str,
     mentioned_agents: Iterable[str],
     players: dict[str, list[PlayerAgent]],
+    abilities: dict[str, dict[str, str]],
     open_game_id: str,
     coach_team_id: str,
     report: Report,
 ):
-    if next(_tokenize(text), None) or _count_words(text) or VAGUE_AMOUNTS.search(text):
+    if _has_numbers(text) or VAGUE_AMOUNTS.search(text):
         report(5, "Remove numbers and count words from the option.")
     if causes := _cause_words(text):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
@@ -3755,6 +3856,19 @@ def _check_option(
             report(5, f"Name a game from find_games where one of the coach's players played {agent}.")
         elif open_game_id in players:
             report(5, f"Use an agent from the open game or name a game where the coach's team played {agent}.")
+
+    own = name_key(agent_name(option.agent))
+    if own in eligible:
+        agent = agents[own]
+        if (described := abilities.get(own)) is None:
+            report(5, f"Run agent_abilities for {agent} and take the option from what it says an ability does.")
+        elif not described:
+            report(5, f"What {agent}'s abilities do isn't known. Use another agent.")
+        elif name_key(option.ability) not in described:
+            known = ", ".join(described.values())
+            report(
+                5, f"'{option.ability}' isn't an ability agent_abilities describes for {agent}. Use one of: {known}."
+            )
 
 
 # Each piece consumes its own words. Only these pieces can follow the caster and ability.
@@ -4043,7 +4157,7 @@ def _check_fixed_count_claim(
     team_spellings: dict[str, set[str]],
     report: Report,
     notes: dict[str, None],
-) -> set[str]:
+) -> _Checked:
     matches = defaultdict(list)
     kind = "spike" if facts.tool == "spike" else "ability"
     best = (-1, f"The cited result has no {kind} count that can back a claim", None)
@@ -4069,7 +4183,7 @@ def _check_fixed_count_claim(
             else best[1]
         )
         report(1, f"{reason}.{_count_example(example, facts)}")
-        return set()
+        return _Checked(set())
     (candidates,) = matches.values()
 
     def names_every_game(sentence: _CountSentence) -> bool:
@@ -4089,7 +4203,7 @@ def _check_fixed_count_claim(
     named = {player_id for candidate in candidates for player_id in candidate.row.player_ids}
     if any(len(ids) > 1 and ids & named for ids in facts.ids_by_name.values()):
         report(1, "Two players of these games share a name, so a claim can't say whose count it is. Use another count.")
-        return set()
+        return _Checked(set())
     parsed = candidates[0]
     row = parsed.row
     naming = _Naming(
@@ -4142,16 +4256,25 @@ def check_draft(
     def add(part, rule, reason):
         problems.append(Problem(part=part, rule=rule, reason=reason))
 
-    claim_games: list[tuple[set[str], _Evidence]] = []
+    comparisons = {result.name: result for result in results if isinstance(result, Comparison)}
+    checked_claims: list[tuple[str, _Checked, _Evidence]] = []
     for index, claim in enumerate(draft.claims, 1):
         part = f"claim {index}"
+        if comparison := comparisons.get(claim.result):
+            add(
+                part,
+                12,
+                f"'{comparison.name}' puts two counts side by side. Cite '{comparison.first.name}' "
+                f"or '{comparison.second.name}', the count this claim is about.",
+            )
+            continue
         facts = evidence.get(claim.result)
         if facts is None:
             add(part, 12, f"'{claim.result}' isn't a result for this question. Cite a result from this question.")
             continue
         original = claim.text.translate(QUOTES)
         if facts.tool in FIXED_SENTENCE_TOOLS:
-            games = _check_fixed_count_claim(
+            checked = _check_fixed_count_claim(
                 claim,
                 facts,
                 original,
@@ -4163,7 +4286,7 @@ def check_draft(
                 partial(add, part),
                 notes,
             )
-            claim_games.append((games, facts))
+            checked_claims.append((part, checked, facts))
             continue
         if facts.tool is not None and facts.rows and not facts.named:
             add(
@@ -4181,7 +4304,7 @@ def check_draft(
         maps = [match for match in map_names.finditer(original) if match[0][0].isupper() or match.start() in map_starts]
         areas = _named_areas(original, _heat_areas(facts)) if facts.tool in HEAT_TOOLS else frozenset()
         naming = _read_names(original, facts.named, names, team_games, facts.round_set, areas) if facts.named else None
-        games = _check_claim(
+        checked = _check_claim(
             claim,
             facts,
             text,
@@ -4197,12 +4320,20 @@ def check_draft(
             areas,
             tuple(match[0] for match in name_pattern.finditer(original)),
         )
-        claim_games.append((games, facts))
+        checked_claims.append((part, checked, facts))
     # Like for like (rule 14): an answer that looks beyond the open game counts every claim over one side and one buy
-    # level, so "on defense eco rounds in this game" isn't set against attack full buys in other games.
-    if any(games - {open_game_id} for games, _ in claim_games):
-        definitions = dict(definition for _, facts in claim_games if (definition := _definition(facts)) is not None)
-        if len(definitions) > 1:
+    # level, so "on defense eco rounds in this game" isn't set against attack full buys in other games. Two buy levels
+    # of the same games may be put side by side, when `compare` did and each claim says which one it is about.
+    if any(checked.games - {open_game_id} for _, checked, _ in checked_claims):
+        counted = [item for item in checked_claims if _definition(item[2]) is not None]
+        definitions = dict(_definition(facts) for _, _, facts in counted)
+        if len(definitions) > 1 and _compared_buy_levels(
+            [facts for _, _, facts in counted], comparisons.values(), evidence
+        ):
+            for part, checked, facts in counted:
+                if not checked.says_level and (level := _set_level(facts.round_set)) is not None:
+                    add(part, 14, f"Say which buy level this count is over, such as 'in 5 of 12 {level} rounds'.")
+        elif len(definitions) > 1:
             add(
                 "draft",
                 14,
@@ -4210,6 +4341,7 @@ def check_draft(
                 f"The claims count over: {' / '.join(dict.fromkeys(definitions.values()))}.",
             )
 
+    abilities = _ability_lists(results)
     for index, option in enumerate(draft.options, 1):
         part = f"option {index}"
         own_names = {name.strip() for name in (option.agent, agent_name(option.agent), option.ability) if name.strip()}
@@ -4218,7 +4350,9 @@ def check_draft(
         mentioned_agents = (
             match[0] for match in agent_names.finditer(original) if not _gives_an_order(original, match)
         )
-        _check_option(option, text, mentioned_agents, players, open_game_id, coach_team_id, partial(add, part))
+        _check_option(
+            option, text, mentioned_agents, players, abilities, open_game_id, coach_team_id, partial(add, part)
+        )
 
     question_gaps = _gaps(question, map_names, _names_pattern(other_names - agents))
     if question_gaps and draft.not_in_data is None:
@@ -4243,7 +4377,7 @@ def check_draft(
         instead = _blank(name_pattern, reply.instead.translate(QUOTES))
         if not reply.instead.rstrip().endswith("?"):
             add("draft", 4, "End the question the data can answer with a question mark.")
-        if next(_tokenize(instead), None) or _count_words(instead):
+        if _has_numbers(instead):
             add("draft", 4, "Remove numbers and count words from the question the data can answer.")
         if gap := next(iter(_gaps(reply.instead, map_names, gap_names)), None):
             add("draft", 4, f"Ask a different question. The data doesn't have '{gap}'.")

@@ -159,6 +159,10 @@ command to retry, then rebuild the production app after updating art. Without th
 bundled area names and player initials. A message on the map says which pictures are missing. The developer
 console shows the setup command.
 
+Two public files are committed instead: `src/map/data/map-metadata.json` and, for little homie,
+`src/map/data/ability-descriptions.json` (D-049). The data service reads both. `npm run fetch:assets` says when one is
+out of date, for example after a game update. Run `node src/map/fetch-map-metadata.ts` in `web/` to refresh them.
+
 All screens can import `mapImageUrl(name)` for a minimap, `mapImageUrl(name, "card")` for card art and
 `agentPortraitUrl(agent)` for a portrait from `src/map`. These return local asset URLs or `undefined`.
 `abilityInfo(agent, abilityId)` finds an ability's name and icon by its name in the agent's abilities, and

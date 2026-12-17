@@ -530,3 +530,43 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3e).
 - **Who carries it is not counted yet:** GRID's public list of events has a player picking up an item, and none for the
   spike alone. The service reads only the second, which so far only the invented match has. It waits for a look at the
   real records.
+
+## D-048 How two counts are put side by side - Accepted
+
+Decided by Jessica on 2026-12-17 (C9-39, part 3e).
+
+- **The same count, twice:** `compare` runs one of the Count tools on two round sets with the same filters, such as plants
+  on Ascent and on Bind, or ability uses in eco and in full buy rounds. It counts nothing itself, so each side is the
+  number the tool gives on its own, with its own rounds and sample size.
+- **Which rows go together:** the ones that count the same thing, such as one ability from one place. A player is matched
+  by ID, not by name. The team is left out of the match, so two teams can be compared. Places go together by name, also
+  on two maps, such as B Site on Ascent and on Bind, and each count gives its own map.
+- **A row only one side has** shows as missing on the other, never as 0. Asking for it by name gives its count.
+- **Rounds both counts were taken over** are listed.
+- **No verdict:** it gives no difference and doesn't say which side does something more. A claim is about one of the two
+  counts and cites that one, so each number keeps the rounds it was counted over.
+- **Beyond the open game** an answer still keeps to one side. It may give two buy levels when `compare` put them side by
+  side for the same team in the same games, and then each claim says its own.
+- **Where it shows:** in the chat, as no panel shows two counts.
+
+## D-049 Where options get what an ability does - Accepted
+
+Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from rule 5 of the harness.
+
+- **The text is Riot's own,** from valorant-api.com, the list our agent and ability names already come from. The script
+  that refreshes the map data writes it to `web/src/map/data/ability-descriptions.json`. Only the colour tags and line
+  breaks are taken out. Nothing is fetched while the app runs, and the web app doesn't carry the text.
+- **What `agent_abilities` gives:** each ability of the agents asked for, by the name the Utility panel shows, whether it
+  is an ultimate or a passive, and the text. One call can ask for a whole team, as a question has 12 calls in all.
+- **What the checker holds an option to:** its ability is one of its agent's, and `agent_abilities` was run for that
+  agent in the same question, so the line is written with the text at hand and not from memory. A number in an
+  ability's name, such as ZERO/point or Double Tap, is not a count.
+- **What it doesn't check:** that the option's line agrees with Riot's text. Code can't judge that. Nor whose ability
+  another one named in the line is, as "blocks the Turret's view" can be about the opponent's.
+- **Today's text:** a game update can change what an ability does. The text is from the date in the file, also when the
+  game on screen is older, as an option is for the next game. Run the script again after such an update: the data
+  service takes its ability names from these files too, and the app from the art it installs. `npm run fetch:assets`
+  says when a file is out of date. Until someone then refreshes the files, the Utility panel can show a renamed
+  ability's new name while little homie still uses the old one. Setup doesn't refresh them itself, as it would change
+  files in git on every machine.
+- **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.

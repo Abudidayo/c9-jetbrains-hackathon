@@ -5,16 +5,17 @@ from functools import partial
 from threading import Lock, Thread
 from time import monotonic
 
+from .compare import Comparison, compare_counts
 from .count import CountTools
 from .find import FindTools
-from .reference import MapAreas, map_areas
+from .reference import AgentAbilities, MapAreas, agent_abilities, map_areas
 from .results import CountResult, Coverage, GameSet, RoundSet
 from .source import GameSource
 
 MAX_TOOL_CALLS = 12
 QUESTION_SECONDS = 60
 
-type ToolResult = GameSet | RoundSet | Coverage | CountResult | MapAreas
+type ToolResult = GameSet | RoundSet | Coverage | CountResult | AgentAbilities | MapAreas | Comparison
 
 
 class LimitReached(Exception):
@@ -52,7 +53,7 @@ class ToolRunner:
         self._calls = 0
         self._results: list[ToolResult] = []
         self._sets: dict[str, GameSet | RoundSet] = {}
-        self._next_number = {"G": 1, "R": 1, "V": 1, "C": 1}
+        self._next_number = {"G": 1, "R": 1, "V": 1, "C": 1, "X": 1}
         self._lock = Lock()
         tools = FindTools(source, open_game_id, self._check_time)
         counts = CountTools(tools)
@@ -67,6 +68,8 @@ class ToolRunner:
             "ability_use": ("C", partial(self._count_rounds, counts.ability_use)),
             "spike": ("C", partial(self._count_rounds, counts.spike)),
             "ability_order": ("C", partial(self._count_rounds, counts.ability_order)),
+            "compare": ("X", self._compare),
+            "agent_abilities": (None, agent_abilities),
             "map_areas": (None, map_areas),
         }
         self._find = tools
@@ -104,11 +107,41 @@ class ToolRunner:
             raise ValueError(f"Unknown game set: {game_set!r}.")
         return self._find.find_rounds(name, games, **filters)
 
-    def _count_rounds(self, tool: Callable[..., CountResult], name: str, /, *, round_set: object = None, **filters):
+    def _round_set(self, round_set: object) -> RoundSet:
         rounds = self._sets.get(round_set) if isinstance(round_set, str) else None
         if not isinstance(rounds, RoundSet):
             raise ValueError(f"Unknown round set: {round_set!r}.")
-        return tool(name, rounds, **filters)
+        return rounds
+
+    def _count_rounds(self, tool: Callable[..., CountResult], name: str, /, *, round_set: object = None, **filters):
+        return tool(name, self._round_set(round_set), **filters)
+
+    def _compare(
+        self, name: str, /, *, tool: object = None, first: object = None, second: object = None, filters=None
+    ) -> Comparison:
+        counts = {key: call for key, (prefix, call) in self._tools.items() if prefix == "C"}
+        if not isinstance(tool, str) or tool not in counts:
+            raise ValueError(f"Choose a count to compare: {', '.join(counts)}.")
+        if filters is None:
+            filters = {}
+        if not isinstance(filters, dict) or any(not isinstance(key, str) for key in filters):
+            raise ValueError("Give the count's filters as named values.")
+        if filters.keys() & {"name", "round_set"}:
+            raise ValueError("Give the round sets in first and second. Filters can't name a round set or a result.")
+        first_set, second_set = self._round_set(first), self._round_set(second)
+        if first_set.name == second_set.name:
+            raise ValueError("Choose two different round sets to compare.")
+
+        def count(round_set: RoundSet, number: int) -> CountResult:
+            self._check_time()
+            try:
+                return counts[tool](f"C{number}", round_set=round_set.name, **filters)
+            except ValueError as error:
+                raise ValueError(f"In {round_set.name}: {error}") from error
+
+        number = self._next_number["C"]
+        left, right = count(first_set, number), count(second_set, number + 1)
+        return compare_counts(name, left, right, first_set, second_set, filters)
 
     def run(self, tool_name: str, /, **arguments) -> ToolResult:
         with self._lock:
@@ -128,6 +161,10 @@ class ToolRunner:
                 self._sets[result.name] = result
             if prefix is not None:
                 self._next_number[prefix] += 1
+            if isinstance(result, Comparison):
+                # A claim cites one of its two counts, so they are results of their own.
+                self._next_number["C"] += 2
+                self._results.extend((result.first, result.second))
             self._results.append(result)
             self._check_time()
             return result
