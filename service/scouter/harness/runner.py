@@ -64,6 +64,7 @@ class ToolRunner:
             "duels": ("C", partial(self._count_rounds, counts.duels)),
             "count_kills": ("C", partial(self._count_rounds, counts.count_kills)),
             "position_heat": ("C", partial(self._count_rounds, counts.position_heat)),
+            "ability_use": ("C", partial(self._count_rounds, counts.ability_use)),
             "map_areas": (None, map_areas),
         }
         self._find = tools

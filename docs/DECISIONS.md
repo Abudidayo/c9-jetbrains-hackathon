@@ -444,3 +444,34 @@ Decided by Jessica on 2026-12-16 (C9-39, part 3c).
   turned down as a word of cause (rule 5), as a round result already was.
 - **Round results:** the checker turns these down on `economy`, `duels`, `position_heat` and `count_kills`. The
   checker uses lists of common wordings, as Jessica accepted on 2026-12-15.
+
+## D-045 How ability uses are counted and said - Accepted
+
+Decided by Jessica on 2026-12-17 (C9-39, part 3d).
+
+- **Counted as on the Utility panel:** `ability_use` counts with the Utility panel's own code, so a number in an answer
+  and the number on the panel agree. A count is the rounds with a use, over the rounds the agent or player was recorded
+  in. A round with no use and no recorded inventory is not known, so it is left out of the count, as on the panel.
+- **Where they stood:** the place is the Utility panel's: the nearest named place within 15 metres of where the player
+  stood, else elsewhere. It is never where the ability landed.
+- **The place they faced:** the records give the way a player aimed, not a place. The place they faced is the nearest
+  other named place within 20 degrees either side of that aim (`faced_place` in `service/scouter/places.py`). It says
+  which way they faced, not what they could see. With no place that way, or no recorded aim, no place is given. On the
+  public map points, with an aim 8 degrees off at random towards a nearby place, 15 and 20 degrees named that place most
+  often (86%), ahead of 10, 25 and 30; 20 also leaves fewer aims without a place.
+- **When:** the time is the Utility panel's usual time (D-034), said without "usually", as in "between 0:05 and 0:20
+  after the barriers dropped in 3 of 4 timed uses".
+- **Missing is not zero:** a use with no recorded place or aim, or one that doesn't say who used it or which ability it
+  was, leaves its round out of the counts it might belong to, with the reason. A recorded place rules out the counts of
+  other places. In a round that counts anyway, such a use leaves the number of uses unknown. A row split by place keeps
+  its whole count when no named place can split it.
+- **One fixed sentence:** a claim on `ability_use` says who used the ability, where they stood and the place they faced
+  when the count has them, its part of the round, its time and the count, as in "Killjoy used the Turret from B Site,
+  facing B Main, in 5 of 12 defense rounds". The sides, games, map, date, opponent and round numbers the other counts
+  can name may be in it too. The checker reads the sentence piece by piece and turns down anything left over, so it
+  needs no list of forbidden words. The verb is always "used", also for a count of 0: "used Turret in 0 of 12 rounds".
+- **The same agent on both teams:** the sentence then says whose agent it is, with the player in brackets, as in
+  "Jett (Kite) used Cloudburst", or with the opponent or opponents.
+- **Several games:** a game whose records never show the ability counts as 0 only when another game of the result shows
+  that agent with it, so the games add up to the total. An ability no game shows is not known. A date or a map in the
+  sentence is the one of every game counted.

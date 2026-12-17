@@ -56,6 +56,11 @@ class PlayerAgent(Observation):
     agent: str | None
 
 
+class DuelCountPlayer(PlayerAgent):
+    game_id: str
+    player_id: str
+
+
 class GameRow(Observation):
     label: GameLabel
     players: list[PlayerAgent] | None = Field(description="No player records could be read.")

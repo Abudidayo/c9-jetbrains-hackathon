@@ -6,7 +6,7 @@ Times are kept unrounded while they are compared and are rounded only when they 
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import get_args
@@ -80,6 +80,11 @@ class GameEvidence:
     uses: list[AbilityUse] = field(default_factory=list)
     excluded_rounds: list[UtilityExcludedRound] = field(default_factory=list)
     excluded_uses: list[UtilityExcludedUse] = field(default_factory=list)
+    roster: dict[PlayerKey, str | None] = field(default_factory=dict)
+    # The excluded uses again, with their part and place and no team: where a use was can still say what it isn't.
+    excluded_casts: list[AbilityUse] = field(default_factory=list)
+    # The abilities each player ID held or used in any round of the game, also in rounds that were not asked for.
+    recorded: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
 
 
 def seconds_since(started: datetime, at: datetime) -> float:
@@ -120,11 +125,17 @@ def sort_key(key: tuple) -> tuple:
     return (key[0], key[1], key[2] or "", *key[3:])
 
 
-def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> GameEvidence:
+def collect_utility_evidence(
+    detail: GameDetail,
+    rounds: dict[int, RoundData],
+    *,
+    round_numbers: Set[int] | None = None,
+    check_time: Callable[[], None] | None = None,
+) -> GameEvidence:
     game = detail.game
     team_ids = {team.id for team in game.teams}
     evidence = GameEvidence(scope=UtilityGameScope(game_id=game.id, round_numbers=[]))
-    timelines = {number: rounds[number].timeline(game.id) for number in sorted(rounds)}
+    timelines = {}
     places = places_for_map(game.map)
 
     # As in Duels, a player seen on two teams anywhere in the game is ambiguous for the whole game. That includes one
@@ -132,7 +143,12 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
     memberships: dict[str, set[str]] = defaultdict(set)
     game_names: dict[str, str] = {}
     game_agents: dict[str, set[str]] = defaultdict(set)
-    for number, timeline in timelines.items():
+    for number in sorted(rounds):
+        if check_time is not None:
+            check_time()
+        timeline = rounds[number].timeline(game.id)
+        if round_numbers is None or number in round_numbers:
+            timelines[number] = timeline
         for player_id, found in rounds[number].reported_teams.items():
             memberships[player_id] |= found
         for sample in timeline.players or []:
@@ -142,6 +158,13 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
                 game_names[sample.player_id] = sample.name
             if sample.agent:
                 game_agents[sample.player_id].add(sample.agent)
+            if sample.player_id.strip() and sample.team_id in team_ids:
+                key = (sample.team_id, sample.player_id, sample.agent)
+                evidence.roster[key] = sample.name or evidence.roster.get(key)
+            evidence.recorded[sample.player_id].update(ability.id for ability in sample.abilities or [])
+        for event in timeline.events or []:
+            if isinstance(event, Cast):
+                evidence.recorded[event.player_id].add(event.ability_id)
     ambiguous = {player_id for player_id, found in memberships.items() if len(found) > 1}
     team_of = {
         player_id: next(iter(found))
@@ -152,6 +175,8 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
     agent_in_game = {player_id: next(iter(found)) for player_id, found in game_agents.items() if len(found) == 1}
 
     for number, timeline in timelines.items():
+        if check_time is not None:
+            check_time()
         data = rounds[number]
         if timeline.events is None or data.started_at is None or data.times_unusable:
             evidence.excluded_rounds.append(
@@ -210,7 +235,30 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
         for event in timeline.events:
             if not isinstance(event, Cast):
                 continue
-            if event.player_id not in names:
+            team_id = team_of[event.player_id] if event.player_id in names else None
+            seconds = seconds_since(started, event.at)
+            after_buy_phase = None if barriers_dropped is None else seconds - barriers_dropped
+            place, place_status = nearest_place(places, event.cast_position)
+            use = AbilityUse(
+                game_id=game.id,
+                round_number=number,
+                at=event.at,
+                seconds=shown(seconds),
+                seconds_after_buy_phase=None if after_buy_phase is None else shown(after_buy_phase),
+                team_id=team_id or "",
+                player_id=event.player_id,
+                agent=agent_of.get(event.player_id),
+                ability_id=event.ability_id,
+                side=recorded_side(data.sides.get(team_id)),
+                part=round_part(seconds, planted),
+                cast_position=event.cast_position,
+                cast_direction=event.cast_direction,
+                position_source=event.position_source,
+                place=place,
+                place_status=place_status,
+            )
+            use._exact_after_buy_phase = after_buy_phase
+            if team_id is None:
                 # No known team in this game, or seen on two teams in this game.
                 reason = "ambiguous_team" if event.player_id in ambiguous else "unknown_team"
                 evidence.excluded_uses.append(
@@ -223,30 +271,8 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
                         reason=reason,
                     )
                 )
+                evidence.excluded_casts.append(use)
                 continue
-            team_id = team_of[event.player_id]
-            seconds = seconds_since(started, event.at)
-            after_buy_phase = None if barriers_dropped is None else seconds - barriers_dropped
-            place, place_status = nearest_place(places, event.cast_position)
-            use = AbilityUse(
-                game_id=game.id,
-                round_number=number,
-                at=event.at,
-                seconds=shown(seconds),
-                seconds_after_buy_phase=None if after_buy_phase is None else shown(after_buy_phase),
-                team_id=team_id,
-                player_id=event.player_id,
-                agent=agent_of[event.player_id],
-                ability_id=event.ability_id,
-                side=recorded_side(data.sides.get(team_id)),
-                part=round_part(seconds, planted),
-                cast_position=event.cast_position,
-                cast_direction=event.cast_direction,
-                position_source=event.position_source,
-                place=place,
-                place_status=place_status,
-            )
-            use._exact_after_buy_phase = after_buy_phase
             evidence.uses.append(use)
     return evidence
 

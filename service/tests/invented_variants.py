@@ -55,6 +55,9 @@ HARNESS: tuple[tuple[str, str, dict], ...] = (
     ("kills", "count_kills", {"round_set": "R", "kind": "kills"}),
     ("deaths", "count_kills", {"round_set": "R", "kind": "deaths"}),
     ("heat", "position_heat", {"round_set": "R"}),
+    ("abilities", "ability_use", {"round_set": "R"}),
+    ("ability places", "ability_use", {"round_set": "R", "split_by": "area"}),
+    ("ability facing", "ability_use", {"round_set": "R", "ability": "Cloudburst", "split_by": "facing"}),
 )
 
 

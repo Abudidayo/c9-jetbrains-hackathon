@@ -9,6 +9,7 @@ import json
 import math
 from functools import cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -66,3 +67,28 @@ def nearest_place(places: list[MapPlace], position: Position | None) -> tuple[st
         return None, "no_named_places"
     distance, nearest = min((math.hypot(p.x - position.x, p.y - position.y), p.name) for p in places)
     return (nearest, "named") if distance <= PLACE_RADIUS else (None, "elsewhere")
+
+
+FACED_DEGREES = 20
+FACED_RULE = (
+    f"The faced place is the nearest other named place within {FACED_DEGREES} degrees either side of where the "
+    "player faced. It describes their aim when they used the ability."
+)
+
+
+def faced_place(
+    places: list[MapPlace], position: Position | None, direction: Position | None, own_place: str | None
+) -> tuple[str | None, Literal["named", "none_that_way", "no_direction", "no_position"]]:
+    if position is None:
+        return None, "no_position"
+    if direction is None or not all(map(math.isfinite, (direction.x, direction.y))) or not (direction.x or direction.y):
+        return None, "no_direction"
+    aim = math.atan2(direction.y, direction.x)
+    nearby = []
+    for place in places:
+        dx, dy = place.x - position.x, place.y - position.y
+        if place.name != own_place and (dx or dy):
+            difference = math.remainder(math.atan2(dy, dx) - aim, math.tau)
+            if abs(difference) <= math.radians(FACED_DEGREES) + 1e-12:
+                nearby.append((math.hypot(dx, dy), place.name))
+    return (min(nearby)[1], "named") if nearby else (None, "none_that_way")
