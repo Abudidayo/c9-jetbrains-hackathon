@@ -7,7 +7,7 @@ from typing import Self
 
 from ..models import Side
 from .checker import BUY_LEVEL_WORDS, SIDE_WORDS
-from .count import EconomyRow
+from .count import DuelRow, EconomyRow
 from .find import side_label
 from .results import CountRow, RoundSet
 
@@ -140,8 +140,8 @@ class AskedRounds:
         )
 
     def _by_the_doer(self, row: CountRow) -> bool:
-        # A row of fights is about both teams.
-        return self.doer is None or getattr(row, "team_id", None) in (None, self.doer)
+        # A row of fights is about both teams. A row whose team isn't known is about neither.
+        return self.doer is None or isinstance(row, DuelRow) or getattr(row, "team_id", None) == self.doer
 
     def _fits(self, row: CountRow, rounds: RoundSet, side: Side | None, buy: str | None) -> bool:
         """Whether one team played this side at this buy level in the counted rounds. Both teams play the same rounds,
