@@ -8,14 +8,14 @@ from time import monotonic
 from .compare import Comparison, compare_counts
 from .count import CountTools
 from .find import FindTools
-from .reference import MapAreas, map_areas
+from .reference import AgentAbilities, MapAreas, agent_abilities, map_areas
 from .results import CountResult, Coverage, GameSet, RoundSet
 from .source import GameSource
 
 MAX_TOOL_CALLS = 12
 QUESTION_SECONDS = 60
 
-type ToolResult = GameSet | RoundSet | Coverage | CountResult | MapAreas | Comparison
+type ToolResult = GameSet | RoundSet | Coverage | CountResult | AgentAbilities | MapAreas | Comparison
 
 
 class LimitReached(Exception):
@@ -69,6 +69,7 @@ class ToolRunner:
             "spike": ("C", partial(self._count_rounds, counts.spike)),
             "ability_order": ("C", partial(self._count_rounds, counts.ability_order)),
             "compare": ("X", self._compare),
+            "agent_abilities": (None, agent_abilities),
             "map_areas": (None, map_areas),
         }
         self._find = tools

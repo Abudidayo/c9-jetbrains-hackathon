@@ -44,7 +44,10 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
 - The local service reads the starter indexes and feeds directly, with an invented sample for demos and tests. See
   [the API contract](API_CONTRACT.md).
 - Over named round sets, the harness counts buy levels with `economy`, player matchups with `duels`, kills and deaths
-  by area with `count_kills`, and recorded positions by area with `position_heat`.
+  by area with `count_kills`, recorded positions by area with `position_heat`, ability uses with `ability_use`, pairs of
+  abilities with `ability_order`, and plants and defuses with `spike`. `compare` puts two of these counts side by side.
+- `map_areas` names the places on a map, and `agent_abilities` says what each ability does, in Riot's own words. Neither
+  is match data.
 
 ## Principles
 

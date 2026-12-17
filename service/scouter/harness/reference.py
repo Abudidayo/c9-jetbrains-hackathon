@@ -1,7 +1,11 @@
-"""Names of map places from the public callout points."""
+"""Facts that are not match data: the named places of a map, and what each agent's abilities do."""
 
-from pydantic import BaseModel, FiniteFloat, model_validator, validate_call
+from typing import Annotated
 
+from pydantic import BaseModel, Field, FiniteFloat, model_validator, validate_call
+
+from ..abilities import AbilityText, ability_texts
+from ..agents import agent_name
 from ..models import Position
 from ..places import nearest_place, places_for_map
 
@@ -23,6 +27,27 @@ class MapAreas(BaseModel):
     map: str
     names: list[str]
     reason: str | None = None
+
+
+class AgentKit(BaseModel):
+    agent: str
+    abilities: list[AbilityText]
+    reason: str | None = None
+
+
+class AgentAbilities(BaseModel):
+    agents: list[AgentKit]
+
+
+@validate_call
+def agent_abilities(agents: Annotated[list[str], Field(min_length=1)]) -> AgentAbilities:
+    """What each ability of the agents does, in Riot's own words (D-049). One call can ask for a whole team."""
+    kits = []
+    for agent in dict.fromkeys(map(agent_name, agents)):
+        abilities = list(ability_texts(agent))
+        reason = None if abilities else "This agent isn't on the list of agents and abilities."
+        kits.append(AgentKit(agent=agent, abilities=abilities, reason=reason))
+    return AgentAbilities(agents=kits)
 
 
 @validate_call

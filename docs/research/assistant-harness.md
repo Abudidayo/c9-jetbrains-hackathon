@@ -159,7 +159,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 
 | Tool | What it does |
 |---|---|
-| `agent_abilities` | What each ability of an agent does. Options come from here. |
+| `agent_abilities` | What each ability of one or more agents does, in Riot's own words (D-049). Options come from here. |
 | `map_areas` | Area names and shapes for a map. Turns a highlighted box into names such as "B Site, B Main". |
 
 ### Show - act inside the app
@@ -202,7 +202,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 4. **Says when it does not have the data.** `check_coverage` runs first. A question about something on the "does not
    have" list (section 8) gets a plain "this isn't in the data" and a question it can answer instead.
 5. **Options, not predictions.** A claim says what happened in the counted rounds. An option says what an ability can
-   do, from `agent_abilities`, and contains no number. Neither says something will work, and a round result is never
+   do, from `agent_abilities`, and contains no number. Its ability is one of its agent's, looked up for this question
+   (D-049). Neither says something will work, and a round result is never
    joined to a habit as its cause: "took the site in 3 of those 4" is a count of its own, never "so they took the
    site". The checker sends back a draft with words of cause or promise, such as because, so they won, led to,
    counters, beats, wins the fight or will work. Options use the agents the coach's team played in this game; an
@@ -248,7 +249,10 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
   with "with a plant" after a count of defuses (D-047).
 - A claim that cites `compare` itself is turned down: it cites one of its two counts (D-048).
 - A claim or option with a word of cause or promise is turned down.
-- An option with a number, or with an agent the coach's team did not play and no named game, is turned down.
+- An option with a number, or with an agent the coach's team did not play and no named game, is turned down. A number
+  in an ability's name, such as ZERO/point, is part of the name.
+- An option whose agent was not looked up with `agent_abilities`, or whose ability is not one of that agent's, is turned
+  down (D-049).
 - A claim about other games that does not name them, or that mixes sides or buy levels, is turned down.
 - A question about something the data does not have gets "this isn't in the data".
 - `draw_on_map` refuses to draw an ability from the data anywhere but where the player stood.
