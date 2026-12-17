@@ -250,17 +250,35 @@ function ShieldIcon() {
 }
 
 /**
- * The armor a player had at barrier drop: the shield, then the points. None is said as none, and armor the data left
- * out is a dash with the reason on hover, never a 0.
+ * The armor a player had at barrier drop: the shield, then the points. None is said only when the data recorded 0
+ * points. Armor the data left out is unknown, never a 0 or none: a "?" in the narrow column, named "Armor unknown" for
+ * screen readers, with the reason on hover.
  */
 function Armor({ armor, missing }: { armor: number | null; missing: string | undefined }) {
+  if (armor === null) {
+    return (
+      <span className="economy-armor" data-none title={missing ?? "Armor not recorded"}>
+        <ShieldIcon />
+        <span aria-hidden="true">?</span>
+        <span className="sr-only">Armor unknown</span>
+      </span>
+    );
+  }
   return (
     <span className="economy-armor" data-none={armor ? undefined : true}
-      title={armor === null ? missing ?? "Armor not recorded" : armor ? `Armor at barrier drop: ${armor}` : "No armor at barrier drop"}>
+      title={armor ? `Armor at barrier drop: ${armor}` : "No armor at barrier drop"}>
       <ShieldIcon />
-      {armor === null ? <span aria-label="Not recorded">-</span> : armor ? formatValue(armor) : "none"}
+      {armor ? formatValue(armor) : "none"}
     </span>
   );
+}
+
+/**
+ * A player's gun the data doesn't give, with the reason on hover. Every player holds at least a Classic, so a gun is
+ * never said as none: an inventory listed without one leaves it unknown.
+ */
+function GunUnknown({ reason }: { reason: string | undefined }) {
+  return <span className="economy-unknown" title={reason ?? "No gun was recorded"}>unknown</span>;
 }
 
 /** A field the data leaves out, with the reason on hover. */
@@ -308,15 +326,14 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
       </th>
       <td className="economy-guns">
         {/* The main gun as the board shows it, with the sidearm under it, smaller. */}
-        {player.guns === null ? <NotRecorded reason={player.missing.guns} />
-          : player.guns.length ? (
-            <>
-              <Gun name={player.guns[0]} />
-              {player.guns.length > 1 && (
-                <span className="economy-sidearms">{player.guns.slice(1).map((gun) => <Gun key={gun} name={gun} />)}</span>
-              )}
-            </>
-          ) : <NoneRecorded what="No recognised gun was recorded" />}
+        {player.guns?.length ? (
+          <>
+            <Gun name={player.guns[0]} />
+            {player.guns.length > 1 && (
+              <span className="economy-sidearms">{player.guns.slice(1).map((gun) => <Gun key={gun} name={gun} />)}</span>
+            )}
+          </>
+        ) : <GunUnknown reason={player.missing.guns} />}
       </td>
       <td><Armor armor={player.armor} missing={player.missing.armor} /></td>
       <td>
