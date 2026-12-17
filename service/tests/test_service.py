@@ -2205,9 +2205,11 @@ def test_picking_up_and_dropping_the_spike_are_spike_actions(starter):
         ({"position": {"x": 7, "y": 8}}, None, {"x": 7, "y": 8}),
         (None, {"position": {"x": 7, "y": 8}}, {"x": 7, "y": 8}),
         ({"position": {"x": 7}}, {"position": {"y": 8}}, {"x": 7, "y": 8}),
+        ({"alive": True}, {"position": {"x": 7, "y": 8}}, {"x": 7, "y": 8}),
         ({"alive": True}, None, None),
+        ({"position": None}, {"position": {"x": 7, "y": 8}}, None),
     ],
-    ids=["report", "changes", "both", "neither"],
+    ids=["report", "changes", "both", "changes-beside-a-report", "neither", "report-says-unknown"],
 )
 def test_a_spike_action_without_its_own_place_uses_the_one_reported_with_it(starter, state, delta, place):
     actor, target = {"type": "player", "id": "kite"}, {"type": "item", "id": "spike"}
