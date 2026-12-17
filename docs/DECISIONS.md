@@ -319,9 +319,7 @@ fights between two opposing players and who won them (C9-63, C9-44), and the Hea
 - **Areas:** `count_kills` and `position_heat` name each square of the Heatmap by the named place nearest its
   centre, as the Heatmap names its squares (`busiestPlaces` in `web/src/review/heatmap/heatDrawing.ts`). An area's
   count adds up its squares.
-- **No weapon yet:** the app's kills carry no weapon, so `count_kills` doesn't split by weapon. GRID's state keeps
-  each player's kills per weapon (`weaponKills`), which a kill may change. Abudi checks the real feed before
-  `weapon_use` is built.
+- **Weapon:** kills carry the gun inside the service (D-051). `count_kills` still doesn't split by weapon.
 - **Time in the round:** the part of the round, before or after the plant (D-033). No seconds windows.
 - **What the Heatmap doesn't draw:** a moment, kill or death with no recorded place, or a kill or death with no
   recorded team, isn't drawn on the Heatmap, which draws the rest of the round and says how many it left out. On a
@@ -570,6 +568,25 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   ability's new name while little homie still uses the old one. Setup doesn't refresh them itself, as it would change
   files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.
+
+## D-051 How guns are counted and said - Accepted
+
+Decided by Jessica on 2026-12-17 (C9-39).
+
+- **Rounds, not guns or kills:** `weapon_use` counts the rounds a team or player had a gun, or got a kill with it.
+  The round set gives the side and buy level. A requested gun gets a row even if the records show zero.
+- **Had:** it counts the Economy panel's loadouts at the end of the buy phase. The gun can be bought, saved or
+  received, so an answer says "had", not "bought". A gun picked up later doesn't count. The answer opens in Economy.
+- **Kills:** only a kill the feed labels as a kill counts. Its own weapon change gives the gun. An ability or knife
+  kill has no gun, also with an ability that is itself a gun, such as Chamber's Tour De Force. The first kill with the
+  gun gives the round reference's time when recorded. A round with no recorded start, or whose times can't be used,
+  still counts a known kill, without its time. No panel shows a kill's gun, so this answers in the chat.
+- **Missing is not zero:** a round without team loadouts is excluded from a count of guns held. For each gun, leave a
+  round out when a relevant inventory or kill is unknown, or the records may stop before the end of a round of kills.
+  If a player is known to have had the gun or got a kill with it, the round still counts for that gun. When no gun is
+  asked for, the rounds that may hide a gun with no row are listed beside the rows, so it is not read as never had.
+- **One fixed sentence:** "Team Liquid had an Operator at the end of the buy phase in 5 of 12 defense rounds", or
+  "Kite got a kill with an Operator in 3 of 12 attack rounds". The claim names no place or time within the round.
 
 ## D-052 An ultimate orb written late doesn't leave out its round - Accepted
 

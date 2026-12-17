@@ -144,9 +144,9 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 
 | Tool | What it does | Data it reads | Opens in |
 |---|---|---|---|
-| `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). The weapon waits until kills carry it (D-040). A kill there is a fight won (D-044). | kills, positions | Heatmap |
+| `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). A kill there is a fight won (D-044). | kills, positions | Heatmap |
 | `duels` | Who wins which fights, player against player: how many fights two opposing players had and how many each won. A fight is one kill between opposing players, as on the Duels panel. Fights in an area come from `count_kills` (D-044). | kills | Duels |
-| `weapon_use` | What a player or team buys and gets kills with, by buy level and side. | kills, loadouts, items | Economy |
+| `weapon_use` | In how many rounds a team or player had a gun at the end of the buy phase, or got a kill with it (D-051). The round set gives the side and buy level. | kills, loadouts | Economy for guns they had, Chat for kills |
 | `ability_use` | In how many rounds an agent or player used an ability, where they stood, the named place they faced, and when in the round (D-045). Never where it landed. | abilities, casts | Utility |
 | `economy` | Buy level each round for one team, the round set's team unless another is asked for, by the same rule as the Economy panel. A second call counts the other team. | loadouts, rounds | Economy |
 | `position_heat` | The rounds in which a team or one player was recorded in an area, and their share of recorded moments there, by part of the round (D-033). The round set gives the side. | positions, loadouts | Heatmap |
@@ -247,6 +247,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
   and the count (D-046).
 - A claim on `spike` has one fixed sentence too: who planted or defused, the place when its count has one, and the count,
   with "with a plant" after a count of defuses (D-047).
+- A claim on `weapon_use` gives who had the gun at the end of the buy phase or got a kill with it, then the
+  round count. A place, time or spike detail is turned down (D-051).
 - A claim that cites `compare` itself is turned down: it cites one of its two counts (D-048).
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down. A number
