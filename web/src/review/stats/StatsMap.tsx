@@ -22,7 +22,7 @@ const VICTIM_SIZE = 32;
 const HEAD_LENGTH = 9;
 const pointHint = "Point at a cell in the table to see those fights on the map.";
 
-const emptyTimeline: Timeline = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [] };
+const emptyTimeline: Timeline = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [], star_uses: [] };
 const emptyTime = "1970-01-01T00:00:00Z";
 
 /** One kill to draw: who killed whom and when, and the tag beside it. */

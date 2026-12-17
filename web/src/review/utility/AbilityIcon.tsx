@@ -12,6 +12,8 @@ export function AbilityIcon({ info, letters = false }: { info: AbilityInfo; lett
       onError={() => setBroken(info.iconUrl)} />;
   }
   if (!letters) return null;
-  const initials = info.name.split(/\s+/).map((word) => word[0]).join("").slice(0, 2).toUpperCase();
+  // A word with no letter, such as the slash in "Nebula / Dissipate", gives no initial.
+  const words = info.name.split(/\s+/).filter((word) => /\p{L}/u.test(word));
+  const initials = words.map((word) => word[0]).join("").slice(0, 2).toUpperCase();
   return <span className="utility-icon-letters" aria-hidden="true">{initials}</span>;
 }

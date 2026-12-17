@@ -41,7 +41,7 @@ function DeathRow({ death, game }: { death: Death; game: string | null }) {
   );
 }
 
-const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [] };
+const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [], star_uses: [] };
 const emptyTime = "1970-01-01T00:00:00Z";
 
 interface HeatmapMapProps {

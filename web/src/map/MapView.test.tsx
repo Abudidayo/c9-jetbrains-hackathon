@@ -29,7 +29,7 @@ const player = { player_id: "wren", team_id: "blue", name: "Wren", agent: "KAY/O
 const props: MapViewProps = {
   mapName: " Ascent ", coachTeamId: "blue", at: first,
   timeline: {
-    game_id: "invented-test", round_number: 1, missing: {}, alive: [],
+    game_id: "invented-test", round_number: 1, missing: {}, alive: [], star_uses: [],
     players: [
       player,
       { ...player, player_id: "moth", team_id: "red", name: "Moth", agent: "Sage", weapon: null, position: { x: 0, y: -2000 } },

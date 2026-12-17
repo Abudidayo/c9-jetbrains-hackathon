@@ -26,7 +26,7 @@ const wren = { x: 400, y: 300 };
 const moth = { x: 700, y: 700 };
 
 function linesWith(icons: Appearance["icons"], seconds: number, players: Player[], ...events: ReturnType<typeof kill>[]) {
-  const timeline = { game_id: "invented-test", round_number: 1, roster: [], players, events, missing: {}, alive: [] };
+  const timeline = { game_id: "invented-test", round_number: 1, roster: [], players, events, missing: {}, alive: [], star_uses: [] };
   const frameAt = indexRound(timeline);
   const start = timestampMicros(at(0));
   // Each player stays on their last recorded place, so they stand where each test puts them until it moves them.
