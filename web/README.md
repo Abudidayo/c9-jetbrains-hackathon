@@ -33,8 +33,9 @@ Follow [Sign in setup](../README.md#sign-in-setup) to configure Auth0 on the ser
 3 seconds, so a coach with a valid session gets in once the service starts, even offline. The browser sends an HttpOnly `scouter_session` cookie to the local service, which keeps
 session hashes in `sessions.json` under its coach store. Web tests mock the local API's session and sign-in responses.
 
-To run the invented demo, start the service with `STL_DATA_DIR="$PWD/service/sample"` and set
-`SCOUTER_LIBRARY_DIR` and `SCOUTER_STORE_DIR` to separate temporary folders.
+To run the invented demo, start the service with `STL_DATA_DIR` set to an empty or missing folder, so it reads both
+[invented sample games](../service/sample/README.md), and set `SCOUTER_LIBRARY_DIR` and `SCOUTER_STORE_DIR` to
+separate temporary folders. `STL_DATA_DIR="$PWD/service/sample"` gives the practice drill alone.
 Start Vite with `VITE_SCOUTER_DEMO=1 npm --prefix web run dev`.
 The demo displays only invented games from the service and labels them in the header.
 
@@ -112,7 +113,7 @@ the rewrite destination in the Blueprint to match. Turn off the Blueprint's Auto
 future Blueprint changes after CI passes, since Blueprint sync can trigger a separate deploy.
 
 `VITE_SCOUTER_DEMO=1` shows and labels the invented game in the production build.
-`VITE_SCOUTER_HOSTED=1` shows the hosted notices and opens Library first. The Python service uses
+`VITE_SCOUTER_HOSTED=1` shows the hosted notices and opens the invented full match (`src/hostedStart.ts`). The Python service uses
 `SCOUTER_HOSTED=1` to read only `service/sample` and omit the Library import routes. It binds to
 `SCOUTER_HOST=0.0.0.0` and Render's `PORT`. Coach work stays in the open tab and is discarded on reload
 or close. The hosted API has no coach-work routes. The hosted site has no sign-in (DECISIONS D-030), so the

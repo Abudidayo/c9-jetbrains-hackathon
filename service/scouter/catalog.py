@@ -5,6 +5,10 @@ from pathlib import Path
 from .models import Game, Team, UnreadableGame
 
 SAMPLE = Path(__file__).resolve().parents[1] / "sample"
+# The invented sample is two collections: the two-round practice drill in `sample/` and the full match that
+# `sample/generate_full_match.py` writes to `sample/full-match/`. Each has its own games and series index.
+FULL_MATCH = SAMPLE / "full-match"
+SAMPLE_COLLECTIONS = (SAMPLE, FULL_MATCH)
 REPO = SAMPLE.parents[1]
 STARTER = "stl-hackathon-2026-grid-starter"
 
@@ -79,7 +83,9 @@ def indexed_game_id(row: dict) -> str:
     return f"{row['series_id']}.{row['session']}.{row['game_id']}"
 
 
-SAMPLE_GAME_IDS = frozenset(indexed_game_id(row) for row in rows(SAMPLE / "meta/games.csv"))
+SAMPLE_GAME_IDS = frozenset(
+    indexed_game_id(row) for root in SAMPLE_COLLECTIONS for row in rows(root / "meta/games.csv")
+)
 
 
 def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *, added: bool) -> Entry:
@@ -99,7 +105,7 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
                 rounds_won=rounds_won,
             )
         )
-    invented = root == SAMPLE or game_id in SAMPLE_GAME_IDS or row.get("source") == "invented"
+    invented = root in SAMPLE_COLLECTIONS or game_id in SAMPLE_GAME_IDS or row.get("source") == "invented"
     game = Game(
         id=game_id,
         added=added,
@@ -170,6 +176,16 @@ def catalog(root: Path, *, added: bool = False) -> Catalog:
         rows_by_id[game_id] = (row, info)
         if not any(problem.id == game_id and problem.reason == TWO_ROWS for problem in result.unreadable):
             result.entries[game_id] = entry
+    return result
+
+
+def sample_catalog() -> Catalog:
+    """Every invented sample game: the practice drill and the full match."""
+    result = Catalog({}, [])
+    for root in SAMPLE_COLLECTIONS:
+        listing = catalog(root)
+        result.entries |= listing.entries
+        result.unreadable += listing.unreadable
     return result
 
 

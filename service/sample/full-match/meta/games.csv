@@ -1,0 +1,2 @@
+title,series_id,game_id,session,session_valid,finished,map,started_at,team1_id,team1_name,team1_score,team2_id,team2_name,team2_score,source
+val,showmatch,ascent,1,true,true,Ascent,2026-08-24T18:00:00Z,blue,Cloud9,13,sentinels,Sentinels,9,invented

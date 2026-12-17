@@ -67,10 +67,15 @@ def test_hosted_teams_only_read_the_invented_sample():
     api = TestClient(create_app(hosted=True), base_url="http://127.0.0.1")
     assert api.get("/teams", params={"source": "local"}).json() == {"teams": []}
     teams = api.get("/teams", params=SOURCE).json()["teams"]
-    assert [(team["id"], team["name"]) for team in teams] == [("blue", "Cloud9"), ("red", "Team Liquid")]
+    assert [(team["id"], team["name"]) for team in teams] == [
+        ("blue", "Cloud9"),
+        ("sentinels", "Sentinels"),
+        ("red", "Team Liquid"),
+    ]
     assert api.get("/work/my-team").status_code == 404
 
-    team = api.get("/teams/overview", params={"team_id": "blue"} | SOURCE).json()
+    # Team Liquid played only the invented practice game, which ends level. The full match has its own tests.
+    team = api.get("/teams/overview", params={"team_id": "red"} | SOURCE).json()
     # The invented practice game ends level. Keep it in the Library without inventing a result.
     record = team["record"]
     assert "draws" not in record
@@ -81,18 +86,18 @@ def test_hosted_teams_only_read_the_invented_sample():
     assert record["missing"]["wins"] == "None of this team's Library games was decided: each score is level or missing."
     (card,) = team["game_list"]["games"]
     assert card["outcome"] is None and card["missing"]["outcome"]
-    assert api.get("/teams/games", params={"team_id": "blue", "result": "draw"} | SOURCE).status_code == 422
+    assert api.get("/teams/games", params={"team_id": "red", "result": "draw"} | SOURCE).status_code == 422
     (recent,) = team["recent"]["games"]
     assert (recent["game_id"], recent["outcome"]) == (SAMPLE_ID, None)
     assert recent["missing"]["outcome"]
     assert team["games_with_players"] == 1
     (player,) = team["players"]
-    assert (player["name"], player["main_agent"]) == ("Kite", "Jett")
-    assert player["agents"] == [{"agent": "Jett", "games": 1}]
+    assert (player["name"], player["main_agent"]) == ("Fern", "Sage")
+    assert player["agents"] == [{"agent": "Sage", "games": 1}]
     assert player["kd"] is None
     assert player["missing"]["kd"]
 
-    assert api.get("/teams/games", params={"team_id": "blue"} | SOURCE | {"result": "win"}).json() == {
+    assert api.get("/teams/games", params={"team_id": "red"} | SOURCE | {"result": "win"}).json() == {
         "games": [],
         "matching_games": 0,
         "total_games": 1,

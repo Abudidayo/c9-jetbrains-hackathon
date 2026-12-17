@@ -14,8 +14,9 @@ routes to the service on the same machine.
 The default data source is `../stl-hackathon-2026-grid-starter`, relative to the repository root. In a git worktree
 that is missing, the service also looks beside the main checkout, so every worktree reads the same games. Set
 `STL_DATA_DIR` to use another local starter clone. When the directory is absent or empty, the service uses the
-[invented practice game](sample/README.md). To select the demo explicitly, set `STL_DATA_DIR` to the absolute
-path to `service/sample`. A partial starter produces an error when its missing index or feed is requested.
+[invented sample games](sample/README.md): a two-round practice drill and a full 22-round match. Setting
+`STL_DATA_DIR` to the absolute path to `service/sample` selects the drill alone. A partial starter produces an error
+when its missing index or feed is requested.
 
 Game cards come from the VALORANT series index and game metadata. Opening a game streams its local compressed feed
 and joins caster positions by event ID. The process keeps the index and most recently requested game in memory.
@@ -60,8 +61,8 @@ uv run --locked python ../scripts/check_zero_fallbacks.py
 uv run --locked python export_openapi.py
 ```
 
-Tests use the invented game, including temporary compressed copies to exercise the starter reader. The full run
-includes about 1,150 missing-input variants (two minutes); `pytest -m "not variants"` leaves them out. The checks
-for missing and bad data are described in [docs/TESTING.md](../docs/TESTING.md#service-checks-for-missing-and-bad-data). A test compares
+Tests use the invented games, including temporary compressed copies of the drill to exercise the starter reader. The
+full run includes about 1,150 missing-input variants (two minutes); `pytest -m "not variants"` leaves them out. The
+checks for missing and bad data are described in [docs/TESTING.md](../docs/TESTING.md#service-checks-for-missing-and-bad-data). A test compares
 the committed schema with the live API schema. The export command writes only the type definitions and route
 metadata to `openapi.json`.
