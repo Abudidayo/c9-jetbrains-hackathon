@@ -6,7 +6,7 @@ Times are kept unrounded while they are compared and are rounded only when they 
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import get_args
@@ -80,6 +80,8 @@ class GameEvidence:
     uses: list[AbilityUse] = field(default_factory=list)
     excluded_rounds: list[UtilityExcludedRound] = field(default_factory=list)
     excluded_uses: list[UtilityExcludedUse] = field(default_factory=list)
+    roster: dict[PlayerKey, str | None] = field(default_factory=dict)
+    excluded_use_parts: list[RoundPart] = field(default_factory=list)
 
 
 def seconds_since(started: datetime, at: datetime) -> float:
@@ -120,11 +122,17 @@ def sort_key(key: tuple) -> tuple:
     return (key[0], key[1], key[2] or "", *key[3:])
 
 
-def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> GameEvidence:
+def collect_utility_evidence(
+    detail: GameDetail,
+    rounds: dict[int, RoundData],
+    *,
+    round_numbers: Set[int] | None = None,
+    check_time: Callable[[], None] | None = None,
+) -> GameEvidence:
     game = detail.game
     team_ids = {team.id for team in game.teams}
     evidence = GameEvidence(scope=UtilityGameScope(game_id=game.id, round_numbers=[]))
-    timelines = {number: rounds[number].timeline(game.id) for number in sorted(rounds)}
+    timelines = {}
     places = places_for_map(game.map)
 
     # As in Duels, a player seen on two teams anywhere in the game is ambiguous for the whole game. That includes one
@@ -132,7 +140,12 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
     memberships: dict[str, set[str]] = defaultdict(set)
     game_names: dict[str, str] = {}
     game_agents: dict[str, set[str]] = defaultdict(set)
-    for number, timeline in timelines.items():
+    for number in sorted(rounds):
+        if check_time is not None:
+            check_time()
+        timeline = rounds[number].timeline(game.id)
+        if round_numbers is None or number in round_numbers:
+            timelines[number] = timeline
         for player_id, found in rounds[number].reported_teams.items():
             memberships[player_id] |= found
         for sample in timeline.players or []:
@@ -142,6 +155,9 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
                 game_names[sample.player_id] = sample.name
             if sample.agent:
                 game_agents[sample.player_id].add(sample.agent)
+            if sample.player_id.strip() and sample.team_id in team_ids:
+                key = (sample.team_id, sample.player_id, sample.agent)
+                evidence.roster[key] = sample.name or evidence.roster.get(key)
     ambiguous = {player_id for player_id, found in memberships.items() if len(found) > 1}
     team_of = {
         player_id: next(iter(found))
@@ -152,6 +168,8 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
     agent_in_game = {player_id: next(iter(found)) for player_id, found in game_agents.items() if len(found) == 1}
 
     for number, timeline in timelines.items():
+        if check_time is not None:
+            check_time()
         data = rounds[number]
         if timeline.events is None or data.started_at is None or data.times_unusable:
             evidence.excluded_rounds.append(
@@ -223,6 +241,7 @@ def collect_utility_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -
                         reason=reason,
                     )
                 )
+                evidence.excluded_use_parts.append(round_part(seconds_since(started, event.at), planted))
                 continue
             team_id = team_of[event.player_id]
             seconds = seconds_since(started, event.at)

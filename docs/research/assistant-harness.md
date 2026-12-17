@@ -147,7 +147,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 | `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). The weapon waits until kills carry it (D-040). A kill there is a fight won (D-044). | kills, positions | Heatmap |
 | `duels` | Who wins which fights, player against player: how many fights two opposing players had and how many each won. A fight is one kill between opposing players, as on the Duels panel. Fights in an area come from `count_kills` (D-044). | kills | Duels |
 | `weapon_use` | What a player or team buys and gets kills with, by buy level and side. | kills, loadouts, items | Economy |
-| `ability_use` | Where an ability is used from, which way the player faced, and when in the round. Never where it landed. | abilities, casts | Utility |
+| `ability_use` | In how many rounds an agent or player used an ability, where they stood, the named place they faced, and when in the round (D-045). Never where it landed. | abilities, casts | Utility |
 | `economy` | Buy level each round for one team, the round set's team unless another is asked for, by the same rule as the Economy panel. A second call counts the other team. | loadouts, rounds | Economy |
 | `position_heat` | The rounds in which a team or one player was recorded in an area, and their share of recorded moments there, by part of the round (D-033). The round set gives the side. | positions, loadouts | Heatmap |
 | `spike` | Plant spots, plant timing, who carries, defuses. | bomb | Replay |
@@ -238,6 +238,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 - Fight-result wording must name the winner and match the fight count and named rounds on `duels`, and a claim on
   `duels` names no place, part of the round, weapon or ability. On `count_kills`, "won a fight" describes a kill,
   with the count still over rounds, and "lost a fight" is turned down, as a death can be a self-kill (D-044).
+- A claim on `ability_use` has one fixed sentence: who used the ability, where they stood and the place they faced when
+  its count has them, and the count. Anything else in it is turned down (D-045).
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down.
 - A claim about other games that does not name them, or that mixes sides or buy levels, is turned down.
@@ -442,7 +444,7 @@ The coach's team is Cloud9. The coach is on round 7 of Sentinels vs Cloud9 on As
 3. `find_rounds` - Sentinels on defense in this game. Round set R1, 12 rounds.
 4. `ability_use(R1)` in B Site - Killjoy used the Turret from B Site, facing B Main, in 5 of 12 rounds. Where the
    player stood and faced, not where it landed.
-5. `position_heat(R1)` in B Site, before the plant - Sentinels recorded in B Site in 11 of 12 rounds. A count is
+5. `position_heat(R1)` in B Site, before the plant - Sentinels recorded in B Site in 12 of 12 rounds. A count is
    one team or one player, so it doesn't say who was there together.
 6. Draft: two claims, each pointing at its result, and three options from `agent_abilities` for Cloud9's agents in
    this game: Fade's Haunt, Raze's Boom Bot and Breach's Fault Line.

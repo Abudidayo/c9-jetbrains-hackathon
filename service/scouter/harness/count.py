@@ -1,4 +1,4 @@
-"""Count selected rounds with the Economy, Duels and Heatmap panels' evidence."""
+"""Count selected rounds with the Economy, Duels, Heatmap and Utility panels' evidence."""
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
@@ -9,25 +9,29 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, validate_call
 
+from ..abilities import catalog_ability
+from ..agents import agent_name, name_key
 from ..duels import GameEvidence, collect_duel_evidence, count_duels, names_a_player
 from ..economy import RULE, economy
 from ..heatmap import RULE as HEAT_RULE
 from ..heatmap import UNITS, Cell, GameHeat, HeatQuery, collect_heat_evidence, count_heat
 from ..models import BuyKind, DuelFight, Game, HeatLayerKind, RoundRef, Team, TeamBuy
-from ..places import MapPlace, known_maps, places_for_map
+from ..places import FACED_RULE, MapPlace, known_maps, places_for_map
 from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
-from ..utility import seconds_since, shown
+from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
+from ..utility import RULE as UTILITY_RULE
+from .ability_count import AbilityCount, AbilityScope, rows_of
 from .find import FindTools, exclude, game_label, round_ref, team_name
 from .results import (
     CountByGame,
     CountByOpponent,
     CountResult,
     CountRow,
+    DuelCountPlayer,
     ExcludedGame,
     ExcludedRound,
     GameLabel,
-    PlayerAgent,
     RoundMention,
     RoundSet,
     Sample,
@@ -100,11 +104,6 @@ class DuelEvent(RoundMention):
 
 class ExcludedDuelKill(DuelEvent):
     reason: str
-
-
-class DuelCountPlayer(PlayerAgent):
-    game_id: str
-    player_id: str
 
 
 class DuelRow(CountRow):
@@ -289,16 +288,7 @@ class CountTools:
     ) -> HeatCount:
         return self._heat_count(name, round_set, kind, team, player, area, part)
 
-    def _heat_count(
-        self,
-        name: str,
-        round_set: RoundSet,
-        layer: HeatLayerKind,
-        team: str | None,
-        player: str | None,
-        area: str | None,
-        part: RoundPart | None,
-    ) -> HeatCount:
+    def _count_sources(self, round_set: RoundSet, team: str | None, *, spatial: bool):
         team = round_set.team_id if team is None else team
         if team is None:
             raise ValueError("Which team should this count?")
@@ -307,9 +297,7 @@ class CountTools:
         maps: dict[str, str] = {}
         places_by_map: dict[str, list[MapPlace]] = {}
         selected_teams: dict[str, Team] = {}
-        evidence: dict[str, tuple[GameHeat, list[RoundRef]]] = {}
-        roster: list[DuelCountPlayer] = []
-        game_players: list[DuelCountPlayer] = []
+        replays = {}
         excluded = []
         unread = False
         for game_id, refs in refs_by_game.items():
@@ -322,6 +310,7 @@ class CountTools:
             replay, problem = self.find.read(game_id)
             if replay is not None:
                 game = replay[0].game
+            if spatial and replay is not None:
                 map_name = nonblank_text(game.map)
                 map_key = map_name.casefold() if map_name else ""
                 if map_key not in places_by_map:
@@ -357,12 +346,55 @@ class CountTools:
                 self.find.check_time()
                 if ref.round_number not in recorded:
                     excluded.append(exclude(ref, problem or "round records not available"))
-                elif map_key not in maps:
+                elif spatial and map_key not in maps:
                     excluded.append(exclude(ref, "the game's map is unknown"))
-                elif not places_by_map[map_key]:
+                elif spatial and not places_by_map[map_key]:
                     excluded.append(exclude(ref, "the map has no named places"))
                 else:
                     available.append(ref)
+            replays[game_id] = (detail, data, available)
+
+        named_maps = {key: maps[key] for key, places in places_by_map.items() if places}
+        if len(named_maps) > 1:
+            raise ValueError(f"The round set spans {', '.join(named_maps.values())}. Choose a round set on one map.")
+        map_key = next(iter(named_maps), None)
+        map_name = named_maps.get(map_key)
+        places = places_by_map.get(map_key, [])
+        area_names = {place.name.casefold(): place.name for place in places}
+        return team, refs_by_game, selected_teams, replays, excluded, unread, map_name, places, area_names
+
+    @staticmethod
+    def _named_place(selector: str | None, area_names: dict[str, str], map_name: str | None, role: str = "area"):
+        if selector is None:
+            return None
+        # Without a readable map, the requested place can be on any map.
+        known = area_names or {
+            place.name.casefold(): place.name for key in known_maps() for place in places_for_map(key)
+        }
+        canonical = known.get(selector.strip().casefold())
+        if canonical is None:
+            raise ValueError(f"No {role} matches {selector!r}{f' on {map_name}' if map_name else ''}.")
+        return canonical
+
+    def _heat_count(
+        self,
+        name: str,
+        round_set: RoundSet,
+        layer: HeatLayerKind,
+        team: str | None,
+        player: str | None,
+        area: str | None,
+        part: RoundPart | None,
+    ) -> HeatCount:
+        team, refs_by_game, selected_teams, replays, excluded, unread, map_name, places, area_names = (
+            self._count_sources(round_set, team, spatial=True)
+        )
+        area = self._named_place(area, area_names, map_name)
+        evidence: dict[str, tuple[GameHeat, list[RoundRef]]] = {}
+        roster: list[DuelCountPlayer] = []
+        game_players: list[DuelCountPlayer] = []
+        for game_id, (detail, data, available) in replays.items():
+            selected = selected_teams[game_id]
             heat = collect_heat_evidence(detail, data)
             if available:
                 evidence[game_id] = (heat, available)
@@ -373,23 +405,6 @@ class CountTools:
             roster.extend(
                 member for member in game_players if member.game_id == game_id and member.team_id == selected.id
             )
-
-        named_maps = {key: maps[key] for key, places in places_by_map.items() if places}
-        if len(named_maps) > 1:
-            raise ValueError(f"The round set spans {', '.join(named_maps.values())}. Choose a round set on one map.")
-        map_key = next(iter(named_maps), None)
-        map_name = named_maps.get(map_key)
-        places = places_by_map.get(map_key, [])
-        area_names = {place.name.casefold(): place.name for place in places}
-        if area is not None:
-            # With no game read there is no map, so the area is one of any map's places.
-            known = area_names or {
-                place.name.casefold(): place.name for key in known_maps() for place in places_for_map(key)
-            }
-            canonical = known.get(area.strip().casefold())
-            if canonical is None:
-                raise ValueError(f"No area matches {area!r}{f' on {map_name}' if map_name else ''}.")
-            area = canonical
 
         # With no game read there is no roster to look the player up in, and nothing to count.
         player_id = None
@@ -523,6 +538,159 @@ class CountTools:
             ),
             game_players=game_players,
             team_names=list(dict.fromkeys(self.find.team_label(team) for team in selected_teams.values())),
+        )
+
+    @validate_call
+    def ability_use(
+        self,
+        name: str,
+        round_set: RoundSet,
+        /,
+        *,
+        team: str | None = None,
+        player: str | None = None,
+        agent: str | None = None,
+        ability: str | None = None,
+        area: str | None = None,
+        facing: str | None = None,
+        split_by: Literal["area", "facing"] | None = None,
+        part: RoundPart | None = None,
+    ) -> AbilityCount:
+        spatial = area is not None or facing is not None or split_by is not None
+        team, refs_by_game, selected, replays, excluded, unread, map_name, places, area_names = self._count_sources(
+            round_set, team, spatial=spatial
+        )
+        area = self._named_place(area, area_names, map_name)
+        facing = self._named_place(facing, area_names, map_name, "faced place")
+        game_players = []
+        evidence = {}
+        available = []
+        game_places = {}
+        recorded_ability = False
+        for game_id, (detail, data, refs) in replays.items():
+            game = collect_utility_evidence(
+                detail, data, round_numbers={ref.round_number for ref in refs}, check_time=self.find.check_time
+            )
+            evidence[game_id] = game
+            game_places[game_id] = (
+                places if spatial else [place for place in places_for_map(detail.game.map) if place.name.strip()]
+            )
+            # A missing agent observation does not make a second roster member when the game names their agent.
+            named = {(t, p) for t, p, a in game.roster if a}
+            for (tid, pid, character), player_name in (game.roster | game.names).items():
+                if not names_a_player(pid):
+                    continue
+                if character is None and (tid, pid) in named and (tid, pid, None) not in game.names:
+                    continue
+                member = DuelCountPlayer(
+                    game_id=game_id,
+                    player_id=pid,
+                    player_name=player_name,
+                    team_id=tid,
+                    agent=agent_name(character) if character else None,
+                )
+                if member not in game_players:
+                    game_players.append(member)
+            if ability is not None:
+                key = name_key(ability)
+                recorded_ability |= bool(key) and (
+                    any(name_key(use.ability_id) == key for use in game.uses)
+                    or any(name_key(item) == key for items in game.held.values() for item in items)
+                )
+            reasons = {
+                row.round_number: HEAT_ROUND_REASONS[row.reason]
+                for row in game.excluded_rounds
+                if row.reason != "no_side"
+            }
+            for ref in refs:
+                reason = reasons.get(ref.round_number)
+                if reason is None and part == "after_plant" and ref not in game.planted:
+                    reason = HEAT_ROUND_REASONS["no_plant"]
+                if reason is None:
+                    available.append(ref)
+                else:
+                    excluded.append(exclude(ref, reason))
+
+        roster = [member for member in game_players if member.team_id == selected[member.game_id].id]
+        player_id = None
+        missing_subject = None
+        if player is not None and roster:
+            try:
+                player_id = resolve_player(player, roster)
+            except ValueError as error:
+                if not unread or not str(error).startswith("No player matches"):
+                    raise
+                missing_subject = "no player of that name was recorded in this game"
+        if player_id:
+            roster = [member for member in roster if member.player_id == player_id]
+        if agent is not None and roster:
+            agent_key = name_key(agent_name(agent))
+            matched = [member for member in roster if agent_key and name_key(member.agent or "") == agent_key]
+            if not matched:
+                if not unread:
+                    raise ValueError(f"No agent matches {agent!r} in the round set's games.")
+                missing_subject = "no player on that agent was recorded in this game"
+            roster = matched
+        if missing_subject:
+            excluded.extend(exclude(ref, missing_subject) for ref in available)
+            roster = []
+            available = []
+
+        ability_agents = dict(catalog_ability(ability)) if ability is not None else {}
+        if ability is not None and not ability_agents and not recorded_ability:
+            raise ValueError(f"No ability matches {ability!r}.")
+
+        scope = AbilityScope(area, facing, split_by, part, ability)
+
+        def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:
+            return rows_of(
+                sample,
+                evidence,
+                [member for member in roster if member.game_id in game_ids],
+                player_id,
+                ability_agents,
+                scope,
+                game_places,
+                self.find.check_time,
+            )
+
+        sample = Sample(rounds=available, game_ids=[])
+        games = self._game_labels(refs_by_game)
+        team_ids = {entry.id for entry in selected.values()}
+        counted_team = next(iter(team_ids)) if len(team_ids) == 1 else None
+        by_game, by_opponent, games_without_opponent = self._breakdown(
+            sample, games, counted_team, rows_for, "the result has no single team to name an opponent for"
+        )
+        return AbilityCount(
+            name=name,
+            tool="ability_use",
+            round_set=round_set.name,
+            definition=f"Rounds with an ability use in {round_set.name} ({round_set.definition}).",
+            filters={
+                "team": team,
+                "player": player,
+                "agent": agent,
+                "ability": ability,
+                "area": area,
+                "facing": facing,
+                "split_by": split_by,
+                "part": part,
+            },
+            games=games,
+            rows=rows_for(list(refs_by_game), sample),
+            by_game=by_game,
+            by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
+            sample=sample,
+            excluded_rounds=excluded,
+            opens_in="Utility",
+            map=map_name if sample.round_count else None,
+            areas=list(area_names.values()),
+            part=part,
+            split_by=split_by,
+            rule=f"{UTILITY_RULE.summary} {PLACE_RULE.summary} {FACED_RULE}",
+            game_players=game_players,
+            team_names=list(dict.fromkeys(self.find.team_label(entry) for entry in selected.values())),
         )
 
     def _breakdown(
