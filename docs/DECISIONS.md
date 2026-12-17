@@ -511,7 +511,7 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3e).
 - **Plants:** `spike` counts the rounds in which a team, or one player, planted the spike, over its attack rounds. Only
   a completed plant counts, the one the Replay shows. A player's count has every such round of the games they were
   recorded in, also one that doesn't show them: the records still say that nobody planted in it, or that someone else
-  did.
+  did. The game's own list of players counts as a record of them.
 - **Defuses:** it counts the rounds in which a team, or one player, defused the spike, over its defense rounds with a
   plant. Only a completed defuse counts.
 - **One side:** a team plants on attack and defuses on defense, so the round set must have that side. A round set of

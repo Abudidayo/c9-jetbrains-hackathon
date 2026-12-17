@@ -7,10 +7,11 @@ from typing import Literal
 from pydantic import Field
 
 from ..duels import names_a_player
+from ..feed import RoundData
 from ..models import RoundRef, Spike, UsualTime
 from ..places import nearest_place
 from ..teams import nonblank_text
-from ..utility import PLANT_ACTION, seconds_since, shown, usual_time
+from ..utility import PLANT_ACTION, GameEvidence, seconds_since, shown, usual_time
 from .ability_count import UNKNOWN_PLAYER, time_text
 from .find import exclude, given_reasons, round_ending, spike_was_planted, unsure_end
 from .results import CountResult, CountRow, DuelCountPlayer, ExcludedRound, RoundMention, Sample
@@ -69,6 +70,30 @@ class SpikeUse:
 class SpikeRound:
     team_id: str
     use: SpikeUse | None
+
+
+def add_listed_players(game: GameEvidence, team_ids: set[str], rounds: dict[int, RoundData]) -> None:
+    """Add the players no round shows on a team, but the game's own list of players does, such as the list at its start.
+    A team the rounds give a player is kept."""
+    names = {}
+    listed = defaultdict(set)
+    for data in rounds.values():
+        for member in data.roster:
+            if name := nonblank_text(member.name):
+                names.setdefault(member.player_id, name)
+        for player_id, teams in data.roster_teams.items():
+            listed[player_id] |= {team_id for team_id in teams if nonblank_text(team_id)}
+    listed.update({player_id: {team_id} for player_id, team_id in game.team_of.items()})
+    shown_in_rounds = {player_id for _, player_id, _ in game.roster}
+    for player_id, teams in listed.items():
+        if player_id in shown_in_rounds or not names_a_player(player_id):
+            continue
+        if len(teams) > 1:
+            game.ambiguous_players.add(player_id)
+        for team_id in teams & team_ids:
+            if len(teams) == 1:
+                game.team_of[player_id] = team_id
+            game.roster[team_id, player_id, None] = names.get(player_id)
 
 
 def spike_rounds(available, replays, evidence, selected, action, places, check_time):
@@ -136,12 +161,17 @@ def no_position(who: str) -> str:
     return f"no position was recorded for the player who {who}"
 
 
-def unplaced_rounds(records: dict[RoundRef, SpikeRound], player_id: str | None, action: SpikeAction):
+def unplaced_rounds(
+    records: dict[RoundRef, SpikeRound], player_id: str | None, game_ids: set[str], action: SpikeAction
+) -> list[ExcludedRound]:
     who = "planted" if action == "plant" else "defused"
     return [
         exclude(ref, no_position(who) if use.no_position else f"the player who {who} was not near a named place")
         for ref, record in records.items()
-        if (use := record.use) is not None and use.area is None and not use.misses(player_id, None)
+        if ref.game_id in game_ids
+        and (use := record.use) is not None
+        and use.area is None
+        and not use.misses(player_id, None)
     ]
 
 
@@ -204,7 +234,7 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
                 if pid is not None and use is not None and pid == use.player_id and use.player_unknown:
                     reason = use.player_unknown
                 elif player is not None and pid is None or pid is not None and ref.game_id not in games:
-                    reason = "the player was not recorded in this game"
+                    reason = "the player was not recorded on this team in this game"
                 elif use is not None and not use.misses(pid, place):
                     if place is not None and use.no_position:
                         reason = no_position(who)

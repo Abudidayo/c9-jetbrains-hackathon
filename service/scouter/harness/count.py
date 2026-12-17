@@ -46,7 +46,16 @@ from .results import (
     RoundSet,
     Sample,
 )
-from .spike_count import SPIKE_VERBS, SpikeAction, SpikeCount, SpikeSplit, spike_rounds, spike_rows, unplaced_rounds
+from .spike_count import (
+    SPIKE_VERBS,
+    SpikeAction,
+    SpikeCount,
+    SpikeSplit,
+    add_listed_players,
+    spike_rounds,
+    spike_rows,
+    unplaced_rounds,
+)
 
 BUY_KINDS: tuple[BuyKind, ...] = ("pistol", "eco", "half buy", "full buy")
 DUEL_ROUND_REASONS = {
@@ -553,7 +562,8 @@ class CountTools:
             team_names=list(dict.fromkeys(self.find.team_label(team) for team in selected_teams.values())),
         )
 
-    def _utility_sources(self, selected, replays, excluded, part):
+    def _utility_sources(self, selected, replays, excluded, part, *, listed=False):
+        """What the Utility panel's code reads of each game. With `listed`, also the players only its own list gives."""
         game_players = []
         evidence = {}
         available = []
@@ -562,6 +572,8 @@ class CountTools:
                 detail, data, round_numbers={ref.round_number for ref in refs}, check_time=self.find.check_time
             )
             evidence[game_id] = game
+            if listed:
+                add_listed_players(game, {team.id for team in detail.game.teams}, data)
             # A missing agent observation does not make a second roster member when the game names their agent.
             named = {(t, p) for t, p, a in game.roster if known_agent(a)}
             for (tid, pid, character), player_name in (game.roster | game.names).items():
@@ -832,7 +844,9 @@ class CountTools:
             raise ValueError(f"Choose a round set of {sides} rounds to count this team's {action}s.")
 
         area = self._named_place(area, area_names, map_name)
-        evidence, game_players, roster, available = self._utility_sources(selected, replays, excluded, None)
+        evidence, game_players, roster, available = self._utility_sources(
+            selected, replays, excluded, None, listed=True
+        )
         player_id, roster, missing_subject = self._count_player(player, roster, unread)
         if missing_subject:
             excluded.extend(exclude(ref, missing_subject) for ref in available)
@@ -881,7 +895,11 @@ class CountTools:
             ),
             game_players=game_players,
             team_names=list(dict.fromkeys(labels.values())),
-            unplaced_rounds=unplaced_rounds(rounds, player_id, action) if split_by == "area" and area is None else [],
+            unplaced_rounds=unplaced_rounds(
+                rounds, player_id, {member.game_id for member in roster} if player is not None else set(replays), action
+            )
+            if split_by == "area" and area is None
+            else [],
         )
 
     def _team_breakdown(self, refs_by_game, selected, sample, rows_for):

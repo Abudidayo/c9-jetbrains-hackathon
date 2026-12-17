@@ -11,7 +11,7 @@ from test_harness_find import GAME_ID, EditedRound, variant_runner
 from scouter.catalog import sample_catalog
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
-from scouter.models import Position, Spike
+from scouter.models import Position, ReplayPlayer, Spike
 from scouter.places import places_for_map
 
 PLANT = "player-completed-plantBomb"
@@ -301,23 +301,63 @@ def test_a_player_not_seen_in_a_round_still_did_not_plant_in_it():
         assert (row.subject, row.count, row.out_of, row.left_out) == ("Kite", 1, 2, [])
 
 
-def test_a_player_of_another_game_only_is_left_out_of_this_one():
+def second_game_without_kite(teams=None, **planted):
+    """Two invented games, Kite in the rounds of the first only. `teams` are the teams the second game's own list of
+    players gives them, if it lists them."""
     runner = _two_games("robin", "Omen")
     source, read = runner._find.source, runner._find.source.read_game
 
     def read_game(game_id):
         detail, data = read(game_id)
         if game_id == SECOND:
-            teams = {key: team for key, team in data[1].reported_teams.items() if key != "kite"}
-            unseen = EditedRound(replace(data[1]._data, reported_teams=teams), data[1]._edit)
-            data = {**data, 1: edit(unseen, spike(data[1], player="robin"))}
+            rounds = {}
+            for number, info in data.items():
+                kept = {
+                    name: {key: team for key, team in getattr(info, name).items() if key != "kite"}
+                    for name in ("reported_teams", "roster_teams")
+                }
+                roster = [member for member in info.roster if member.player_id != "kite"]
+                if teams is not None:
+                    kept["roster_teams"]["kite"] = set(teams)
+                    roster.append(ReplayPlayer(player_id="kite", name="Kite", team_id=None))
+                unseen = EditedRound(replace(info._data, roster=roster, **kept), info._edit)
+                rounds[number] = edit(unseen, spike(info, **{"player": "robin", **planted})) if number == 1 else unseen
+            data = rounds
         return detail, data
 
     source.read_game = read_game
-    result = count(runner, player="Kite")
+    return runner
+
+
+@pytest.mark.parametrize("teams", [None, [], ["orange"]])
+def test_a_player_of_another_game_only_is_left_out_of_this_one(teams):
+    runner = second_game_without_kite(teams, player=None, position=None)
+    result = count(runner, player="Kite", split_by="area")
     (row,) = result.rows
     assert (row.count, row.out_of) == (1, 1)
-    assert [(ref.game_id, ref.reason) for ref in row.left_out] == [(SECOND, "the player was not recorded in this game")]
+    reason = "the player was not recorded on this team in this game"
+    assert [(ref.game_id, ref.reason) for ref in row.left_out] == [(SECOND, reason)]
+    # A plant in a game they did not play is not one of theirs without a place. The team's count still lists it.
+    assert result.unplaced_rounds == []
+    assert [ref.game_id for ref in count(runner, split_by="area").unplaced_rounds] == [SECOND]
+
+
+def test_a_player_only_the_games_own_list_gives_played_in_it():
+    runner = second_game_without_kite(["blue"])
+    for filters in ({"player": "Kite"}, {"split_by": "player"}):
+        rows = {row.subject: row for row in count(runner, **filters).rows}
+        assert (rows["Kite"].count, rows["Kite"].out_of, rows["Kite"].left_out) == (1, 2, [])
+    (row,) = count(second_game_without_kite(["blue"], player="kite"), player="Kite").rows
+    assert (row.count, row.out_of) == (2, 2)
+
+
+def test_a_plant_by_a_player_listed_on_the_other_team_or_on_two_is_not_counted_for_them():
+    (row,) = count(second_game_without_kite(["orange", "blue"], player="kite"), player="Kite").rows
+    assert (row.count, row.out_of) == (1, 1)
+    assert [ref.reason for ref in row.left_out] == ["the records put the player who planted on more than one team"]
+    result = count(second_game_without_kite(["orange"], player="kite"))
+    assert (result.rows[0].count, result.rows[0].out_of) == (1, 1)
+    assert "the records put the player who planted on the other team" in {ref.reason for ref in result.excluded_rounds}
 
 
 @pytest.mark.parametrize(
