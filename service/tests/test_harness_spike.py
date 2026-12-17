@@ -220,9 +220,12 @@ def test_a_player_with_no_recorded_name_is_never_called_by_their_id():
         return timeline.model_copy(update={"players": players, "events": [spike(info)]})
 
     data[1] = EditedRound(info, unnamed)
-    (row,) = count(variant_runner(detail, data), split_by="player").rows
-    assert (row.player_id, row.count, row.names) == ("kite", 1, [])
-    assert (row.label, row.subject) == ("Unknown player planted the spike", "Unknown player")
+    for filters, who in (({"split_by": "player"}, "the team"), ({"player": "kite"}, "Unknown player")):
+        result = count(variant_runner(detail, data), **filters)
+        assert result.definition.startswith(f"Rounds where {who} planted the spike in ")
+        (row,) = result.rows
+        assert (row.player_id, row.count, row.names) == ("kite", 1, [])
+        assert (row.label, row.subject) == ("Unknown player planted the spike", "Unknown player")
 
 
 def test_a_team_with_no_recorded_players_still_has_its_plants_counted():

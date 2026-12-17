@@ -854,7 +854,8 @@ class CountTools:
         games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
             refs_by_game, selected, sample, rows_for
         )
-        counted = (player or "the team") + f" {SPIKE_VERBS[action]}" + (f" at {area}" if area else "")
+        who = recorded_names(roster).get(player_id, UNKNOWN_PLAYER) if player_id else player or "the team"
+        counted = f"{who} {SPIKE_VERBS[action]}" + (f" at {area}" if area else "")
         over = "attack rounds" if action == "plant" else "defense rounds with a plant"
         return SpikeCount(
             name=name,
