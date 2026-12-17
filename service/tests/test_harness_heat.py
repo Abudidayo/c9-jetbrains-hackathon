@@ -981,9 +981,18 @@ def test_weapon_words_leave_round_types_and_lowercase_words_alone():
         "a classic setup",
         "gun rounds",
         "pistol-round play",
+        "a co-op play",
     ):
         assert checker.HEAT_WEAPONS.search(words) is None, words
-    for words in ("with a pistol", "with the Ghost", "an Op kill", "with the Vandal", "a shotgun", "rifles"):
+    for words in (
+        "with a pistol",
+        "with the Ghost",
+        "an Op kill",
+        "with the Vandal",
+        "a shotgun",
+        "a saved-Vandal kill",
+        "rifles",
+    ):
         assert checker.HEAT_WEAPONS.search(words) is not None, words
 
 

@@ -2103,11 +2103,12 @@ TIME_BAND = _whole(
     rf"(?:the|a|each|every|their)\s+rounds?|(?:first|last|final|within)\s+(?:the\s+)?(?:{NUM}\s+)?(?:secs?|seconds?)"
 )
 # Read gun names as Riot writes them, so a ghost is no gun.
-# "Pistol" and "rifle" before "rounds" or "buy" say which rounds. "Operator-equipped" and "Vandal's" name the gun too.
+# "Pistol" and "rifle" before "rounds" or "buy" say which rounds.
+# A gun is named too in "Operator-equipped", "saved-Vandal" and "Vandal's".
 GUNS = rf"(?:{'|'.join(sorted((*MAIN_GUNS, *SIDEARMS), key=len, reverse=True))})s?"
-NAMED_GUN = re.compile(rf"(?<![\w'-])(?:{GUNS}|(?i:ops?|operators?))(?!\w)")
+NAMED_GUN = re.compile(rf"(?<!\w)(?<![Cc]o-)(?:{GUNS}|(?i:ops?|operators?))(?!\w)")
 HEAT_WEAPONS = re.compile(
-    rf"(?<![\w'-])(?:{GUNS}|(?i:ops?|operators?|snipers?|sniping|shotguns?|smgs?|melee|knif(?:e|es|ed|ing)|knives|"
+    rf"(?<!\w)(?<![Cc]o-)(?:{GUNS}|(?i:ops?|operators?|snipers?|sniping|shotguns?|smgs?|melee|knif(?:e|es|ed|ing)|knives|"
     r"wall[\s-]?bang\w*|(?:rifles?|pistols?|guns?)(?![\s-]+(?:rounds?|buys?)(?!\w))))(?!\w)"
 )
 HEAT_ACTIONS = _whole(
