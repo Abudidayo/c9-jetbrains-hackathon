@@ -200,11 +200,7 @@ def _count_pair(
             known = possible = visible = (None, None, None)
             tied = visible_tie = False
         absent = (
-            missing_first
-            if number not in first.played
-            else missing_second
-            if number not in second.played
-            else unrecorded
+            missing_first if number not in first.played else missing_second if number not in second.played else None
         )
         # A known use doesn't rule out another one, nearer to the other ability, that the records don't have.
         missing_a = number in first.without_inventory
@@ -225,7 +221,7 @@ def _count_pair(
             reason = absent
             if reason is None and (uncertain := possible[index]) is not None:
                 reason = " / ".join(f"{phrases[key]}: {why}" for key, why in zip((a, b), uncertain, strict=True) if why)
-            reason = reason or inventory or (SAME_MOMENT if index and tied else None)
+            reason = reason or inventory or unrecorded or (SAME_MOMENT if index and tied else None)
             if reason is None:
                 row.over.append(ref)
             else:

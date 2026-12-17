@@ -470,7 +470,8 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3d).
   facing B Main, in 5 of 12 defense rounds". The sides, games, map, date, opponent and round numbers the other counts
   can name may be in it too. The checker reads the sentence piece by piece and turns down anything left over, so it
   needs no list of forbidden words. The verb is always "used", also for a count of 0: "used Turret in 0 of 12 rounds".
-- **A player with no recorded name:** they are "Unknown player", never their ID, and no claim can use their count.
+- **A player with no recorded name:** a count for that player calls them "Unknown player", never their ID, and no claim
+  can use it. A count for their agent names the agent, as for any player.
 - **The same agent on both teams:** the sentence then says whose agent it is, with the player in brackets, as in
   "Jett (Kite) used Cloudburst", or with the opponent or opponents.
 - **Several games:** a game whose records never show the ability counts as 0 only when another game of the result shows

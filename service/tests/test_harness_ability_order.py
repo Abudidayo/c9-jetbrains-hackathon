@@ -367,6 +367,47 @@ def test_a_use_by_a_player_on_neither_team_may_make_the_pair(ability, counted):
         assert row.names == [] and "Unknown player's unnamed ability" in row.label
 
 
+def test_a_use_by_an_unknown_player_is_the_reason_also_when_no_other_record_shows_the_ability():
+    detail, data = drill()
+    data[1] = edited_casts(data[1], [("kite", "cloudburst", 5), ("stranger", "updraft", 8)])
+    either = by_order(count(variant_runner(detail, data), **PAIR))["either", "Cloudburst", "Updraft"]
+    assert [(ref.round_number, ref.reason) for ref in either.left_out] == [
+        (1, "Jett's Updraft: a use of this ability names a player on neither team"),
+        (2, "Jett's Updraft: this ability was not recorded in these rounds"),
+    ]
+
+
+def test_a_game_with_none_of_the_teams_players_recorded_is_left_out():
+    detail, data = drill()
+    for number, info in data.items():
+        data[number] = edited_casts(
+            replace(info, reported_teams={key: found for key, found in info.reported_teams.items() if key != "kite"}),
+            [("stranger", "cloudburst", 5), ("other-stranger", "updraft", 8)],
+            players=lambda players: [player for player in players if player.player_id != "kite"],
+        )
+    runner = variant_runner(detail, data)
+    selected = find_rounds(runner)
+    for tool, filters in (("ability_order", {}), ("ability_order", PAIR), ("ability_use", {"ability": "Updraft"})):
+        result = runner.run(tool, round_set=selected.name, **filters)
+        assert (result.rows, result.sample.round_count) == ([], 0)
+        assert [(ref.round_number, ref.reason) for ref in result.excluded_rounds] == [
+            (number, "no player of this team was recorded in this game") for number in (1, 2)
+        ]
+
+
+def test_a_nameless_player_is_counted_by_their_recorded_agent():
+    detail, data = drill()
+
+    def nameless(players):
+        return [player.model_copy(update={"name": None}) for player in players]
+
+    data[1] = edited_casts(data[1], [("kite", "cloudburst", 4), ("kite", "updraft", 5)], players=nameless)
+    data[2] = edited_casts(data[2], [], players=nameless)
+    result = count(variant_runner(detail, data), **PAIR)
+    # The count is the agent's, which the records do name.
+    assert result.rows[0].names == ["Cloud9", "Jett's Cloudburst and Jett's Updraft within 5 seconds of each other"]
+
+
 def test_missing_inventory_by_itself_never_adds_a_row_but_lists_the_round():
     detail, data = drill()
     missing = replace(data[1], reported_inventory={"fern"})

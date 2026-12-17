@@ -593,7 +593,14 @@ class CountTools:
                     excluded.append(exclude(ref, reason))
 
         roster = [member for member in game_players if member.team_id == selected[member.game_id].id]
-        return evidence, game_players, roster, available
+        # With none of the team's players recorded in a game, nothing says which of its uses were theirs.
+        recorded_in = {member.game_id for member in roster}
+        excluded.extend(
+            exclude(ref, "no player of this team was recorded in this game")
+            for ref in available
+            if ref.game_id not in recorded_in
+        )
+        return evidence, game_players, roster, [ref for ref in available if ref.game_id in recorded_in]
 
     @validate_call
     def ability_use(
