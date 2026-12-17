@@ -569,9 +569,9 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.
 
-## D-051 How guns are counted and said - Proposed
+## D-051 How guns are counted and said - Accepted
 
-Built for C9-39 on 2026-12-17.
+Decided by Jessica on 2026-12-17 (C9-39).
 
 - **Rounds, not guns or kills:** `weapon_use` counts the rounds a team or player had a gun, or got a kill with it.
   The round set gives the side and buy level. A requested gun gets a row even if the records show zero.
