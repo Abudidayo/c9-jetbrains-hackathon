@@ -504,9 +504,9 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3d).
   checker reads it the way it reads a claim on `ability_use` (D-045), so the seconds are always said.
 - **Where it shows:** in the chat, as no panel shows it.
 
-## D-047 How plants and defuses are counted and said - Proposed
+## D-047 How plants and defuses are counted and said - Accepted
 
-Proposed on 2026-12-17 (C9-39, part 3e). Jessica confirms it before the pull request merges.
+Decided by Jessica on 2026-12-17 (C9-39, part 3e).
 
 - **Plants:** `spike` counts the rounds in which a team, or one player, planted the spike, over its attack rounds. Only
   a completed plant counts, the one the Replay shows.
