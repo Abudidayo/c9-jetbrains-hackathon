@@ -58,7 +58,11 @@ ASKS_WHAT_WAS_DONE = re.compile(
     rf"(?<!\bhow\s)\b(?:do|does|did|have|has|had|are|were)\s+(?:the\s+)?(\S+(?:\s+\S+){{0,2}}?)\s+{DONE}", re.IGNORECASE
 )
 # "Do they plant more than we do?" needs both teams' counts.
-COMPARES = re.compile(r"\b(?:than|compared?|versus|vs|differen\w*)\b", re.IGNORECASE)
+COMPARES = re.compile(
+    r"\b(?:than|compared?|versus|vs|differen(?:t|tly|ce)(?:\s+\w+){0,2}\s+(?:from|between))\b", re.IGNORECASE
+)
+    r"\b(?:than|compared?|versus|vs|differen(?:t|tly|ce)(?:\s+\w+){0,2}\s+(?:from|between))\b", re.IGNORECASE
+)
 NOT = re.compile(r"\b(?:not|never)\b|n['\u2019]t\b", re.IGNORECASE)
 
 

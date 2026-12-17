@@ -452,17 +452,40 @@ VAGUE_AMOUNTS = _whole(
     r"(?:[\w'-]+\s+){0,2}?(?:rounds?|games?|maps?|matches|times)(?!\w))"
 )
 # "Fade used Haunt", "they usually hold B": what someone did, which only a count can say. An ability is no one, so
-# "Haunt used over the wall" is fine.
-HAPPENED = (
-    r"\s+(?:(?:has|have|had|also|never|already)\s+)*(?:(?:usually|often|always|mostly|tends?\s+to)(?!\w)|"
-    r"(?:used|threw|was|were|did|got|died|killed|held|played|pushed|placed|stood|took|planted|defused|saw|went|came|"
-    r"fell|won|lost)(?!\w))"
+# "Haunt used over the wall" is fine, and so is "enemies revealed by Haunt".
+DID = r"\s+(?:(?:has|have|had|also|never|already|then|first)\s+)*"
+USUALLY_OR_PAST = (
+    r"(?:usually|often|always|mostly|tends?\s+to|used|threw|was|were|did|got|died|killed|held|played|pushed|placed|"
+    r"stood|took|planted|defused|saw|went|came|fell|won|lost)(?!\w)"
 )
-NAME_HAPPENED = re.compile(HAPPENED, re.IGNORECASE)
+# After a name or "they", any word in the past tense.
+PAST = (
+    r"(?:(?!(?:need|speed|feed|bleed|proceed|succeed)(?!\w))[a-z]{2,}ed|ran|sent|left|broke|caught|kept|made|found|gave|"
+    r"brought|hid|shot|blew|swung|dealt|led|met)(?!\w)"
+)
+# These read the same in "Fade cast Haunt", which happened, and "have Fade cast Haunt", which is advice.
+SAME_IN_THE_PAST = r"(?:cast|hit|put|set|cut|shut)(?!\w)"
+NAME_HAPPENED = re.compile(rf"{DID}(?:{USUALLY_OR_PAST}|{PAST}|(?P<same>{SAME_IN_THE_PAST}))", re.IGNORECASE)
+TOLD_TO = re.compile(r"(?<!\w)(?:have|let|get|make|help)\s+(?:(?:our|your|the)\s+)?$", re.IGNORECASE)
 SOMEONE_HAPPENED = re.compile(
-    rf"(?<!\w)(?:they|we|he|she|enem(?:y|ies)|defenders?|attackers?|opponents?|players?|teams?){HAPPENED}",
+    rf"(?<!\w)(?:(?:they|we|he|she){DID}(?:{USUALLY_OR_PAST}|{PAST})|"
+    rf"(?:enem(?:y|ies)|defenders?|attackers?|opponents?|players?|teams?){DID}{USUALLY_OR_PAST})",
     re.IGNORECASE,
 )
+
+
+def _reports_an_event(text: str, people: Iterable[re.Pattern[str]]) -> bool:
+    """Whether an option tells what a team or player did instead of what an ability can do."""
+    if SOMEONE_HAPPENED.search(text):
+        return True
+    for name in chain.from_iterable(pattern.finditer(text) for pattern in people):
+        if (did := NAME_HAPPENED.match(text, name.end())) and not (
+            did["same"] and TOLD_TO.search(text, 0, name.start())
+        ):
+            return True
+    return False
+
+
 # "This tournament match" is the open game. "Which tournament", "the tournament" or "tournament matches" are not.
 GAP_EXCEPTIONS = _whole(r"(?:this|that|the|our|today's)\s+tournament\s+(?:match|game)")
 MAP_CHOICE = (
@@ -4369,9 +4392,7 @@ def check_draft(
         _check_option(
             option, text, mentioned_agents, players, abilities, open_game_id, coach_team_id, partial(add, part)
         )
-        if SOMEONE_HAPPENED.search(original) or any(
-            NAME_HAPPENED.match(original, name.end()) for names in people for name in names.finditer(original)
-        ):
+        if _reports_an_event(original, people):
             add(part, 5, "Say what the ability can do, not what a team or player did. Only a count can say that.")
 
     question_gaps = _gaps(question, map_names, _names_pattern(other_names - agents))

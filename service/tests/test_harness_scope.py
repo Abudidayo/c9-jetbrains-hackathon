@@ -118,6 +118,8 @@ def test_buy_levels_in_a_question(question, levels):
         ("Did we get a kill on B?", "blue"),
         ("Did they kill Kite on B?", None),
         ("Do they plant more than we do?", None),
+        ("Do they plant at different sites from us?", None),
+        ("Where did Sentinels get kills on defense against us? Show the different sites.", "sentinels"),
         # Both teams, or advice, which needs what the other team does.
         ("Where do we plant and where do they plant?", None),
         ("How do we stop them planting B?", None),
