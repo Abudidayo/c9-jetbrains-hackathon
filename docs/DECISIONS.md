@@ -578,7 +578,8 @@ C9-53. The steps below come from trying a real model on invented questions, whic
 
 - **The model names rows, code writes the sentences.** A draft lists count rows, such as C1.3, and up to three options.
   Code writes each row's sentence and adds its rounds, so a number never passes through the model. The checker still
-  checks every part. The only words the model writes that reach the coach are the options' lines.
+  checks every part. The only words the model writes that reach the coach are the options' lines. An option says what an
+  ability can do, not what someone did, and is shown only beside at least one fact.
 - **The app takes the opening steps itself.** For every question it checks coverage, gets six round sets ready (each
   team on defense, on attack and both) and adds the buy levels and the won or lost rounds the question names. With
   highlighted places, it also counts what the other team does in the first two. These steps don't use up the model's 12
@@ -587,7 +588,7 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
   chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
-  plant", needs rows about that team. This reads common wordings only, as the checker does.
+  plant", takes rows about that team only. This reads common wordings only, as the checker does.
 - **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
   checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a

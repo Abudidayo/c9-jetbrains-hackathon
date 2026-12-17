@@ -57,6 +57,8 @@ DONE = (
 ASKS_WHAT_WAS_DONE = re.compile(
     rf"(?<!\bhow\s)\b(?:do|does|did|have|has|had|are|were)\s+(?:the\s+)?(\S+(?:\s+\S+){{0,2}}?)\s+{DONE}", re.IGNORECASE
 )
+# "Do they plant more than we do?" needs both teams' counts.
+COMPARES = re.compile(r"\b(?:than|compared?|versus|vs|differen\w*)\b", re.IGNORECASE)
 NOT = re.compile(r"\b(?:not|never)\b|n['\u2019]t\b", re.IGNORECASE)
 
 
@@ -108,7 +110,9 @@ def winner_in(question: str, teams: dict[str, str | None], coach_team_id: str) -
 
 
 def doer_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> str | None:
-    """The one team whose kills, deaths, plants, buys or positions a question asks for."""
+    """The one team whose kills, deaths, plants, buys or positions a question asks for, if it doesn't compare teams."""
+    if COMPARES.search(question) and len(_teams_in(question, teams, coach_team_id)) > 1:
+        return None
     doers = set()
     for match in ASKS_WHAT_WAS_DONE.finditer(question):
         for team_id, name in teams.items():
@@ -139,14 +143,20 @@ class AskedRounds:
             sides_in(question), buys_in(question), team_ids, names, winner, teams.get(winner), doer, teams.get(doer)
         )
 
-    def _by_the_doer(self, row: CountRow) -> bool:
+    def by_the_doer(self, row: CountRow) -> bool:
+        """Whether a row is about the team whose kills, plants or buys the question asks for, if it asks for one's."""
         # A row of fights is about both teams. A row whose team isn't known is about neither.
         return self.doer is None or isinstance(row, DuelRow) or getattr(row, "team_id", None) == self.doer
+
+    @property
+    def wrong_team(self) -> str:
+        name = self.doer_name or "one team"
+        return f"The question asks what {name} did, and this row is about the other team. Count {name} instead."
 
     def _fits(self, row: CountRow, rounds: RoundSet, side: Side | None, buy: str | None) -> bool:
         """Whether one team played this side at this buy level in the counted rounds. Both teams play the same rounds,
         so "what waits for Cloud9 on defense" also fits a count of what Sentinels did in those rounds."""
-        if not self._by_the_doer(row):
+        if not self.by_the_doer(row):
             return False
         if self.winner and (rounds.winner is None or (rounds.winner == "team") != (rounds.team_id == self.winner)):
             return False
@@ -174,9 +184,6 @@ class AskedRounds:
         sides, buys = self.sides or [None], self.buys or [None]
         if all(covered([side], buys) for side in sides) and all(covered(sides, [buy]) for buy in buys):
             return None
-        if not any(self._by_the_doer(row) for row, _ in counts):
-            name = self.doer_name or "one team"
-            return f"The question asks what {name} did, but these rows are about the other team. Count {name} instead."
         named = " ".join(filter(None, (" and ".join(map(side_label, self.sides)), " and ".join(self.buys))))
         team = f" for {self.team_names[0]}" if len(self.team_names) == 1 else ""
         won = f" won by {self.winner_name or 'one team'}" if self.winner else ""

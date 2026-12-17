@@ -2359,6 +2359,23 @@ def test_options_cannot_promise_results_for_either_team(runner, phrase):
     assert "words of cause or promise" in verdict.problems[0].reason
 
 
+@pytest.mark.parametrize(
+    "text, passes",
+    [
+        ("Jett used Cloudburst from B Site before the plant.", False),
+        ("Cloudburst the corner they usually hold.", False),
+        ("Cloud9 held B Site, so smoke it.", False),
+        ("Smoke B Main, where defenders were standing.", False),
+        ("Cloudburst used over the wall hides the entrance.", True),
+        ("Have Jett smoke the corner defenders can hold.", True),
+    ],
+)
+def test_options_say_nothing_about_what_happened(runner, text, passes):
+    verdict = check_option(text, runner.results)
+    assert verdict.passed is passes
+    assert passes or any("not what a team or player did" in problem.reason for problem in verdict.problems)
+
+
 @pytest.mark.parametrize("phrase", ["blocks vision of B Main", "slows anyone in the area"])
 def test_options_can_say_what_an_ability_does(runner, phrase):
     assert check_option(f"Cloudburst {phrase}.", runner.results).passed

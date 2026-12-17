@@ -142,27 +142,55 @@ def test_a_team_that_shares_its_name_is_shown_without_its_id():
     assert "(id" not in answer.model_dump_json()
 
 
-def test_options_alone_are_an_answer():
-    haunt, promise = (
-        {"agent": "Fade", "ability": "Haunt", "text": text}
-        for text in ("Haunt can reveal players it sees.", "Haunt wins the site.")
-    )
+def test_options_need_a_fact_beside_them():
+    haunt = {"agent": "Fade", "ability": "Haunt", "text": "Haunt can reveal players it sees."}
     kit = call("agent_abilities", agents=["Fade"])
     question = "What can our Fade use to reveal enemies here?"
-    for options in ([haunt], [haunt, promise]):
-        answer = ask(ScriptedModel([kit, *[call("write_answer", options=options)] * MAX_DRAFTS]), question=question)
-        assert (answer.status, answer.claims) == ("answered", [])
-        assert [option.text for option in answer.options] == [haunt["text"]]
-        assert answer.left_out is (len(options) > 1)
-    # Facts that passed before the options were put right stay with them.
-    drafts = [call("write_answer", rows=[GOOD], options=[promise]), call("write_answer", options=[haunt])]
-    answer = ask(ScriptedModel([*COUNT_CALLS, kit, *drafts]))
+    alone, beside = call("write_answer", options=[haunt]), call("write_answer", rows=[GOOD], options=[haunt])
+    model = ScriptedModel([*COUNT_CALLS, kit, alone, beside])
+    answer = ask(model, question=question)
+    assert "options: Add at least one row." in last_reply(model)
     assert ([claim.text for claim in answer.claims], len(answer.options)) == ([GOOD_TEXT], 1)
-    # Options drafted with facts that all failed had nothing to stand on.
-    answer = ask(
-        ScriptedModel([kit, *[call("write_answer", rows=[UNKNOWN], options=[haunt])] * MAX_DRAFTS]), question=question
-    )
+    answer = ask(ScriptedModel([kit, *[alone] * MAX_DRAFTS]), question=question)
     assert (answer.status, answer.options) == ("no_answer", [])
+
+
+def test_a_row_about_the_other_team_is_dropped_beside_a_good_one():
+    counts = [call("count_kills", round_set=rounds, kind="kills") for rounds in ("R1", "R5")]
+    model = ScriptedModel([*counts, *[call("write_answer", rows=["C1.1", "C2.1"])] * MAX_DRAFTS])
+    answer = ask(model, question="Where did Sentinels get kills on defense?")
+    assert "C2.1: The question asks what Sentinels did, and this row is about the other team." in last_reply(model)
+    assert [claim.text for claim in answer.claims] == [GOOD_TEXT]
+
+
+@pytest.mark.parametrize("name", [None, " "])
+@pytest.mark.parametrize("team, words", [("blue", "Our team"), ("sentinels", "The other team")])
+def test_a_team_without_a_name_is_never_shown_by_its_id(team, words, name):
+    listing = sample_catalog()
+    entry = listing.entries[GAME]
+    teams = [item.model_copy(update={"name": name}) if item.id == team else item for item in entry.game.teams]
+    game = entry.game.model_copy(update={"teams": teams})
+
+    def reader(_):
+        detail, rounds = read_entry(entry)
+        return detail.model_copy(update={"game": game}), rounds
+
+    source = CatalogGameSource(Catalog({GAME: replace(entry, game=game)}, []), reader=reader)
+    rounds = "R5" if team == "blue" else "R1"
+    for count in (
+        call("economy", round_set=rounds),
+        call("count_kills", round_set=rounds, kind="kills"),
+        call("ability_use", round_set=rounds),
+    ):
+        answer = ask(
+            ScriptedModel([count, call("write_answer", rows=["C1.1"])]), question="What happened?", source=source
+        )
+        claim = answer.claims[0]
+        assert claim.counted_over in (f"{words} on attack", f"{words} on defense")
+        assert team not in claim.text.split()
+        assert count["tool"] == "ability_use" or claim.text.startswith(f"{words} ")
+    answer = ask(ScriptedModel([GIVE_UP] * 2), question="What happened?", source=source)
+    assert answer.ask_instead.startswith("Where were " + ("Sentinels" if team == "blue" else "the other team"))
 
 
 @pytest.mark.parametrize(
@@ -353,6 +381,13 @@ def test_a_suggested_question_has_an_answer_in_this_game(monkeypatch):
         return result.model_copy(update={"rows": []})
 
     monkeypatch.setattr(CountTools, "position_heat", no_positions)
+    ability_use = CountTools.ability_use
+
+    @wraps(ability_use)
+    def no_places(*args, **kwargs):
+        result = ability_use(*args, **kwargs)
+        return result.model_copy(update={"rows": [row.model_copy(update={"area": None}) for row in result.rows]})
+
     for answer, instead in (
         (
             ask(ScriptedModel([GIVE_UP] * 2), highlighted=["B Site"]),
@@ -367,6 +402,10 @@ def test_a_suggested_question_has_an_answer_in_this_game(monkeypatch):
         assert answer.ask_instead == instead
         # Looking for a question to suggest isn't part of the answer.
         assert all(entry.arguments.get("split_by") != "area" for entry in answer.calls)
+    # Their abilities are recorded, but not where they stood.
+    monkeypatch.setattr(CountTools, "ability_use", no_places)
+    answer = ask(ScriptedModel(), question="Where did Haunt land?")
+    assert answer.ask_instead == "Which abilities did Sentinels use before the plant?"
 
 
 def test_tool_budget_leaves_out_the_apps_own_steps_and_is_announced_once():

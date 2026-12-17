@@ -1,6 +1,7 @@
 """Run one question through the tools and release only checked answer parts."""
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from ..models import Observation
 from ..places import places_for_map
+from ..teams import nonblank_text
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
 from .draft import Claim, Draft, NotInData, Option
@@ -30,6 +32,9 @@ MAX_TURNS = MAX_TOOL_CALLS + MAX_DRAFTS
 NO_ANSWER = "I couldn't find an answer in this game."
 RAN_OUT = "I ran out of time or steps before I could finish the answer."
 UNREADABLE = "I couldn't read the open game."
+NO_FACT = (
+    "Add at least one row. An option is shown beside the facts it follows from, so run a count first if none fits."
+)
 SENT_BACK = "Is there a count that fits? If so, run it and send its rows. If not, send cannot_answer again."
 # Questions to suggest, each with the count on the other team's rounds that answers it: one for each thing the data
 # never has, in that order.
@@ -110,6 +115,12 @@ class _Question:
         # Set once the game could be read.
         self.game_set: str | None = None
         self.other: tuple[str, str] | None = None
+        # The records call a team without a name by its id, which means nothing to the coach.
+        self.nameless = {
+            team_id: "Our team" if team_id == runner.coach_team_id else "The other team"
+            for team_id, name in teams.items()
+            if not name
+        }
         self.places: list[str] = []
         self.good_claims: list[CitedClaim] = []
         self.good_options: list[Option] = []
@@ -153,7 +164,10 @@ class _Question:
                     counted = self.runner.prepare(tool, round_set=rounds.name, team=team_id, **args)
                 except ValueError:
                     continue
-                if any(row.count for row in counted.rows):
+                placed = args.get("split_by") == "area"
+                if any(
+                    row.count and sentence(row, counted, rounds) and (not placed or row.area) for row in counted.rows
+                ):
                     return question
         except LimitReached, ValueError:
             pass
@@ -167,17 +181,24 @@ class _Question:
             calls=self.calls,
         )
 
+    def _for_the_coach(self, text: str, team_id: str | None) -> str:
+        """The text without a team's id, which the records add to a name two teams share and use when there is none."""
+        text = text.replace(f" (id {team_id})", "")
+        if team_id in self.nameless and re.match(rf"{re.escape(team_id)}(?!\w)", text):
+            text = self.nameless[team_id] + text.removeprefix(team_id)
+        return text
+
     def fact(self, item: CitedClaim) -> AnswerClaim:
         result, row = item.result, item.row
         rounds = round_set_for(result, self.runner.results)
+        by_team = row.names[0] == getattr(row, "team_id", None)
         return AnswerClaim(
-            text=item.claim.text,
+            text=self._for_the_coach(item.claim.text, row.team_id) if by_team else item.claim.text,
             rounds=item.claim.rounds,
             tool=result.tool,
             opens_in=result.opens_in,
             filters=result.filters,
-            # The id tells two teams with one name apart for the tools. The coach has one of them open.
-            counted_over=rounds.definition.replace(f" (id {rounds.team_id})", ""),
+            counted_over=self._for_the_coach(rounds.definition, rounds.team_id),
             not_counted=not_counted(row, result, rounds),
             count=row.count,
             out_of=row.out_of,
@@ -255,6 +276,8 @@ class _Question:
             rows = f"{count_name}.1 to {count_name}.{len(result.rows)}" if result.rows else "no rows"
             raise ValueError(f"Unknown row. {count_name} has {rows}.")
         row = result.rows[number - 1]
+        if not self.asked_rounds.by_the_doer(row):
+            raise ValueError(self.asked_rounds.wrong_team)
         text = sentence(row, result, round_set_for(result, self.runner.results))
         if text is None:
             raise ValueError("This row has no sentence to show. Pick another row.")
@@ -274,19 +297,17 @@ class _Question:
                 keys.append(key)
             except ValueError as error:
                 problems.append(Problem(part=key, rule=1, reason=str(error)))
+        if args.get("options") and not args.get("rows"):
+            problems.append(Problem(part="options", rule=1, reason=NO_FACT))
         if claims and (reason := self._rounds_not_covered(claims)):
             problems.append(Problem(part="rows", rule=1, reason=reason))
         options = [Option(**option) for option in args.get("options", [])]
         verdict = self.check(claims, options)
         failed = {problem.part for problem in verdict.problems}
         good = [item for i, item in enumerate(claims, 1) if f"claim {i}" not in failed]
-        good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
         if good and not self._rounds_not_covered(good):
             self.good_claims = good
-            self.good_options = good_options
-        elif good_options and not args.get("rows"):
-            # Options alone can answer "what can our Fade use here?". Facts that passed before stay with them.
-            self.good_options = good_options
+            self.good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
         parts = {f"claim {i}": key for i, key in enumerate(keys, 1)}
         problems += [
             problem.model_copy(update={"part": parts.get(problem.part, problem.part)}) for problem in verdict.problems
@@ -295,9 +316,9 @@ class _Question:
         return Verdict(problems=problems, notes=verdict.notes), feedback
 
     def finish(self, *, ran_out: bool = False) -> Answer:
-        """Show what passed in the last usable draft. Without one, a question that ran out of time or calls shows the
-        first fact of its latest counts."""
-        if self.good_claims or self.good_options:
+        """Show what passed in the last draft with usable claims. Without one, a question that ran out of time or calls
+        shows the first fact of its latest counts."""
+        if self.good_claims:
             verdict = self.check(self.good_claims, self.good_options)
             if not verdict.passed:
                 # A whole-draft problem can make individually good claims incompatible together.
@@ -308,12 +329,11 @@ class _Question:
                         claims.append(claim)
                         verdict = checked
                 for option in self.good_options:
-                    if (claims or not self.good_claims) and (checked := self.check(claims, [*options, option])).passed:
+                    if claims and (checked := self.check(claims, [*options, option])).passed:
                         options.append(option)
                         verdict = checked
                 self.good_claims, self.good_options = claims, options
-            covered = not (self.good_claims and self._rounds_not_covered(self.good_claims))
-            if (self.good_claims or self.good_options) and verdict.passed and covered:
+            if self.good_claims and verdict.passed and not self._rounds_not_covered(self.good_claims):
                 return self.answered(verdict, left_out=True, ran_out=ran_out)
         if not ran_out:
             return self.no_answer()
@@ -351,7 +371,7 @@ def answer_question(
 ) -> Answer:
     runner = ToolRunner(source, open_game_id, coach_team_id, clock=clock, seconds=seconds)
     entry = source.entries.get(open_game_id)
-    teams = {team.id: team.name for team in entry.game.teams} if entry else {}
+    teams = {team.id: nonblank_text(team.name) for team in entry.game.teams} if entry else {}
     question = _Question(asked, runner, teams)
     try:
         games = question.prepare("find_games", {"game_id": open_game_id})
@@ -415,9 +435,7 @@ def answer_question(
                         drafts += 1
                         verdict, content = question.draft(args)
                         if verdict.passed:
-                            # Options sent alone after facts that passed are checked again together with them.
-                            alone = question.good_claims and not args.get("rows")
-                            return question.finish() if alone else question.answered(verdict)
+                            return question.answered(verdict)
                         if drafts == MAX_DRAFTS:
                             return question.finish(ran_out=not runner.remaining_calls)
                     else:
