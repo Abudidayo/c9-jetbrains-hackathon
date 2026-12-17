@@ -234,6 +234,8 @@ hosted team choice lives in tab memory.
   with the reason in `missing`, before the first such list, when the list names no gun, when a full report covers the
   player but neither it nor the event's own record holds such a list, and after the player buys, picks up or drops
   something without a new one. Undoing one of those follows the same rule, so without a new list the gun is unknown.
+  Picking up or dropping the spike changes no gun, and the event's own record then lists only the spike, so `weapon`
+  stays as it was.
   From a player's death until they are alive again, `weapon` is the gun they had when they died. A dead player can't
   pick anything up, so a list from their death or later can still name it: `weapon` becomes the main gun in that list.
   A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
@@ -270,7 +272,9 @@ hosted team choice lives in tab memory.
   `cast_direction` is the horizontal x/y component of the supplement's interpolated aim vector at the cast. It
   requires a matching position and a usable view with quality `ok`. Otherwise it is null. It gives an estimated
   direction only, never a distance or a landing point. Player movement is not a substitute for aim.
-- A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
+- A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known. The
+  feed records the spike being picked up or dropped as it does any other item (`player-pickedUp-item`,
+  `player-dropped-item`), and only those of the item with the id `spike` are spike actions.
   `actor_position` is the player's position at the action, never an inferred landing spot for a dropped Spike.
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
@@ -516,9 +520,9 @@ timeline, with the same round clock and the same positions.
   and never dropped. `excluded_use_rounds` lists the rounds those uses were in, each once, so a screen can say
   "3 uses left out (rounds 4, 7)" without counting. As in Duels, the team is decided per
   game: a player with one known team in the game played a round when they were observed in it or took an action in
-  it (a cast, a kill, being killed, or a spike action such as a plant or defuse), even with no observation of them
-  there. Such a round has no inventory recorded. When a round's observations do not name a player's agent or name, the one they were seen
-  with in that game is used, if it is the only one.
+  it (a cast, a kill, being killed, or a spike action such as a pickup, plant or defuse), even with no observation of
+  them there. Such a round has no inventory recorded. When a round's observations do not name a player's agent or
+  name, the one they were seen with in that game is used, if it is the only one.
 - **Each use has a place.** `place` is the nearest named place on the map (the map's own named points, the ones
   the map labels show) to where the player stood, if one is within `place_rule.radius` (1500 game units, 15
   metres), with `place_status: "named"`. A use farther than that from every named point has `place: null` and

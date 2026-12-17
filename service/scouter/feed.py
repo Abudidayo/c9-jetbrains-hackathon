@@ -149,6 +149,16 @@ def placed_time(recorded: datetime | None, floor: datetime | None, ceiling: date
     return floor if floor is not None and recorded < floor else recorded
 
 
+def moves_spike(event) -> bool:
+    """Whether a player picked up or dropped the spike. The feed records that as it does any other item."""
+    spike = text_id(event_object(event, "target"))
+    return event["type"].endswith("-item") and spike is not None and spike.lower() == "spike"
+
+
+def is_spike_action(event) -> bool:
+    return "bomb" in event["type"].lower() or moves_spike(event)
+
+
 def reported_event(event, at, supplement, time_recorded):
     kind = event["type"]
     actor, target = event_object(event, "actor"), event_object(event, "target")
@@ -171,7 +181,7 @@ def reported_event(event, at, supplement, time_recorded):
         return Kill(
             at=at, time_recorded=time_recorded, killer_id=actor["id"], victim_id=target["id"], label=KILL_EVENTS[kind]
         )
-    if "bomb" in kind.lower():
+    if is_spike_action(event):
         state = event_object(event, "actor", "state") if actor.get("type") == "player" else {}
         point = own_position(state.get("position")) or own_position(as_object(state.get("game")).get("position"))
         return Spike(
@@ -474,9 +484,10 @@ def reported_guns(event, full_reports) -> dict[str, str | None]:
 
     A full report can do that, and so can the event's own record of its actor or target. A partial report names only
     the items that changed. After a player buys, picks up or drops an item without such a list, their gun is unknown.
+    Picking up or dropping the spike changes no gun, and the event's own record then lists only the spike.
     """
     guns, lists = {}, []
-    for role in ("actor", "target"):
+    for role in () if moves_spike(event) else ("actor", "target"):
         player_id = text_id(event_object(event, role))
         if event_object(event, role).get("type") == "player" and player_id is not None:
             lists.append((player_id, listed_items(as_object(event_object(event, role, "state").get("game")))))
@@ -496,7 +507,7 @@ def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | No
     actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind in KILL_EVENTS or kind in RESPAWN_EVENTS:
         return ({"alive"} if player_id == target.get("id") else set()), {}
-    if kind == "player-used-ability" or "Bomb" in kind:
+    if kind == "player-used-ability" or is_spike_action(event):
         return set(), {}
 
     # Other actions can change the life status and charges of a player involved in them. A name, agent or position only

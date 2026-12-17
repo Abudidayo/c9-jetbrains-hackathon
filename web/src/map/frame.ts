@@ -66,9 +66,11 @@ export function spikeChange(event: Spike): SpikeState | undefined {
     case "player-started-plantbomb":
     case "player-completed-pickupbomb":
     case "player-pickedup-bomb":
+    case "player-pickedup-item": // A spike event only ever names the spike as its item.
       return { kind: "carried", playerId: event.player_id };
     case "player-completed-dropbomb":
     case "player-dropped-bomb":
+    case "player-dropped-item":
       return event.actor_position ? { kind: "dropped", actorPosition: event.actor_position } : { kind: "dropped" };
     case "player-completed-plantbomb":
       return event.actor_position ? { kind: "planted", actorPosition: event.actor_position } : { kind: "planted" };
