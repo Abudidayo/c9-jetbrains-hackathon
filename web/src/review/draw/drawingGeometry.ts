@@ -60,6 +60,29 @@ export function markerCentre(point: GamePoint, unit: number) {
   return inset(point, markerRadius * unit);
 }
 
+// A Vision marker is a cone of sight from its icon (DECISIONS D-053). Size picks how wide it is, as narrow, medium and
+// wide cones are separate tools on other planners; Thick is VALORANT's unzoomed view. It reaches to the first wall.
+export const visionWidths: Record<Drawing["size"], number> = { Thin: 30, Medium: 60, Thick: 103 };
+// How far a cone reaches when the map picture can't be read to find its walls, in map units.
+export const visionReachWithoutWalls = 320;
+// The aim handle sits this many screen pixels from the icon's centre, along the cone.
+export const visionHandleDistance = 48;
+export const visionHandleRadius = 7;
+
+/** The way a Vision marker looks, in radians on the board. A marker saved without an aim looks straight up the screen. */
+export function visionAngle(points: GamePoint[], unit: number) {
+  const [from, to] = points;
+  const centre = markerCentre(from, unit);
+  return to && distance(centre, to) > 0 ? Math.atan2(to.y - centre.y, to.x - centre.x) : -Math.PI / 2;
+}
+
+/** The board point a Vision marker at `from` aims through when it looks at `angle`: where its aim handle is drawn. */
+export function visionAimAt(from: GamePoint, angle: number, unit: number) {
+  const centre = markerCentre(from, unit);
+  const reach = visionHandleDistance * unit;
+  return { x: centre.x + Math.cos(angle) * reach, y: centre.y + Math.sin(angle) * reach };
+}
+
 function drawingFontSize(drawing: Drawing) {
   return drawing.kind === "Text" ? { Thin: 13, Medium: 15, Thick: 18 }[drawing.size] : 13;
 }

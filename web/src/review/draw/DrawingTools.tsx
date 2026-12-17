@@ -97,6 +97,10 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
           </button>}
         </div>
         <div className="draw-markers">{markerTools.map(marker => toolButton(marker))}</div>
+        {editor.tool === "Vision" && <p className="draw-note">
+          Click where the player stands, or drag the way they look. Size sets how wide they see. Use Move to drag the
+          round handle and turn it.
+        </p>}
         {editingLabel && isMarker(editor.tool) && <div className="draw-entry">
           <label htmlFor="draw-marker-label">Marker label</label>
           <input id="draw-marker-label" value={editor.markerLabel} maxLength={markerLabelLimit}

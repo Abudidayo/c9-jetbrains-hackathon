@@ -2207,6 +2207,106 @@ it("moves a Vision marker that is aimed at the edge of the map", async () => {
   expect(iconX()).toBeCloseTo(512 + 20 * 1024 / 400);
 });
 
+// Where a Vision marker is on the board: its icon's centre, its aim handle, and the far ends of its cone.
+function visionOn(layer: Element) {
+  const mark = layer.querySelector('[data-drawing="Vision"]')!;
+  const [x, y] = mark.querySelector("[data-marker-icon]")!.getAttribute("transform")!.match(/translate\(([-\d.]+) ([-\d.]+)\)/)!
+    .slice(1).map(Number);
+  const cone = mark.querySelector("[data-vision-cone]")!.getAttribute("points")!.split(" ").slice(1)
+    .map(point => point.split(",").map(Number));
+  const handle = layer.querySelector("[data-vision-handle]")?.getAttribute("transform")
+    ?.match(/translate\(([-\d.]+) ([-\d.]+)\)/)?.slice(1).map(Number);
+  const bearing = (point: number[]) => (Math.atan2(point[1] - y, point[0] - x) * 180 / Math.PI + 450) % 360;
+  const [first, last] = [cone[0], cone.at(-1)!];
+  // Between the cone's two edges. Without walls every ray has the same reach.
+  const middle = [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2];
+  const width = (bearing(last) - bearing(first) + 360) % 360;
+  return { x, y, cone, handle, looks: bearing(middle) % 360, width };
+}
+
+// Client pixels on the invented 400 by 400 board at (20, 10), for a board point.
+const onScreen = ([x, y]: number[]): [number, number] => [20 + x * 400 / MAP_SIZE, 10 + y * 400 / MAP_SIZE];
+
+it("places a Vision cone with a click, looking straight up, wide as the chosen size", async () => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose("Vision");
+  expect(screen.getByText(/Click where the player stands/)).toBeInTheDocument();
+  await choose("Thick");
+  drag(surface, [220, 210]);
+  const cone = visionOn(layer);
+  expect(cone.x).toBeCloseTo(512);
+  expect(cone.looks).toBeCloseTo(0, 0);
+  expect(cone.width).toBeCloseTo(103, 0);
+  // With no map picture to find walls, the cone reaches a set distance.
+  for (const end of cone.cone) expect(Math.hypot(end[0] - cone.x, end[1] - cone.y)).toBeLessThanOrEqual(320.01);
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([
+    { kind: "Vision", size: "Thick", points: [expect.any(Object), expect.any(Object)] },
+  ]));
+  // Thin and Medium give narrower cones.
+  for (const [size, width] of [["Thin", 30], ["Medium", 60]] as const) {
+    await choose("Erase");
+    drag(surface, onScreen([cone.x, cone.y]));
+    await choose("Vision");
+    await choose(size);
+    drag(surface, [220, 210]);
+    expect(visionOn(layer).width).toBeCloseTo(width, 0);
+  }
+});
+
+it("aims a Vision cone the way a placing drag goes", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Vision");
+  drag(surface, [220, 210], [220, 300], [260, 250]);
+  expect(visionOn(layer).looks).toBeCloseTo(180, 0);
+});
+
+it("turns a Vision cone by dragging its handle with Move, and keeps the turn when the map is moved", async () => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose("Vision");
+  drag(surface, [220, 210]);
+  expect(layer.querySelector("[data-vision-handle]")).toBeNull();
+  await choose("Move");
+  const placed = visionOn(layer);
+  expect(placed.handle![1]).toBeLessThan(placed.y);
+  // Drag the handle round to the right of the icon.
+  drag(surface, onScreen(placed.handle!), onScreen([placed.x + 100, placed.y]), onScreen([placed.x + 60, placed.y - 60]));
+  const turned = visionOn(layer);
+  expect(turned.looks).toBeCloseTo(90, 0);
+  expect(turned.x).toBeCloseTo(placed.x);
+  expect(turned.handle![0]).toBeGreaterThan(turned.x);
+  await waitFor(() => {
+    const [from, to] = (lastSave(work)?.content as { points: { x: number; y: number }[] }[])[0].points;
+    expect(Math.hypot(to.x - from.x, to.y - from.y)).toBeGreaterThan(0);
+  });
+  // Dragging the icon moves the cone and keeps the way it looks.
+  drag(surface, onScreen([turned.x, turned.y]), onScreen([turned.x - 50, turned.y + 40]));
+  const moved = visionOn(layer);
+  expect(moved.x).toBeCloseTo(turned.x - 50);
+  expect(moved.looks).toBeCloseTo(90, 0);
+});
+
+it("turns and removes a Vision cone from the keyboard", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  await choose("Vision");
+  drag(surface, [220, 210]);
+  await choose("Move");
+  const handle = screen.getByRole("slider", { name: "Aim Vision" });
+  expect(handle).toHaveAttribute("aria-valuenow", "0");
+  handle.focus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  expect(screen.getByRole("slider", { name: "Aim Vision" })).toHaveAttribute("aria-valuenow", "30");
+  await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+  expect(screen.getByRole("slider", { name: "Aim Vision" })).toHaveAttribute("aria-valuenow", "345");
+  expect(visionOn(layer).looks).toBeCloseTo(345, 0);
+  // Undo takes back one turn at a time.
+  await user.keyboard("{Control>}z{/Control}");
+  expect(screen.getByRole("slider", { name: "Aim Vision" })).toHaveAttribute("aria-valuenow", "30");
+  screen.getByRole("slider", { name: "Aim Vision" }).focus();
+  await user.keyboard("{Delete}");
+  expect(layer.querySelector('[data-drawing="Vision"]')).toBeNull();
+  expect(surface).toHaveFocus();
+});
+
 it("keeps another tab's drawing on save and can still undo this tab's drawing", async () => {
   const store = drawingStore();
   const work = vi.fn<DrawingRequest>(options => store(options));

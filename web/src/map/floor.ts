@@ -54,24 +54,36 @@ export function onFloor(point: { x: number; y: number }, floor: Floor | null, ro
   return floor.alpha[row * floor.size + column] >= FLOOR_ALPHA;
 }
 
-// VALORANT's unzoomed 16:9 horizontal angle. The feed has travel, not camera yaw.
-// Stop rays at holes in the minimap. Its silhouette cannot resolve height, smoke or doors.
-export function travelCone(origin: { x: number; y: number }, angle: number, floor: Floor, rotation: Rotation) {
+/**
+ * A cone of sight from `origin` on the board, as SVG polygon points: `rays` rays spread evenly over `width` degrees
+ * around `angle` (radians, on the board). Each ray stops at the first step off the floor, so walls and the map's edge
+ * end it, and the cone shows through a doorway but not through the wall beside it. With `reach`, no ray goes further.
+ * Without a floor to read, only the map's square and `reach` end the rays. The minimap's silhouette cannot resolve
+ * height, smoke or doors.
+ */
+export function sightCone({ origin, angle, width, floor, rotation, rays = 40, reach = Infinity }: {
+  origin: { x: number; y: number }; angle: number; width: number; floor: Floor | null; rotation: Rotation;
+  rays?: number; reach?: number;
+}) {
   const points = [`${origin.x},${origin.y}`];
-  const angleWidth = 103;
-  const steps = 40;
-  const step = MAP_SIZE / floor.size;
-  for (let i = 0; i <= steps; i++) {
-    const ray = angle + (i / steps - .5) * angleWidth * Math.PI / 180;
+  const step = MAP_SIZE / (floor?.size ?? 512);
+  const most = Math.floor(Math.min(reach, 2 * MAP_SIZE) / step);
+  for (let i = 0; i <= rays; i++) {
+    const ray = angle + (i / rays - .5) * width * Math.PI / 180;
     const dx = Math.cos(ray) * step;
     const dy = Math.sin(ray) * step;
     let { x, y } = origin;
-    // The first gap or map boundary ends the ray, regardless of distance.
-    while (onFloor({ x: x + dx, y: y + dy }, floor, rotation)) {
+    for (let taken = 0; taken < most && onFloor({ x: x + dx, y: y + dy }, floor, rotation); taken++) {
       x += dx;
       y += dy;
     }
     points.push(`${x.toFixed(2)},${y.toFixed(2)}`);
   }
   return points.join(" ");
+}
+
+// VALORANT's unzoomed 16:9 horizontal angle. The feed has travel, not camera yaw.
+// The first gap or map boundary ends a ray, regardless of distance.
+export function travelCone(origin: { x: number; y: number }, angle: number, floor: Floor, rotation: Rotation) {
+  return sightCone({ origin, angle, width: 103, floor, rotation });
 }
