@@ -30,7 +30,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 |---|---|---|
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
-| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events` and `alive` | One round of that game |
+| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events`, `alive` and `star_uses` | One round of that game |
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
 | `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team took into each round of that game, and the kind of round |
@@ -206,6 +206,16 @@ hosted team choice lives in tab memory.
   sample at or before `at`, so at a time with several samples the last decides. `alive` is null, with the reason in
   `missing`, while any of those players has no recorded status, including a player shown early. It is never counted
   as zero then. The Replay roster shows it as "3 alive" in the team's heading.
+- `star_uses` lists each change in what a player did with Astra's stars this round, in time order, as
+  `scouter/stars.py` counts them from this round's `players` and `events` (DECISIONS D-051). A player has an entry
+  once a sample lists the `stars` ability or a recorded use is of it. Each entry has `at`, `player_id` and four counts
+  of the recorded uses from the round's start to `at` (`counted_over`): `placed` (uses of `stars`), `gravity_well`,
+  `nova_pulse` and `nebula_or_dissipate` (the match data gives Nebula and Dissipate one ID). It holds until that
+  player's next entry. A count is null, with the reason in `missing`, from the moment that ability's charges drop by
+  more than the uses recorded since the sample before, and all four are null when the round's `events` are. It is never
+  counted as zero then. The match data has no event for a star coming back, so that isn't counted, and never says
+  where a star sits. The stars she has left are the `stars` ability's `charges` in `players`. The Replay roster shows
+  both on her stars item: the count left on the icon and "3 placed" beside it, with the rest in its tooltip.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own

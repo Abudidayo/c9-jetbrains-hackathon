@@ -519,7 +519,7 @@ it("shows a saved snapshot as a block with its picture, and opens the review whe
       { kind: "replay_map", round_number: 13, seconds: 30, region: null, drawings: [] }),
   ));
   // Invented: one player of North recorded at the start of round 13.
-  service.rounds[13] = { game_id: gameId, round_number: 13, events: [], missing: {}, alive: [], players: [{
+  service.rounds[13] = { game_id: gameId, round_number: 13, events: [], missing: {}, alive: [], star_uses: [], players: [{
     player_id: "ana", name: "Ana", agent: "Jett", team_id: "a", position: { x: 100, y: -2000 }, at: "2030-01-01T13:00:00Z",
     previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {},
   }] };
@@ -1194,7 +1194,7 @@ const placedSample = (player_id: string, team_id: string, name: string, agent: s
   weapon: null, abilities: [], missing: {},
 });
 const roundWithKill: components["schemas"]["Timeline"] = {
-  game_id: gameId, round_number: 12, missing: {}, alive: [],
+  game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
   players: [placedSample("ana", "a", "Ana", "Jett", -2000), placedSample("cy", "b", "Cy", "Omen", 2000)],
   roster: [duelPlayer("ana", "a", "Ana", "Jett"), duelPlayer("cy", "b", "Cy", "Omen")],
   events: [{ kind: "kill", time_recorded: true, at: at(12, 4), killer_id: "ana", victim_id: "cy" }],

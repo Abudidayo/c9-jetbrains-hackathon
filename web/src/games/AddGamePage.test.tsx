@@ -95,7 +95,7 @@ beforeEach(() => {
     round_number: 1,
     players: null,
     events: [],
-    alive: [],
+    alive: [], star_uses: [],
     missing: { players: "No timed player observations were recorded for this round." },
   } satisfies components["schemas"]["Timeline"]);
   checked();

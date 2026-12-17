@@ -54,7 +54,7 @@ export interface PictureGame {
   cache: PictureCache;
 }
 
-const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [] };
+const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [], star_uses: [] };
 const emptyTime = "1970-01-01T00:00:00Z";
 const noLoad = () => Promise.resolve(null);
 // A panel drawn in a picture is only looked at: what it would do on a click does nothing.

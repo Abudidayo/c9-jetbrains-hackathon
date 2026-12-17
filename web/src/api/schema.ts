@@ -1983,6 +1983,52 @@ export interface components {
             time_recorded: boolean;
         };
         /**
+         * StarUses
+         * @description What a player did with Astra's stars from the round's start until `at`, until their next entry (`scouter.stars`).
+         *
+         *     The match data records placing a star and turning one into a Gravity Well, a Nova Pulse or a Nebula / Dissipate,
+         *     each as its own use. It has no event for a star coming back, so those aren't counted, nor where a star sits.
+         */
+        StarUses: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Counted Over
+             * @default the uses the match data recorded for this player from the round's start to this moment
+             * @constant
+             */
+            counted_over: "the uses the match data recorded for this player from the round's start to this moment";
+            /**
+             * Gravity Well
+             * @description Not every use was recorded this round, so this count isn't known.
+             */
+            gravity_well: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Nebula Or Dissipate
+             * @description Not every use was recorded this round, so this count isn't known.
+             */
+            nebula_or_dissipate: number | null;
+            /**
+             * Nova Pulse
+             * @description Not every use was recorded this round, so this count isn't known.
+             */
+            nova_pulse: number | null;
+            /**
+             * Placed
+             * @description Not every use was recorded this round, so this count isn't known.
+             */
+            placed: number | null;
+            /** Player Id */
+            player_id: string;
+        };
+        /**
          * StatsMapView
          * @description The map beside the Stats tab: the fights of a Duels cell, or every kill in the round bar's round on Economy.
          */
@@ -2266,6 +2312,11 @@ export interface components {
             roster?: components["schemas"]["ReplayPlayer"][];
             /** Round Number */
             round_number: number;
+            /**
+             * Star Uses
+             * @description Each change in what a player did with Astra's stars this round, in time order.
+             */
+            readonly star_uses: components["schemas"]["StarUses"][];
         };
         /** UnreadableGame */
         UnreadableGame: {
