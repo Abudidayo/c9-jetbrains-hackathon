@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { GameReview } from "../GameReview";
@@ -365,7 +365,7 @@ it("shows snapshots and little homie's text that are saved, without offering to 
   expect(within(page).getByText("Evaluation - 4 blocks")).toBeVisible();
   const snapshot = within(page).getByRole("group", { name: "Snapshot, block 3 of 4" });
   expect(within(snapshot).queryByRole("textbox", { name: "Snapshot title" })).not.toBeInTheDocument();
-  // The title stands above the picture, as on the board, and becomes a text box only on Edit title.
+  // The title stands above the picture, as on the board, and becomes a text box only when it is clicked.
   expect(within(snapshot).getByText("Invented snapshot")).toBeVisible();
   expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
   expect(within(snapshot).getByText("Written by little homie")).toBeVisible();
@@ -749,17 +749,67 @@ it("fits each text box to its text again when the page gets narrower", async () 
   expect(body.style.height).toBe("98px");
 });
 
-it("edits a snapshot's title where it stands", async () => {
-  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind) });
-  const snapshot = await within(page).findByRole("group", { name: "Snapshot, block 3 of 4" });
-  await user.click(within(snapshot).getByRole("button", { name: "Edit title" }));
-  const title = within(snapshot).getByRole("textbox", { name: "Snapshot title" });
-  expect(title).toHaveValue("Invented snapshot");
-  await user.type(title, " at B");
-  await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toEqual({
-    ...everyKind[2], title: "Invented snapshot at B",
-  }));
-  expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+describe("a snapshot's title", () => {
+  async function openSnapshot() {
+    const opened = await openEvaluation({ saved: savedEvaluation(everyKind) });
+    const snapshot = await within(opened.page).findByRole("group", { name: "Snapshot, block 3 of 4" });
+    return { ...opened, snapshot };
+  }
+
+  it("has no separate Edit title link and is edited where it stands, saving on Enter", async () => {
+    const { user, service, snapshot } = await openSnapshot();
+    expect(within(snapshot).queryByRole("button", { name: /^(Edit|Hide) title$/ })).not.toBeInTheDocument();
+    await user.click(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }));
+    const title = within(snapshot).getByRole("textbox", { name: "Title of Invented snapshot" });
+    expect(title).toHaveFocus();
+    expect(title).toHaveValue("Invented snapshot");
+    await user.keyboard("{End} at B{Enter}");
+    // The text box is gone and the title it holds is back, with the focus on it again.
+    const back = within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot at B" });
+    expect(back).toHaveFocus();
+    expect(back).toHaveTextContent("Invented snapshot at B");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toEqual({
+      ...everyKind[2], title: "Invented snapshot at B",
+    }));
+    expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+    expect(within(snapshot).getByRole("button", { name: "Open in review: Invented snapshot at B" })).toBeVisible();
+  });
+
+  it("opens from the keyboard", async () => {
+    const { user, snapshot } = await openSnapshot();
+    within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }).focus();
+    await user.keyboard("{Enter}");
+    expect(within(snapshot).getByRole("textbox", { name: "Title of Invented snapshot" })).toHaveFocus();
+  });
+
+  it("saves when the focus leaves it", async () => {
+    const { user, service, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }));
+    await user.keyboard("{End}!");
+    await user.click(within(snapshot).getByRole("textbox", { name: "Note" }));
+    expect(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot!" })).toBeVisible();
+    await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toEqual({ ...everyKind[2], title: "Invented snapshot!" }));
+  });
+
+  it("keeps the title it had on Esc, without closing the page", async () => {
+    const { user, service, page, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }));
+    await user.keyboard("{End} nope{Escape}");
+    expect(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" })).toHaveFocus();
+    expect(page).toBeVisible();
+    await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+    expect(service.saves).toHaveLength(0);
+  });
+
+  it("goes back to the title it had when it is cleared", async () => {
+    const { user, service, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }));
+    await user.clear(within(snapshot).getByRole("textbox", { name: "Title of Invented snapshot" }));
+    await user.keyboard("{Enter}");
+    expect(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" })).toBeVisible();
+    await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+    expect(service.saves).toHaveLength(0);
+  });
 });
 
 it("shows the match in the title's place without making it text the coach saves", async () => {
