@@ -531,9 +531,9 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3e).
   spike alone. The service reads only the second, which so far only the invented match has. It waits for a look at the
   real records.
 
-## D-048 How two counts are put side by side - Proposed
+## D-048 How two counts are put side by side - Accepted
 
-Proposed on 2026-12-17 (C9-39, part 3e). Jessica confirms it before the pull request merges.
+Decided by Jessica on 2026-12-17 (C9-39, part 3e).
 
 - **The same count, twice:** `compare` runs one of the Count tools on two round sets with the same filters, such as plants
   on Ascent and on Bind, or ability uses in eco and in full buy rounds. It counts nothing itself, so each side is the
