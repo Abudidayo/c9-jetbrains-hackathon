@@ -2999,16 +2999,21 @@ def test_a_count_of_the_other_team_cannot_say_what_the_round_sets_team_bought(ru
     ]
 
 
-def test_ability_claim_cannot_use_a_name_two_players_share(ability_claim):
+@pytest.mark.parametrize("twin,passes", [("Kite", False), (" kite ", False), ("Orrin", True), (None, True)])
+def test_ability_claim_cannot_use_a_name_two_players_share(ability_claim, twin, passes):
+    # The count can be of one of them alone, so the other has no row in it.
     results, result, row = ability_claim
-    twin = row.model_copy(update={"player_id": "other", "count": 2, "rounds": row.rounds[:2]})
-    result = result.model_copy(update={"rows": [row, twin]})
-    for count in (5, 2):
-        text = f"Killjoy used Turret from B Site facing B Main in {count} of 12 rounds."
-        draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds[:1])])
-        (problem,) = judge(draft, [*results, result]).problems
-        assert problem.rule == 1
-        assert "Two players of this count share a name" in problem.reason
+    player = next(member for member in result.game_players if member.player_name == "Kite")
+    row = row.model_copy(update={"names": ["Kite", *row.names[1:]], "player_id": player.player_id})
+    other = player.model_copy(update={"player_id": "other", "player_name": twin})
+    result = result.model_copy(update={"rows": [row], "game_players": [*result.game_players, other]})
+    text = "Kite used Turret from B Site facing B Main in 5 of 12 rounds."
+    verdict = judge(Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds[:1])]), [*results, result])
+    assert verdict.passed == passes, verdict.problems
+    if not passes:
+        assert [(problem.rule, problem.reason) for problem in verdict.problems] == [
+            (1, "Two players of these games share a name, so a claim can't say whose count it is. Use another count.")
+        ]
 
 
 def test_ability_claim_says_whose_agent_when_both_teams_played_it(ability_claim):

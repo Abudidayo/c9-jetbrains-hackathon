@@ -63,7 +63,7 @@ An ability-use claim has one sentence with the caster, "used", the ability and i
 area and faced place in their own roles when the row gives them, and uses the result's part of the round. Its optional
 time is the row's time text. The checker reads these pieces in place and turns down any extra words. A cast records
 where the player stood and faced when they used it. The checker applies the same count, round and scope checks. When
-two players of the count share a name, no claim can use it: the name doesn't say whose count it is.
+two players in the count's games share a name, no claim can use either's count: the name doesn't say whose it is.
 
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
@@ -1001,6 +1001,8 @@ class _CountRow:
     times: frozenset[tuple[tuple[str, int], Number | None]] = frozenset()
     thresholds: frozenset[tuple[str, Number]] = frozenset()
     duel: _DuelEvidence | None = None
+    # The IDs of the players an ability count's row names. A row that names an agent gives none.
+    player_ids: tuple[str, ...] = ()
     ability_time: str | None = None
     ability_facing: str | None = None
     ability_alias: str | None = None
@@ -1036,6 +1038,7 @@ class _CountRow:
                 _, alias = names_in_games.pop()
                 if alias:
                     naming["ability_alias"] = alias.translate(QUOTES)
+            naming["player_ids"] = (row["player_id"],) if row["player_id"] else ()
             naming["ability_time"] = row["time_text"]
             naming["ability_facing"] = row["facing"]
             naming["ability_both_teams"] = row["on_both_teams"]
@@ -1152,8 +1155,9 @@ class _Evidence:
     area_names: tuple[str, ...] = ()
     has_part: bool = False
     part: str | None = None
-    # The players the result names, on either team.
+    # The players the result names, on either team, and the IDs each name has.
     player_names: set[str] = field(default_factory=set)
+    ids_by_name: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
     # On a Heatmap count, the counted team's names, and every team of the result's games, in lowercase.
     counted_teams: frozenset[str] = frozenset()
     game_teams: set[str] = field(default_factory=set)
@@ -1838,6 +1842,8 @@ def _read_results(results: Sequence[BaseModel]):
                         names.add(name)
                         if facts is not None and name.strip():
                             facts.player_names.add(name.translate(QUOTES).strip())
+                            if isinstance(player_id := value.get("player_id"), str):
+                                facts.ids_by_name[name.translate(QUOTES).strip().casefold()].add(player_id)
                     if isinstance(agent := value.get("agent"), str):
                         agents.add(agent)
         # A result with no split by opponent, such as one over a single game, is read as a Find result is.
@@ -4004,18 +4010,9 @@ def _check_ability_claim(
         games = _describe(candidates[0].row.games, labels)
         report(15, f"Remove the date or map that isn't the one of every game this count covers ({games}).")
     # Two players can share a name, and then no name says whose count it is.
-    same_words = {
-        (row.games, row.count, row.over, row.counted)
-        for row in facts.named
-        if (row.names[:2], row.area, row.ability_facing) in matches
-    }
-    if any(
-        games == candidate.row.games
-        and (count, over, counted) != (candidate.row.count, candidate.row.over, candidate.row.counted)
-        for candidate in candidates
-        for games, count, over, counted in same_words
-    ):
-        report(1, "Two players of this count share a name, so a claim can't say whose count it is. Use another count.")
+    named = {player_id for candidate in candidates for player_id in candidate.row.player_ids}
+    if any(len(ids) > 1 and ids & named for ids in facts.ids_by_name.values()):
+        report(1, "Two players of these games share a name, so a claim can't say whose count it is. Use another count.")
         return set()
     parsed = candidates[0]
     row = parsed.row
