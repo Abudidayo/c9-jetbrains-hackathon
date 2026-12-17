@@ -427,6 +427,7 @@ NOT_INPUT_FIELDS = {
     "agent": "a key of the replay's own player state (feed.py player_state)",
     "weapon": "a key of the replay's own player state",
     "team_id": "a key of the replay's own player state",
+    "health": "a key of the replay's own player state",
     "bomb": "searched for in an event type",
     "Bomb": "searched for in an event type",
     "-!": "marks an undo in an event type",
