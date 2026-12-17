@@ -378,6 +378,71 @@ def test_a_use_with_no_ability_id_may_be_of_any_ability():
         ]
 
 
+def test_a_use_that_may_be_the_players_counts_only_where_it_was():
+    detail, data = sample_source().read_game(GAME_ID)
+    place = next(place for place in places_for_map("Ascent") if place.name == "B Site")
+    for missing, reason in (
+        ({"ability_id": " "}, "a use by this player does not say which ability it was"),
+        ({"player_id": " "}, "a use of this ability does not say who used it"),
+    ):
+        edits = {"cast_position": Position(x=place.x, y=place.y), **missing}
+        runner = variant_runner(
+            detail, {**data, 1: _edit(data[1], casts=lambda cast, edits=edits: cast.model_copy(update=edits))}
+        )
+        selected = find_rounds(runner)
+        for area, out_of, reasons in (("B Site", 1, [reason]), ("A Site", 2, [])):
+            (row,) = runner.run("ability_use", round_set=selected.name, ability="Cloudburst", area=area).rows
+            assert (row.count, row.out_of, [ref.reason for ref in row.left_out]) == (0, out_of, reasons)
+
+
+def test_a_blank_agent_is_a_missing_agent():
+    detail, data = sample_source().read_game(GAME_ID)
+    blank = {n: _edit(d, samples=lambda sample: sample.model_copy(update={"agent": " "})) for n, d in data.items()}
+    runner = variant_runner(detail, blank)
+    (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, player="kite", ability="Cloudburst").rows
+    assert (row.names, row.agent, row.count, row.out_of) == (["Kite", "Cloudburst"], None, 1, 2)
+
+
+def test_the_games_of_a_result_have_every_place_of_its_total():
+    detail, data = sample_source().read_game(GAME_ID)
+    runner = _two_games("kite", "Jett")
+    place = next(place for place in places_for_map("Ascent") if place.name == "A Site")
+    source = runner.source
+
+    def moved(cast):
+        return cast.model_copy(update={"cast_position": Position(x=place.x, y=place.y)})
+
+    second, rounds = source.read_game(SECOND)
+    rounds = {number: _edit(round_data, casts=moved) for number, round_data in rounds.items()}
+    runner = ToolRunner(
+        CatalogGameSource(
+            Catalog(source.entries, []),
+            lambda entry: (second, rounds) if entry.game.id == SECOND else (detail, data),
+        ),
+        GAME_ID,
+        "blue",
+    )
+    result = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst", split_by="area")
+    total = {row.area: (row.count, row.out_of) for row in result.rows}
+    assert total == {"Attacker Side Spawn": (1, 4), "A Site": (1, 4)}
+    for splits in (result.by_game, result.by_opponent):
+        for area, (count, out_of) in total.items():
+            rows = [row for split in splits for row in split.rows if row.area == area]
+            assert (sum(row.count for row in rows), sum(row.out_of for row in rows)) == (count, out_of)
+
+
+def test_a_count_of_the_other_team_leaves_out_a_round_with_both_teams_on_one_side():
+    detail, data = sample_source().read_game(GAME_ID)
+    same = replace(data[1], sides=dict.fromkeys(data[1].sides, "attacker"))
+    runner = variant_runner(detail, {**data, 1: same})
+    selected = find_rounds(runner, side="attack")
+    for tool in ("ability_use", "position_heat"):
+        result = runner.run(tool, round_set=selected.name, team="red")
+        assert {(ref.round_number, ref.reason) for ref in result.excluded_rounds} >= {
+            (1, "both teams were recorded on the same side")
+        }
+
+
 def test_an_ability_recorded_only_in_other_rounds_of_the_game_is_unused_not_unknown():
     detail, data = sample_source().read_game(GAME_ID)
 
@@ -390,6 +455,12 @@ def test_an_ability_recorded_only_in_other_rounds_of_the_game_is_unused_not_unkn
     second = _round_subset(selected, {2})
     (row,) = CountTools(runner._find).ability_use("C1", second, ability="Cloudburst").rows
     assert (row.count, row.out_of, row.left_out) == (0, 1, [])
+    # So is one the catalog doesn't have.
+    new = _edit(data[1], casts=lambda cast: cast.model_copy(update={"ability_id": "new-invented-ability"}))
+    runner = variant_runner(detail, {**data, 1: new})
+    second = _round_subset(find_rounds(runner), {2})
+    (row,) = CountTools(runner._find).ability_use("C1", second, player="kite", ability="New invented ability").rows
+    assert (row.names, row.count, row.out_of) == (["Kite", "New invented ability"], 0, 1)
 
 
 def test_a_use_with_no_player_beside_a_known_one_leaves_the_number_of_uses_unknown():

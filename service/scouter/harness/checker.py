@@ -742,8 +742,7 @@ NOT_NUMBERS = (
     rf"first(?=\s+{NUM}(?!\w))"
 )
 OPTION_NUMBER_EXCEPTIONS = _whole(NOT_NUMBERS)
-# A team's id after its name, as a result adds it, is no count: see ID_SUFFIX.
-NUMBER_EXCEPTIONS = _whole(rf"{NOT_NUMBERS}|a\s+second|\(id\s+[\w-]+\)")
+NUMBER_EXCEPTIONS = _whole(rf"{NOT_NUMBERS}|a\s+second")
 # A minus sign right before a number, as in "-34.6 seconds". "Rounds 1-4" is a range.
 MINUS = re.compile(r"(?<![\w.])-$")
 
@@ -2969,7 +2968,7 @@ def _opponent_groups(
         key = _team_key(match[0])
         if key in facts.players and not LAST_TEAM.search(text, max(0, match.start() - 200), match.start()):
             continue
-        suffix = ID_AFTER.match(text, match.end())
+        suffix = ID_AFTER.match(match.string, match.end())
         if suffix and (full := _id_key(f"{match[0]} {suffix[0]}")) in facts.opponents:
             games = facts.opponents[full]
         elif key in facts.opponents:
@@ -3901,8 +3900,8 @@ def _ability_sentence(
                 ):
                     return fail("Name an opponent of the counted team")
                 sentence.teams.append((match, team_spellings[match[0]]))
-                blanks.append(match.span())
                 offset = suffix.end() if suffix else match.end()
+                blanks.append((match.start(), offset))
                 seen.add("opponent")
                 # "Against Team Liquid and Sentinels" names the opponents of a count over several games.
                 if (more := take(_ABILITY_TEAM_JOIN)) is None:

@@ -2941,15 +2941,19 @@ def test_ability_claim_can_give_an_opponents_numeric_id():
     result = runner.run("ability_use", round_set=selected.name)
     splits = [
         split.model_copy(update={"opponent": f"{split.opponent} (id {number})"})
-        for number, split in enumerate(result.by_opponent, 27)
+        for number, split in zip(("27", "27.5"), result.by_opponent, strict=True)
     ]
     count = result.model_copy(update={"by_opponent": splits})
     others = [item for item in runner.results if item is not result]
+    row_refs = result.rows[0].rounds[:1]
     for split in splits:
         text = f"Jett used Cloudburst in 1 of 1 attack pistol round against {split.opponent}. Only a few rounds."
         draft = Draft(claims=[Claim(text=text, result=count.name, rounds=split.rows[0].rounds)])
         verdict = judge(draft, [*others, count])
         assert verdict.passed, (text, verdict.problems)
+        # Only as an opponent's id. Anywhere else it is a number like any other.
+        draft = Draft(claims=[Claim(text="Cloud9 attacked in round 1 (id 27).", result=selected.name, rounds=row_refs)])
+        assert not judge(draft, [*others, count]).passed
 
 
 def test_ability_claim_on_the_other_team_says_that_teams_side(ability_claim):

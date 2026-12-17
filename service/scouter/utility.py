@@ -81,7 +81,8 @@ class GameEvidence:
     excluded_rounds: list[UtilityExcludedRound] = field(default_factory=list)
     excluded_uses: list[UtilityExcludedUse] = field(default_factory=list)
     roster: dict[PlayerKey, str | None] = field(default_factory=dict)
-    excluded_use_parts: list[RoundPart] = field(default_factory=list)
+    # The excluded uses again, with their part and place and no team: where a use was can still say what it isn't.
+    excluded_casts: list[AbilityUse] = field(default_factory=list)
     # The abilities each player ID held or used in any round of the game, also in rounds that were not asked for.
     recorded: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
 
@@ -234,7 +235,30 @@ def collect_utility_evidence(
         for event in timeline.events:
             if not isinstance(event, Cast):
                 continue
-            if event.player_id not in names:
+            team_id = team_of[event.player_id] if event.player_id in names else None
+            seconds = seconds_since(started, event.at)
+            after_buy_phase = None if barriers_dropped is None else seconds - barriers_dropped
+            place, place_status = nearest_place(places, event.cast_position)
+            use = AbilityUse(
+                game_id=game.id,
+                round_number=number,
+                at=event.at,
+                seconds=shown(seconds),
+                seconds_after_buy_phase=None if after_buy_phase is None else shown(after_buy_phase),
+                team_id=team_id or "",
+                player_id=event.player_id,
+                agent=agent_of.get(event.player_id),
+                ability_id=event.ability_id,
+                side=recorded_side(data.sides.get(team_id)),
+                part=round_part(seconds, planted),
+                cast_position=event.cast_position,
+                cast_direction=event.cast_direction,
+                position_source=event.position_source,
+                place=place,
+                place_status=place_status,
+            )
+            use._exact_after_buy_phase = after_buy_phase
+            if team_id is None:
                 # No known team in this game, or seen on two teams in this game.
                 reason = "ambiguous_team" if event.player_id in ambiguous else "unknown_team"
                 evidence.excluded_uses.append(
@@ -247,31 +271,8 @@ def collect_utility_evidence(
                         reason=reason,
                     )
                 )
-                evidence.excluded_use_parts.append(round_part(seconds_since(started, event.at), planted))
+                evidence.excluded_casts.append(use)
                 continue
-            team_id = team_of[event.player_id]
-            seconds = seconds_since(started, event.at)
-            after_buy_phase = None if barriers_dropped is None else seconds - barriers_dropped
-            place, place_status = nearest_place(places, event.cast_position)
-            use = AbilityUse(
-                game_id=game.id,
-                round_number=number,
-                at=event.at,
-                seconds=shown(seconds),
-                seconds_after_buy_phase=None if after_buy_phase is None else shown(after_buy_phase),
-                team_id=team_id,
-                player_id=event.player_id,
-                agent=agent_of[event.player_id],
-                ability_id=event.ability_id,
-                side=recorded_side(data.sides.get(team_id)),
-                part=round_part(seconds, planted),
-                cast_position=event.cast_position,
-                cast_direction=event.cast_direction,
-                position_source=event.position_source,
-                place=place,
-                place_status=place_status,
-            )
-            use._exact_after_buy_phase = after_buy_phase
             evidence.uses.append(use)
     return evidence
 

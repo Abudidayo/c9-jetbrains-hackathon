@@ -86,6 +86,11 @@ def normalized(evidence: GameEvidence) -> GameEvidence:
     )
 
 
+def known_agent(recorded: str | None) -> str | None:
+    """The agent's name, or None when the records give none or a blank one."""
+    return (agent_name(recorded) or None) if recorded else None
+
+
 type AgentAbility = tuple[str, str | None, str | None, str]  # team ID, agent, player ID with no agent, ability
 
 
@@ -93,7 +98,7 @@ def recorded_abilities(games: Iterable[GameEvidence]) -> set[AgentAbility]:
     """The abilities any game records for an agent, held or used in any of its rounds, as on the Utility panel. One
     that no game records is not known to be unused."""
     return {
-        (team, agent_name(agent) if agent else None, None if agent else player, name_key(item))
+        (team, known_agent(agent), None if known_agent(agent) else player, name_key(item))
         for game in games
         for team, player, agent in {*game.roster, *game.names}
         for item in game.recorded.get(player, ())
@@ -177,14 +182,14 @@ def rows_of(
     player_id: str | None,
     ability_agents: dict[str, str],
     recorded: set[AgentAbility],
-    kept: set[tuple[str, str | None, str | None, str | None]],
+    kept: dict[tuple[str, str | None, str | None, str | None], set[tuple[str | None, str | None]]],
     scope: AbilityScope,
     places: dict[str, list[MapPlace]],
     check_time: Callable[[], None],
 ) -> list[AbilityRow]:
     groups = defaultdict(list)
     for member in players:
-        agent = agent_name(member.agent) if member.agent else None
+        agent = known_agent(member.agent)
         # A player without an agent still has their own row.
         groups[member.team_id, agent, member.player_id if player_id or agent is None else None].append(member)
 
@@ -205,15 +210,16 @@ def rows_of(
         for game_id, ids in in_games.items():
             evidence = games[game_id]
             keys = {
-                key
-                for key in evidence.played
-                if key[0] == team_id and key[1] in ids and (agent_name(key[2]) if key[2] else None) == agent
+                key for key in evidence.played if key[0] == team_id and key[1] in ids and known_agent(key[2]) == agent
             }
             records[game_id] = (evidence, keys)
         names = {}
+        unnamed_player = individual if agent is None else None
         if scope.ability is not None and (agent in ability_agents or (agent is None and ability_agents)):
             # A player whose agent was not recorded may have had it.
             names[name_key(scope.ability)] = ability_agents.get(agent) or next(iter(ability_agents.values()))
+        elif scope.ability is not None and (team_id, agent, unnamed_player, name_key(scope.ability)) in recorded:
+            names[name_key(scope.ability)] = ability_name(agent, scope.ability)
         for evidence, keys in records.values():
             for key in keys:
                 for item in sorted(evidence.held.get(key, ())):
@@ -224,41 +230,45 @@ def rows_of(
                     if scope.ability is None or name_key(use.ability_id) == name_key(scope.ability):
                         names.setdefault(name_key(use.ability_id), ability_name(agent, use.ability_id))
 
-        # The abilities with a row in the whole result keep one in each game and for each opponent.
+        # The rows of the whole result are also in each game and for each opponent, so the games add up to it.
         in_total = {
-            name
-            for team, character, player, name in kept
+            name: spots
+            for (team, character, player, name), spots in kept.items()
             if (team, character, player) == (team_id, agent, individual if player_id else None)
         }
-        for name in in_total - {None}:
+        for name in in_total.keys() - {None}:
             names.setdefault(name_key(name), name)
 
-        # The uses that may be this row's though the records don't say so, by ability, with the reason for each round.
-        # A use with no ability ID, under "", may be of any ability.
-        uncertain = defaultdict(dict)
+        # The uses that may be this row's though the records don't say so, by ability, with the reason. A use with no
+        # ability ID, under "", may be of any ability. One by a named player on no known team is not this row's: the
+        # player it names is not one of the row's.
+        uncertain: dict[str, list[tuple[str, SeenCast]]] = defaultdict(list)
         for game_id, (evidence, keys) in records.items():
-            excluded = zip(evidence.excluded_uses, evidence.excluded_use_parts, strict=True)
-            for use, part in (*((use, use.part) for use in evidence.uses), *excluded):
+            excluded = zip(evidence.excluded_casts, evidence.excluded_uses, strict=True)
+            for use, left_out in (
+                *((use, None) for use in evidence.uses),
+                *((use, why.reason) for use, why in excluded),
+            ):
                 key = name_key(use.ability_id)
-                if scope.part not in (None, part):
+                if scope.part not in (None, use.part):
                     continue
                 if key and scope.ability is not None and key != name_key(scope.ability):
                     continue
                 if not names_a_player(use.player_id):
                     # Utility can place a blank ID on a team, but a blank ID cannot identify the caster.
-                    if getattr(use, "team_id", team_id) != team_id:
+                    if left_out is None and use.team_id != team_id:
                         continue
                     reason = "a use of this ability does not say who used it"
                     theirs = agent in dict(catalog_ability(use.ability_id))
-                elif getattr(use, "reason", None) == "ambiguous_team" and use.player_id in in_games[game_id]:
+                elif left_out == "ambiguous_team" and use.player_id in in_games[game_id]:
                     reason = "the records put a player who used this ability on more than one team"
                     theirs = True
-                elif not key and (getattr(use, "team_id", None), use.player_id, getattr(use, "agent", None)) in keys:
+                elif not key and (use.team_id, use.player_id, use.agent) in keys:
                     reason = "a use by this player does not say which ability it was"
                     theirs = True
                 else:
                     continue
-                uncertain[key][RoundRef(game_id=game_id, round_number=use.round_number)] = reason
+                uncertain[key].append((reason, located(use, places[game_id])))
                 if theirs and (key or scope.ability is None):
                     names.setdefault(key, ability_name(agent, use.ability_id))
 
@@ -284,7 +294,7 @@ def rows_of(
             game_id
             for game_id, (evidence, _) in records.items()
             for other_team, _, character in (*evidence.roster, *evidence.names)
-            if individual is None and other_team != team_id and character and agent_name(character) == agent
+            if individual is None and other_team != team_id and known_agent(character) == agent
         }
         wanted_refs = {ref for ref in sample.rounds if ref.game_id in in_games}
         for key, name in names.items():
@@ -293,14 +303,17 @@ def rows_of(
             inventory_missing = {ref for tally in tallies[key] for ref in tally.rounds_unknown}
             utility_used = {ref for tally in tallies[key] for ref in tally.rounds_used}
             uses = [cast for cast in all_uses[key] if cast.ref in utility_used and scope.part in (None, cast.use.part)]
-            for area, facing in scope.places(uses):
+            for area, facing in in_total.get(name) or scope.places(uses):
                 found = [cast for cast in uses if cast.matches(area, facing)]
                 first = {}
                 for cast in sorted(found, key=lambda cast: cast.use.at):
                     first.setdefault(cast.ref, cast.mention.seconds)
                 possible = {
-                    **(uncertain[""] if key else {}),
-                    **uncertain[key],
+                    **{
+                        cast.ref: reason
+                        for reason, cast in (*(uncertain[""] if key else ()), *uncertain[key])
+                        if cast.matches(area, facing) or cast.unknown(area, facing)
+                    },
                     **{cast.ref: reason for cast in uses if (reason := cast.unknown(area, facing))},
                 }
                 # An ability nobody asked for has a row only when the result has a use of it, or may have.
@@ -309,7 +322,7 @@ def rows_of(
                 reasons = {ref: "the player was not recorded in this round" for ref in wanted_refs - played}
                 reasons.update({ref: "the player's ability inventory was not recorded" for ref in inventory_missing})
                 reasons.update(possible)
-                if (team_id, agent, individual if agent is None else None, key) not in recorded:
+                if (team_id, agent, unnamed_player, key) not in recorded:
                     for ref in played:
                         reasons.setdefault(ref, "this ability was not recorded in these rounds")
                 over = Sample(

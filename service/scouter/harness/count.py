@@ -21,7 +21,7 @@ from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
 from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
 from ..utility import RULE as UTILITY_RULE
-from .ability_count import AbilityCount, AbilityScope, recorded_abilities, rows_of
+from .ability_count import AbilityCount, AbilityScope, known_agent, recorded_abilities, rows_of
 from .find import FindTools, exclude, game_label, round_ref, team_name
 from .results import (
     CountByGame,
@@ -342,10 +342,14 @@ class CountTools:
             detail, data = replay
             recorded = {record.number for record in detail.rounds or []} & data.keys()
             available = []
+            # The round set's side is its team's, so a count of the other team is of the other side.
+            other_side = round_set.side if round_set.team_id not in (None, selected.id) else None
             for ref in refs:
                 self.find.check_time()
                 if ref.round_number not in recorded:
                     excluded.append(exclude(ref, problem or "round records not available"))
+                elif other_side and data[ref.round_number].sides.get(selected.id) == other_side:
+                    excluded.append(exclude(ref, "both teams were recorded on the same side"))
                 elif spatial and map_key not in maps:
                     excluded.append(exclude(ref, "the game's map is unknown"))
                 elif spatial and not places_by_map[map_key]:
@@ -576,18 +580,18 @@ class CountTools:
                 places if spatial else [place for place in places_for_map(detail.game.map) if place.name.strip()]
             )
             # A missing agent observation does not make a second roster member when the game names their agent.
-            named = {(t, p) for t, p, a in game.roster if a}
+            named = {(t, p) for t, p, a in game.roster if known_agent(a)}
             for (tid, pid, character), player_name in (game.roster | game.names).items():
                 if not names_a_player(pid):
                     continue
-                if character is None and (tid, pid) in named and (tid, pid, None) not in game.names:
+                if known_agent(character) is None and (tid, pid) in named and (tid, pid, character) not in game.names:
                     continue
                 member = DuelCountPlayer(
                     game_id=game_id,
                     player_id=pid,
                     player_name=player_name,
                     team_id=tid,
-                    agent=agent_name(character) if character else None,
+                    agent=known_agent(character),
                 )
                 if member not in game_players:
                     game_players.append(member)
@@ -641,7 +645,7 @@ class CountTools:
 
         scope = AbilityScope(area, facing, split_by, part, ability)
         recorded = recorded_abilities(evidence.values())
-        kept = set()
+        kept = defaultdict(set)
 
         def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:
             return rows_of(
@@ -660,8 +664,9 @@ class CountTools:
         sample = Sample(rounds=available, game_ids=[])
         rows = rows_for(list(refs_by_game), sample)
         if ability is not None and roster and not rows and not unread:
-            raise ValueError(f"No player this would count was on an agent with {ability!r} in the round set's games.")
-        kept.update((row.team_id, row.agent, row.player_id, row.ability) for row in rows)
+            raise ValueError(f"No player this would count was recorded on an agent with {ability!r} in these games.")
+        for row in rows:
+            kept[row.team_id, row.agent, row.player_id, row.ability].add((row.area, row.facing))
         games = self._game_labels(refs_by_game)
         team_ids = {entry.id for entry in selected.values()}
         counted_team = next(iter(team_ids)) if len(team_ids) == 1 else None
