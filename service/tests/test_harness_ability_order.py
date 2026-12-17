@@ -207,13 +207,50 @@ def test_missing_inventory_needs_another_use_and_known_pair_takes_precedence():
     data[2] = replace(data[2], reported_inventory={"fern"})
     data[2] = edited_casts(data[2], [("kite", "updraft", 10)])
     rows = by_order(count(variant_runner(detail, data), **PAIR))
-    for row in rows.values():
-        assert row.out_of == 1
-        assert row.left_out[0].reason == "Jett's Cloudburst: the player's ability inventory was not recorded"
-    assert [row.count for row in rows.values()] == [1, 1, 0]
+    unknown = "Jett's Cloudburst: the player's ability inventory was not recorded"
+    assert [(row.count, row.out_of, [(r.round_number, r.reason) for r in row.left_out]) for row in rows.values()] == [
+        (1, 1, [(2, unknown)]),
+        (1, 1, [(2, unknown)]),
+        # Round 1 has the other order only as far as its records go.
+        (None, 0, [(1, unknown), (2, unknown)]),
+    ]
     data[2] = edited_casts(data[2]._data, [])
     # Both inventories are missing; without casts this round adds no rows on its own.
     assert all(row.out_of == 1 for row in count(variant_runner(detail, data)).rows)
+
+
+def test_two_known_uses_far_apart_are_not_a_zero_without_an_inventory():
+    detail, data = drill()
+    data[1] = edited_casts(
+        replace(data[1], reported_inventory={"fern"}), [("kite", "cloudburst", 5), ("kite", "updraft", 25)]
+    )
+    for part in (None, "before_plant", "after_plant"):
+        for row in count(variant_runner(detail, data), part=part, **PAIR).rows:
+            assert 1 in {ref.round_number for ref in row.left_out}
+
+
+def add_wren(players):
+    return [
+        *players,
+        players[0].model_copy(update={"player_id": "wren", "name": "Wren", "agent": None, "abilities": []}),
+    ]
+
+
+def test_the_same_ability_of_two_players_is_no_pair():
+    detail, data = drill()
+    data[1] = edited_casts(data[1], [("kite", "cloudburst", 4), ("wren", "cloudburst", 6)], players=add_wren)
+    assert count(variant_runner(detail, data)).rows == []
+
+
+def test_a_use_at_the_same_moment_with_no_known_caster_keeps_its_own_reason():
+    detail, data = drill()
+    data[1] = edited_casts(data[1], [("kite", "cloudburst", 5), (" ", "updraft", 5)])
+    data[2] = edited_casts(data[2], [("kite", "updraft", 10)])
+    rows = count(variant_runner(detail, data), **PAIR).rows
+    assert {ref.reason for row in rows for ref in row.left_out} == {
+        "Jett's Updraft: a use of this ability does not say who used it"
+    }
+    assert [(row.count, row.out_of) for row in rows] == [(0, 1)] * 3
 
 
 def add_fade(players):
@@ -329,6 +366,8 @@ def test_cast_with_an_unreadable_name_counts_but_cannot_back_a_claim():
     rows = count(variant_runner(detail, data)).rows
     assert len(rows) == 2
     assert all(row.names == [] and row.count == 1 for row in rows)
+    unnamed = next(side for side in (rows[0].first, rows[0].second) if side.ability is None)
+    assert unnamed.missing["ability"] == "The records do not give this ability a readable name."
 
 
 def test_equal_counts_sort_by_pair_and_put_either_order_first():

@@ -7,12 +7,12 @@ from datetime import timedelta
 from itertools import combinations
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ..abilities import ability_name, catalog_ability
 from ..agents import name_key
 from ..duels import names_a_player
-from ..models import AbilityUse, RoundRef
+from ..models import AbilityUse, Observation, RoundRef
 from ..round_parts import RoundPart
 from ..teams import nonblank_text
 from ..utility import GameEvidence
@@ -21,7 +21,7 @@ from .find import exclude
 from .results import CountResult, CountRow, DuelCountPlayer, RoundMention, Sample
 
 
-class PairAbility(BaseModel):
+class PairAbility(Observation):
     agent: str | None = Field(description="The player's agent was not recorded.")
     player_id: str | None = Field(description="The records name the agent or do not identify the caster.")
     ability: str | None = Field(description="The records do not give this ability a readable name.")
@@ -143,15 +143,16 @@ def _fits(first: Uses, second: Uses, window: timedelta):
             earlier, later = (a, b) if delta >= timedelta(0) else (b, a)
             directions = (0, 1) if a.at < b.at else (0, 2) if b.at < a.at else (0,)
             if why_a or why_b:
-                for index in directions:
+                # Either may have been first when the two are at the same moment.
+                for index in directions if len(directions) > 1 else (0, 1, 2):
                     if possible[index] is None:
                         possible[index] = (why_a, why_b)
             else:
+                tied |= len(directions) == 1
                 for index in directions:
                     best = known[index]
                     if best is None or (earlier.at, later.at) < (best[0].at, best[1].at):
                         known[index] = (earlier, later)
-            tied |= len(directions) == 1
     return known, possible, tied
 
 
@@ -195,8 +196,9 @@ def _count_pair(
             if number not in second.played
             else unrecorded
         )
-        missing_a = number in first.without_inventory and (a[-1], number) not in first.known
-        missing_b = number in second.without_inventory and (b[-1], number) not in second.known
+        # A known use doesn't rule out another one, nearer to the other ability, that the records don't have.
+        missing_a = number in first.without_inventory
+        missing_b = number in second.without_inventory
         inventory = None
         if missing_a and (uses_b or missing_b):
             inventory = f"{phrases[a]}: {NO_INVENTORY}"
@@ -274,7 +276,7 @@ def pair_rows(
     keys = sorted(names, key=lambda key: (phrases[key].casefold(), phrases[key], tuple(piece or "" for piece in key)))
     for a, b in combinations(keys, 2):
         check_time()
-        if a[0] != b[0] or (wanted and not wanted <= {a[-1], b[-1]}):
+        if a[0] != b[0] or (a[-1] and a[-1] == b[-1]) or (wanted and not wanted <= {a[-1], b[-1]}):
             continue
         orders: tuple[PairKey, ...] = (("either", a, b), ("then", a, b), ("then", b, a))
         for game_id, here in groups.items():

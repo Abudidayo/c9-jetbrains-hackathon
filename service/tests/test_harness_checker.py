@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from time import process_time
 
@@ -3144,6 +3145,34 @@ def test_ability_order_refuses_changed_row_details(ability_order_claims, phrase,
     verdict = check_claim(text, results, result.name)
     assert 1 in rules(verdict)
     assert any("For example, 'Cloud9 used Jett's" in p.reason for p in verdict.problems)
+
+
+def test_ability_order_refuses_a_name_two_players_share():
+    def add_wrens(players):
+        return [
+            *players,
+            *(
+                players[0].model_copy(update={"player_id": pid, "name": "Wren", "agent": None, "abilities": []})
+                for pid in ("p1", "p2")
+            ),
+        ]
+
+    detail, data = drill()
+    inventory = {"kite", "fern", "p1", "p2"}
+    uses = {1: [("p1", "cloudburst", 4), ("p1", "updraft", 5)], 2: [("p2", "cloudburst", 4), ("p2", "updraft", 30)]}
+    data = {
+        number: edited_casts(replace(game, reported_inventory=inventory), uses[number], players=add_wrens)
+        for number, game in data.items()
+    }
+    runner = variant_runner(detail, data)
+    runner.run("check_coverage", team="blue")
+    result = runner.run("ability_order", round_set=find_rounds(runner).name, **PAIR)
+    phrase = "Wren's Cloudburst and Wren's Updraft within 5 seconds of each other"
+    for number in (0, 1):
+        verdict = check_claim(
+            f"Cloud9 used {phrase} in {number} of 2 rounds. Only a few rounds.", runner.results, result.name
+        )
+        assert any("share a name" in problem.reason for problem in verdict.problems), verdict.problems
 
 
 def test_ability_order_uses_the_side_of_the_team_counted():

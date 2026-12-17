@@ -1004,7 +1004,7 @@ class _CountRow:
     times: frozenset[tuple[tuple[str, int], Number | None]] = frozenset()
     thresholds: frozenset[tuple[str, Number]] = frozenset()
     duel: _DuelEvidence | None = None
-    # The IDs of the players an ability count's row names. A row that names an agent gives none.
+    # The IDs of the players an ability or pair count's row names. A row that names only agents gives none.
     player_ids: tuple[str, ...] = ()
     ability_time: str | None = None
     ability_facing: str | None = None
@@ -1045,6 +1045,9 @@ class _CountRow:
             naming["ability_time"] = row["time_text"]
             naming["ability_facing"] = row["facing"]
             naming["ability_both_teams"] = row["on_both_teams"]
+        if names and "first" in row and "second" in row:
+            pair = row["first"]["player_id"], row["second"]["player_id"]
+            naming["player_ids"] = tuple(player_id for player_id in pair if player_id)
         if names:
             if isinstance(row_sample, dict) and "rounds" in row_sample:
                 over = _round_keys(row_sample["rounds"])
