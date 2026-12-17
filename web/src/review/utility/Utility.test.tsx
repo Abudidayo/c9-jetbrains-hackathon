@@ -800,7 +800,7 @@ it("shows Toxic Screen direction from the supplement only at casts with recorded
     })),
   }));
   await openUtilityTab(() => Response.json(answer));
-  expect(await screen.findByRole("img", { name: "Toxic Screen cast direction, estimated" })).toBeVisible();
-  expect(screen.getByText(/Wall length is unknown/)).toBeVisible();
+  expect(await screen.findByRole("img", { name: "Toxic Screen cast direction and longest possible reach, estimated" })).toBeVisible();
+  expect(screen.getByText(/where the wall ended is not in the data/)).toBeVisible();
   expect(marks()).toHaveLength(2);
 });

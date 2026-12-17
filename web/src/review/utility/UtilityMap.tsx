@@ -215,7 +215,8 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   // The key explains the marks, so it shows only when there are marks to explain. It sits in the map's notices row.
   const directionNote = ability && isToxicScreen(ability.row.ability_id)
     ? placed.some(({ use }) => use.cast_direction)
-      ? " Green arrows estimate cast direction only. Wall length is unknown. Marks without arrows have no reliable aim."
+      ? " Green arrows show the way it was cast, drawn to the farthest it can reach (60 m). It may have been sent shorter;"
+        + " where the wall ended is not in the data. Marks without arrows have no reliable aim."
       : " Cast direction unavailable."
     : "";
   const where = afar
