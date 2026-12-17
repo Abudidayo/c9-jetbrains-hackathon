@@ -579,10 +579,11 @@ Decided by Jessica on 2026-12-17 (C9-39).
   received, so an answer says "had", not "bought". A gun picked up later doesn't count. The answer opens in Economy.
 - **Kills:** only a kill the feed labels as a kill counts. Its own weapon change gives the gun. An ability or knife
   kill has no gun, also with an ability that is itself a gun, such as Chamber's Tour De Force. The first kill with the
-  gun gives the round reference's time when recorded. No panel shows a kill's gun, so this answers in the chat.
+  gun gives the round reference's time when recorded. A round whose times can't be used still counts, without a time,
+  as it does for guns held. No panel shows a kill's gun, so this answers in the chat.
 - **Missing is not zero:** a round without team loadouts is excluded from a count of guns held. For each gun, leave a
   round out when a relevant inventory or kill is unknown, or the records may stop before the end of a round of kills.
   If a player is known to have had the gun or got a kill with it, the round still counts for that gun. When no gun is
-  asked for, those rounds are also listed beside the rows, so a gun with no row is not read as never had or used.
+  asked for, the rounds that may hide a gun with no row are listed beside the rows, so it is not read as never had.
 - **One fixed sentence:** "Team Liquid had an Operator at the end of the buy phase in 5 of 12 defense rounds", or
   "Kite got a kill with an Operator in 3 of 12 attack rounds". The claim names no place or time within the round.

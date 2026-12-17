@@ -223,7 +223,7 @@ def test_kills_only_use_the_subjects_normal_kills_and_keep_untimed_hits():
     assert (row.player_id, row.gun, row.count, row.out_of, row.rounds[0].seconds) == ("kite", "Vandal", 1, 1, None)
 
 
-def test_kill_uses_general_timeline_exclusions_and_ignores_an_undone_kill():
+def test_an_undone_kill_does_not_count_and_one_with_no_readable_time_does():
     detail, data = drill()
     info = data[1]
     info = replace(
@@ -240,9 +240,15 @@ def test_kill_uses_general_timeline_exclusions_and_ignores_an_undone_kill():
     data[1] = info
     (row,) = count(variant_runner(detail, data), "kill", gun="Operator").rows
     assert (row.count, row.out_of) == (0, 1)
-    data[1] = replace(info, times_unusable=True)
+    at = info.started_at + timedelta(seconds=102)
+    info.observe_event(event, at, [], [], {}, recorded_at=None)
+    assert info.times_unusable
+    (row,) = count(variant_runner(detail, data), "kill", gun="Operator").rows
+    assert (row.count, row.out_of, row.rounds[0].seconds) == (1, 1, None)
+    data[1] = replace(info, started_at=None)
     result = count(variant_runner(detail, data), "kill", gun="Operator")
-    assert result.excluded_rounds[0].reason == "round times could not be used"
+    assert (result.rows[0].count, result.rows[0].out_of) == (None, 0)
+    assert result.excluded_rounds[0].reason == "round timeline not recorded"
 
 
 @pytest.mark.parametrize("filters", [{}, {"player": "Kite"}, {"split_by": "player"}])
@@ -259,6 +265,19 @@ def test_a_round_where_a_gun_may_have_no_row_is_listed_with_the_reason(action, f
         assert [(row.gun, row.count, row.out_of) for row in result.rows] == ([("Ghost", 1, 1)] if known else [])
         reason = "a player's gun inventory was not recorded" if action == "had" else "weapon missing"
         assert [ref.reason for ref in result.unlisted] == ([] if known else [reason])
+
+
+@pytest.mark.parametrize("pid", [" ", "nobody"])
+@pytest.mark.parametrize("gun", ["Operator", "Ghost"])
+def test_an_unknown_players_kill_hides_only_a_gun_that_has_no_row(pid, gun):
+    detail, data = drill()
+    data[1] = edit_kills(data[1], kill(data[1]), kill(data[1], gun, pid=pid, seconds=25))
+    runner = variant_runner(detail, data)
+    result = count(runner, "kill")
+    assert [(row.gun, row.count, row.out_of) for row in result.rows] == [("Operator", 1, 1)]
+    assert len(result.unlisted) == (gun == "Ghost")
+    # Split by player, the kill may belong in the row of a teammate who has none.
+    assert len(count(runner, "kill", split_by="player").unlisted) == 1
 
 
 def test_an_ability_kill_by_an_unknown_player_hides_no_gun():

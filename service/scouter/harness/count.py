@@ -564,8 +564,9 @@ class CountTools:
             team_names=list(dict.fromkeys(self.find.team_label(team) for team in selected_teams.values())),
         )
 
-    def _utility_sources(self, selected, replays, excluded, part, *, listed=False, require_timeline=True):
-        """What the Utility panel's code reads of each game. With `listed`, also the players only its own list gives."""
+    def _utility_sources(self, selected, replays, excluded, part, *, listed=False, timed=True):
+        """What the Utility panel's code reads of each game. With `listed`, also the players only its own list gives.
+        Without `timed`, a round that code can't place in time is kept too."""
         game_players = []
         evidence = {}
         available = []
@@ -595,7 +596,7 @@ class CountTools:
             reasons = {
                 row.round_number: HEAT_ROUND_REASONS[row.reason]
                 for row in game.excluded_rounds
-                if require_timeline and row.reason != "no_side"
+                if timed and row.reason != "no_side"
             }
             for ref in refs:
                 reason = reasons.get(ref.round_number)
@@ -928,12 +929,12 @@ class CountTools:
             round_set, team, spatial=False
         )
         evidence, game_players, roster, available = self._utility_sources(
-            selected, replays, excluded, None, listed=True, require_timeline=action == "kill"
+            selected, replays, excluded, None, listed=True, timed=False
         )
         if action == "had":
             records = had_rounds(replays, selected, roster, excluded, self.find.check_time)
         else:
-            records = kill_rounds(available, replays, evidence, selected, self.find.check_time)
+            records = kill_rounds(available, replays, evidence, selected, excluded, self.find.check_time)
         player_id, roster, missing_subject = self._count_player(player, roster, unread)
         if missing_subject:
             excluded.extend(exclude(ref, missing_subject) for ref in records)

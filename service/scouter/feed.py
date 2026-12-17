@@ -472,6 +472,18 @@ def held_abilities(abilities) -> list[Ability] | None:
     return held
 
 
+def held_guns(items: list | None) -> list[str] | None:
+    """The guns in a record of everything its player holds. A list with no recognised gun holds none. As for abilities,
+    a list with an entry that doesn't name its item can't say what the player holds, so it counts as not recorded."""
+    if items is None:
+        return None
+    for item in items:
+        texts = (item.get("name"), item.get("id")) if isinstance(item, dict) else ()
+        if not any(isinstance(text, str) and text.strip() for text in texts):
+            return None
+    return carried_guns(items)
+
+
 def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
     """What each player held at barrier drop. Neither later pickups nor earlier purchases count."""
     players = {}
@@ -488,13 +500,11 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
         character = as_object(player.get("character"))
         agent = character.get("name") or character.get("id")
         abilities = player.get("abilities")
-        items = listed_items(player)
-        # A recorded inventory with no recognised gun is an empty list, not a missing one.
         loadout = PlayerLoadout(
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
             agent=agent_name(agent) if isinstance(agent, str) else None,
-            guns=carried_guns(items) if items is not None else None,
+            guns=held_guns(listed_items(player)),
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),

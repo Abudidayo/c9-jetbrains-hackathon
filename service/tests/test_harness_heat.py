@@ -705,7 +705,7 @@ def test_heatmap_kill_wording_gives_no_cause(runner, three_areas, template):
         ("kills", "Fern got a kill on Killjoy", "no agent but the one Fern played"),
         ("positions", "Kite was recorded as Sova", "no agent but the one Kite played"),
         ("team deaths", "Cloud9's Killjoy died", "counts Cloud9 as a team, not by agent"),
-        # The app's kills carry no weapon yet.
+        # A count of kills doesn't say which weapon was used.
         ("kills", "Fern got an Operator kill", "Use weapon_use for guns"),
         ("kills", "Fern got a kill with the Op", "Use weapon_use for guns"),
         ("kills", "Fern got a kill with a rifle", "Use weapon_use for guns"),
@@ -974,7 +974,14 @@ def test_a_player_or_area_with_no_game_read_leaves_every_round_out(runner, monke
 
 
 def test_weapon_words_leave_round_types_and_lowercase_words_alone():
-    for words in ("in pistol rounds", "on a rifle buy", "the ghost of a chance", "a classic setup", "gun rounds"):
+    for words in (
+        "in pistol rounds",
+        "on a rifle buy",
+        "the ghost of a chance",
+        "a classic setup",
+        "gun rounds",
+        "pistol-round play",
+    ):
         assert checker.HEAT_WEAPONS.search(words) is None, words
     for words in ("with a pistol", "with the Ghost", "an Op kill", "with the Vandal", "a shotgun", "rifles"):
         assert checker.HEAT_WEAPONS.search(words) is not None, words

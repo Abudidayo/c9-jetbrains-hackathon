@@ -40,7 +40,7 @@ class WeaponCount(CountResult):
     game_players: list[DuelCountPlayer]
     team_names: list[str]
     # When no gun was asked for, the rounds where a gun that has no row may count all the same, with what the records
-    # lack.
+    # lack. A gun that has a row gives such a round in its own left_out.
     unlisted: list[ExcludedRound]
 
 
@@ -51,12 +51,9 @@ class WeaponRound:
     # What the records lack: the player and the gun it can be about, each None when it can be any, and the reason.
     gaps: list[tuple[str | None, str | None, str]] = field(default_factory=list)
 
-    def gap(self, player_id: str | None, gun: str | None) -> str | None:
-        """Why a count of this player, or of the team, with this gun, or with any gun, can't be read."""
-        for who, which, reason in self.gaps:
-            if (None in (player_id, who) or player_id == who) and (None in (gun, which) or gun == which):
-                return reason
-        return None
+    def gaps_of(self, player_id: str | None) -> list[tuple[str | None, str | None, str]]:
+        """What the records lack that can be about this player, or about anyone of the team."""
+        return [gap for gap in self.gaps if None in (player_id, gap[0]) or player_id == gap[0]]
 
 
 def had_rounds(replays, selected, roster, excluded, check_time):
@@ -92,15 +89,19 @@ def had_rounds(replays, selected, roster, excluded, check_time):
     return records
 
 
-def kill_rounds(available, replays, evidence, selected, check_time):
+def kill_rounds(available, replays, evidence, selected, excluded, check_time):
     records = {}
     for ref in available:
         check_time()
         game_id = ref.game_id
         info = replays[game_id][1][ref.round_number]
+        events = info.timeline(game_id).events
+        if events is None:
+            excluded.append(exclude(ref, "round timeline not recorded"))
+            continue
         game = evidence[game_id]
         record = records[ref] = WeaponRound(selected[game_id].id)
-        for event in info.timeline(game_id).events or []:
+        for event in events:
             check_time()
             if not isinstance(event, Kill) or event.label != "kill":
                 continue
@@ -119,7 +120,9 @@ def kill_rounds(available, replays, evidence, selected, check_time):
             if event.weapon_unknown:
                 record.gaps.append((pid, None, event.weapon_unknown))
             else:
-                seconds = shown(seconds_since(info.started_at, event.at)) if event.time_recorded else None
+                # A kill counts without its time, as when the round's times can't be used.
+                timed = event.time_recorded and not info.times_unusable
+                seconds = shown(seconds_since(info.started_at, event.at)) if timed else None
                 record.hits.append((pid, event.weapon, seconds))
         if unsure := unsure_end(info):
             record.gaps.append((None, None, unsure))
@@ -182,7 +185,8 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
                     if hit := next((hit for hit in record.hits if hit[1] == found and pid in (None, hit[0])), None):
                         counted.append(RoundMention(game_id=ref.game_id, round_number=ref.round_number, seconds=hit[2]))
                     else:
-                        reason = record.gap(pid, found)
+                        gaps = record.gaps_of(pid)
+                        reason = next((why for _, which, why in gaps if which in (None, found)), None)
                 if reason is None:
                     over.append(ref)
                 else:
@@ -209,6 +213,11 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
     if gun is None:
         for ref, record in records.items():
             check_time()
-            if reason := absent(ref, record, player_id) or record.gap(player_id, None):
+            hidden = (
+                reason
+                for who, which, reason in record.gaps_of(player_id)
+                if which is None or (record.team_id, who if split_by else player_id, which) not in groups
+            )
+            if reason := absent(ref, record, player_id) or next(hidden, None):
                 unlisted.append(exclude(ref, reason))
     return rows_for, unlisted

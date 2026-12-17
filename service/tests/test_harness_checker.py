@@ -3475,8 +3475,8 @@ def test_economy_claim_cannot_add_a_named_gun(weapon_claims):
     assert any("Use weapon_use" in problem.reason for problem in verdict.problems)
 
 
-@pytest.mark.parametrize("gun", ["an Operator", "Vandals", "Sheriffs", "Ops"])
-def test_economy_claim_cannot_add_guns_in_the_plural(weapon_claims, gun):
+@pytest.mark.parametrize("gun", ["Vandals", "Ops", "an Operator-equipped player", "a Vandal's help"])
+def test_economy_claim_cannot_add_a_gun_in_another_form(weapon_claims, gun):
     runner, had, _ = weapon_claims
     result = runner.run("economy", round_set=had.round_set)
     sentence = f"Cloud9 had a pistol round with {gun} in 1 of 1 attack round. Only a few rounds."

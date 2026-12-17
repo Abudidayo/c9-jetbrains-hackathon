@@ -115,6 +115,15 @@ def test_loadouts_tell_an_empty_record_from_a_missing_one():
     assert missing.missing["abilities"] == "The player's ability inventory was not recorded."
 
 
+@pytest.mark.parametrize("unreadable", [{"quantity": 1}, {"id": 7}, {"id": " "}, "operator", None])
+@pytest.mark.parametrize("readable", [[], [{"id": "ghost"}]])
+def test_an_inventory_with_an_item_that_cannot_be_read_is_not_recorded(unreadable, readable):
+    quill = {"id": "quill", "inventory": {"items": [*readable, unreadable]}}
+    (loadout,) = player_loadouts([{"id": "blue", "players": [quill]}])["blue"]
+    assert loadout.guns is None
+    assert loadout.missing["guns"] == "The player's inventory was not recorded."
+
+
 @pytest.mark.parametrize("unreadable", [{"charges": 2}, {"id": 7, "charges": 2}, "flash", None])
 def test_an_ability_inventory_with_an_entry_that_cannot_be_read_is_not_recorded_rather_than_empty(unreadable):
     # Invented: the buy-phase record lists a charge but no ability it belongs to, so what Wren holds is unknown.
