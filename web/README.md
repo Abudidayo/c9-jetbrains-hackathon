@@ -170,5 +170,6 @@ All screens can import `mapImageUrl(name)` for a minimap, `mapImageUrl(name, "ca
 name instead.
 Use `VITE_MAP_IMAGES=off` to hide map pictures.
 
-The timeline supplies no initial spike carrier or spike coordinates. Recorded spike actions identify a carrier
-when possible. A yellow status shows a confirmed plant. A player whose gun isn't known shows "Weapon unavailable".
+The timeline supplies no initial spike carrier or spike coordinates. Recorded spike actions, such as a player picking
+it up or dropping it, identify a carrier when possible. A yellow status shows a confirmed plant. A player whose gun
+isn't known shows "Weapon unavailable".

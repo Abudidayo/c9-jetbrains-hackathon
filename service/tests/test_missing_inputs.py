@@ -428,7 +428,6 @@ NOT_INPUT_FIELDS = {
     "weapon": "a key of the replay's own player state",
     "team_id": "a key of the replay's own player state",
     "bomb": "searched for in an event type",
-    "Bomb": "searched for in an event type",
     "-!": "marks an undo in an event type",
     "/": "searched for in a game ID",
     "": "the roster's key for players reported without an ID (feed.py record_roster)",

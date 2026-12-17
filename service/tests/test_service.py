@@ -2171,6 +2171,85 @@ def test_undoing_a_plant_that_changed_no_player_takes_it_back(starter):
     assert spikes == ["player-completed-explodeBomb"]
 
 
+def item_moved(second, kind, player="kite", item="spike"):
+    """An invented record of a player picking up or dropping an item, in the real feed's shape."""
+    actor = {"type": "player", "id": player, "state": {"game": {"position": {"x": second, "y": 45}}}}
+    return observation(f"2026-01-01T12:00:{second}Z", kind, actor=actor, target={"type": "item", "id": item})
+
+
+def test_picking_up_and_dropping_the_spike_are_spike_actions(starter):
+    picked, dropped = "player-pickedUp-item", "player-dropped-item"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            item_moved(13, picked),
+            item_moved(14, dropped),
+            item_moved(15, picked, "wren"),
+            # Any other item is not the spike.
+            item_moved(16, picked, "kite", "operator"),
+            item_moved(17, dropped, "kite", "operator"),
+        ],
+    )
+    spikes = [event for event in replay["events"] if event["kind"] == "spike"][:-2]  # The plant and the explosion.
+    assert [(event["action"], event["player_id"], event["actor_position"]) for event in spikes] == [
+        (picked, "kite", {"x": 13, "y": 45}),
+        (dropped, "kite", {"x": 14, "y": 45}),
+        (picked, "wren", {"x": 15, "y": 45}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "state,delta,place",
+    [
+        ({"position": {"x": 7, "y": 8}}, None, {"x": 7, "y": 8}),
+        (None, {"position": {"x": 7, "y": 8}}, {"x": 7, "y": 8}),
+        ({"position": {"x": 7}}, {"position": {"y": 8}}, {"x": 7, "y": 8}),
+        ({"alive": True}, {"position": {"x": 7, "y": 8}}, {"x": 7, "y": 8}),
+        ({"alive": True}, None, None),
+        ({"position": None}, {"position": {"x": 7, "y": 8}}, None),
+    ],
+    ids=["report", "changes", "both", "changes-beside-a-report", "neither", "report-says-unknown"],
+)
+def test_a_spike_action_without_its_own_place_uses_the_one_reported_with_it(starter, state, delta, place):
+    actor, target = {"type": "player", "id": "kite"}, {"type": "item", "id": "spike"}
+    at = "2026-01-01T12:00:14Z"
+    drop = observation(at, "player-dropped-item", actor=actor, target=target, state=state, delta=delta)
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [drop])
+    dropped = next(event for event in replay["events"] if event["kind"] == "spike")
+    assert dropped["actor_position"] == place
+
+
+def test_undoing_a_spike_pickup_or_drop_takes_it_back(starter):
+    picked = "player-pickedUp-item"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            item_moved(12, picked),
+            item_moved(13, "player-dropped-item"),
+            item_moved(13, "player-!dropped-item"),
+            item_moved(14, picked, "wren"),
+            item_moved(15, "player-!pickedUp-item", "wren"),
+        ],
+    )
+    spikes = [(event["action"], event["player_id"]) for event in replay["events"] if event["kind"] == "spike"][:-2]
+    assert spikes == [(picked, "kite")]
+
+
+def test_undoing_a_spike_pickup_keeps_a_spend_reported_with_it(starter):
+    # As for a plant, a charge reported with the pickup was not spent by it.
+    pickup = item_moved(14, "player-pickedUp-item")
+    patch = {"id": "kite", "abilities": [{"id": "cloudburst", "charges": -1}]}
+    pickup["events"][0]["seriesStateDelta"] = {
+        "games": [{"id": "ascent", "teams": [{"id": "blue", "players": [patch]}]}]
+    }
+    undo = item_moved(15, "player-!pickedUp-item")
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [pickup, undo])
+    charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges == [2, 1, 0]
+
+
 def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
     _, envelopes = starter
     cast = next(env["events"][0] for env in envelopes if env["events"][0]["type"] == "player-used-ability")
