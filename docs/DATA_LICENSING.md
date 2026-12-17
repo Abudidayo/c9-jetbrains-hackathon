@@ -47,6 +47,8 @@ cleared. Treat the ruling's exact scope as controlling; do not generalise it.
 - [ ] Ask the organisers whether per-round excerpts may appear in the public demo; file the answer here with a link.
 - [ ] Confirm the aggregate export conditions and any minimum cell size beyond ">= 2 casts".
 - [ ] Confirm map image permissions (Riot assets) and record the source of each asset.
+- [ ] Confirm that Riot's ability text may stay in this public repository. It is in
+      `web/src/map/data/ability-descriptions.json`, from valorant-api.com (D-049), and is not match data.
 - [ ] Confirm post-hackathon handling of the hosted demo.
 
 ## Guard rails in this repo

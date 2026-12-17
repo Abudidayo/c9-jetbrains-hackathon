@@ -64,7 +64,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       afar: drawn.some(cast => isPlacedAway(cast.ability_id)),
     };
   }, [data]);
-  // Killjoy's Turrets stay where she stood until her next one or the round's end (D-049).
+  // Killjoy's Turrets stay where she stood until her next one or the round's end (D-050).
   const turrets = useMemo(() => data && blueTeamId ? turretPlacements(data, blueTeamId) : [], [data, blueTeamId]);
   const turretsMissing = showPlayers
     ? turretsAt(turrets, start + Math.round(seconds * 1_000_000)).filter(turret => !turret.cast.cast_position)

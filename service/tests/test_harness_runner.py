@@ -1,16 +1,20 @@
+import json
+import re
 from dataclasses import replace
 from threading import Event, Thread
 from time import monotonic
 
 import pytest
 
+from scouter.abilities import ABILITY_TEXT
+from scouter.agents import AGENT_NAMES
 from scouter.catalog import Catalog
 from scouter.harness import source
 from scouter.harness.find import FindTools
-from scouter.harness.reference import MapAreas
+from scouter.harness.reference import AgentAbilities, MapAreas
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolRunner
 from scouter.library import ReplayReadFallback
-from scouter.places import PLACE_RADIUS, places_for_map
+from scouter.places import MAP_DATA, PLACE_RADIUS, places_for_map
 
 GAME_ID = "practice.1.ascent"
 
@@ -148,6 +152,44 @@ def test_map_areas_names_and_nearest_fallback():
     assert not elsewhere.names and "No named place is near" in elsewhere.reason
     unknown = runner.run("map_areas", map="Invented map")
     assert not unknown.names and "no recorded named places" in unknown.reason
+
+
+def test_agent_abilities_lists_what_each_ability_does():
+    runner = ToolRunner(source.sample_source(), GAME_ID, "blue")
+    kay_o_id = next(agent_id for agent_id, name in AGENT_NAMES.items() if name == "KAY/O")
+    result = runner.run("agent_abilities", agents=["kayo", "Killjoy", kay_o_id, "Invented agent"])
+    assert isinstance(result, AgentAbilities) and result == runner.results[-1]
+    kay_o, killjoy, invented = result.agents
+    assert [(kit.agent, kit.reason) for kit in (kay_o, killjoy)] == [("KAY/O", None), ("Killjoy", None)]
+    # The names are the Utility panel's.
+    assert [(ability.name, ability.kind) for ability in killjoy.abilities] == [
+        ("Nanoswarm", "ability"),
+        ("Alarmbot", "ability"),
+        ("Turret", "ability"),
+        ("Lockdown", "ultimate"),
+    ]
+    zero_point = next(ability for ability in kay_o.abilities if ability.name == "ZERO/point")
+    assert "suppressing enemies within range" in zero_point.description
+    assert (invented.agent, invented.abilities) == ("Invented agent", []) and invented.reason
+    with pytest.raises(ValueError):
+        runner.run("agent_abilities", agents=[])
+
+
+def test_ability_text_covers_the_same_abilities_as_the_catalog():
+    """The two files come from one script. Each ability has its text, without the tags the public list writes in it."""
+    catalog, texts = (json.loads(path.read_text(encoding="utf-8"))["agents"] for path in (MAP_DATA, ABILITY_TEXT))
+
+    def abilities(agents):
+        return [
+            (agent["id"], agent["name"], ability["slot"], ability["name"])
+            for agent in agents
+            for ability in agent["abilities"]
+        ]
+
+    assert abilities(texts) == abilities(catalog)
+    for agent in texts:
+        for ability in agent["abilities"]:
+            assert ability["description"] and not re.search(r"[<>\r\n]", ability["description"]), ability["name"]
 
 
 def test_source_respects_catalog_and_reuses_validated_fallback(monkeypatch):

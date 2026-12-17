@@ -1,4 +1,4 @@
-// Killjoy's Turret on the Replay map (D-049). The feed never records where a Turret sits, which way it faces, or when
+// Killjoy's Turret on the Replay map (D-050). The feed never records where a Turret sits, which way it faces, or when
 // it is picked up or destroyed. A use of the ability gives only where Killjoy stood and, sometimes, the way she aimed.
 // So the mark stands where she stood, for the rest of the round, until her next Turret takes its place: she has one at
 // a time. Its facing is her aim when it is recorded, else the way with the most open floor around that spot.

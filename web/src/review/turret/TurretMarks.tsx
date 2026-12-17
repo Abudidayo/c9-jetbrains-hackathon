@@ -29,7 +29,7 @@ const cone = (() => {
 })();
 
 /**
- * Each Turret standing at this moment of the round (D-049), drawn where Killjoy stood when she put it down and kept
+ * Each Turret standing at this moment of the round (D-050), drawn where Killjoy stood when she put it down and kept
  * until her next Turret or the round's end. Its cone is her recorded aim, solid, or the most open way from that spot,
  * dashed. A Turret with no recorded position is not drawn; the replay lists it as missing.
  */

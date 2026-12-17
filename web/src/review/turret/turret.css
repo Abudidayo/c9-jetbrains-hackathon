@@ -1,4 +1,4 @@
-/* Killjoy's Turret (D-049): a kept tag where she stood, and a short cone for the way it faces, in her team's colour. */
+/* Killjoy's Turret (D-050): a kept tag where she stood, and a short cone for the way it faces, in her team's colour. */
 .turret-mark { color: var(--team-colour, var(--color-ink)); }
 .turret-cone {
   fill: currentColor;

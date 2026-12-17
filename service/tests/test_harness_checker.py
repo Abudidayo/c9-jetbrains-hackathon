@@ -15,6 +15,7 @@ from scouter.agents import AGENT_NAMES
 from scouter.harness.checker import NOT_IN_DATA, check_draft, data_gap
 from scouter.harness.draft import Claim, Draft, NotInData, Option
 from scouter.harness.find import DOES_NOT_HAVE
+from scouter.harness.reference import AgentAbilities, agent_abilities
 from scouter.harness.results import (
     Coverage,
     CoverageRow,
@@ -67,6 +68,7 @@ def runner():
     games = runner.run("find_games")
     runner.run("find_rounds", game_set=games.name, team="blue")
     runner.run("map_areas", map="Ascent")
+    runner.run("agent_abilities", agents=list(AGENT_NAMES.values()))
     return runner
 
 
@@ -394,6 +396,78 @@ def test_ability_names_and_agent_spellings_are_recognised(runner):
     assert check_option("ZERO/point reveals defenders.", results, "kayo", "ZERO/point", "other").passed
 
 
+def test_an_option_needs_its_agents_abilities_looked_up(runner):
+    without = [result for result in runner.results if not isinstance(result, AgentAbilities)]
+    verdict = check_option("Cloudburst hides the entrance.", without)
+    assert rules(verdict) == {5}
+    assert "Run agent_abilities for Jett" in verdict.problems[0].reason
+    # Another agent's abilities say nothing about Jett's.
+    assert rules(check_option("Cloudburst hides the entrance.", [*without, agent_abilities(["Sage"])])) == {5}
+
+
+@pytest.mark.parametrize(
+    ("ability", "passes"),
+    [
+        ("Cloudburst", True),
+        ("cloud-burst", True),
+        ("Barrier Orb", False),
+        ("Smoke Jump", False),
+        # An ability's name is read as a name, so a made-up one can't hide a promise.
+        ("will work", False),
+    ],
+)
+def test_an_option_uses_one_of_its_agents_own_abilities(runner, ability, passes):
+    verdict = check_option("It hides the entrance, as this will work.", runner.results, ability=ability)
+    assert rules(verdict) == {5}
+    unknown = [
+        problem.reason
+        for problem in verdict.problems
+        if "isn't an ability agent_abilities describes for Jett" in problem.reason
+    ]
+    assert bool(unknown) != passes
+    if unknown:
+        assert "Cloudburst, Updraft, Tailwind, Blade Storm, Drift" in unknown[0]
+
+
+def test_an_ability_with_no_description_gives_no_option(runner):
+    (jett,) = (looked := agent_abilities(["Jett"])).agents
+    abilities = [
+        ability.model_copy(update={"description": None}) if ability.name == "Cloudburst" else ability
+        for ability in jett.abilities
+    ]
+    looked = looked.model_copy(update={"agents": [jett.model_copy(update={"abilities": abilities})]})
+    results = [*(result for result in runner.results if not isinstance(result, AgentAbilities)), looked]
+    assert rules(check_option("Cloudburst hides the entrance.", results)) == {5}
+    assert check_option("Updraft gives height over the wall.", results, ability="Updraft").passed
+
+
+def test_an_agent_with_no_listed_abilities_gives_no_option(runner):
+    player = PlayerAgent(player_name="Kite", player_id="kite", team_id="blue", agent="Invented agent")
+    results = (*runner.results, add_game(runner, "other", players=[player]), agent_abilities(["Invented agent"]))
+    verdict = check_option("Cloudburst hides the entrance.", results, "Invented agent", "Cloudburst", "other")
+    assert [problem.reason for problem in verdict.problems] == [
+        "What Invented agent's abilities do isn't known. Use another agent."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "passes"),
+    [
+        ("Cloudburst hides the entrance after ZERO/point.", True),
+        ("Cloudburst hides the entrance before the Double Tap.", True),
+        ("Cloudburst hides the entrance before the Double tap.", True),
+        ("Cloudburst hides the entrance while you double tap the defuse key.", False),
+        ("Cloudburst hides zero angles.", False),
+        ("Cloudburst hides double the angles.", False),
+    ],
+)
+def test_numbers_in_ability_names_are_not_counts(runner, text, passes):
+    assert rules(check_option(text, runner.results)) == (set() if passes else {5})
+    reply = NotInData(item="Video", instead=f"{text[:-1]}?")
+    verdict = judge(Draft(not_in_data=reply), runner.results, "Where is the VOD?")
+    assert rules(verdict) == (set() if passes else {4})
+
+
 def test_teams_and_players_in_labels_are_treated_as_names(runner):
     game_set = runner.results[1]
     row = game_set.games[0]
@@ -516,7 +590,7 @@ def test_spec_examples_for_turret_and_haunt(runner):
     fade = PlayerAgent(player_id="kite", player_name="Kite", team_id="blue", agent="Fade")
     games = add_game(runner, OPEN, players=[fade])
     text = "Haunt over the B Main wall shows who is on site before anyone walks in."
-    assert check_option(text, (*results, games), "Fade", "Haunt").passed
+    assert check_option(text, (*results, games, agent_abilities(["Fade"])), "Fade", "Haunt").passed
 
 
 def other_games(runner):
