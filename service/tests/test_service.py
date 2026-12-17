@@ -349,23 +349,31 @@ ORB = "player-completed-captureUltimateOrb"
 
 
 @pytest.mark.parametrize(
-    "kind,at,excluded",
+    "late,excluded",
     [
-        (ORB, "2026-01-01T12:00:13.5Z", False),
-        (ORB, "2026-01-01T12:00:09Z", False),
-        (ORB, "2026-01-01T12:00:08.999Z", True),
-        (ORB, "unreadable", True),
-        ("player-updated-player", "2026-01-01T12:00:13.5Z", True),
+        ([(ORB, "2026-01-01T12:00:13.5Z")], False),
+        ([(ORB, "2026-01-01T12:00:09Z")], False),
+        ([(ORB, "2026-01-01T12:00:12Z"), (ORB, "2026-01-01T12:00:13Z")], False),
+        ([(ORB, "2026-01-01T12:00:08.999Z")], True),
+        ([(ORB, "unreadable")], True),
+        ([("player-updated-player", "2026-01-01T12:00:13.5Z")], True),
+        ([(ORB, "2026-01-01T12:00:13Z"), ("player-updated-player", "2026-01-01T12:00:13.5Z")], True),
     ],
-    ids=["late-orb", "five-seconds", "too-late", "no-time", "another-event"],
+    ids=["late-orb", "five-seconds", "two-orbs", "too-late", "no-time", "another-event", "orb-and-another-event"],
 )
-def test_an_orb_written_a_moment_late_keeps_its_round(starter, kind, at, excluded):
+def test_an_orb_written_a_moment_late_keeps_its_round(starter, late, excluded):
     root, envelopes = starter
     cast = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
     assert envelopes[cast]["occurredAt"] == "2026-01-01T12:00:14Z"
-    orb = observation(at, kind, actor={"type": "player", "id": "kite"}, state={"position": {"x": 61, "y": 62}})
-    replay = insert_round_updates(starter, "player-completed-plantBomb", [orb])
-    assert_timing_scope(signed_in_client(root), excluded=excluded)
+    actor, state = {"type": "player", "id": "kite"}, {"position": {"x": 61, "y": 62}}
+    orbs = [observation(at, kind, actor=actor, state=state) for kind, at in late]
+    replay = insert_round_updates(starter, "player-completed-plantBomb", orbs)
+    client = signed_in_client(root)
+    assert_timing_scope(client, excluded=excluded)
+    # With usable times, Replay tells the time left.
+    stretches = client.get(GAME).json()["rounds"][0]["clock"]["stretches"]
+    told = [] if excluded else ["buy_phase", "round", "spike", "spike_detonated"]
+    assert [stretch["shows"] for stretch in stretches if stretch["unknown"] is None] == told
     # Replay places it right after the event it was written behind, and says its time is not exact.
     moved = next(p for p in replay["players"] if p["position"] == {"x": 61, "y": 62})
     assert moved["at"] == moved["previous_event_at"] == "2026-01-01T12:00:14Z"

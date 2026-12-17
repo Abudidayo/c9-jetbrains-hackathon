@@ -578,7 +578,8 @@ Decided by Jessica on 2026-12-17 (C9-39), after a look at real records.
 - **Why:** the feed can write down that a player took an ultimate orb a moment late, behind events that came after it.
   Its time is then earlier than the time of the event before it. Until now any such time left the whole round out of
   Duels, Utility, the Heatmap and little homie's counts, and Replay couldn't give the round's clock.
-- **What changes:** an orb up to 5 seconds behind no longer makes a round's times unusable. The app neither shows nor
+- **What changes:** an orb up to 5 seconds behind no longer makes a round's times unusable, however many of them the
+  round has, as each is checked on its own. The app neither shows nor
   counts the orb itself, and every ability, kill and spike action keeps its own recorded time.
 - **Where the players stood:** the players' places in that record count at the time of the event before it, so they can
   be a moment off. Replay marks the time of those places as not exact, as for any moved event.

@@ -116,7 +116,7 @@ KILL_EVENTS = {
     "player-teamkilled-player": "teamkill",
     "player-selfkilled-player": "selfkill",
 }
-# How far behind the event before it an ultimate orb can be written and leave the round's times usable (D-052).
+# How far behind the event before it each ultimate orb can be written and leave the round's times usable (D-052).
 LATE_ORB = timedelta(seconds=5)
 RESPAWN_EVENTS = {"game-respawned-player", "player-respawned-player"}
 # The sides a round can record for a team.
