@@ -938,11 +938,15 @@ class CountTools:
         if missing_subject:
             excluded.extend(exclude(ref, missing_subject) for ref in records)
             records.clear()
-        labels = {entry.id: self.find.team_label(entry) for entry in selected.values()}
+        labels = {}
+        for entry in selected.values():
+            labels.setdefault(entry.id, self.find.team_label(entry))
         if not labels:
             labels[team] = round_set.team_label if team == round_set.team_id and round_set.team_label else team
         sample = Sample(rounds=list(records), game_ids=[])
-        rows_for = weapon_rows(records, labels, roster, player, player_id, gun, split_by, action, self.find.check_time)
+        rows_for, unlisted = weapon_rows(
+            records, labels, roster, player, player_id, gun, split_by, action, self.find.check_time
+        )
         games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
             refs_by_game, selected, sample, rows_for
         )
@@ -968,6 +972,7 @@ class CountTools:
             rule=WEAPON_RULES[action],
             game_players=game_players,
             team_names=list(dict.fromkeys(labels.values())),
+            unlisted=unlisted,
         )
 
     def _team_breakdown(self, refs_by_game, selected, sample, rows_for):

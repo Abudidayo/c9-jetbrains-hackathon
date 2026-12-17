@@ -5,7 +5,7 @@ from time import process_time
 import pytest
 from pydantic import BaseModel, Field
 from test_harness_ability_order import PAIR, drill, edited_casts
-from test_harness_count import find_rounds
+from test_harness_count import find_rounds, two_game_runner
 from test_harness_find import EditedRound, variant_runner
 from test_harness_spike import DEFUSE, spike
 from test_harness_spike import drill as spike_drill
@@ -3473,3 +3473,34 @@ def test_economy_claim_cannot_add_a_named_gun(weapon_claims):
     verdict = check_claim(allowed.replace("pistol round", "pistol round with an Operator"), runner.results, result.name)
     assert not verdict.passed
     assert any("Use weapon_use" in problem.reason for problem in verdict.problems)
+
+
+@pytest.mark.parametrize("gun", ["an Operator", "Vandals", "Sheriffs", "Ops"])
+def test_economy_claim_cannot_add_guns_in_the_plural(weapon_claims, gun):
+    runner, had, _ = weapon_claims
+    result = runner.run("economy", round_set=had.round_set)
+    sentence = f"Cloud9 had a pistol round with {gun} in 1 of 1 attack round. Only a few rounds."
+    verdict = check_claim(sentence, runner.results, result.name)
+    assert any("Use weapon_use" in problem.reason for problem in verdict.problems)
+
+
+def test_weapon_claim_is_corrected_with_the_gun_it_names():
+    detail, data = spike_drill()
+    data[1] = loadouts(data[1], {"kite": ["Ghost", "Operator"]})
+    runner = variant_runner(detail, data)
+    result = runner.run("weapon_use", round_set=find_rounds(runner, side="attack").name, action="had")
+    for gun in ("a Ghost", "an Operator"):
+        verdict = check_claim(f"Cloud9 had {gun} in 1 of 1 attack round.", runner.results, result.name)
+        assert any(f"'Cloud9 had {gun} at the end of" in problem.reason for problem in verdict.problems)
+
+
+def test_weapon_claim_names_a_renamed_team_and_its_side_as_the_open_game_does():
+    runner = two_game_runner(new_opponent=False, second_names=("Cloud9 Old", "Team Liquid"))
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack", pistol=True)
+    result = runner.run("weapon_use", round_set=selected.name, action="had", gun="Operator")
+    sample = [{"game_id": ref.game_id, "round_number": ref.round_number} for ref in result.sample.rounds]
+    said = "{} had an Operator at the end of the buy phase in 0 of 2 {} rounds across 2 games. Only a few rounds."
+    for name, side in (("Cloud9", "attack"), ("Cloud9", "defense"), ("Cloud9 Old", "defense")):
+        verdict = check_claim(said.format(name, side), runner.results, result.name, rounds=sample)
+        assert verdict.passed == ((name, side) == ("Cloud9", "attack")), (name, side)

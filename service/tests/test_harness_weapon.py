@@ -175,13 +175,13 @@ def test_known_holder_makes_team_round_count_with_a_missing_teammate(extra):
     ],
 )
 @pytest.mark.parametrize("player", [None, "Kite"])
-def test_a_known_kill_wins_over_uncertainty_for_that_gun_only(fault, reason, player):
+def test_a_round_with_an_unknown_kill_is_left_out_only_for_the_counts_it_can_change(fault, reason, player):
     detail, data = drill()
     info = data[1]
     bad = {
         "weapon": kill(info, None, unknown="weapon missing"),
-        "killer": kill(info, pid=" "),
-        "team": kill(info, pid="nobody"),
+        "killer": kill(info, "Vandal", pid=" "),
+        "team": kill(info, "Vandal", pid="nobody"),
     }
     if fault in {"end", "two ends"}:
         info = replace(info, ended=fault != "end", ended_again=fault == "two ends")
@@ -190,15 +190,21 @@ def test_a_known_kill_wins_over_uncertainty_for_that_gun_only(fault, reason, pla
     data[1] = edit_kills(info, *events)
     runner = variant_runner(detail, data)
     rnd = find_rounds(runner, side="attack")
-    for gun, tally in (("Operator", (1, 1)), ("Vandal", (None, 0))):
+    # A kill by a named player can't be Kite's, and a kill with a Vandal can't be one with a Ghost.
+    vandal = (0, 1) if fault == "team" and player else (None, 0)
+    ghost = (0, 1) if fault in {"killer", "team"} else (None, 0)
+    for gun, tally in (("Operator", (1, 1)), ("Vandal", vandal), ("Ghost", ghost)):
         result = runner.run("weapon_use", round_set=rnd.name, action="kill", gun=gun, player=player)
         (row,) = result.rows
         assert (row.count, row.out_of) == tally
         assert not result.excluded_rounds
+        assert not result.unlisted
         if gun == "Operator":
             assert row.rounds[0].seconds == 25
-        else:
+        if tally == (None, 0):
             assert reason in row.left_out[0].reason
+        else:
+            assert not row.left_out
 
 
 def test_kills_only_use_the_subjects_normal_kills_and_keep_untimed_hits():
@@ -237,6 +243,32 @@ def test_kill_uses_general_timeline_exclusions_and_ignores_an_undone_kill():
     data[1] = replace(info, times_unusable=True)
     result = count(variant_runner(detail, data), "kill", gun="Operator")
     assert result.excluded_rounds[0].reason == "round times could not be used"
+
+
+@pytest.mark.parametrize("filters", [{}, {"player": "Kite"}, {"split_by": "player"}])
+@pytest.mark.parametrize("action", ["had", "kill"])
+def test_a_round_where_a_gun_may_have_no_row_is_listed_with_the_reason(action, filters):
+    detail, data = drill()
+    info = data[1]
+    for known in (True, False):
+        if action == "had":
+            data[1] = loadouts(info, {"kite": ["Ghost"] if known else None})
+        else:
+            data[1] = edit_kills(info, kill(info, "Ghost") if known else kill(info, None, unknown="weapon missing"))
+        result = count(variant_runner(detail, data), action, **filters)
+        assert [(row.gun, row.count, row.out_of) for row in result.rows] == ([("Ghost", 1, 1)] if known else [])
+        reason = "a player's gun inventory was not recorded" if action == "had" else "weapon missing"
+        assert [ref.reason for ref in result.unlisted] == ([] if known else [reason])
+
+
+def test_an_ability_kill_by_an_unknown_player_hides_no_gun():
+    detail, data = drill()
+    data[1] = edit_kills(data[1], kill(data[1], None, pid=" "))
+    runner = variant_runner(detail, data)
+    (row,) = count(runner, "kill", gun="Operator").rows
+    assert (row.count, row.out_of) == (0, 1)
+    result = count(runner, "kill")
+    assert (result.rows, result.unlisted) == ([], [])
 
 
 def test_requested_player_and_gun_filters_are_checked():

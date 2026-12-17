@@ -13,7 +13,7 @@ from ..teams import nonblank_text
 from ..utility import seconds_since, shown
 from .ability_count import UNKNOWN_PLAYER
 from .find import exclude, unsure_end
-from .results import CountResult, CountRow, DuelCountPlayer, RoundMention, Sample
+from .results import CountResult, CountRow, DuelCountPlayer, ExcludedRound, RoundMention, Sample
 
 type WeaponAction = Literal["had", "kill"]
 
@@ -39,14 +39,24 @@ class WeaponCount(CountResult):
     rule: str
     game_players: list[DuelCountPlayer]
     team_names: list[str]
+    # When no gun was asked for, the rounds where a gun that has no row may count all the same, with what the records
+    # lack.
+    unlisted: list[ExcludedRound]
 
 
 @dataclass
 class WeaponRound:
     team_id: str
     hits: list[tuple[str, str, float | None]] = field(default_factory=list)
-    missing: dict[str, str] = field(default_factory=dict)
-    unsure: str | None = None
+    # What the records lack: the player and the gun it can be about, each None when it can be any, and the reason.
+    gaps: list[tuple[str | None, str | None, str]] = field(default_factory=list)
+
+    def gap(self, player_id: str | None, gun: str | None) -> str | None:
+        """Why a count of this player, or of the team, with this gun, or with any gun, can't be read."""
+        for who, which, reason in self.gaps:
+            if (None in (player_id, who) or player_id == who) and (None in (gun, which) or gun == which):
+                return reason
+        return None
 
 
 def had_rounds(replays, selected, roster, excluded, check_time):
@@ -73,10 +83,10 @@ def had_rounds(replays, selected, roster, excluded, check_time):
             record = records[ref] = WeaponRound(team_id)
             absent = members[game_id] - {player.player_id for player in players}
             for pid in sorted(absent):
-                record.missing[pid] = "a player's loadout was not recorded at the end of the buy phase"
+                record.gaps.append((pid, None, "a player's loadout was not recorded at the end of the buy phase"))
             for player in players:
                 if player.guns is None:
-                    record.missing[player.player_id] = "a player's gun inventory was not recorded"
+                    record.gaps.append((player.player_id, None, "a player's gun inventory was not recorded"))
                 else:
                     record.hits.extend((player.player_id, gun, None) for gun in player.guns)
     return records
@@ -94,22 +104,25 @@ def kill_rounds(available, replays, evidence, selected, check_time):
             check_time()
             if not isinstance(event, Kill) or event.label != "kill":
                 continue
+            if event.weapon is None and not event.weapon_unknown:
+                continue  # An ability or knife kill.
             pid = event.killer_id
             if not names_a_player(pid):
-                record.unsure = "a kill did not record who got it"
+                record.gaps.append((None, event.weapon, "a kill did not record who got it"))
                 continue
             team = game.team_of.get(pid)
             if team is None or pid in game.ambiguous_players:
-                record.unsure = "a kill did not have a known killer's team"
+                record.gaps.append((pid, event.weapon, "a kill did not have a known killer's team"))
                 continue
             if team != record.team_id:
                 continue
             if event.weapon_unknown:
-                record.missing[pid] = event.weapon_unknown
-            elif event.weapon:
+                record.gaps.append((pid, None, event.weapon_unknown))
+            else:
                 seconds = shown(seconds_since(info.started_at, event.at)) if event.time_recorded else None
                 record.hits.append((pid, event.weapon, seconds))
-        record.unsure = record.unsure or unsure_end(info)
+        if unsure := unsure_end(info):
+            record.gaps.append((None, None, unsure))
     return records
 
 
@@ -125,6 +138,11 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
     for member in roster:
         games = members[member.team_id, member.player_id]
         games[member.game_id] = nonblank_text(member.player_name) or games.get(member.game_id)
+
+    def absent(ref, record, pid):
+        if (player is not None or pid is not None) and ref.game_id not in members.get((record.team_id, pid), {}):
+            return "the player was not recorded on this team in this game"
+        return None
 
     groups = {}
     for team_id, label in labels.items():
@@ -159,14 +177,12 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
                 record = records[ref]
                 if record.team_id != team_id:
                     continue
-                reason = None
-                if (player is not None or pid is not None) and ref.game_id not in games:
-                    reason = "the player was not recorded on this team in this game"
-                elif hit := next((hit for hit in record.hits if hit[1] == found and pid in (None, hit[0])), None):
-                    counted.append(RoundMention(game_id=ref.game_id, round_number=ref.round_number, seconds=hit[2]))
-                else:
-                    missing = next(iter(record.missing.values()), None) if pid is None else record.missing.get(pid)
-                    reason = missing or record.unsure
+                reason = absent(ref, record, pid)
+                if reason is None:
+                    if hit := next((hit for hit in record.hits if hit[1] == found and pid in (None, hit[0])), None):
+                        counted.append(RoundMention(game_id=ref.game_id, round_number=ref.round_number, seconds=hit[2]))
+                    else:
+                        reason = record.gap(pid, found)
                 if reason is None:
                     over.append(ref)
                 else:
@@ -189,4 +205,10 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
             )
         return sorted(rows, key=lambda row: (-len(row.rounds), row.label))
 
-    return rows_for
+    unlisted = []
+    if gun is None:
+        for ref, record in records.items():
+            check_time()
+            if reason := absent(ref, record, player_id) or record.gap(player_id, None):
+                unlisted.append(exclude(ref, reason))
+    return rows_for, unlisted

@@ -67,6 +67,8 @@ HARNESS: tuple[tuple[str, str, dict], ...] = (
     ("defuses", "spike", {"round_set": "defense", "action": "defuse"}),
     ("guns at buy end", "weapon_use", {"round_set": "R", "action": "had", "gun": "Vandal"}),
     ("gun kills", "weapon_use", {"round_set": "R", "action": "kill", "team": "red", "gun": "Vandal"}),
+    ("every gun at buy end", "weapon_use", {"round_set": "R", "action": "had", "split_by": "player"}),
+    ("every gun kill", "weapon_use", {"round_set": "R", "action": "kill", "team": "red"}),
     ("compare buys", "compare", {"tool": "economy", "first": "R", "second": "attack"}),
     ("compare abilities", "compare", {"tool": "ability_use", "first": "R", "second": "attack"}),
 )

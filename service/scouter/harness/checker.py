@@ -2104,7 +2104,7 @@ TIME_BAND = _whole(
 )
 # Read gun names as Riot writes them, so a ghost is no gun.
 # "Pistol" and "rifle" before "rounds" or "buy" say which rounds.
-GUNS = "|".join(sorted((*MAIN_GUNS, *SIDEARMS), key=len, reverse=True))
+GUNS = rf"(?:{'|'.join(sorted((*MAIN_GUNS, *SIDEARMS), key=len, reverse=True))})s?"
 NAMED_GUN = re.compile(rf"(?<![\w'-])(?:{GUNS}|(?i:ops?|operators?))(?![\w'-])")
 HEAT_WEAPONS = re.compile(
     rf"(?<![\w'-])(?:{GUNS}|(?i:ops?|operators?|snipers?|sniping|shotguns?|smgs?|melee|knif(?:e|es|ed|ing)|knives|"
@@ -2260,7 +2260,7 @@ def _check_heat_words(
     for pattern in HEAT_PARTS.values():
         plain = _blank(pattern, plain)
     for pattern, reason in (
-        (HEAT_WEAPONS, "The app's kills don't say which weapon was used yet."),
+        (HEAT_WEAPONS, "The cited result doesn't say which weapon was used. Use weapon_use for guns."),
         (HEAT_ACTIONS, f"The cited result counts {what}, not the spike or abilities."),
         (HEAT_DOING, f"The cited result counts {what}, not what the players did there."),
     ):
@@ -4172,7 +4172,12 @@ def _check_fixed_count_claim(
     matches = defaultdict(list)
     kind = ACTION_SENTENCE_TOOLS.get(facts.tool, "ability")
     best = (-1, f"The cited result has no {kind} count that can back a claim", None)
-    for row in dict.fromkeys(facts.named):
+    rows = list(dict.fromkeys(facts.named))
+    if facts.tool == "weapon_use":
+        # Show the row of the gun the claim names when the claim's wording fits none.
+        words = set(re.findall(r"\w+", original.lower()))
+        rows.sort(key=lambda row: -len(words.intersection(re.findall(r"\w+", row.names[1].lower()))))
+    for row in rows:
         parsed, offset, reason = _count_sentence(original, row, facts, map_names, team_names, team_spellings)
         if parsed is not None:
             matches[row.names[:2], row.area, row.ability_facing].append(parsed)
@@ -4181,7 +4186,7 @@ def _check_fixed_count_claim(
     example = (
         best[2]
         if best[2] is not None and best[2].count is not None
-        else next((row for row in facts.named if row.count is not None), None)
+        else next((row for row in rows if row.count is not None), None)
     )
     if len(matches) != 1:
         reason = (
