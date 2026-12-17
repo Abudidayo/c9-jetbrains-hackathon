@@ -322,6 +322,25 @@ def test_a_use_with_no_player_counts_against_its_own_team_only():
         assert (row.count, row.out_of) == (1, out_of), team
 
 
+@pytest.mark.parametrize("problem", ["two teams", "no player", "no position"])
+def test_a_use_that_may_be_the_players_shows_without_asking_for_the_ability(problem):
+    detail, data = sample_source().read_game(GAME_ID)
+    arguments, reason = {}, "a use of this ability does not say who used it"
+    if problem == "two teams":
+        data = {**data, 2: replace(data[2], reported_teams={"kite": {"blue", "red"}})}
+        reason = "the records put a player who used this ability on more than one team"
+    elif problem == "no player":
+        data = {**data, 1: _edit(data[1], casts=lambda cast: cast.model_copy(update={"player_id": " "}))}
+    else:
+        data = {**data, 1: _edit(data[1], casts=lambda cast: cast.model_copy(update={"cast_position": None}))}
+        arguments, reason = {"area": "B Site"}, "a use has no recorded caster position"
+    runner = variant_runner(detail, data)
+    (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, **arguments).rows
+    assert row.names[:2] == ["Jett", "Cloudburst"]
+    assert not row.count
+    assert {ref.round_number: ref.reason for ref in row.left_out}[1] == reason
+
+
 def test_an_agent_row_says_when_the_other_team_played_the_agent_too():
     detail, data = sample_source().read_game(GAME_ID)
     other = next(team.id for team in detail.game.teams if team.id != "blue")
@@ -361,7 +380,7 @@ def test_the_tracked_catalog_has_a_readable_name_for_every_ability():
             assert name_key(ability_name(agent["id"], ability["name"])) == name_key(ability["name"])
 
 
-def test_an_ability_asked_for_keeps_its_whole_count_when_no_named_place_can_split_it():
+def test_an_ability_keeps_its_whole_count_when_no_named_place_can_split_it():
     detail, data = sample_source().read_game(GAME_ID)
     far = Position(x=1e5, y=1e5)
     runner = variant_runner(
@@ -373,8 +392,8 @@ def test_an_ability_asked_for_keeps_its_whole_count_when_no_named_place_can_spli
         (row,) = runner.run("ability_use", round_set=selected.name, ability="Cloudburst", split_by=split_by).rows
         assert (row.names, row.area, row.facing) == (["Jett", "Cloudburst"], None, None)
         assert (row.count, row.out_of, row.use_count) == (whole.count, whole.out_of, whole.use_count) == (1, 2, 1)
-        # Not asked for, the ability has no row: it was used from no named place.
-        assert runner.run("ability_use", round_set=selected.name, split_by=split_by).rows == []
+        # Not asked for, it keeps the same row: it was used, if from no named place.
+        assert runner.run("ability_use", round_set=selected.name, split_by=split_by).rows == [row]
 
 
 def test_a_known_use_keeps_the_round_even_with_another_unplaced_use():

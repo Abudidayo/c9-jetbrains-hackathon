@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from ..abilities import ability_name
+from ..abilities import ability_name, catalog_ability
 from ..agents import agent_name, name_key
 from ..duels import names_a_player
 from ..models import AbilityUse, Position, RoundRef, UsualTime
@@ -168,10 +168,8 @@ class AbilityScope:
             for area, facing in candidates
             if (self.split_by != "area" or area) and (self.split_by != "facing" or facing)
         }
-        # An ability asked for keeps its row, without the split, when no named place can split it.
-        if not named and (self.split_by is None or self.ability is not None):
-            return {(self.area, self.facing)}
-        return named
+        # With no named place to split it by, an ability keeps its row without the split.
+        return named or {(self.area, self.facing)}
 
 
 def rows_of(
@@ -226,11 +224,33 @@ def rows_of(
                     if scope.ability is None or name_key(use.ability_id) == name_key(scope.ability):
                         names.setdefault(name_key(use.ability_id), ability_name(agent, use.ability_id))
 
+        # The uses that may be this row's though the records don't say so, by ability, with the reason for each round.
+        uncertain = defaultdict(dict)
+        for game_id, (evidence, _) in records.items():
+            excluded = zip(evidence.excluded_uses, evidence.excluded_use_parts, strict=True)
+            for use, part in (*((use, use.part) for use in evidence.uses), *excluded):
+                key = name_key(use.ability_id)
+                if scope.part not in (None, part) or (scope.ability is not None and key != name_key(scope.ability)):
+                    continue
+                if not names_a_player(use.player_id):
+                    # Utility can place a blank ID on a team, but a blank ID cannot identify the caster.
+                    if getattr(use, "team_id", team_id) != team_id:
+                        continue
+                    reason = "a use of this ability does not say who used it"
+                    theirs = agent in dict(catalog_ability(use.ability_id))
+                elif getattr(use, "reason", None) == "ambiguous_team" and use.player_id in in_games[game_id]:
+                    reason = "the records put a player who used this ability on more than one team"
+                    theirs = True
+                else:
+                    continue
+                uncertain[key][RoundRef(game_id=game_id, round_number=use.round_number)] = reason
+                if theirs:
+                    names.setdefault(key, ability_name(agent, use.ability_id))
+
         # Supply each requested key to Utility even in games where this player had no record of that ability.
         # `recorded` keeps an ability that no game records unknown, not unused.
         tallies = defaultdict(list)
         all_uses = defaultdict(list)
-        uncertain_cast = defaultdict(dict)
         for game_id, (evidence, keys) in records.items():
             check_time()
             view = normalized(evidence)
@@ -243,22 +263,6 @@ def rows_of(
             for row in count_utility([view], team_id=team_id, part=scope.part).abilities:
                 if (row.team_id, row.player_id, row.agent) in keys and row.ability_id in names:
                     tallies[row.ability_id].append(row.overall)
-            # Utility can place a blank ID on a team, but a blank ID cannot identify the caster.
-            for use in evidence.uses:
-                if use.team_id == team_id and not names_a_player(use.player_id) and scope.part in (None, use.part):
-                    ref = RoundRef(game_id=game_id, round_number=use.round_number)
-                    uncertain_cast[name_key(use.ability_id)][ref] = "a use of this ability does not say who used it"
-            for use, part in zip(evidence.excluded_uses, evidence.excluded_use_parts, strict=True):
-                if scope.part not in (None, part):
-                    continue
-                if not names_a_player(use.player_id):
-                    reason = "a use of this ability does not say who used it"
-                elif use.reason == "ambiguous_team" and use.player_id in in_games[game_id]:
-                    reason = "the records put a player who used this ability on more than one team"
-                else:
-                    continue
-                ref = RoundRef(game_id=game_id, round_number=use.round_number)
-                uncertain_cast[name_key(use.ability_id)][ref] = reason
 
         # A player's row names one team. An agent's row doesn't when the other team played the agent too.
         both_teams = {
@@ -279,14 +283,16 @@ def rows_of(
                 first = {}
                 for cast in sorted(found, key=lambda cast: cast.use.at):
                     first.setdefault(cast.ref, cast.mention.seconds)
-                if not first and scope.ability is None:
+                possible = {
+                    **uncertain[key],
+                    **{cast.ref: reason for cast in uses if (reason := cast.unknown(area, facing))},
+                }
+                # An ability nobody asked for has a row only when it was used, or may have been.
+                if not first and not possible and scope.ability is None:
                     continue
                 reasons = {ref: "the player was not recorded in this round" for ref in wanted_refs - played}
                 reasons.update({ref: "the player's ability inventory was not recorded" for ref in inventory_missing})
-                reasons.update(uncertain_cast[key])
-                for cast in uses:
-                    if reason := cast.unknown(area, facing):
-                        reasons[cast.ref] = reason
+                reasons.update(possible)
                 if (team_id, agent, individual if agent is None else None, key) not in recorded:
                     for ref in played:
                         reasons.setdefault(ref, "this ability was not recorded in these rounds")
@@ -332,4 +338,5 @@ def rows_of(
                         players=members,
                     )
                 )
+    # zero-ok: only the order of the rows, where an unknown count goes with the zeros
     return sorted(rows, key=lambda row: (-(row.count or 0), -(row.use_count or 0), row.names, row.label))

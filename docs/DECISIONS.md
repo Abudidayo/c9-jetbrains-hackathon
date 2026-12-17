@@ -462,7 +462,8 @@ Proposed on 2026-12-17 (C9-39, part 3d). Jessica confirms it before the pull req
 - **When:** the time is the Utility panel's usual time (D-034), said without "usually", as in "between 0:05 and 0:20
   after the barriers dropped in 3 of 4 timed uses".
 - **Missing is not zero:** a use with no recorded place or aim, or one that doesn't say who used it, leaves its round
-  out of the counts it might belong to, with the reason.
+  out of the counts it might belong to, with the reason. A row split by place keeps its whole count when no named place
+  can split it.
 - **One fixed sentence:** a claim on `ability_use` says who used the ability, where they stood and the place they faced
   when the count has them, its part of the round, its time and the count, as in "Killjoy used the Turret from B Site,
   facing B Main, in 5 of 12 defense rounds". The sides, games, map, date, opponent and round numbers the other counts
