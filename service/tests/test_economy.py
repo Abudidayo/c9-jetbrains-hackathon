@@ -7,7 +7,7 @@ from auth_helpers import signed_in_client
 
 from scouter.catalog import SAMPLE
 from scouter.economy import buy_kind, economy
-from scouter.feed import player_loadouts
+from scouter.feed import GUNS_UNLISTED, NOTHING_LISTED, player_loadouts
 from scouter.models import GameDetail
 
 ECONOMY = "/games/practice.1.ascent/stats/economy"
@@ -104,15 +104,63 @@ def test_loadouts_keep_the_main_gun_and_sidearm_and_distinguish_zero_from_missin
 
 
 def test_loadouts_tell_an_empty_record_from_a_missing_one():
-    # Invented: Wren's inventory and abilities were recorded and hold nothing; Moth has neither recorded.
-    wren = {"id": "wren", "inventory": {"items": [{"id": "spike"}]}, "abilities": []}
+    # Invented: Wren's abilities were recorded and hold nothing; Moth has neither inventory nor abilities recorded.
+    wren = {"id": "wren", "inventory": {"items": [{"id": "classic"}]}, "abilities": []}
     blue = {"id": "blue", "players": [wren, {"id": "moth"}]}
     recorded, missing = player_loadouts([blue])["blue"]
-    assert (recorded.guns, recorded.abilities) == ([], [])
+    assert (recorded.guns, recorded.abilities) == (["Classic"], [])
     assert "guns" not in recorded.missing and "abilities" not in recorded.missing
     assert missing.guns is missing.abilities is None
     assert missing.missing["guns"] == "The player's inventory was not recorded."
     assert missing.missing["abilities"] == "The player's ability inventory was not recorded."
+
+
+@pytest.mark.parametrize(
+    "items,reason",
+    [
+        # The match data's report at barrier drop can list no item at all for a player, not even the knife.
+        ([], NOTHING_LISTED),
+        ([{"id": "classic", "name": "Classic", "quantity": 0}], NOTHING_LISTED),
+        # It can also list a player's armor, knife or spike without any gun.
+        ([{"id": "heavyshield", "name": "heavyShield"}], GUNS_UNLISTED),
+        ([{"id": "lightshield", "name": "lightShield"}, {"id": "spike", "name": "Spike"}], GUNS_UNLISTED),
+        ([{"id": "melee", "name": "Melee"}], GUNS_UNLISTED),
+    ],
+)
+def test_an_inventory_without_a_gun_leaves_the_gun_unknown_never_none(items, reason):
+    # Invented: every player starts a round with at least a Classic, and the data records no gun being dropped, so an
+    # inventory that lists no gun is incomplete. The gun is unknown, with the reason, and never an empty list.
+    wren = {
+        "id": "wren",
+        "name": "Wren",
+        "character": {"name": "Sage"},
+        "inventory": {"items": items},
+        "currentArmor": 0,
+        "money": 800,
+        "loadoutValue": 0,
+        "abilities": [],
+    }
+    (loadout,) = player_loadouts([{"id": "blue", "players": [wren]}])["blue"]
+    assert loadout.guns is None
+    assert loadout.missing == {"guns": reason}
+    # The armor is its own field in the report, so a recorded 0 stays a recorded 0.
+    assert loadout.armor == 0
+    assert loadout.model_dump()["missing"]["guns"] == reason
+
+
+def test_a_gun_the_app_does_not_know_is_shown_by_the_name_the_data_gives_it():
+    # Invented: a gun added to the game after the app's list, beside known gear and a known gun.
+    items = [
+        {"id": "melee", "name": "Melee"},
+        {"id": "lightshield", "name": "lightShield"},
+        {"id": "invented-blaster", "name": "Invented Blaster"},
+        {"id": "invented-blaster", "name": "Invented Blaster"},
+        {"id": "ghost", "name": "Ghost"},
+        {"id": "invented-dart"},
+    ]
+    (loadout,) = player_loadouts([{"id": "blue", "players": [{"id": "wren", "inventory": {"items": items}}]}])["blue"]
+    assert loadout.guns == ["Ghost", "Invented Blaster", "invented-dart"]
+    assert "guns" not in loadout.missing
 
 
 @pytest.mark.parametrize("unreadable", [{"charges": 2}, {"id": 7, "charges": 2}, "flash", None])

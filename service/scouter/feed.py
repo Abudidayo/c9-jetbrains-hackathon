@@ -31,7 +31,7 @@ from .models import (
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .round_clock import round_clock
 from .score import running_score
-from .weapons import SIDEARMS, carried_gun, carried_guns
+from .weapons import SIDEARMS, carried_gun, held_items, listed_guns
 
 
 def records(path: Path):
@@ -437,6 +437,14 @@ def held_abilities(abilities) -> list[Ability] | None:
     return held
 
 
+# Why a player's gun at barrier drop is unknown when the match data does list their inventory.
+NOTHING_LISTED = "The match data listed nothing this player carried at barrier drop, so their gun is unknown."
+GUNS_UNLISTED = (
+    "The match data listed this player's gear at barrier drop without a gun, so their gun is unknown. Every player "
+    "starts a round with at least a Classic."
+)
+
+
 def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
     """What each player held at barrier drop. Neither later pickups nor earlier purchases count."""
     players = {}
@@ -454,17 +462,21 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
         agent = character.get("name") or character.get("id")
         abilities = player.get("abilities")
         items = listed_items(player)
-        # A recorded inventory with no recognised gun is an empty list, not a missing one.
+        guns = listed_guns(items) if items is not None else None
         loadout = PlayerLoadout(
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
             agent=agent_name(agent) if isinstance(agent, str) else None,
-            guns=carried_guns(items) if items is not None else None,
+            guns=guns or None,
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),
             abilities=held_abilities(abilities),
         )
+        if items is not None and not guns:
+            # Every player starts a round with at least a Classic, and the match data records no gun being dropped, so
+            # a list without a gun is incomplete: the gun is unknown, never none.
+            loadout = loadout.with_guns_unknown(GUNS_UNLISTED if held_items(items) else NOTHING_LISTED)
         result.setdefault(team_id, []).append(loadout)
     return result
 

@@ -127,13 +127,29 @@ class PlayerLoadout(Observation):
     player_id: str
     name: str | None
     agent: str | None
-    # The description is the reason given when a field is null. An empty list is recorded: no recognised gun, or no
-    # ability, which the app shows as none.
+    # The description is the reason given when a field is null. Guns are never an empty list: every player holds at
+    # least a Classic, so a recorded inventory without a gun leaves the gun unknown, with its own reason. An empty
+    # ability list is recorded: no ability, which the app shows as none.
     guns: list[str] | None = Field(description="The player's inventory was not recorded.")
     armor: int | None = Field(description="The player's armor points were not recorded.")
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
     credits: int | None = Field(description="The player's remaining credits were not recorded.")
     loadout_value: int | None = Field(description="The player's loadout value was not recorded.")
+    _guns_unknown: str | None = PrivateAttr(default=None)
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        missing = super().missing
+        if self.guns is None and self._guns_unknown is not None:
+            missing["guns"] = self._guns_unknown
+        return missing
+
+    def with_guns_unknown(self, reason: str):
+        """The loadout with no gun and the reason its inventory, though recorded, doesn't say which gun."""
+        loadout = self.model_copy(update={"guns": None})
+        loadout._guns_unknown = reason
+        return loadout
 
 
 class TeamBuy(RoundTeam):

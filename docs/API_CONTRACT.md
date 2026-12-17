@@ -90,8 +90,12 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   `agent`, `guns` (recognised main gun and sidearm), `armor` (points), `abilities` (ID and charges), `loadout_value`
   and `credits` remaining. This includes saved and gifted items. It does not say who paid for them.
   Ambiguous player IDs are omitted. Missing loadouts and missing fields are null with a reason in `missing`. An empty
-  `guns` or `abilities` list was recorded empty: an inventory with no recognised gun, or no abilities. The app shows it
-  as none, never as not recorded.
+  `abilities` list was recorded empty, and the app shows it as none. `guns` is never an empty list: every player starts
+  a round with at least a Classic and the match data records no gun being dropped, so an inventory listed with no gun
+  (empty, or only armor, the knife or the spike) leaves `guns` null, with the reason in `missing`, and the app shows the
+  gun as unknown. An item the service doesn't recognise as a gun or other gear is listed after the recognised guns, by
+  the name the match data gives it. `armor` of 0 was recorded as 0 points and the app shows it as none; armor that was
+  not recorded is null and shown as unknown.
 
 - `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
   every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a
